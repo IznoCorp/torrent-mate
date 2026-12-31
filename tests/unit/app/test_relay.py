@@ -339,6 +339,8 @@ def test_the_breakers_announce_their_own_cooldown_when_they_trip() -> None:
 
 _PUBLISHER_ORIGINS = {
     ("app/jobs/seed_sweep.py", "cli"),
+    # The role its caller gives it: « worker » or « supervisor » (:func:`notices_bus`, its argument required).
+    ("app/notifications/wiring.py", None),
     ("app/supervisor/execution.py", "pipeline"),
     ("app/supervisor/worker.py", "worker"),
     ("cli_helpers/__init__.py", "cli"),
@@ -367,4 +369,4 @@ def test_every_production_publisher_names_its_origin() -> None:
             )
 
     assert found == _PUBLISHER_ORIGINS
-    assert sites == 12
+    assert sites == 13

@@ -5,6 +5,12 @@
 // reading the lists again as if the folder were back. Each verb is RUN as the tap runs it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import type { FolderPart } from "../../lib/staged-removal";
+
+interface Choice {
+  meta?: string;
+  blocs?: { type: string; text?: string; actions?: { target: Record<string, string> }[] }[];
+}
 
 interface Shown {
   message: string;
@@ -12,9 +18,17 @@ interface Shown {
 }
 
 const shown: Shown[] = [];
-const producers = new Map<string, { produce: (subject?: string) => { meta?: string } | null }>();
+const producers = new Map<string, { produce: (subject?: string) => Choice | null }>();
 // The cards the queue serves when the choice opens.
 let queued: unknown[] = [];
+// The journeys that share the folder, as the choice read them.
+let parts: FolderPart[] = [];
+// Whether the folder holds files of accounts this one does not see.
+let others = false;
+// What the account may do.
+let rights = ["pipeline.control"];
+/** What each write carried. */
+const bodies: unknown[] = [];
 const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const invalidated: unknown[] = [];
 const waiting: unknown[][] = [];
@@ -25,7 +39,8 @@ const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async (method: string, path: string) => {
+  send: async (method: string, path: string, body: unknown) => {
+    bodies.push(body);
     addressed.push(`${method} ${path}`);
     const next = sends.shift();
     if (next instanceof Error || (typeof next === "object" && next !== null && "status" in next)) throw next;
@@ -35,10 +50,11 @@ vi.mock("../../lib/query-client", () => ({
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
-    getQueryData: () => [{ name: "Docs" }],
+    getQueryData: (key: string[]) => (key[2] === "shared" ? { label: "Owl", journeys: others ? [] : parts.map((one) => one.journeyId), parts, others } : [{ name: "Docs" }]),
     getQueriesData: () => [[[], { arrivals: queued }]],
   },
 }));
+vi.mock("../../lib/account", () => ({ heldRights: () => ({ holds: (right: string) => rights.includes(right) }) }));
 vi.mock("../../lib/queued-acts", () => ({ sayQueued: (...said: unknown[]) => void waiting.push(said) }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: (toast: Shown) => shown.push(toast) },
@@ -51,7 +67,7 @@ vi.mock("../../lib/verbs", () => ({
 }));
 vi.mock("../../ui/panel/contract", () => ({
   CHOICES_STAND: "",
-  registerProducer: (name: string, producer: { produce: (subject?: string) => { meta?: string } | null }) =>
+  registerProducer: (name: string, producer: { produce: (subject?: string) => Choice | null }) =>
     void producers.set(name, producer),
 }));
 
@@ -94,6 +110,9 @@ describe("« ce n'est pas un média »", () => {
     invalidated.length = 0;
     sends.length = 0;
     addressed.length = 0;
+    bodies.length = 0;
+    parts = [];
+    others = false;
     waiting.length = 0;
   });
 
@@ -195,5 +214,72 @@ describe("« ce n'est pas un média »", () => {
     expect(addressed).toEqual([`POST /api/v1/staging/media/${STAGED}/reclassify`]);
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.failed")]);
     expect(invalidated).toEqual([]);
+  });
+
+  it("offers each season that shares the folder its own destinations, and says what stays in doubt", () => {
+    parts = [
+      { journeyId: "j4", label: "Owl · S04E01", staying: ["Season 04/Bonus.srt"] },
+      { journeyId: "j5", label: "Owl · S05E01", staying: [] },
+    ];
+    const choice = producers.get("not-media")?.produce(`${STAGED}|Folder`);
+
+    expect(choice?.meta).toContain(i18next.t("panels.notMedia.metaShared", { folder: "Folder" }));
+    const words = choice?.blocs?.map((one) => one.text ?? one.actions?.map((act) => act.target["journey-id"]).join());
+    expect(words).toEqual(["Owl · S04E01", expect.stringContaining("Bonus.srt"), "j4", "Owl · S05E01", "j5",
+      i18next.t("panels.notMedia.whole", { label: "Owl" }), ""]);
+  });
+
+  it.each([[1, "metaOthers"], [0, "metaOthersOnly"]] as const)(
+    "offers %i season of this account's, never the whole, of a folder that holds files of others",
+    (mine, meta) => {
+      others = true;
+      parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }].slice(0, mine);
+      const choice = producers.get("not-media")?.produce(`${STAGED}|Folder`);
+
+      expect(choice?.meta).toBe(i18next.t(`panels.notMedia.${meta}`, { folder: "Folder" }));
+      const carried = choice?.blocs?.flatMap((one) => one.actions ?? []).map((act) => act.target["journey-id"]);
+      expect(carried).toEqual(["j4"].slice(0, mine));
+    },
+  );
+
+  it("files the season chosen, named, and says it by what it is", async () => {
+    parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }];
+    sends.push(FILED);
+    verbs.get("reclassify")?.("Folder|Docs", { dataset: { ...CHOICE.dataset, journeyId: "j4" } } as unknown as HTMLElement);
+    await settle();
+
+    expect(bodies).toEqual([{ destination: "Docs", journeyId: "j4" }]);
+    expect(shown[0].message).toContain("Owl · S04E01");
+  });
+
+  it("files the whole of a shared folder with every season it was shown to hold", async () => {
+    parts = [{ journeyId: "j4", label: "Owl · S04E01", staying: [] }, { journeyId: "j5", label: "Owl · S05E01", staying: [] }];
+    sends.push(FILED);
+    await reclassify();
+    expect(bodies).toEqual([{ destination: "Docs", journeys: ["j4", "j5"] }]);
+  });
+
+  it("names no season where the folder is one journey's", async () => {
+    sends.push(FILED);
+    await reclassify();
+    expect(bodies).toEqual([{ destination: "Docs" }]);
+  });
+
+  it("says what an undo could not bring back, and offers it again", async () => {
+    await undo({ ok: true, left: ["a.srt", "b.srt"] });
+    expect(shown.at(-1)?.message).toBe(i18next.t("verbs.acquisition.reclassifyPartUndone", { title: "Folder", count: 2 }));
+    expect(shown.at(-1)?.undo).toBeTypeOf("function");
+    expect(invalidated).toHaveLength(4);
+  });
+});
+
+describe("the choice left open", () => {
+  it("has nothing left to offer once the right to decide for the pipeline is gone", () => {
+    // ITS PANEL CLOSES ON NOTHING TO DRAW: it went on offering destinations the server refused.
+    const choice = () => producers.get("not-media")?.produce(`${STAGED}|Folder`);
+    expect(choice()).not.toBeNull();
+    rights = [];
+    expect(choice()).toBeNull();
+    rights = ["pipeline.control"];
   });
 });

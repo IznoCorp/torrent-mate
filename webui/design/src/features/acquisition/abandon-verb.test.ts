@@ -28,10 +28,13 @@ const VIDEOS = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
 let folder: unknown = null;
 /** What each write carried. */
 const bodies: unknown[] = [];
+/** What each read of a folder asked. */
+const asked: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   read: async (address: string) => {
+    asked.push(address);
     if (folder instanceof Error || (folder as { status?: number } | null)?.status !== undefined) throw folder;
     return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, holdsOthers: false };
   },
@@ -69,9 +72,10 @@ vi.mock("../../lib/queue", async (original) => {
  *
  * @param title The card's title, the verb's value.
  * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ * @param journeyId The card's journey, as the act carries it.
  */
-function tap(title: string, carried?: string): void {
-  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+function tap(title: string, carried?: string, journeyId = ""): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried, journeyId };
   verbs.get("journey-abandon")?.(title, { dataset } as unknown as HTMLElement);
 }
 
@@ -83,9 +87,10 @@ const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
  *
  * @param title The card's title.
  * @param carried The card's staged medium as its act carries it; by default its served id.
+ * @param journeyId The card's journey, if any.
  */
-async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
-  tap(title, carried);
+async function confirm(title: string, carried: string | undefined = `staged-${title}`, journeyId?: string): Promise<void> {
+  tap(title, carried, journeyId);
   await new Promise((settle) => setTimeout(settle, 5));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
@@ -233,6 +238,46 @@ describe("abandoning a tunnel error", () => {
     await confirm("Lucky");
     expect(opened[0]?.body.find((block) => block.type === "manifest")).toMatchObject({ entries: [{ text: "Lucky.mkv" }] });
     expect(bodies).toEqual([{ videos: VIDEOS }]);
+  });
+
+  it("takes one journey's own files alone while others use the folder, and names what stays in doubt", async () => {
+    asked.length = 0;
+    folder = { case: "unknown", label: "Silo · S04E01", videos: VIDEOS, holdsOthers: false, staying: ["Saison 04/Bonus.mkv"] };
+    await confirm("Silo", "staged-Silo", "tunnel-4");
+    expect(asked).toEqual(["/api/v1/staging/media/staged-Silo/copies?journeyId=tunnel-4"]);
+    expect(bodies).toEqual([{ videos: VIDEOS, journeyId: "tunnel-4" }]);
+    const shown = JSON.stringify(opened[0]?.body);
+    expect(shown).toContain(i18next.t("verbs.acquisition.abandon.ownAfter"));
+    expect(shown).not.toContain(i18next.t("verbs.acquisition.abandon.bodyAfter"));
+    expect(opened[0]?.body.at(-1)).toEqual({
+      type: "excerpt", label: i18next.t("verbs.acquisition.stagedRemoval.staying"), text: "Bonus.mkv",
+    });
+  });
+
+  it("names the season that stays to handle in the folder its card stood for", async () => {
+    // THE CARD NAMED BOTH, and the act takes one journey's files: the other is said to go on, never left out.
+    const on = (journeyId: string, season: number) => ({ title: "Silo", mediaId: "staged-Silo", journeyId, season, episode: null,
+      folderJourneys: [{ journeyId: "tunnel-4", season: 4, episode: null }, { journeyId: "tunnel-5", season: 5, episode: null }],
+      ladder: [{ rung: "identified", state: "blocked", reason: "identity" }] });
+    queues.push([[], { arrivals: [on("tunnel-4", 4), on("tunnel-5", 5)] }]);
+    folder = { case: "unknown", label: "Silo · S04E01", videos: VIDEOS, holdsOthers: false, staying: [] };
+    await confirm("Silo", "staged-Silo", "tunnel-4");
+    expect(JSON.stringify(opened[0]?.body)).toContain(i18next.t("verbs.acquisition.abandon.bodyLeft", { left: "S05" }));
+    queues.length = 0;
+  });
+
+  it("closes a journey no file is surely of, and says that none moves", async () => {
+    folder = { case: "unknown", label: "Silo", videos: [], holdsOthers: false, staying: [] };
+    await confirm("Silo", "staged-Silo", "tunnel-4");
+    expect(opened[0]?.body).toEqual([{ type: "paragraph", runs: [{ text: i18next.t("verbs.acquisition.abandon.bodyNone") }] }]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.doneNone", { title: "Silo" })]);
+  });
+
+  it("offers nothing on a folder others use whose videos could not be read", async () => {
+    folder = { case: "unknown", label: "Silo", videos: null, holdsOthers: false, staying: [] };
+    await confirm("Silo", "staged-Silo", "tunnel-4");
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
+    expect(addressed).toEqual([]);
   });
 
   it("offers nothing where the folder holds another account's files, and says it does", async () => {

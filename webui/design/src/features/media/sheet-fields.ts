@@ -35,6 +35,8 @@ export type MediaSheetFields = {
   providerRefusal?: Schemas["MediaSheet"]["providerRefusal"];
   /** Whether its library folder is still being read: what it lacks is not known yet. */
   folderBeingRead?: boolean;
+  /** Read ahead of its opening: what the folder lacks has not been asked yet (the interface's own mark). */
+  folderAwaited?: boolean;
   /**
    * Whether the reader holds it: true, false, or NULL for « nobody knows ». The
    * contract's own third value — `ownership` is nullable, null when the library
@@ -48,7 +50,7 @@ export type MediaSheetFields = {
 // matched by, its status, which says whether it is paused, and who asked for it and paused it: what its pause reads.
 export type Follow = {
   title: string; ids?: Record<string, number | string> | null; status?: string;
-  kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; ownPaused?: boolean; paused?: boolean;
+  kind?: Schemas["Follow"]["kind"]; requesters?: Schemas["Follow"]["requesters"]; keptGoingBy?: Schemas["Follow"]["keptGoingBy"]; ownPaused?: boolean; paused?: boolean;
   /** A film's release, while it is ahead: its date, or that the provider names none, or that nobody asked it yet. */
   releaseDate?: string; releaseUndated?: boolean; releaseUnread?: boolean;
   /** The film its request brought in its place, nothing seeking this one any more. */

@@ -91,6 +91,7 @@ vi.mock("../../lib/store-access", () => ({
 }));
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+  heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 vi.mock("../../lib/queue", async (original) => {
   const real = await original<typeof import("../../lib/queue")>();

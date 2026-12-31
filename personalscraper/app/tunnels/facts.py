@@ -24,21 +24,24 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing
-from dataclasses import replace
+from contextlib import closing, nullcontext
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, FollowCard, WantedItem, grab_failure_of
+from personalscraper.acquire.download_readings import DownloadStanding, standing_of
 from personalscraper.acquire.film_release import followed_film_awaited, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.follow_repository import requester_of
 from personalscraper.app.acquisition.model import AcquisitionKey, TorrentsReading
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.supervisor.model import JobKind, Lane, RunKind
@@ -52,6 +55,8 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
+    left_aside,
+    still_asked,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -60,10 +65,13 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.app.acquisition.model import RightCheck
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
@@ -73,9 +81,11 @@ __all__ = [
     "AcquireFacts",
     "AcquireRequests",
     "AcquireTrackers",
+    "AskedUnit",
     "NeverTaken",
     "ProvenanceGrabDates",
     "SharedTorrentClient",
+    "WatchedDownloads",
 ]
 
 log = get_logger("app.tunnels.facts")
@@ -171,6 +181,132 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
     return found
 
 
+def _asked_keys(item: WantedItem, follow: FollowedSeries | None) -> frozenset[str]:
+    """Name a row's medium at every provider the row and its follow know it by.
+
+    Args:
+        item: The wanted row.
+        follow: Its follow, if any.
+
+    Returns:
+        The keys.
+    """
+    return keys_of(item.media_ref) | (keys_of(follow.media_ref) if follow is not None else frozenset())
+
+
+def searched_since(item: WantedItem, since: float | None) -> bool:
+    """Whether a search asked of a row's follow has not reached the row yet, or searches it now.
+
+    Args:
+        item: The wanted row.
+        since: What :func:`searches_under_way` says of its follow; ``None`` when no search was asked of it.
+
+    Returns:
+        It.
+    """
+    if since is None or item.grabbed_hash is not None:
+        return False
+    if item.status == _PENDING_ROW:
+        return item.last_search_at is None or item.last_search_at < since
+    return item.status == _SEARCHING_ROW
+
+
+def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
+    """Whether an open row needs no new search: it holds a torrent, or a pass asked or running takes it further.
+
+    A row searched in vain, or found and left with no pass to take it, does not come by itself: only the schedule
+    would look at it again.
+
+    Args:
+        runs: The supervisor's queue.
+        item: The open row.
+
+    Returns:
+        It.
+    """
+    if item.grabbed_hash is not None or item.status == "grabbed":
+        return True
+    if searched_since(item, searches_under_way(runs).get(item.followed_id)):
+        return True
+    running = [one for one in runs.running(Lane.ACQUISITION) if one.kind is RunKind.ACQUISITION]
+    if item.status == _SEARCHING_ROW:
+        # A PASS OVER THE WHOLE QUEUE holds it too; with no pass running, its claim is one a crash left.
+        return any(one.job.kind is not JobKind.DETECT for one in running)
+    return _being_taken(item, takes_under_way(runs))
+
+
+#: The rows a pass takes a release for: a follow, and one of its rows or ``None`` for them all.
+Takes = Collection[tuple[int, int | None]]
+
+
+def takes_under_way(runs: QueueRepository) -> frozenset[tuple[int, int | None]]:
+    """The rows whose found release a pass asked of their follow takes, waiting or running.
+
+    A pass that takes the one release a person picked speaks for no other row.
+
+    Args:
+        runs: The supervisor's queue.
+
+    Returns:
+        Each follow with ``None`` for all its rows, or with each row its pass is held to.
+    """
+    found: set[tuple[int, int | None]] = set()
+    for request in (*runs.running(Lane.ACQUISITION), *runs.queued(Lane.ACQUISITION)):
+        job = request.job
+        if request.kind is not RunKind.ACQUISITION or job.kind not in (JobKind.PRIME, JobKind.GRAB):
+            continue
+        if job.followed_id is not None and job.release is None:
+            found.update((job.followed_id, one) for one in job.wanted_ids or (None,))
+    return frozenset(found)
+
+
+def _being_taken(item: WantedItem, takes: Takes) -> bool:
+    """Whether the release found for a row is one a pass under way takes, claimed by it already or not.
+
+    Args:
+        item: The wanted row.
+        takes: What :func:`takes_under_way` says.
+
+    Returns:
+        It.
+    """
+    return item.status in ("available", _SEARCHING_ROW) and bool(
+        {(item.followed_id, None), (item.followed_id, item.id)} & set(takes)
+    )
+
+
+@dataclass(frozen=True)
+class AskedUnit:
+    """What a show is asked for and no release is taken for yet.
+
+    Attributes:
+        keys: The show's keys.
+        season: The season.
+        episode: The episode asked by itself; ``None`` for the season whole.
+        searching: Whether a search or a take of it waits or runs now.
+        missing: Whether the figures say it missing all the same: a follow looks for it again by itself.
+        askers: Who asked for it.
+    """
+
+    keys: frozenset[str]
+    season: int
+    episode: int | None
+    searching: bool
+    missing: bool
+    askers: tuple[CardRequester, ...]
+
+    def left_aside_for(self, reader: Actor) -> bool:
+        """Whether an account reads nothing of it, by the queue's own rule.
+
+        Args:
+            reader: The account.
+
+        Returns:
+            Whether it does (:func:`~personalscraper.app.tunnels.read_model.left_aside`).
+        """
+        return left_aside(reader, self.askers)
+
+
 class AcquireFacts:
     """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
 
@@ -186,8 +322,12 @@ class AcquireFacts:
         open_ownership: Callable[[], OwnershipReader] | None = None,
         queued_follows: Callable[[], Collection[int]] | None = None,
         searches: Callable[[], Mapping[int, float]] | None = None,
+        takes: Callable[[], Takes] | None = None,
+        down: Callable[[], Sequence[TrackerDown]] = tuple,
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
+        on_its_way: ReadsArriving | None = None,
+        holds: Callable[[], RightCheck] = lambda: lambda _account, _right: True,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -208,10 +348,17 @@ class AcquireFacts:
                 queue. Without it no row says so.
             searches: The follows a search was asked of and not ended (:func:`searches_under_way`): a row of
                 one that its pass has not reached yet is being searched. Without it no row says so.
+            takes: The rows whose found release a pass takes (:func:`takes_under_way`). Without it no row says so.
+            down: The trackers that do not answer, which keep the card of a row they left unconcluded (:meth:`asked`).
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
+            on_its_way: Reads what comes already: the request it answers has no card of its own. Without it, each has.
+            holds: Whether an account's role holds a right, read once for each follow: a requester's pause counts
+                where its role may pause. Without it, every pause counts.
         """
+        self._holds = holds
+        self._on_its_way = on_its_way
         self._titles = titles
         self._today = today
         self._open_store = open_store
@@ -223,6 +370,8 @@ class AcquireFacts:
         self._clock = clock
         self._queued_follows = queued_follows
         self._searches = searches
+        self._takes = takes
+        self._down = down
 
     def acquisition(self, wanted_id: int) -> Acquisition | None:
         """Read one acquisition by its wanted row, whatever its status.
@@ -235,7 +384,7 @@ class AcquireFacts:
         """
         with closing(self._open_store()) as store:
             item = store.wanted.get(wanted_id)
-            return None if item is None else self._of(store, item, self._queued(), self._searched())
+            return None if item is None else self._of(store, item, self._queued(), self._searched(), self._taken())
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
@@ -251,18 +400,19 @@ class AcquireFacts:
         Returns:
             Them, by wanted row.
         """
-        with closing(self._open_store()) as store:
-            rows: dict[int, WantedItem] = {}
-            for listing in (
-                store.wanted.list_pending,
-                store.wanted.list_searching,
-                store.wanted.list_available,
-                store.wanted.list_grabbed,
-            ):
-                rows.update({item.id: item for item in listing() if item.id is not None})
-            rows.update(
-                {item.id: item for item in store.wanted.list_fallback_episodes() if item.id and item.grabbed_hash}
-            )
+        with (
+            closing(self._open_store()) as store,
+            nullcontext() if self._open_ownership is None else closing(self._open_ownership()) as ownership,
+        ):
+            # WHAT COMES IS READ BEFORE THE REQUESTS: read after, a release taken in between came for a request still
+            # read without it, and hid its card.
+            coming = read_arriving(store, self._on_its_way, ownership)
+            listed = store.wanted.list_at("pending", "searching", "available", "grabbed", "fallback_episodes")
+            rows = {
+                item.id: item
+                for item in listed
+                if item.id is not None and (item.status != "fallback_episodes" or item.grabbed_hash)
+            }
             stopped = {
                 follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
             }
@@ -274,9 +424,73 @@ class AcquireFacts:
                 ),
                 store.wanted.ids_with_grab_reason(HOLD_REASONS),
             )
+            # WHAT A TORRENT ADDED BY HAND BRINGS is that journey's card, alone: no pass searches its request. Unread,
+            # the request's card stays.
+            if not coming.unread:
+                kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
-            queued, searches = self._queued(), self._searched()
-            return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
+            queued, searches, takes = self._queued(), self._searched(), self._taken()
+            return [replace(self._of(store, item, queued, searches, takes), owned=item.id in owned) for item in kept]
+
+    def asked(self) -> list[AskedUnit]:
+        """What the shows are asked for, no release taken yet: the figures say it asked, and no screen missing.
+
+        ONE RULE FOR A SEASON AND FOR AN EPISODE (:func:`~personalscraper.app.tunnels.read_model.still_asked`): what a
+        person asked for, for as long as the request stands; what a follow looks for by itself, until searched in vain.
+        An episode a person asked, taken into a season the engine asks, is theirs still. What is missing and searched
+        again is listed too, said so: its season is not to be asked while that search runs.
+
+        Returns:
+            Each season and each episode.
+        """
+        with closing(self._open_store()) as store:
+            waiting = [
+                item
+                for item in store.wanted.list_at("pending", "searching", "available")
+                if item.kind != "movie" and item.season is not None and item.grabbed_hash is None
+            ]
+            if not waiting:
+                return []
+            follows = {follow.id: follow for follow in store.follow.list_all()}
+            stopped = {one.id for one in follows.values() if one.removed_at is not None or not one.active}
+            searches, takes = self._searched(), self._taken()
+            down = self._down()
+            requesters: dict[int, tuple[CardRequester, ...]] = {}
+            found: list[AskedUnit] = []
+            for item in waiting:
+                if item.followed_id in stopped or item.season is None or item.id is None:
+                    continue
+                follow = follows.get(item.followed_id)
+                under_way = searched_since(item, searches.get(item.followed_id))
+                taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
+                if item.followed_id not in requesters:
+                    requesters[item.followed_id] = self._requesters(store, follow)
+                # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
+                acquisition = Acquisition(
+                    wanted_id=item.id,
+                    title="",
+                    kind=TunnelKind(item.kind),
+                    status=item.status,
+                    enqueued_at=item.enqueued_at,
+                    requesters=requesters[item.followed_id],
+                    last_search_at=item.last_search_at,
+                    last_search_outcome=item.last_search_outcome,
+                    last_search_found=item.last_search_found,
+                    trigger=item.trigger,
+                )
+                keys, searching = _asked_keys(item, follow), under_way or taken or item.status == _SEARCHING_ROW
+                missing = not still_asked(acquisition, down)
+                if searching or not missing:
+                    found.append(
+                        AskedUnit(keys, item.season, item.episode, searching, missing, requesters[item.followed_id])
+                    )
+                if missing and item.kind == "season":
+                    found.extend(
+                        AskedUnit(keys, item.season, row.episode, searching, False, requesters[item.followed_id])
+                        for row in store.wanted.list_for_followed(item.followed_id, kind="episode")
+                        if row.absorbed_by == item.id and row.trigger == "manual"
+                    )
+            return found
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
@@ -362,12 +576,27 @@ class AcquireFacts:
             log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
             return {}
 
+    def _taken(self) -> Takes:
+        """The rows whose found release a pass takes, read once per call.
+
+        Returns:
+            Them; none when no queue is wired or it cannot be read.
+        """
+        if self._takes is None:
+            return ()
+        try:
+            return self._takes()
+        except Exception:  # an unreadable queue is no reason to lose the cards: no row reads taken
+            log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
+            return ()
+
     def _of(
         self,
         store: AcquireStore,
         item: WantedItem,
         queued: Collection[int] = (),
         searches: Mapping[int, float] = MappingProxyType({}),
+        takes: Takes = (),
     ) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
@@ -376,6 +605,7 @@ class AcquireFacts:
             item: The wanted row, read from the store (its ``id`` set).
             queued: The follows a pass waiting in the supervisor's queue names.
             searches: The follows a search under way names, with the instant their rows are searched since.
+            takes: The rows whose found release a pass takes.
 
         Returns:
             The acquisition; a row whose follow cannot be read is titled by its key and asked by the owner.
@@ -394,15 +624,8 @@ class AcquireFacts:
             title = book.of(item.media_ref, follow_kind, title)
             poster = book.poster(item.media_ref, follow_kind) or poster
         since = searches.get(item.followed_id)
-        under_way = (
-            since is not None
-            and awaited is None
-            and item.grabbed_hash is None
-            and (
-                item.status == _SEARCHING_ROW
-                or (item.status == _PENDING_ROW and (item.last_search_at is None or item.last_search_at < since))
-            )
-        )
+        under_way = awaited is None and searched_since(item, since)
+        held = store.wanted.grab_reason(item.id)
         return Acquisition(
             wanted_id=item.id,
             title=title,
@@ -411,7 +634,7 @@ class AcquireFacts:
             enqueued_at=item.enqueued_at,
             requesters=self._requesters(store, follow),
             media_key=key,
-            asked_keys=keys_of(item.media_ref) | (keys_of(follow.media_ref) if follow is not None else frozenset()),
+            asked_keys=_asked_keys(item, follow),
             season=item.season,
             episode=item.episode,
             last_search_at=item.last_search_at,
@@ -437,7 +660,7 @@ class AcquireFacts:
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
             subtitles_accepted=follow is not None and accepts_subtitles(follow.quality_profile_json),
-            last_grab_reason=store.wanted.grab_reason(item.id),
+            last_grab_reason=held,
             # A paused follow is tried by no pass: the card says the pause, never a next try.
             grab_failed=grab_failure_of(store.wanted.grab_failure(item.id))
             if follow is not None and follow.active
@@ -445,6 +668,8 @@ class AcquireFacts:
             last_search_refusals=item.last_search_refusals,
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
             search_under_way=under_way,
+            # A ROW HELD FOR A PERSON'S PICK is passed over by every pass.
+            take_under_way=held not in HOLD_REASONS and _being_taken(item, takes),
         )
 
     def _whole_season(self, store: AcquireStore, item: WantedItem) -> WholeSeason | None:
@@ -547,15 +772,21 @@ class AcquireFacts:
         """
         asked = store.requesters.list_for(follow.id) if follow is not None and follow.id is not None else []
         if asked:
-            accounts = [(AccountId(one.account_id), RequesterVia(one.via)) for one in asked]
+            holds = self._holds()
+            accounts = [
+                (AccountId(one.account_id), RequesterVia(one.via), requester_of(one).alone(holds).paused)
+                for one in asked
+            ]
         else:
             owner = self._owner()
-            accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST)]
+            accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST, False)]
         if follow is not None and follow.removed_at is not None:
             removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED
-            accounts = [(account, removed) for account, _ in accounts]
-        named = [(account, via, *self._name_of(account)) for account, via in accounts]
-        return tuple(CardRequester(account, name, via, removed) for account, via, name, removed in named)
+            accounts = [(account, removed, paused) for account, _, paused in accounts]
+        named = [(account, via, paused, *self._name_of(account)) for account, via, paused in accounts]
+        return tuple(
+            CardRequester(account, name, via, removed, paused) for account, via, paused, name, removed in named
+        )
 
 
 class AcquireTrackers:
@@ -722,6 +953,36 @@ class ProvenanceGrabDates:
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shared with others, and end the replacement it was.
+
+        Advisory, as :meth:`close_path`: its files are gone from there already.
+
+        Args:
+            info_hash: The release's torrent.
+        """
+        try:
+            with closing(self._open_store()) as store, store.transaction():
+                store.provenance.close_release(info_hash)
+                store.follow.end_replacements_of([info_hash])
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", info_hash=info_hash, error=str(exc))
+
+    def move_release(self, info_hash: str, new_path: str) -> None:
+        """Point one release's record at the folder its files went to, the others of the folder it shared left alone.
+
+        Advisory, as :meth:`move_path`.
+
+        Args:
+            info_hash: The release's torrent.
+            new_path: Where its files are now.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.move_release(info_hash, new_path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_move_failed", info_hash=info_hash, new_path=new_path, error=str(exc))
+
     def end_replacements(self, path: str) -> None:
         """End the replacements whose release is in a folder said to be no medium, its records left on it.
 
@@ -875,6 +1136,70 @@ def _files(tunnel: Tunnel | None, grabbed_at: int | None) -> bool:
     return True
 
 
+#: The states whose beginning only the watcher read.
+_DATED: Final = frozenset({DownloadStanding.STILL, DownloadStanding.BROKEN})
+
+
+class WatchedDownloads:
+    """The client's torrents, read beside what the watcher last read of them: the card's ``DownloadFacts``.
+
+    ONE ANSWER CANNOT SAY since when a download stands still, that a torrent was removed, nor how it stood before the
+    client fell silent. The watcher's readings do (:mod:`personalscraper.acquire.download_readings`), and « removed »
+    is theirs alone: a torrent the client lacks at one answer keeps the last state it gave until the watcher's next one.
+    """
+
+    def __init__(
+        self,
+        client: SharedTorrentClient,
+        open_store: Callable[[], AcquireStore],
+    ) -> None:
+        """Hold both; nothing is contacted yet.
+
+        Args:
+            client: The download client.
+            open_store: Opens the acquire store for one read (closed after it).
+        """
+        self._client = client
+        self._open_store = open_store
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            Its download as the client says it now; else as the watcher last read it, removed or dated; ``None`` for a
+            torrent neither knows.
+        """
+        silent = False
+        try:
+            now = self._client.read_downloads({info_hash}).get(info_hash.lower())
+        except ApiError:
+            now, silent = None, True
+        if now is not None and now.standing not in _DATED:
+            return now
+        with closing(self._open_store()) as store:
+            held = store.download_readings.get(info_hash)
+        if now is not None:
+            if held is not None and held.state == now.standing.value:
+                return replace(now, since=held.still_since)
+            # Read still once is a download just taken as often as one nobody serves: the watcher's reading says which.
+            return now if now.standing is DownloadStanding.BROKEN else replace(now, standing=DownloadStanding.RUNNING)
+        if held is None:
+            return None
+        if held.removed_at is not None:
+            return Download(held.progress or 0.0, standing=DownloadStanding.REMOVED, since=held.missed_at)
+        if held.state is None or held.progress is None:
+            return None
+        return Download(
+            held.progress,
+            standing=DownloadStanding(held.state),
+            since=held.still_since if held.state in _DATED else None,
+            known_at=held.answered_at if silent else None,
+        )
+
+
 class SharedTorrentClient:
     """The download client, borrowed from the process's one session at each call (``shared_torrent_client``).
 
@@ -982,9 +1307,24 @@ class SharedTorrentClient:
             read[key] = Download(
                 progress=float(progress),
                 kept=triage_skip_reason(one, scope),  # type: ignore[arg-type]  # a client item
+                standing=standing_of(one),
                 completed_at=int(completed_at) if isinstance(completed_at, int | float) and completed_at > 0 else None,
             )
         return read
+
+    def listed(self, hashes: Collection[str]) -> dict[str, object]:
+        """Of some torrents, those the client holds, whoever's they are, in one request.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            The client's own items, by lowercase hash.
+
+        Raises:
+            ApiError: The client is not configured, or does not answer.
+        """
+        return {str(getattr(one, "hash", "") or "").lower(): one for one in self._read_whole(set(hashes))}
 
     def _read_whole(self, hashes: set[str]) -> Sequence[object]:
         """Answer the torrents among *hashes* the client holds, whoever's they are: for reading, never acting.

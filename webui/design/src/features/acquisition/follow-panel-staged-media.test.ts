@@ -113,13 +113,21 @@ describe("the follow panel of a card in error", () => {
   it("abandons the one card's own staged medium, never its title", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST)]);
     expect(facts.errorMedium).toBe(FIRST);
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST });
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST, "journey-id": "tunnel-5" });
   });
 
   it("offers no « Abandonner » when two cards of its title name two folders: each card offers its own", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST), failed(6, SECOND)]);
     expect(facts.errorMedium).toBeNull();
     expect(targetOf(facts, "journey-abandon")).toBeUndefined();
+  });
+
+  it("offers none over two journeys of one folder, each card its own, and names that folder from each", () => {
+    const earlier = { ...failed(5, null), removalMediaId: FIRST };
+    const cards = [earlier, failed(6, FIRST)];
+    expect(targetOf(factsOf(TITLE, cards), "journey-abandon")).toBeUndefined();
+    expect(targetOf(factsOf(cardPanel(earlier), cards), "journey-abandon"))
+      .toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST, "journey-id": "tunnel-5" });
   });
 
   it("names none when a card of its title serves none beside one that does", () => {
@@ -151,7 +159,7 @@ describe("the follow panel of a card set aside", () => {
   it("deletes the card set aside's medium, never the one in error", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST)], [setAside(7, ASIDE)]);
     expect(facts.setAsideMedium).toBe(ASIDE);
-    expect(targetOf(facts, "staging-delete")).toEqual({ "staging-delete": TITLE, "staged-medium": ASIDE });
+    expect(targetOf(facts, "staging-delete")).toEqual({ "staging-delete": TITLE, "staged-medium": ASIDE, "journey-id": "tunnel-7" });
   });
 
   it("names no staged medium when two cards set aside of its title name two folders", () => {
@@ -186,6 +194,18 @@ describe("the follow panel of a closed card", () => {
     const closed = { ...failed(6, SECOND), closure: { reason: "files_absent", at: 1, winner: null } } as QueueCard;
     expect(factsOf(cardPanel(closed), [failed(5, FIRST), closed]).errorMedium).toBe(SECOND);
   });
+
+  // THE LINK OF ITS NOTIFICATION OPENS IT STILL, once somebody marked it seen: the act was offered again (dev, 2026-12-31).
+  it("offers « Marquer comme vu » until somebody has, and still says it is closed", () => {
+    const closure = { reason: "files_absent", at: 1, winner: null };
+    const unseen = { ...failed(6, SECOND), closure } as QueueCard;
+    const seen = { ...unseen, closure: { ...closure, seenAt: 2 } } as QueueCard;
+
+    expect(targetOf(factsOf(cardPanel(unseen), [unseen]), "closure-seen")).toBeDefined();
+    const facts = factsOf(cardPanel(seen), []);
+    expect(targetOf(facts, "closure-seen")).toBeUndefined();
+    expect(facts.stage).toBe(i18next.t("surfaces.ladder.closed"));
+  });
 });
 
 describe("« Abandonner » beside a closed tunnel of the same title (row 869, iii)", () => {
@@ -218,6 +238,6 @@ describe("« Abandonner » beside a closed tunnel of the same title (row 869, ii
   it("stays on the failed card's own panel, carrying its own staged medium", () => {
     const facts = factsOf(cardPanel(openOne), [closedOne, openOne]);
     expect(facts.closure).toBeNull();
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": INVENTED, "staged-medium": OPEN_MEDIUM });
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": INVENTED, "staged-medium": OPEN_MEDIUM, "journey-id": openOne.journeyId });
   });
 });

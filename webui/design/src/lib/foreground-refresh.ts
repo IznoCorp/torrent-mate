@@ -13,6 +13,8 @@
 // never focused in between. AND ONLY AFTER AN ABSENCE: a glance at a notification reads nothing.
 import type { QueryClient } from "@tanstack/react-query";
 
+import { isWithoutEvents } from "./live-exemptions";
+
 /** How long a screen stays hidden before its return reads everything again. */
 export const AWAY_MS = 60_000;
 
@@ -44,7 +46,8 @@ export function installForegroundRefresh(
     }
     const away = hiddenAt === null ? 0 : now() - hiddenAt;
     hiddenAt = null;
-    if (away >= AWAY_MS) void client.invalidateQueries();
+    // Save what nothing refreshes by itself: a deletion's list is never swapped under its confirmation.
+    if (away >= AWAY_MS) void client.invalidateQueries({ predicate: ({ queryKey }) => !isWithoutEvents(queryKey) });
   };
   page.addEventListener("visibilitychange", follow);
   return () => page.removeEventListener("visibilitychange", follow);

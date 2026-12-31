@@ -24,6 +24,7 @@ from personalscraper.acquire._store_rows import (
     removed_mark,
 )
 from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
+from personalscraper.acquire.desired import HIGHER_AFTER
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
@@ -190,27 +191,43 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def _list_wanted_by_status(self, status: str, order_by: str) -> list[WantedItem]:
+    def _list_wanted_by_status(self, status: str | tuple[str, ...], order_by: str) -> list[WantedItem]:
         """Return ``wanted`` rows with *status*, ordered by *order_by*.
 
         Args:
-            status: ``wanted.status`` to match (bound parameter — no injection).
+            status: ``wanted.status`` to match, or those to match (bound parameters — no injection).
             order_by: Trusted ORDER BY clause (internal literal — never user input).
 
         Returns:
             A list of :class:`WantedItem`, possibly empty.
         """
         self._conn.row_factory = sqlite3.Row
+        held = (status,) if isinstance(status, str) else status
         rows = self._conn.execute(
             "SELECT id, followed_id, media_ref_json, kind, season, episode, "
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
             "last_search_outcome, last_search_found, last_search_refusals_json, outage_streak, carried, "
             "tried_hashes_json, absorbed_by, "
             "trigger, season_reason_json "
-            "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
-            (status,),
+            # Only placeholders and an internal literal are interpolated.
+            f"FROM wanted WHERE status IN ({', '.join('?' * len(held))}) ORDER BY {order_by}",  # noqa: S608
+            held,
         ).fetchall()
         return [_row_to_wanted(r) for r in rows]
+
+    def list_at(self, *statuses: WantedStatus) -> list[WantedItem]:
+        """Return the ``wanted`` rows holding any of *statuses*, read at one instant.
+
+        ONE STATEMENT: a row that moves from one status to another between two of them is in neither, and a season
+        being taken left every screen for the time of an answer (preprod, 2026-12-31).
+
+        Args:
+            *statuses: The statuses.
+
+        Returns:
+            The rows ordered by id.
+        """
+        return self._list_wanted_by_status(statuses, "id")
 
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (idx_wanted_pending path)."""
@@ -230,6 +247,18 @@ class _WantedSubStore:
             The rows ordered by id.
         """
         return self._list_wanted_by_status("fallback_episodes", "id")
+
+    def list_higher_after(self) -> list[WantedItem]:
+        """Return the closed wants whose film is to be asked again above the copy they filed.
+
+        Returns:
+            The ``done`` rows whose criteria carry :data:`~personalscraper.acquire.desired.HIGHER_AFTER`, by id.
+        """
+        rows = self._conn.execute(
+            "SELECT id FROM wanted WHERE status = 'done' AND json_extract(criteria_json, '$.' || ?) = 1 ORDER BY id",
+            (HIGHER_AFTER,),
+        ).fetchall()
+        return [found for row in rows if (found := self.get(int(row[0]))) is not None]
 
     def list_searching(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='searching'`` (reconciliation input).
@@ -1158,14 +1187,19 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def clear_season_reason(self, wanted_id: int) -> None:
-        """Forget why the engine asked a season whole: a person asks it now.
+    def ask_by_person(self, wanted_ids: Collection[int]) -> None:
+        """Make open requests a person's, whoever opened them: they stand until the person's word is answered.
+
+        The engine's reason for asking a season whole goes with it: it is no longer why it comes.
 
         Args:
-            wanted_id: Rowid of the season ``wanted`` row.
+            wanted_ids: Their ``wanted`` rows.
         """
         with self._write_tx(self._conn):
-            self._conn.execute("UPDATE wanted SET season_reason_json = NULL WHERE id = ?", (wanted_id,))
+            self._conn.executemany(
+                "UPDATE wanted SET trigger = 'manual', season_reason_json = NULL WHERE id = ?",
+                [(one,) for one in wanted_ids],
+            )
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
         """Re-open an ``abandoned`` row for a request that is still missing.
@@ -1175,7 +1209,9 @@ class _WantedSubStore:
         sentence. Detect calls this for the abandoned rows of an active follow
         — an unowned film (or one to replace), an aired unowned episode, an
         unowned season. The clock restarts (``enqueued_at = now``,
-        ``attempts = 0``) because the original abandon was wrongful.
+        ``attempts = 0``) because the original abandon was wrongful. What a REPLACEMENT that ended
+        asked for (the copy it was to replace, the quality above it) goes with it: kept, a film since
+        gone from the library was searched in that quality alone, and refused every other.
 
         Args:
             wanted_id: Rowid of the ``wanted`` row.
@@ -1190,7 +1226,10 @@ class _WantedSubStore:
                 UPDATE wanted
                 SET status = 'pending', attempts = 0, enqueued_at = ?,
                     last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0,
-                    season_reason_json = NULL
+                    season_reason_json = NULL,
+                    criteria_json = CASE WHEN EXISTS (
+                        SELECT 1 FROM followed_series AS f WHERE f.id = wanted.followed_id AND f.replace_owned = 1
+                    ) THEN criteria_json END
                 WHERE id = ? AND status = 'abandoned'
                 """,
                 (now, wanted_id),

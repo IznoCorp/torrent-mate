@@ -51,7 +51,7 @@ _ENGLISH_CODE: Final = re.compile(r"(?<![A-Za-z])EN(?![A-Za-z])|^en(?=[-_]|$)")
 #: The original version, « VOA » included: which language it is, neither says.
 _ORIGINAL: Final = re.compile(r"\b(?:voa?|version originale)\b|^\W*original\W*$")
 #: A release's name put there by a tool: its words speak of the release, or are its medium's title.
-_RELEASE_NAME: Final = re.compile(r"(?i)\bS\d{1,2}E\d{1,3}\b|\b(?:480|576|720|1080|2160)[pi]\b")
+_RELEASE_NAME: Final = re.compile(r"(?i)\bS\d{1,2}E\d{1,4}\b|\b(?:480|576|720|1080|2160)[pi]\b")
 _WORD: Final = re.compile(r"[a-z]+")
 
 

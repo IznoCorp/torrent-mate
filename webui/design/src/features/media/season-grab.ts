@@ -15,10 +15,10 @@
 // 6 asks for the cut before the ceiling rather than after it.
 import type { QueryClient } from "@tanstack/react-query";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
-import { refusalCode } from "../../lib/refusal";
+import { refusalCode, refusalWords } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
-import { IN_FLIGHT, fly, useFlights } from "../../lib/acts-in-flight";
+import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
@@ -30,7 +30,7 @@ type SeasonGrab = {
   season: number;
   absorbedCount: number;
   queued: boolean;
-  /** A live recovery of that season was already there: nothing more is queued. */
+  /** It is on its way, or its search is queued or running: nothing more is queued. */
   reused: boolean;
   runUid: string | null;
 };
@@ -58,8 +58,7 @@ type SeasonGrab = {
  *         addresses it by whether or not it is followed (K3-G1) — the one the
  *         tapped act carried (served-state P1), null where it carried none: the
  *         ask is then refused, never found again by the title.
- *     onUnknown: Called when the ask is refused because the show's episode list
- *         is not known, for the surface that words it on the season's row.
+ *     hooks: What the surface does of its answer.
  *
  * Returns:
  *     Whether the ask is WAITING on the pipeline rather than under way. The
@@ -101,25 +100,26 @@ export async function askForSeason(
   const asked = await fly(seasonAskKey(key, season), "", () => {
     // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
     forgetUnknownSeason(client, title, season);
-    return grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
+    return grabSeason(title, season, key, {
+      onUnknown: () => markSeasonUnknown(client, title, season),
+      // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
+      onTaken: () => client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] }),
+    });
   });
   if (asked === IN_FLIGHT) return;
-  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`), read again here: the browser keeps
-  // no mark of its own, which a reload lost while the ask was still waiting.
+  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`): the browser keeps no mark of its own, which a reload
+  // lost while the ask was still waiting. A season of a series nobody follows has a card too, a one-off's.
   await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
-  // AND THE QUEUE: a season of a series nobody follows is queued as a one-off
-  // card, and the season's row says « demandée » from that card.
-  await client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
   panel?.redraw();
 }
 
-/* THE ASKS IN FLIGHT are the application's own (`lib/acts-in-flight.ts`): the same season is reachable from two
-   surfaces, both draw their act as TAKEN while its ask is out, and the second tap of one gesture asks nothing, even
-   when the answer came between the two. */
-export const useAskedInFlight = useFlights;
-
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
+
+// The refusals said in their own words: a season whose torrent was read as removed, the client silent or holding it
+// again; and a paused follow, which no search takes.
+const SAID_AS_REFUSED: ReadonlySet<string> = new Set(
+  ["acquisition.client_silent", "acquisition.still_arriving", "follow.paused"]);
 
 /**
  * The ask itself, and what is said of its answer; `askForSeason` runs it once per gesture.
@@ -127,14 +127,15 @@ const FORBIDDEN = 403;
  * @param title The medium, for the words said of it.
  * @param season The season number, 1-based.
  * @param key The medium's key, as the act carried it.
- * @param onUnknown Called when the ask is refused because the show's episode list is not known.
+ * @param hooks.onUnknown Called when the ask is refused because the show's episode list is not known.
+ * @param hooks.onTaken Awaited once the ask is answered, before this ends: the reads that say it on the row.
  * @returns Whether the ask waits on the pipeline.
  */
 export async function grabSeason(
   title: string,
   season: number,
   key: string | null,
-  onUnknown?: () => void,
+  { onUnknown, onTaken }: { onUnknown?: () => void; onTaken?: () => Promise<unknown> } = {},
 ): Promise<boolean> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
@@ -167,8 +168,8 @@ export async function grabSeason(
     // panel read as about American Dad!, where the ask was Silo's. The take's
     // own sentence already names its show.
     const count = grab?.absorbedCount ?? 0;
-    // A LIVE RECOVERY OF THAT SEASON WAS ALREADY THERE — the engine answers
-    // `reused` and queues nothing more: said so, never as a new ask.
+    // ON ITS WAY, OR BEING SEARCHED — the engine answers `reused` and queues nothing more: said so, never as a new
+    // ask. One searched in vain is searched again, and answers as a new ask does.
     // A ONE-OFF SAYS WHERE IT WENT, as « taken » does (B-562): a season of a
     // series nobody follows becomes a card of its own in « En cours », and the
     // follow's count sentence pointed nowhere. A door not yet filled, or follows never read, say
@@ -196,6 +197,7 @@ export async function grabSeason(
       keepAsked(grab.runUid, { kind: "search", title });
       void followSearch(grab.runUid, title);
     }
+    await onTaken?.();
     return grab?.queued === true;
   } catch (failure) {
     // THE REFUSAL IS SAID, and it is said as a refusal. Swallowing it would
@@ -206,6 +208,10 @@ export async function grabSeason(
     // AND A SEASON NOBODY CAN COUNT SAYS SO: the show's episode list is not known.
     const unknown = refusalCode(failure) === "acquisition.season_unknown";
     if (unknown) onUnknown?.();
+    if (SAID_AS_REFUSED.has(refusalCode(failure) ?? "")) {
+      toast?.show({ message: refusalWords(failure, "verbs.media.seasonRefused") });
+      return false;
+    }
     const refusal = forbidden ? "seasonForbidden" : unknown ? "seasonUnknown" : "seasonRefused";
     toast?.show({ message: say(refusal, { season, title }) });
     return false;

@@ -11,9 +11,14 @@ to true, the transition that asks a prime (§ 2.3), so no operation tests it on 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.desired import quality_profile_from_json
+from personalscraper.acquire.desired import (
+    quality_profile_from_json,
+    source_criteria_from_json,
+    source_criteria_to_json,
+)
 from personalscraper.acquire.domain import FollowedSeries, FollowKind, FollowRequester
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import (
@@ -31,7 +36,7 @@ from personalscraper.app.library.identity import Provider
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
 
-__all__ = ["FollowAmbiguous", "FollowRepository"]
+__all__ = ["FollowAmbiguous", "FollowRepository", "requester_of"]
 
 
 class FollowAmbiguous(Exception):
@@ -54,7 +59,7 @@ class FollowAmbiguous(Exception):
         self.follow_ids = follow_ids
 
 
-def _requester(row: FollowRequester) -> Requester:
+def requester_of(row: FollowRequester) -> Requester:
     """Map a stored requester onto the model's.
 
     Args:
@@ -191,7 +196,7 @@ class FollowRepository:
         if row.id is None:
             raise LookupError("a stored follow row carries its rowid")
         follow_id = FollowId(row.id)
-        requesters = tuple(_requester(one) for one in self._store.requesters.list_for(follow_id))
+        requesters = tuple(requester_of(one) for one in self._store.requesters.list_for(follow_id))
         return Follow(
             id=follow_id,
             key=AcquisitionKey.of(row.media_ref, row.kind),
@@ -211,7 +216,7 @@ class FollowRepository:
             The ask, or ``None`` when the row keeps none.
         """
         kept = self._store.requesters.left_ask(follow_id)
-        return None if kept is None else _requester(kept)
+        return None if kept is None else requester_of(kept)
 
     def save(self, follow: Follow, in_force: InForce, left_ask: Requester | None = None) -> bool:
         """Write the follow's requesters, their projection and its scope, in one transaction.
@@ -229,6 +234,7 @@ class FollowRepository:
             LookupError: The follow's row no longer exists (nothing is written).
         """
         active = not in_force.paused and follow.removed_at is None
+        before = self._store.follow.get(follow.id)
         was_active = self._store.requesters.save_follow(
             follow.id,
             [_stored(follow.id, one) for one in follow.requesters],
@@ -238,4 +244,31 @@ class FollowRepository:
             scope=follow.scope.value,
             left_ask=None if left_ask is None else _stored(follow.id, left_ask),
         )
+        if before is not None:
+            self._mark_higher(before, follow, in_force.floor)
         return active and not was_active
+
+    def _mark_higher(self, before: FollowedSeries, follow: Follow, floor: QualityFloor | None) -> None:
+        """Mark a film's download under way, or just filed, when a higher floor than its search's comes in force.
+
+        The download goes on to its end; :meth:`FollowService.ask_higher_after` asks the film again once it is
+        filed, if somebody still asks more than what was filed. A SHOW IS NOT MARKED: its floor is its next
+        episodes', and an episode held is never asked again.
+
+        Args:
+            before: The follow's row before the save.
+            follow: The follow saved.
+            floor: The floor now in force.
+        """
+        former = legacy_settings(before).floor
+        if before.kind != "movie" or follow.removed_at is not None or floor is None or floor <= (former or 0):
+            return
+        # A follow that stood kept its film just filed, awaited in Plex; one coming back ended with it.
+        taken = {"grabbed"} if before.removed_at is not None else {"grabbed", "done"}
+        rows = [
+            one for one in self._store.wanted.list_for_followed(follow.id, kind="movie") if one.status != "abandoned"
+        ]
+        if not rows or rows[-1].id is None or rows[-1].status not in taken:
+            return
+        criteria = replace(source_criteria_from_json(rows[-1].criteria_json), higher_after=True)
+        self._store.wanted.set_criteria(rows[-1].id, source_criteria_to_json(criteria))

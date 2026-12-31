@@ -3,8 +3,8 @@
 // draws what EXISTS: one identity, one session, and the way that session ends.
 //
 // THE CONNECTED ACCOUNT AND ITS PREFERENCES, for everyone (ruling 14): its
-// role's NAME — shown, never compared (ruling 20) — what it can do and why not
-// the rest, and how it signs in. The other accounts left for « Comptes ».
+// role's NAME — shown, never compared (ruling 20) — what it can do, and
+// how it signs in. The other accounts left for « Comptes ».
 //
 // HOW IT SIGNS IN IS THE ACCOUNT'S OWN FACT (the operator, 2026-10-03): every
 // login is its e-mail; the Plex owner's fallback password changes on the server
@@ -45,11 +45,9 @@ export function AccountPage(): ReactElement | null {
   const underNotifications = useDrawnUnder(notified);
   const underAll = useDrawnUnder(notified && read);
   if (!ACCOUNT) return null;
-  // WHAT THIS ACCOUNT CAN DO, from the model (R-L18-z): the rights held, then,
-  // for each one lacking, the reason and who holds it by default — the same
-  // sentences a reserved page says.
+  // WHAT THIS ACCOUNT CAN DO, from the model (R-L18-z), and nothing of what it
+  // may not (product-intent § 17).
   const held = RIGHTS.filter((right) => rights.holds(right));
-  const lacking = RIGHTS.filter((right) => !rights.holds(right));
   // THE CONFIGURATION'S ACCOUNT IS THE ADMIN'S: its name comes from
   // `web.username`. Any other account is the roster's, named in « Comptes »,
   // and that line would be false for it (the reader's L18 round).
@@ -99,18 +97,6 @@ export function AccountPage(): ReactElement | null {
         tone: "success",
         part: "profile/right-held",
       }))) : <p className={guidance()} data-part="profile/no-right">{t("screens.accountPage.noRight")}</p>}
-      {lacking.length ? (
-        <>
-          <h2 className={sectionHeading()} data-part="heading">{t("screens.accountPage.cannot")}</h2>
-          {facts(lacking.map((right) => ({
-            label: t(`access.rights.${right}`),
-            secondaryLine: rights.forbidden.includes(right)
-              ? t("screens.accountPage.forbiddenHere")
-              : t(`access.holders.${right}`),
-            part: "profile/right-lacking",
-          })))}
-        </>
-      ) : null}
 
       <LanguageSection />
 

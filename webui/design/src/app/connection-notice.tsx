@@ -12,7 +12,7 @@
 // TWO PARTS, BECAUSE THEY ANSWER TWO QUESTIONS. The dot in the header answers
 // « is this screen live? » at a glance, and it is the element the maquette
 // already had — the operator has validated it, so it is made TRUTHFUL rather
-// than replaced. The notice below the header answers « then what should I
+// than replaced. The notice over the page's foot answers « then what should I
 // do? », and it appears only when there is something to say: a bar that was
 // always there would be chrome, and chrome is what a reader learns to stop
 // seeing.
@@ -33,7 +33,7 @@ import { reconnectNow } from "../lib/relay";
 import { failureWords } from "../lib/refusal";
 import { restartUnderWay, subscribeToRestart } from "../lib/restart-under-way";
 import { toast } from "../lib/shell-doors";
-import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction } from "../ui/variants";
+import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction, connectionNoticeOverScreen } from "../ui/variants";
 import {
   clearRefusedDepartures,
   departAll,
@@ -45,6 +45,7 @@ import {
   unsentDepartures,
   type UnsentDeparture,
 } from "./outbox";
+import { publishNoticeHeight } from "./bar-height";
 
 /** Where the header keeps its indicator. `display: contents`, so it adds no box. */
 const HEADER_ANCHOR = "connection";
@@ -227,7 +228,7 @@ export function whatToOffer(
   // file says so forty lines down («  A mutation can be held while the stream is
   // perfectly healthy »). The reason is that a dead relay is the thing the
   // operator can act on, and reconnecting reaches the queue anyway — the
-  // connected edge is what `departOnReconnection` waits for.
+  // connected edge is what `onReconnection` waits for.
   if (owed) {
     return {
       name: "retry",
@@ -291,7 +292,8 @@ export function ConnectionNotice(): ReactElement | null {
   const said = (key: string) => t(key);
   return (
     <div
-      className={connectionNotice({ condition })}
+      ref={publishNoticeHeight}
+      className={`${connectionNotice({ condition })} ${connectionNoticeOverScreen()}`}
       role="status"
       data-part="shell/connection-notice"
       data-connection={condition}

@@ -30,6 +30,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
+from personalscraper.acquire.arriving import ArrivingRead, read_arriving
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind, seasons_on_a_break
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.film_release import film_release_of
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     from personalscraper.acquire._ports import AcquireStore, RequesterSubStore
+    from personalscraper.acquire.arriving import ReadsArriving
     from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
@@ -377,6 +379,7 @@ class DetectService:
         config: Config,
         journeys: FilmJourneys | None = None,
         ended_shows: EndsShows | None = None,
+        on_its_way: ReadsArriving | None = None,
     ) -> None:
         """Store the injected collaborators.
 
@@ -390,7 +393,10 @@ class DetectService:
                 that journey's end, and one filed then deleted is not asked again. ``None`` for a caller that
                 knows no journey.
             ended_shows: Ends the follow of a show that is over; ``None`` ends no show's.
+            on_its_way: Reads what comes already, a torrent added by hand included: no request is opened for it.
+                ``None`` for a caller that knows no journey.
         """
+        self._on_its_way = on_its_way
         self._ended_shows = ended_shows
         self._journeys = journeys
         self._store = store
@@ -612,6 +618,8 @@ class DetectService:
         # never enters the enqueue pass: it can never become a ``wanted`` row. The <= today filter is applied
         # HERE, in memory, over the single ``poll_known`` result (no re-poll).
         aired = [ep for ep in episodes if ep.aired(today)]
+        # Read before the writer lock is taken, as the library is.
+        counts.arriving = read_arriving(self._store, self._on_its_way, self._ownership)
         counts.held = {(ep.season, ep.episode): self._held_answer(ep) for ep in aired}
         counts.said = []
         with nullcontext() if dry_run else self._store.transaction():
@@ -1317,6 +1325,14 @@ class DetectService:
         # cutoff abandoned (typically followed while only CAMs existed) is
         # reopened with a fresh clock, never left to skip the film for life.
         reopen = self._abandoned_to_reopen(existing, followed_id=mf.id, kind="movie", season=None, episode=None)
+        if (existing is None or reopen is not None) and read_arriving(
+            self._store, self._on_its_way, self._ownership
+        ).holds_back(reopen or self._film_want(mf.id, mf.media_ref, now)):
+            # ADDED BY HAND, still in the staging: neither held nor asked, and coming. Asked, it came twice.
+            actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
+            counts.skipped_dup += 1
+            log.info("acquire.detect.already_coming", series=mf.shown_title, kind="movie")
+            return
         if reopen is not None and reopen.id is not None and (dry_run or self._store.wanted.resurrect(reopen.id, now)):
             actions.append(DetectAction("movie", mf.shown_title, None, None, None, None, DetectOutcome.RESURRECTED))
             counts.resurrected += 1
@@ -1454,6 +1470,9 @@ class DetectService:
             if cover is not None and reopen is not None:
                 self._record_covered(ep, fs, cover, actions, counts)
                 return
+            if reopen is not None and counts.arriving is not None and counts.arriving.holds_back(reopen):
+                self._record_coming(ep, fs, actions, counts)
+                return
             if (
                 reopen is not None
                 and reopen.id is not None
@@ -1499,6 +1518,20 @@ class DetectService:
             self._record_covered(ep, fs, cover, actions, counts)
             return
 
+        want = WantedItem(
+            media_ref=ep.media_ref,
+            kind="episode",
+            status="pending",
+            enqueued_at=now,
+            followed_id=fs.id,
+            season=ep.season,
+            episode=ep.episode,
+            trigger="automatic",
+        )
+        if counts.arriving is not None and counts.arriving.holds_back(want):
+            self._record_coming(ep, fs, actions, counts)
+            return
+
         actions.append(
             DetectAction(
                 "episode", fs.shown_title, ep.season, ep.episode, ep.said_date, ep.title, DetectOutcome.ENQUEUED
@@ -1508,18 +1541,7 @@ class DetectService:
         if not dry_run:
             # No ``criteria_json`` set: DESIGN §6's mapping reduces to None at D2
             # since FollowedSeries has no per-series source-criteria field yet.
-            opened = self._store.wanted.add(
-                WantedItem(
-                    media_ref=ep.media_ref,
-                    kind="episode",
-                    status="pending",
-                    enqueued_at=now,
-                    followed_id=fs.id,
-                    season=ep.season,
-                    episode=ep.episode,
-                    trigger="automatic",
-                )
-            )
+            opened = self._store.wanted.add(want)
             counts.opened.append(opened)
             counts.said.append(
                 WantedEnqueued(
@@ -1531,6 +1553,23 @@ class DetectService:
                 )
             )
             log.info("acquire.detect.enqueued", series=fs.shown_title, season=ep.season, episode=ep.episode)
+
+    @staticmethod
+    def _record_coming(
+        ep: AiredEpisode, fs: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts
+    ) -> None:
+        """Record an episode a journey or a release taken brings already: no request is opened beside it.
+
+        Args:
+            ep: The aired episode.
+            fs: Its follow.
+            actions: Output list (mutated).
+            counts: Running counters (mutated).
+        """
+        outcome = DetectOutcome.SKIPPED_DUP
+        actions.append(DetectAction("episode", fs.shown_title, ep.season, ep.episode, ep.said_date, ep.title, outcome))
+        counts.skipped_dup += 1
+        log.info("acquire.detect.already_coming", series=fs.shown_title, season=ep.season, episode=ep.episode)
 
     @staticmethod
     def _record_covered(
@@ -1641,11 +1680,11 @@ class DetectService:
 
             said_last = None if last_air is None else last_air.isoformat()
 
-            # (c) Count owned episodes.
+            # (c) Count owned episodes, and those that come already: they are as good as held.
             owned = 0
             try:
                 for ep in eps:
-                    if counts.holds(ep):
+                    if counts.holds(ep) or counts.comes(ep, followed_id):
                         owned += 1
             except Exception as exc:  # noqa: BLE001 — a blind index counts no episode: it mints and absorbs nothing
                 title = by_ref[eps[0].media_ref].shown_title
@@ -1825,6 +1864,30 @@ class _MutableCounts:
     #: What the library answered of the show under decision, by season and episode, and what is to be said of it.
     held: dict[tuple[int, int], bool | Exception] = field(default_factory=dict)
     said: list[Event] = field(default_factory=list)
+    #: What comes already, read for the show under decision.
+    arriving: ArrivingRead | None = None
+
+    def comes(self, ep: AiredEpisode, followed_id: int) -> bool:
+        """Say whether an episode of the show under decision comes already.
+
+        Args:
+            ep: The episode, aired.
+            followed_id: The show's follow.
+
+        Returns:
+            Whether it does; ``True`` too when what comes is unread.
+        """
+        return self.arriving is not None and self.arriving.holds_back(
+            WantedItem(
+                media_ref=ep.media_ref,
+                kind="episode",
+                status="pending",
+                enqueued_at=0,
+                followed_id=followed_id,
+                season=ep.season,
+                episode=ep.episode,
+            )
+        )
 
     def holds(self, ep: AiredEpisode) -> bool:
         """Say whether the library holds an episode of the show under decision.

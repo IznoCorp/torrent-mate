@@ -198,7 +198,10 @@ the rows of vanished files and never creates or mutates a file from a row.
   asked: a deletion says it then, and tells Plex apart (`plexFollows`), whose scan may outlast a large copy; its worker
   stays until Plex was told, so the next act waits for it, not the reader.
 - **The staging's quarantine** (`app/tunnels/quarantine.py`): « Abandonner » moves a medium to `<staging>/_quarantine`, and
-  the entries chosen in Maintenance are deleted there, as acts of the same lane. An entry goes only when it is a direct
+  the entries chosen in Maintenance are deleted there, as acts of the same lane. While several journeys use one folder,
+  « Abandonner » and « Supprimer » name theirs (`journeyId`): the videos surely its own (`real_audio.py::own_videos`) and
+  the files named after them go alone, and it ends alone; the common files, and a video nobody or somebody else may have
+  brought, stay for the last journey, which takes the folder whole. A page that names none is refused there. An entry goes only when it is a direct
   child of that folder and not a link, holds what was shown, no torrent of the whole client has its files in it, and none
   of its files has a hard link outside it. A client that does not answer, or a journal that does not, deletes nothing.
   A quarantine that is a link or cannot be listed is refused (`staging.quarantine_unreadable`), never read as empty. It
@@ -494,6 +497,16 @@ grab older than that delay. Both publish `WantedAbandoned('follow_removed')`, an
 neither touches the torrent nor its seeding obligation. The same look closes what such a follow still asks for with no
 torrent behind it, the episodes absorbed by a season that ended included: no pass takes those rows, and no screen shows
 them.
+
+**A torrent removed from the client** (`app/acquisition/removed_downloads.py`). The supervisor reads it as removed at a
+second answer without it, a minute after the first (`acquire/download_readings.py`). A client that restarts answers
+before it has loaded its torrents: a silence, or a whole list that changed, starts the count again, and the proof takes
+thirty minutes when the client answers for less than five, or when its list is empty or lacks many others. Its card says so, `on_its_way.py`
+no longer counts it as coming, and the reconciliation's count starts from that first answer; its second reading, thirty
+minutes later, still requeues the request by itself. A person's ask of the season, or a search of the follow, does it
+at once: the client is asked once more, and only an answer without the torrent requeues the request, the release
+remembered as tried. A client that is silent, or holds it again, refuses. A torrent a journey stands for is left to it,
+and no seeding obligation is touched.
 
 **A one-off request, then a follow.** A season asked once is a follow of scope `request`, its asker `via` `request`. The
 asker who then follows the show follows it: its `via` becomes `follow`. A stored follow of scope `follow` that no

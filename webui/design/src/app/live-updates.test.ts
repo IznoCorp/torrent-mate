@@ -80,13 +80,50 @@ describe("the tunnels' events", () => {
 // THE THREE FIGURES OF A SHOW, held, on its way, missing: a follow's list, « Incomplets » and the sheet say one count
 // (preprod, 2026-12-30: « 10 sur 46 » in one screen, « 36 sur 46 » in another).
 describe("a show's figures", () => {
-  const FIGURES = ["/api/v1/acquisition/followed", "/api/v1/library/incomplete", "/api/v1/media"];
+  const FIGURES = ["/api/v1/acquisition/followed", "/api/v1/library/incomplete", "/api/v1/media/seasons"];
 
   it.each([
     "GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved", "TunnelQueued", "TunnelProgressed",
     "TunnelClosed", "TunnelDone", "LibraryScanCompleted", "LibraryEpisodesCorrected",
+    // WHAT THREE LISTS WRITTEN APART HAD EACH FORGOTTEN: asked, given up, regrouped, followed, acquired.
+    "WantedEnqueued", "WantedAbandoned", "SeasonAbsorbedEpisodes", "SeasonEscalatedAfterEpisodeFailures",
+    "SeasonFellBackToEpisodes", "AcquisitionChanged", "SeriesFollowed", "SeriesUnfollowed", "FilmAcquired",
+    "BackfillCompleted", "LibraryItemsDeleted",
   ])("%s has every place that says them read again", (type) => {
     expect(refreshedBy(type)).toEqual(expect.arrayContaining(FIGURES));
+  });
+
+  it.each(["acquisition", "rescrape", "maintenance"])("the end of a run of kind %s has them read again too", (kind) => {
+    expect(refreshedBy("RunSettled", { kind })).toEqual(expect.arrayContaining(FIGURES));
+  });
+
+  // A TORRENT REMOVED IN QBITTORRENT, or back in it: the panel left open went on saying « 18 en cours » (2026-12-31). // french-ok: the interface's words
+  it("DownloadsMoved has them read again when what comes changed, and at no percent of a download", async () => {
+    expect(refreshedBy("DownloadsMoved", { coming: true })).toEqual([...FIGURES, JOURNEYS, QUEUE].sort());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refreshedBy("DownloadsMoved", { coming: false })).toEqual([JOURNEYS, QUEUE].sort());
+  });
+
+  // THE OPEN SHEET, in a burst: its seasons once per 2 s, and never its files, whose read walks the folder on disk.
+  it("costs the open sheet one read of its seasons per 2 s while a season is taken and filed, and no other", async () => {
+    const reads: { address: string; at: number }[] = [];
+    const note = (addresses: string[]) => addresses.filter((one) => one.startsWith("/api/v1/media"))
+      .forEach((address) => reads.push({ address, at: Date.now() }));
+    for (let step = 0; step < 100; step += 1) {
+      note(refreshedBy(["GrabSucceeded", "TunnelProgressed", "TunnelQueued", "WantedEnqueued", "TunnelClosed"][step % 5]));
+      asked.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+      note(asked);
+    }
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(FIGURES_EVERY_MS);
+    note(asked);
+
+    expect([...new Set(reads.map(({ address }) => address))]).toEqual(["/api/v1/media/seasons"]);
+    // Ten seconds of events: at once, at 2, 4, 6, 8 and 10 s.
+    expect(reads).toHaveLength(6);
+    const gaps = reads.slice(1).map(({ at }, index) => at - reads[index].at);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(FIGURES_EVERY_MS);
   });
 
   it("reads them once for the events of one moment, then once more after the last", async () => {
@@ -100,11 +137,35 @@ describe("a show's figures", () => {
   });
 });
 
+// EIGHT READS OF THE FOLLOWS IN ONE SECOND, six of the queue, five of the decisions, while a season was filed (preprod,
+// 2026-12-30): no feature need say it, a key is asked at most once a second, and the last event is always read.
+describe("a medium that says ten things in a second", () => {
+  it.each([QUEUE, DECISIONS, JOURNEYS])("has %s read at once, then once after them", async (address) => {
+    let reads = 0;
+    for (let one = 0; one < 10; one += 1) {
+      reads += refreshedBy("TunnelProgressed").filter((key) => key === address).length;
+      asked.length = 0;
+      await vi.advanceTimersByTimeAsync(90);
+      reads += asked.filter((key) => key === address).length;
+    }
+    asked.length = 0;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reads).toBe(1);
+    expect(asked.filter((key) => key === address)).toHaveLength(1);
+  });
+});
+
 describe("the signed-in account", () => {
+  it("AccountRightsChanged reads at once what an event has just had read: what was withdrawn is not left drawn", async () => {
+    refreshedBy("TunnelProgressed");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(refreshedBy("AccountRightsChanged")).toContain(QUEUE);
+  });
+
   // A MEMBER GIVEN « see everyone's » saw nothing more until the page was loaded again, and kept it all once withdrawn.
   it("AccountRightsChanged reads it again, with every read the server cuts by right, and forgets the undrawn ones", () => {
     const cut = [
-      "/api/v1/acquisition/followed", "/api/v1/acquisition/rules", "/api/v1/acquisition/suggestions", "/api/v1/acts",
+      "/api/v1/acquisition/followed", "/api/v1/acquisition/releases", "/api/v1/acquisition/rules", "/api/v1/acquisition/suggestions", "/api/v1/acts",
       DECISIONS, JOURNEYS, QUEUE, STAGING,
     ].sort();
     forgotten.length = 0;
@@ -112,8 +173,9 @@ describe("the signed-in account", () => {
     expect([...forgotten].sort()).toEqual(cut);
   });
 
-  it("OwnAccountMoved reads its devices and its notices again, and nothing else", () => {
-    expect(refreshedBy("OwnAccountMoved")).toEqual([SESSIONS, NOTICES].sort());
+  it("OwnAccountMoved reads its devices, its notices, its language and its notifications again, and nothing else", () => {
+    expect(refreshedBy("OwnAccountMoved"))
+      .toEqual([ACCOUNT, "/api/v1/notifications/preferences", SESSIONS, NOTICES].sort());
   });
 });
 
@@ -180,7 +242,7 @@ describe("an acquisition run's settlement", () => {
     expect(refreshed).toContain(QUEUE);
   });
 
-  it.each(["pipeline", "maintenance", "rescrape"])("leaves the follows alone when the run that settled was a %s", (kind) => {
+  it.each(["pipeline", "job"])("leaves the follows alone when the run that settled was a %s", (kind) => {
     expect(refreshedBy("RunSettled", { kind })).not.toContain(FOLLOWED);
   });
 });

@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "OVERDUE_S",
+    "index_owed",
     "owe_again",
     "owe_written",
     "overdue",
@@ -101,11 +102,12 @@ class _Owed:
         disk: The label of the disk.
         folder: The media folder filed into.
         parts: The parts left to do.
-        filed_at: When it was filed (epoch seconds).
+        filed_at: When it was filed, or its copy began (epoch seconds): the clock of what is waited for of it.
         next_at: When the supervisor may try it.
         failed: How many times the supervisor failed at it, the index being free.
         pid: The process that files it, ``0`` once it left it to the supervisor.
         filed: Whether it is known to be filed; ``False`` from before its copy until the dispatch said so.
+        since: When an earlier filing of the folder the index was not told of was; ``None`` without one.
     """
 
     disk: str
@@ -116,6 +118,12 @@ class _Owed:
     failed: int = 0
     pid: int = 0
     filed: bool = True
+    since: float | None = None
+
+    @property
+    def owed_since(self) -> float:
+        """Since when the library is owed something of the folder (epoch seconds)."""
+        return self.filed_at if self.since is None else self.since
 
 
 class _IndexHeld(Exception):
@@ -153,11 +161,14 @@ def owing_filings(config: Config, *, no_post_maintenance: bool = False) -> Itera
     begun: list[Path] = []
 
     def begins(disk: str, folder: Path) -> None:
-        for former, _ in _records_of(config.paths.data_dir, folder):
-            _keep(former, None)  # this filing owes all of it again
         now = time.time()
+        since: float | None = None
+        for former, owed in _records_of(config.paths.data_dir, folder):
+            if INDEX in owed.parts:
+                since = min(since or now, owed.owed_since)  # what an earlier filing put there is not known either
+            _keep(former, None)  # this filing owes all of it again
         begun.append(_new_record(config))
-        _keep(begun[-1], _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid(), filed=False))
+        _keep(begun[-1], _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid(), filed=False, since=since))
 
     if not _refreshes(config, no_post_maintenance):
         yield
@@ -382,6 +393,22 @@ def _tried(record: Path, owed: _Owed, left: tuple[str, ...], at: float) -> bool:
     return False
 
 
+def index_owed(data_dir: Path) -> dict[str, float]:
+    """The filed folders the index was not told of yet: what they hold is in the library, and nothing there says so.
+
+    Args:
+        data_dir: The environment's data directory.
+
+    Returns:
+        Each folder with since when it is owed (epoch seconds), the oldest of its records.
+    """
+    found: dict[str, float] = {}
+    for record in (data_dir / _SUBDIR).glob("*.json"):
+        if (owed := _read(record)) is not None and INDEX in owed.parts:
+            found[owed.folder] = min(owed.owed_since, found.get(owed.folder, owed.owed_since))
+    return found
+
+
 def overdue(data_dir: Path, now: float) -> list[str]:
     """The folders the library has been owed something of for more than a day.
 
@@ -397,7 +424,7 @@ def overdue(data_dir: Path, now: float) -> list[str]:
         owed = _read(record)
         if owed is None:
             found.append(record.name)
-        elif owed.filed_at < now - OVERDUE_S:
+        elif owed.owed_since < now - OVERDUE_S:
             found.append(Path(owed.folder).name)
     for record in sorted((data_dir / _CORRECTIONS_SUBDIR).glob("*.json")):
         try:
@@ -598,9 +625,11 @@ def _write_down(config: Config, destinations: dict[str, set[Path]]) -> list[tupl
     records: list[tuple[Path, _Owed]] = []
     for disk, folders in sorted(destinations.items()):
         for folder in sorted(folders):
-            own = [record for record, owed in _records_of(config.paths.data_dir, folder) if owed.pid == os.getpid()]
-            owed = _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid())
-            records.append((own[0] if own else _new_record(config), owed))
+            own = [one for one in _records_of(config.paths.data_dir, folder) if one[1].pid == os.getpid()]
+            # What came as the copy ran is told apart by its beginning: it stays the date it is owed since.
+            began = own[0][1].owed_since if own else None
+            owed = _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid(), since=began)
+            records.append((own[0][0] if own else _new_record(config), owed))
     for record, owed in records:
         _keep(record, owed)
     return records
@@ -632,6 +661,8 @@ def _read(record: Path) -> _Owed | None:
     try:
         held = json.loads(record.read_text(encoding="utf-8"))
         return _Owed(**{**held, "parts": tuple(held["parts"])})
+    except FileNotFoundError:
+        return None  # told meanwhile
     except (OSError, ValueError, TypeError, KeyError):
         log.warning("tunnel.filing_record_unread", record=record.name, exc_info=True)
         return None

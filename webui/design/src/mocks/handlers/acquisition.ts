@@ -21,6 +21,7 @@ import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
 import { servedLostSeeds } from "../trackers-state";
 import { newFollow } from "./new-follow";
+import { heldFilm } from "./replacement";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
@@ -174,6 +175,7 @@ const NOT_FOUND = 404;
 const NOW_FOLLOWED = "the medium is followed now";
 const CONFLICT = 409;
 const FORBIDDEN = 403;
+const HELD_ALREADY = "The library already holds it.";
 
 // The statuses `updateFollow` accepts — the contract's own enum.
 const WRITABLE_STATUSES = new Set(["disabled", "pending", "up_to_date"]);
@@ -194,6 +196,7 @@ function sharedWithOthers(title: string): boolean {
 }
 
 // Why a follow nothing identifies is refused, in the problem body's own words.
+const NOT_ASKED = "that account is not among the follow's requesters";
 const NO_QUALITY = "this role does not choose the quality of an acquisition";
 const NO_IDENTITY = "a follow with no provider identity has no sheet";
 
@@ -275,13 +278,19 @@ export function acquisitionRoutes(): MockRoute[] {
         return refused(FORBIDDEN, NO_QUALITY, "right.missing");
       // A MEDIUM ANOTHER ACCOUNT ALREADY FOLLOWS is joined, never duplicated:
       // the caller becomes one more of its requesters (round 9 Q16).
-      const followed = state.follows.find((follow) => follow.title === title);
+      // BY ITS IDENTITY, as the server matches it: a sheet's title is its folder's, year and all.
+      const followed = state.follows.find((follow) => follow.title === title || (typeof provider === "string" && providerId != null
+        && String((follow.ids as Record<string, unknown> | null)?.[provider] ?? "") === String(providerId)
+        && follow.kind === field(request.body, "kind")));
       if (followed !== undefined) {
-        const joins = !requestersOf(title).some((one) => one.id === signedInId());
-        claimRequest(title, true);
-        if (chosen !== undefined) chooseProfile(title, chosen, joins);
+        const joins = !requestersOf(followed.title).some((one) => one.id === signedInId());
+        claimRequest(followed.title, true);
+        if (chosen !== undefined) chooseProfile(followed.title, chosen, joins);
         return withAcquisitionFacts([followed])[0];
       }
+      // A FILM THE LIBRARY HOLDS is not downloaded again: it is only asked above its copy (`askReplacement`).
+      if (field(request.body, "kind") === "movie" && heldFilm(provider, providerId) !== undefined)
+        return refused(CONFLICT, HELD_ALREADY, "acquisition.held", { title });
       // THE MEDIUM'S IDENTITY: the request's own AND the joined identity of the
       // entry it was followed from, MERGED. A create naming neither is REFUSED
       // (B-366): a follow with no identity has no sheet to open, and a follow
@@ -357,6 +366,8 @@ export function acquisitionRoutes(): MockRoute[] {
         // A REQUEST DROPPED WHERE A FOLLOW STANDS would end the follow: refused, as the server does.
         if (request.query.get("requestOnly") === "1") return refused(CONFLICT, NOW_FOLLOWED, "acquisition.now_followed");
         const title = standing.title;
+        // A FOLLOW THE CALLER NEVER ASKED FOR IS NOT ITS OWN TO LEAVE, whatever its role pilots.
+        if (!requestersOf(title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_ASKED, "acquisition.not_requester");
         // A FOLLOW OTHERS ASKED FOR TOO STAYS FOR THEM: the caller alone
         // leaves its requesters; it goes with its last one (round 9 Q16).
         if (requestersOf(title).length > 1
@@ -516,6 +527,8 @@ export function acquisitionRoutes(): MockRoute[] {
       cadence: SEARCH_CADENCE,
       nextSearch: null,
       runState: searchRunState(request.query.get("runUid")),
+      // THE LAYER HOLDS NO RUNNER: no run of its own ever fails.
+      runError: null,
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
     // run once it has ended — an answer carrying them at once would be a lie
@@ -557,6 +570,7 @@ export function acquisitionRoutes(): MockRoute[] {
           .map((card) => whileQueued(onTheWire(card))),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => whileQueued(onTheWire(card))),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
+        closed: withRequesters(onTheLadder(state.closed)).map((card) => onTheWire(card)),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
         outages: [],
         // None for an account without `trackers.view`, as the server serves it.

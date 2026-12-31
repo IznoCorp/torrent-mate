@@ -216,8 +216,10 @@ describe("the « ⋮ » sheet at rest", () => {
     const sheet = opened();
     expect(sheet()).not.toContain("sheet/check-effect");
     client.setQueryData(["/api/v1/auth/me"], { id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
-    expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(true);
-    expect(text(sheet())).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    // NOT OFFERED, NOT SAID: an act the account does not hold is not shown (product-intent § 17).
+    expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(offered);
+    if (offered) expect(text(sheet())).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    else expect(sheet()).not.toContain("sheet/check-effect");
     expect(button(sheet()) !== "").toBe(offered);
   });
 });

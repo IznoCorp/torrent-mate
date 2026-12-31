@@ -13,6 +13,10 @@ A video that is empty, unreadable, cut short or a few seconds long asks the same
 is no film to keep under its title (:func:`~personalscraper.core.video_length.damage_of_arrival`). Nothing could tell:
 it goes on.
 
+A film the scrape finds far too short for its title (``step.scrape.piece_held``) has one answer, « look for another »:
+kept, it would be refused again. Its reason names the ``release`` only where that answer can be done, and that name is
+what offers it (:func:`awaits_audio`): in any doubt the stop is what it was.
+
 The answer is kept in the block it lifts, as a typed year is (:mod:`~personalscraper.app.tunnels.typed_year`).
 """
 
@@ -31,11 +35,12 @@ from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import AudioVerdict, BlockDetails, LiftedBlock, TracksRead, Tunnel, TunnelState
 from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
-from personalscraper.app.tunnels.video_owners import bringers
+from personalscraper.app.tunnels.video_owners import bringers, surely_brought
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of_arrival, video_minutes
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import release_key
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -51,15 +56,20 @@ __all__ = [
     "answer_details",
     "answer_given",
     "awaits_audio",
+    "drop_emptied",
     "may_keep",
     "may_leave",
     "may_look_again",
     "is_show",
     "keep_search",
+    "OwnFiles",
+    "other_offered",
+    "own_files",
     "own_videos",
     "question_asked",
     "place_back",
     "read_streams",
+    "release_home",
     "read_videos",
     "search_asked",
     "search_owed",
@@ -113,6 +123,12 @@ class StreamReader(Protocol):
 
 #: What a journey asks a person about its own files, in the order it asks: each has its own answer.
 QUESTIONS: Final = (StepReasonCode.VERIFY_VIDEO_BROKEN, StepReasonCode.VERIFY_AUDIO_MISSING)
+
+#: Every reason an answer may lift: those questions, and the film the scrape found too short.
+_ANSWERED: Final = (*QUESTIONS, StepReasonCode.SCRAPE_PIECE_HELD)
+
+#: The fact that names the release a question is about.
+PARAM_RELEASE: Final = "release"
 
 #: The detail an answer is kept under, in the block it lifts.
 DETAIL_ANSWER: Final = "audio_answer"
@@ -428,7 +444,7 @@ def question_asked(
     """
     facts: dict[str, ReasonParam] = {
         "name": folder.name,
-        "release": tunnel.release_name or folder.name,
+        PARAM_RELEASE: tunnel.release_name or folder.name,
     }
     if question is StepReasonCode.VERIFY_AUDIO_MISSING:
         assert tunnel.tracks_read is not None  # a wrong video was read
@@ -445,8 +461,22 @@ def question_asked(
     return StepReason(question, facts)
 
 
+def other_offered(reason: StepReason, tunnel: Tunnel, folder: Path) -> StepReason:
+    """The reason of a film too short, once another release can be looked for in its place.
+
+    Args:
+        reason: What the scrape said.
+        tunnel: The journey.
+        folder: The medium's folder.
+
+    Returns:
+        It, naming the release: that is what offers the answer.
+    """
+    return StepReason(reason.code, {**reason.params, PARAM_RELEASE: tunnel.release_name or folder.name})
+
+
 def awaits_audio(tunnel: Tunnel) -> bool:
-    """Say whether a journey waits on a person's answer about its files: their audio, or that they are broken.
+    """Say whether a journey waits on an answer about its files: their audio, that they are broken, or too short.
 
     Args:
         tunnel: The journey.
@@ -455,7 +485,11 @@ def awaits_audio(tunnel: Tunnel) -> bool:
         Whether it does.
     """
     reason = step_reason_kept(tunnel.block_details) if tunnel.state is TunnelState.BLOCKED else None
-    return reason is not None and reason.code in QUESTIONS
+    if reason is None:
+        return False
+    return reason.code in QUESTIONS or (
+        reason.code is StepReasonCode.SCRAPE_PIECE_HELD and PARAM_RELEASE in reason.params
+    )
 
 
 def may_look_again(tunnel: Tunnel) -> bool:
@@ -478,10 +512,11 @@ def may_keep(tunnel: Tunnel) -> bool:
         tunnel: The journey, which waits on the answer.
 
     Returns:
-        ``False`` for a broken video whose work the library holds: the filing would refuse it, and what came with it.
+        ``False`` for a broken video whose work the library holds: the filing would refuse it, and what came with it;
+        and for a film too short, which the scrape would refuse again.
     """
     reason = step_reason_kept(tunnel.block_details)
-    return reason is not None and PARAM_HELD not in reason.params
+    return reason is not None and reason.code in QUESTIONS and PARAM_HELD not in reason.params
 
 
 def may_leave(tunnel: Tunnel) -> bool:
@@ -517,7 +552,7 @@ def answer_given(tunnel: Tunnel, question: StepReasonCode) -> AudioAnswer | None
 
     Args:
         tunnel: The journey.
-        question: One of :data:`QUESTIONS`.
+        question: One of :data:`QUESTIONS`, or the film too short.
 
     Returns:
         The answer; ``None`` when none was given.
@@ -595,7 +630,7 @@ def search_asked(details: BlockDetails) -> SearchAsked | None:
 
 
 def _owing(tunnel: Tunnel) -> list[LiftedBlock]:
-    """The blocks a « look for another » lifted, one per question, whose search is not asked yet.
+    """The blocks a « look for another » lifted, one per reason answered, whose search is not asked yet.
 
     Args:
         tunnel: The journey.
@@ -603,7 +638,7 @@ def _owing(tunnel: Tunnel) -> list[LiftedBlock]:
     Returns:
         Them: one search answers them all.
     """
-    given = (_answered(tunnel, question) for question in QUESTIONS)
+    given = (_answered(tunnel, question) for question in _ANSWERED)
     return [
         block
         for block in given
@@ -710,7 +745,139 @@ def with_companions(folder: Path, video: Path) -> tuple[Path, ...]:
     return (*found, video)
 
 
-def _apart(tunnel: Tunnel, folder: Path) -> Path:
+@dataclass(frozen=True, slots=True)
+class OwnFiles:
+    """What a removal of one journey's files takes from a staged medium others use, and what it leaves in doubt.
+
+    Attributes:
+        going: Every file that goes, by path below the folder, its videos last.
+        videos: The videos among them, a release's sample included; the files themselves where none is a video.
+        staying: What stays because nobody can say whose it is.
+    """
+
+    going: tuple[Path, ...]
+    videos: tuple[Path, ...]
+    staying: tuple[Path, ...]
+
+
+def own_files(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> OwnFiles:
+    """Tell what a removal of one journey's files takes: its videos, what bears their names, and its release's folder.
+
+    IN DOUBT, IT STAYS: a file goes with the video whose name it bears the longest (« S04E01-OTHER.fr.srt » is not
+    « S04E01.mkv »'s), and with none where two videos of that name are not both the journey's. A release's folder goes
+    whole when it holds no episode of another: its « 2_French.srt » bears no name, and once the raw video beside it is
+    gone nothing would keep it from the library.
+
+    Args:
+        folder: The medium's folder.
+        mine: The journey.
+        journeys: Those whose files may be in the folder, it among them.
+
+    Returns:
+        Them.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import placed_videos, unplaced_entries  # noqa: PLC0415 — loads lazily
+
+    owners = surely_brought(folder, journeys)
+    own = {video for video, owner in owners.items() if owner is not None and owner.id == mine.id}
+    placed = set(placed_videos(folder))
+    files = _files_below(folder)
+    videos = [one for one in files if _is_video(one)]
+    going, staying = set(own), {video for video, owner in owners.items() if owner is None}
+    for one in files:
+        if _is_video(one):
+            continue
+        # AT THE SHOW'S ROOT TOO, what bears a raw video's name: an earlier pass moved that video alone in its season.
+        near = [
+            video for video in videos if one.parent == video.parent or (one.parent == Path() and video not in placed)
+        ]
+        bearing = [video for video in near if one.name.startswith((f"{video.stem}.", f"{video.stem}-"))]
+        longest = max((len(video.stem) for video in bearing), default=0)
+        bearers = {video for video in bearing if len(video.stem) == longest}
+        if bearers & own:
+            (going if bearers <= own else staying).add(one)
+    for home in _release_folders(folder, mine, journeys):
+        episodes = {video for video in owners if home in video.parents}
+        if episodes <= own:
+            going.update(one for one in files if home in one.parents)
+    for entry in unplaced_entries(folder):
+        held = {video for video in owners if entry in video.parents}
+        if held and held <= own:
+            # HELD BACK BY WHAT GOES: the next filing takes it, so it is said.
+            staying.update(one for one in files if entry in one.parents)
+    seen = tuple(sorted(filter(_is_video, going)))
+    ordered = (*sorted(going.difference(seen)), *seen)
+    return OwnFiles(ordered, seen or ordered, tuple(sorted(staying - going)))
+
+
+def _is_video(file: Path) -> bool:
+    """Whether a file is a video, by its extension.
+
+    Args:
+        file: The file.
+
+    Returns:
+        Whether it is.
+    """
+    return file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+
+
+def _files_below(folder: Path) -> list[Path]:
+    """Every file of a folder.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Their paths below it, sorted.
+
+    Raises:
+        OSError: A folder below it cannot be listed.
+    """
+
+    def refuse(error: OSError) -> None:
+        """Let an unreadable folder be said.
+
+        Args:
+            error: What the listing raised.
+
+        Raises:
+            OSError: It.
+        """
+        raise error
+
+    walked = os.walk(folder, onerror=refuse)
+    return sorted((Path(base) / name).relative_to(folder) for base, _folders, names in walked for name in names)
+
+
+def _release_folders(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> list[Path]:
+    """The folders of a staged medium that bear the name of a journey's release, and nothing of another's below them.
+
+    Args:
+        folder: The medium's folder.
+        mine: The journey.
+        journeys: Those whose files may be in the folder.
+
+    Returns:
+        Their paths below the folder; none when another journey's release has the same name.
+    """
+    key = release_key(release_home(mine, folder).name)
+    others = {release_key(release_home(one, folder).name) for one in journeys if one.id != mine.id}
+    below = [Path(base).relative_to(folder) for base, _folders, _names in os.walk(folder) if Path(base) != folder]
+    return [
+        home
+        for home in below
+        if key
+        and key not in others
+        and release_key(home.name) == key
+        and not any(home in one.parents and release_key(one.name) in others for one in below)
+    ]
+
+
+def release_home(tunnel: Tunnel, folder: Path) -> Path:
     """Where a journey's episodes wait in a staged show another journey may file: a folder of its release's name.
 
     Args:
@@ -741,7 +908,7 @@ def _home(folder: Path, apart: Path, video: Path) -> Path:
     return (folder / lies.relative_to(apart) if lies.is_relative_to(apart) else lies).parent
 
 
-def _drop_emptied(folder: Path, home: Path) -> None:
+def drop_emptied(folder: Path, home: Path) -> None:
     """Remove a folder of a show that holds nothing any more, and those above it left as empty; never the show's own.
 
     Args:
@@ -772,7 +939,7 @@ def unplace(tunnel: Tunnel, folder: Path, videos: Sequence[Path]) -> None:
     Raises:
         OSError: A file could not be moved: nothing of the show may be filed.
     """
-    apart = _apart(tunnel, folder)
+    apart = release_home(tunnel, folder)
     for video in videos:
         if (folder / video).is_relative_to(apart):
             continue
@@ -782,7 +949,7 @@ def unplace(tunnel: Tunnel, folder: Path, videos: Sequence[Path]) -> None:
     # THE SEASON FOLDER THIS EMPTIED goes too, one an earlier pass cut short left included: the verification refuses a
     # show holding an empty folder, and a sound season was refused for the broken one beside it.
     for home in {_home(folder, apart, video) for video in videos}:
-        _drop_emptied(folder, home)
+        drop_emptied(folder, home)
 
 
 def place_back(tunnel: Tunnel, folder: Path) -> None:
@@ -799,7 +966,7 @@ def place_back(tunnel: Tunnel, folder: Path) -> None:
     """
     from personalscraper.verify.unplaced import placed_videos  # noqa: PLC0415 — the engine loads lazily
 
-    apart = _apart(tunnel, folder)
+    apart = release_home(tunnel, folder)
     if not apart.is_dir():
         return
     for video in placed_videos(apart):  # those that kept their season folder and their name: no raw file of a release

@@ -47,6 +47,10 @@
 #      (scripts/choose-tests.py), so rule 3 proves nothing whole; a push to develop
 #      runs the whole suite, and main's and staging's tips are develop commits. The
 #      run read is printed: `promote: whole suite green at <sha>: CI run <id> (<url>)`.
+#      A push run that stood down (develop's tree is the one a pull request's whole run already
+#      tested: completed, `success`, every job but `changes` skipped) proves nothing by itself:
+#      scripts/ci-tree-proof.py reads the whole proof again, with the tree read here, and the
+#      run it names is printed. A push run that ran its jobs is judged alone, red or green.
 #      A hotfix into prod is a pull request into prod, which runs the whole suite at
 #      its head (ci.yml); `tag` and `backport` read no run.
 #
@@ -225,9 +229,10 @@ print(" ".join(n for n in required if not passed(n)))
 }
 
 # Rule 5: the whole suite passed at <sha> — develop's latest CI push run there, completed and
-# green, its plan whole, every `test-shard` job and `test` concluded success. Prints the line naming the run.
+# green, its plan whole, every `test-shard` job and `test` concluded success; or, when that run stood down,
+# the pull request's run of the same tree (scripts/ci-tree-proof.py). Prints the line naming the run.
 check_whole_suite() {
-  local sha="$1" run id status conclusion url verdict
+  local sha="$1" run id status conclusion url verdict tree relied
   run="$("$GH" api "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=push&branch=develop&head_sha=$sha&per_page=100" | python3 -c '
 import json, sys
 runs = json.load(sys.stdin).get("workflow_runs", [])
@@ -246,6 +251,11 @@ jobs = [job for page in json.load(sys.stdin) for job in page.get("jobs", [])]
 shards = [job for job in jobs if job["name"] == "test-shard" or job["name"].startswith("test-shard (") and job["name"] != "test-shard (none)"]
 tests = [job for job in jobs if job["name"] == "test"]
 plans = [job for job in jobs if job["name"] == "test-plan"]
+# The short run: `changes` found the pull request run that tested this tree, every other job stood down.
+others = [job for job in jobs if job["name"] != "changes"]
+if os.environ["CONCLUSION"] == "success" and others and all(job.get("conclusion") == "skipped" for job in others):
+    print("stood down")
+    sys.exit()
 # The plan records its mode in the name of a step of test-plan: only a whole plan proves the whole suite.
 whole = any(step.get("name") == "Plan mode whole" and step.get("conclusion") == "success" for job in plans for step in job.get("steps") or [])
 problems = [] if whole else ["its test-plan did not plan the whole suite"]
@@ -256,6 +266,13 @@ problems += [] if tests else ["no test job"]
 problems += [] if os.environ["CONCLUSION"] == "success" else ["the run concluded %s" % os.environ["CONCLUSION"]]
 print("; ".join(problems))
 ')" || refuse "cannot read the jobs of CI run $id through $GH"
+  if [ "$verdict" = "stood down" ]; then
+    tree="$(git rev-parse "$sha^{tree}")"
+    relied="$(GH="$GH" python3 "$(dirname "${BASH_SOURCE[0]}")/ci-tree-proof.py" verify --commit "$sha" --tree "$tree")" \
+      || refuse "develop's CI run $id ($url) at $(short "$sha") stood down, and the run it relied on does not stand: $relied"
+    say "whole suite green at $(short "$sha"): $relied (develop's run $id stood down on it)"
+    return 0
+  fi
   [ -z "$verdict" ] || refuse "the whole suite is not green at $(short "$sha"): CI run $id ($url): $verdict"
   say "whole suite green at $(short "$sha"): CI run $id ($url)"
 }

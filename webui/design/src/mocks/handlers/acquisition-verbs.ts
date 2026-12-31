@@ -17,7 +17,7 @@
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
 import { filmYearOf } from "../../lib/film-year";
-import { asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain } from "../../lib/reasons";
+import { asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -374,7 +374,7 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         const { answer } = request.body as { answer?: unknown };
         if (answer !== "keep" && answer !== "replace" && answer !== "leave")
           return refused(400, "No such answer.", "request.invalid", { fields: ["answer"] });
-        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksAudio(one.failedReason));
+        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && (asksAudio(one.failedReason) || asksAnother(one.failedReason)));
         if (card === undefined || (answer === "replace" && !mayLookAgain(card.failedReason))
           || (answer === "keep" && !mayKeep(card.failedReason)) || (answer === "leave" && !mayLeaveBroken(card.failedReason)))
           return refused(CONFLICT, NO_AUDIO_AWAITED, "journey.audio_not_awaited");

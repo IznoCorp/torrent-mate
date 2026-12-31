@@ -54,6 +54,9 @@ import {
 } from "./history-bridge";
 import { installScrollRestoration } from "./scroll-restoration";
 import { installPanelHost, refillProducers } from "./panel-host";
+import { askPicturesAgain } from "../lib/picture-rounds";
+import { onReconnection } from "../lib/relay-condition";
+import { installFailedReads } from "./failed-reads";
 import { installLiveUpdates } from "./live-updates";
 import { installRelay } from "../lib/relay";
 import { installRelayRecovery } from "./relay-recovery";
@@ -68,6 +71,7 @@ import {
   createQueryClient,
   installSharedQueryClient,
 } from "../lib/query-client";
+import { installDayTurn } from "../lib/day-turn";
 import { installForegroundRefresh } from "../lib/foreground-refresh";
 import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
@@ -96,10 +100,12 @@ import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
 import { drawRefusing } from "../lib/held-controls";
 import { installTapGuard } from "../lib/tap-guard";
+import { installReadAhead } from "./read-ahead";
 import { installRedraw } from "./redraw";
 import { onMessageShown } from "./toast-host";
 import { installReleasesLookup } from "../features/releases/queries";
 import { installByIdLookup } from "../features/acquisition/by-id-search";
+import { followHeldResults } from "../features/acquisition/held-results";
 import { installSearchLookup } from "../features/acquisition/search-queries";
 import { installStore } from "../lib/store-access";
 import { fillIconsDoor } from "../lib/shell-doors";
@@ -162,6 +168,8 @@ const queryClient = createQueryClient();
 installSharedQueryClient(queryClient);
 // A screen put away and taken back reads everything again: the reload a phone never does.
 installForegroundRefresh(queryClient, document);
+// A screen left open past midnight says the new day.
+installDayTurn(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.
 followAccountLanguage(queryClient);
 installPanelHost(store, queryClient);
@@ -277,6 +285,7 @@ installFeatureVerbs(queryClient);
 installReleasesLookup(queryClient);
 installSearchLookup(queryClient);
 installByIdLookup(queryClient);
+followHeldResults(queryClient);
 // The deck is drawn once from the cache, not by React: redrawn when a read lands.
 installLandingRedraw(queryClient);
 // WHAT THE PRODUCERS NEED, ASKED FOR ONCE THE MOCKS ANSWER. Each feature
@@ -297,6 +306,12 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
+// AND A READ THAT GOT NO ANSWER is asked again: the event that asked for it does not come twice.
+installFailedReads(queryClient);
+// THE PICTURES THAT FAILED WITHOUT THE LINK are asked again once it is back, as the reads are.
+onReconnection(askPicturesAgain);
+// The sheets a list leads to, read once the list is drawn and the page idle.
+installReadAhead(queryClient, history);
 // WHAT WAS ASKED FOR BEFORE THIS PAGE LOADED is watched again (a Plex check, a relaunch, a search, a rescrape, a
 // command, a cross-seed, the service's restart): once the events it ends by are heard.
 resumeAskedOutcomes(queryClient);

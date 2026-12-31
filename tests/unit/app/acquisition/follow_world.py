@@ -25,18 +25,22 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, RemovedAccount, Role
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.completeness import FollowCompleteness
-from personalscraper.app.acquisition.follows import FollowService
+from personalscraper.app.acquisition.follows import FollowService, account_rights
 from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.model import TorrentsReading
+from personalscraper.app.acquisition.removed_downloads import RemovedDownloads
 from personalscraper.app.acquisition.seasons import HeldShow, SeasonAsk
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.facts import AcquireFacts, queued_follow_passes, searches_under_way, takes_under_way
+from personalscraper.app.tunnels.filed_index import index_owed
 from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import LiveTitles
@@ -58,6 +62,7 @@ ERIN = AccountId("account-erin")
 FRANK = AccountId("account-frank")
 GRACE = AccountId("account-grace")
 HEIDI = AccountId("account-heidi")
+IVAN = AccountId("account-ivan")
 
 #: What an ordinary member's role holds: ask, follow, pilot its own, set its own quality and pause.
 MEMBER_RIGHTS = frozenset(
@@ -82,6 +87,8 @@ WATCHER = RoleId("role-watcher")
 ASKER = RoleId("role-asker")
 #: A member who may also delete from the library: a replacement replaces the copy held (row 1012).
 LIBRARIAN = RoleId("role-librarian")
+#: A member who does not choose its own quality (no ``acquisition.quality.own``).
+GUEST = RoleId("role-guest")
 
 ROLES: dict[RoleId, frozenset[Right]] = {
     MEMBER: MEMBER_RIGHTS,
@@ -91,6 +98,7 @@ ROLES: dict[RoleId, frozenset[Right]] = {
     WATCHER: MEMBER_RIGHTS - {Right.ACQUISITION_REQUEST},
     ASKER: MEMBER_RIGHTS - {Right.ACQUISITION_FOLLOW},
     LIBRARIAN: MEMBER_RIGHTS | {Right.LIBRARY_DELETE},
+    GUEST: MEMBER_RIGHTS - {Right.ACQUISITION_QUALITY_OWN},
 }
 ACCOUNTS: dict[AccountId, RoleId] = {
     ALICE: MEMBER,
@@ -101,6 +109,7 @@ ACCOUNTS: dict[AccountId, RoleId] = {
     FRANK: WATCHER,
     GRACE: LIBRARIAN,
     HEIDI: LIBRARIAN,
+    IVAN: GUEST,
 }
 
 #: The system actor, the owner's: who primes a follow a re-projection turns on.
@@ -327,6 +336,21 @@ class FollowWorld:
         self.search_fire: Callable[[float], int | None] = int
         #: What the provider answers of a show asked for now: nothing by default.
         self.read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] = lambda ref, title, today: None
+        facts = AcquireFacts(
+            open_store=self.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: OWNER,
+            queued_follows=lambda: queued_follow_passes(self.app_store.runs),
+            searches=lambda: searches_under_way(self.app_store.runs),
+            takes=lambda: takes_under_way(self.app_store.runs),
+            holds=lambda: account_rights(self.app_store),
+        )
+        self.on_its_way = OnItsWay(
+            app_db=tmp_path / "app.db",
+            acquire_db=self.acquire_db,
+            asked=lambda: facts.asked(),
+            unindexed=lambda: index_owed(tmp_path),
+        )
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
@@ -342,8 +366,15 @@ class FollowWorld:
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
             journeys=FilmJourneys(tmp_path / "app.db"),
-            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
+            on_its_way=self.on_its_way.read,
             read_show=lambda ref, title, today: self.read_show(ref, title, today),
+        )
+        self.removed = RemovedDownloads(
+            open_store=self.open_store,
+            listed=self._listed,
+            journeyed=lambda info_hash: self.app_store.tunnels.by_hash(info_hash) is not None,
+            bus=self.bus,
+            clock=lambda: self.clock,
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,
@@ -353,6 +384,8 @@ class FollowWorld:
             runs=self.runs,
             owner=lambda: OWNER,
             bus=self.bus,
+            on_its_way=self.on_its_way.taken_now,
+            removed=self.removed,
             clock=lambda: self.clock,
             today=lambda: TODAY,
         )
@@ -361,7 +394,7 @@ class FollowWorld:
             open_ownership=lambda: self.ownership,
             owner=lambda: OWNER,
             today=lambda: TODAY,
-            on_its_way=OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db).read,
+            on_its_way=self.on_its_way.read,
         )
 
     def delete_account(self, account: AccountId) -> None:
@@ -376,6 +409,23 @@ class FollowWorld:
         assert role is not None
         with self.app_store.immediate():
             self.app_store.accounts.delete_account(RemovedAccount.of(row, role), now=2.0)
+
+    def _listed(self, hashes: Collection[str]) -> dict[str, object]:
+        """The torrents the client holds among those asked.
+
+        Args:
+            hashes: The hashes asked, recorded.
+
+        Returns:
+            All but the ``gone`` ones.
+
+        Raises:
+            ApiError: While ``client_silent``.
+        """
+        self.asked_of_client.append(set(hashes))
+        if self.client_silent:
+            raise ApiError(provider="torrent", http_status=0, message="silent")
+        return {one: object() for one in hashes if one not in self.gone}
 
     def _never_taken(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> TorrentsReading:
         """What the arrival watch will never take, and what the client no longer holds (the port's double).

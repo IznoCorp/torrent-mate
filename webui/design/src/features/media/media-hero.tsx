@@ -1,7 +1,7 @@
 // The hero of a media sheet — the banner, the title, the metadata line, the
 // rating — and the trailer row beneath it, or the sentence that says there is
 // none. The element carrying `data-part="hero"` is this one and no other.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
@@ -10,54 +10,83 @@ import { PosterArtwork } from "../../ui/poster";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { type MediaSheet, type Trailer } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
-import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
+import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWide, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 import { chip } from "../../ui/variants";
+import { pictureRound, subscribeToPictureRounds } from "../../lib/picture-rounds";
 import { ratingOf } from "../../lib/byte-size";
 import { owedWords } from "../../lib/owed-words";
 import { marksUnbroken } from "../../lib/unbroken";
+import { wideArrival, wideArrived, wideImage } from "../../lib/wide-picture";
 
 /**
- * The wide visual the banner draws: the backdrop, unless its picture failed.
- *
- * @param backdrop The sheet's wide visual, or null when it serves none.
- * @param failed The address a probe saw fail, or null.
- * @returns The backdrop, or null when the sheet serves none or its picture does not load.
+ * Where a sheet's wide picture stands: the sheet has none, its file is coming, it was here when the sheet opened, it
+ * came since, or it does not load.
  */
-export function wideVisual(backdrop: string | null, failed: string | null): string | null {
-  return backdrop === null || backdrop === failed ? null : backdrop;
+type WideStanding = "none" | "coming" | "first" | "arrived" | "failed";
+
+/**
+ * Follows the wide picture of one sheet, from the sheet's opening on.
+ *
+ * @param address The picture's address, or null when the sheet serves none.
+ * @returns Where it stands.
+ */
+function useWidePicture(address: string | null): WideStanding {
+  const [first] = useState(() => (address !== null && wideArrived(address) ? address : null));
+  const [seen, setSeen] = useState<{ address: string; standing: "arrived" | "failed" } | null>(null);
+  // A PICTURE THAT FAILED IS ASKED AGAIN when the link is back; the poster stays until it is here.
+  const round = useSyncExternalStore(subscribeToPictureRounds, pictureRound, pictureRound);
+  useEffect(() => {
+    if (address === null || address === first) return undefined;
+    let left = false;
+    const say = (standing: "arrived" | "failed") => () => {
+      if (!left) setSeen({ address, standing });
+    };
+    wideArrival(address).then(say("arrived"), say("failed"));
+    return () => {
+      left = true;
+    };
+  }, [address, first, round]);
+  if (address === null) return "none";
+  if (address === first) return "first";
+  return seen?.address === address ? seen.standing : "coming";
 }
 
 /**
- * The address of a background picture that failed to load.
+ * The wide picture's layer: the image that was loaded, put there before the frame is painted.
  *
- * A BACKGROUND HAS NO ERROR EVENT, so the picture is probed beside it: a backdrop
- * the server lists and cannot serve left the banner's tall muted ground and
- * nothing on it (the rehearsal's screen reading, finding 15), where the poster
- * was there to draw.
- *
- * @param address The picture's address, or null when there is none.
- * @returns The address once its load failed; null before, and for a picture that loads.
+ * @param properties The picture's address, and whether it fades in over what the banner already draws.
+ * @returns The layer.
  */
-function useFailedPicture(address: string | null): string | null {
-  const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    if (address === null) return undefined;
-    const probe = new Image();
-    probe.onerror = () => setFailed(address);
-    probe.src = address;
-    return () => {
-      probe.onerror = null;
-    };
+function WideLayer({ address, fades }: { address: string; fades: boolean }) {
+  const layer = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const image = wideImage(address);
+    if (image !== undefined) layer.current?.replaceChildren(image);
   }, [address]);
-  return failed;
+  return <span ref={layer} className={heroWide({ fades })} data-part="hero/wide" />;
+}
+
+/**
+ * The poster the banner keeps: the first one it had.
+ *
+ * THE TAP'S AND THE SHEET'S MAY BE TWO FILES of one poster: the second, put in the first one's place, blanked the banner
+ * for as long as it took to come.
+ *
+ * @param poster The poster as the sheet's read now says it.
+ * @returns The first poster given, or null while none was.
+ */
+function useFirstPoster(poster: string | null): string | null {
+  const [first, setFirst] = useState(poster);
+  if (first === null && poster !== null) setFirst(poster);
+  return first ?? poster;
 }
 
 export function MediaHero({
   title,
   sheet,
   isFilm,
-  backdrop: served,
-  poster,
+  backdrop,
+  poster: served,
   trailer,
   inFlight,
   failed,
@@ -66,9 +95,9 @@ export function MediaHero({
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is in flight. */
   isFilm: boolean | null;
-  /** The wide visual: a background, which has no error event — a probe beside it gives it one. */
+  /** The wide visual, drawn once its file is here. */
   backdrop: string | null;
-  /** The vertical poster, drawn when there is no backdrop: the tiles' own `PosterArtwork`, fallback included. */
+  /** The vertical poster, drawn until the backdrop is, or in its place: the tiles' own `PosterArtwork`. */
   poster: string | null;
   trailer: Trailer | null;
   /** Whether the sheet's read is still out — a missing part is then a skeleton, never an answer. */
@@ -78,32 +107,34 @@ export function MediaHero({
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
-  // THE BANNER PREFERS THE WIDE VISUAL AND FALLS BACK TO THE VERTICAL POSTER (row 641). The
-  // poster is the tile's component, so a poster that fails draws the tile's fallback here
-  // too; a backdrop that fails is no backdrop, and the banner falls back the same way.
-  const backdrop = wideVisual(served, useFailedPicture(served));
-  const artwork = backdrop ?? poster;
+  // THE BANNER PREFERS THE WIDE VISUAL, AND IS NEVER EMPTY MEANWHILE (row 641; the operator, 2026-12-30). A wide picture
+  // read ahead stands from the first frame, alone. One still coming leaves the poster the tap already drew, and is laid
+  // over it once decoded, fading in (`heroWide`); one that fails, or that nobody serves, leaves it for good.
+  const wide = useWidePicture(backdrop);
+  const poster = useFirstPoster(served);
+  const wideDrawn = wide === "first" || wide === "arrived";
+  const artwork = poster !== null || wideDrawn || wide === "coming";
   // The images and the episodes' sheets are said beside what the folder lacks, below.
   const owed = (sheet?.owed ?? []).filter(({ kind }) => kind === "trailer" || kind === "episode_titles");
   const trailerOwed = owed.some((thing) => thing.kind === "trailer");
   return (
     <>
       <div
-        className={heroWrap({ poster: Boolean(artwork) })}
+        className={heroWrap({ poster: artwork })}
         data-part="hero"
         data-no-poster={!artwork || undefined}
-        data-backdrop-failed={(served !== null && backdrop === null) || undefined}
+        data-backdrop-failed={wide === "failed" || undefined}
       >
         <div
-          className={heroImage({ poster: Boolean(artwork) })}
+          className={heroImage({ poster: artwork })}
           data-part="hero/background"
           aria-hidden="true"
-          style={
-            backdrop ? { backgroundImage: `url('${backdrop}')` } : undefined
-          }
         >
-          {!backdrop && poster ? (
+          {poster !== null && wide !== "first" ? (
             <PosterArtwork artwork={posterArtwork(icons, poster, title.split(" (")[0], isFilm === null ? undefined : isFilm ? "movie" : "show")} />
+          ) : null}
+          {backdrop !== null && wideDrawn ? (
+            <WideLayer address={backdrop} fades={wide === "arrived"} />
           ) : null}
         </div>
         <div className={heroText()} data-part="hero/content">

@@ -25,10 +25,12 @@ from typing import Final
 
 from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import AppStoreAccounts
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel
 
@@ -50,7 +52,7 @@ PUSH_DEADLINE_SECONDS: Final = 5.0
 _SYSTEM_LINK: Final = "/system"
 
 
-def tell_admins_boot_refused(store: AppStore, *, now: float) -> list[AccountId]:
+def tell_admins_boot_refused(store: AppStore, *, now: float, bus: EventBus) -> list[AccountId]:
     """Write the refused-boot notice for every Admin account.
 
     Never raises: it runs on the way to an exit the caller has already decided, and an ``app.db``
@@ -60,6 +62,7 @@ def tell_admins_boot_refused(store: AppStore, *, now: float) -> list[AccountId]:
     Args:
         store: The environment's ``app.db``, opened on first use.
         now: When the boot was refused (epoch seconds).
+        bus: Where the notices are said (``OwnAccountMoved``), so an open « Avis » shows them at once.
 
     Returns:
         The Admin accounts told in the application; none when ``app.db`` could not be written.
@@ -71,6 +74,8 @@ def tell_admins_boot_refused(store: AppStore, *, now: float) -> list[AccountId]:
             told.append(account_id)
     except Exception:  # the refusal is already logged and its exit code decided: tell what can be told
         log.warning("system_notice.boot_refused_not_written", told=len(told), exc_info=True)
+    if told:
+        bus.emit(OwnAccountMoved(account_ids=tuple(told)))
     return told
 
 

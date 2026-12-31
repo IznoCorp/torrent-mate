@@ -62,6 +62,7 @@ import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
+import { sharedFolderQuery } from "../../lib/staged-removal";
 import { folderTitle } from "../../lib/titles";
 import { asMediaKind } from "../../lib/held-identity";
 import type { FolderIdentity } from "../../lib/library-identity";
@@ -166,6 +167,8 @@ export function ResolutionScreen() {
   const { data: identity, error: identityError, refetch: readIdentity } = useQuery(identityQuery(target));
   const elsewhere = addressed !== null && isNoLibraryFolder(identityError);
   const corrected = opened ?? (elsewhere ? null : addressed);
+  // THE FOLDER HAS ONE IDENTITY, whoever shares it: choosing one here names every season it holds.
+  const { data: shared } = useQuery(sharedFolderQuery(waiting?.mediaId ?? null));
   const former = corrected && settledDecisions.find((one) => folderName(one.folder) === folderName(folder));
   const decision = offeredHere(waiting, corrected === null ? undefined : identity, former);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
@@ -236,6 +239,11 @@ export function ResolutionScreen() {
               ? t("screens.resolution.settledHere")
               : t("screens.resolution.noMediaIdentified")}
           </p>}
+          {unread || corrected || !shared?.journeys.length ? null : (
+            <p className={ruleNote()} data-part="resolution/whole-folder">
+              {t("screens.resolution.wholeFolder", { label: shared.label })}
+            </p>
+          )}
           {/* NOTHING FOUND DRAWS NO ROW OF CHIPS: an empty one left a hole under the sentence. */}
           {nothingFound || unread ? null : (
             <CardMeta as="div" className="mb-6">

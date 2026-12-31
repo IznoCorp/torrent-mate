@@ -101,7 +101,7 @@ def _dir(config: Config, file_type: str | None, *, role: str | None = None) -> s
 
 #: What the copies read says of the folder ``_folder`` lays, and the ask that takes it whole.
 _VIDEOS: Final = [{"name": "video.mkv", "sizeBytes": 1}]
-_SHOWN: Final = {"label": "Dune", "videos": _VIDEOS, "holdsOthers": False}
+_SHOWN: Final = {"label": "Dune", "videos": _VIDEOS, "holdsOthers": False, "staying": None}
 _WHOLE: Final[dict[str, Any]] = {"videos": _VIDEOS}
 
 
@@ -440,7 +440,7 @@ class TestDestinationsAndCopies:
 
         response = v1_client(rights=_READER).get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": "unknown"})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": "unknown", "journeys": []})
 
     @pytest.mark.parametrize(
         ("action", "held", "case"),
@@ -469,7 +469,7 @@ class TestDestinationsAndCopies:
 
         response = client.get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": case})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": case, "journeys": ["tunnel-1"]})
 
     def test_the_copies_of_a_medium_the_reader_has_no_card_of_are_not_found(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -932,7 +932,7 @@ class TestReclassify:
         assert (filed.json()["ok"], filed.json()["destination"]) == (True, ebooks.name)
         assert not folder.exists()
         restored = client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify")
-        assert (restored.status_code, restored.json()) == (200, {"ok": True})
+        assert (restored.status_code, restored.json()) == (200, {"ok": True, "left": []})
         assert (folder / "video.mkv").is_file()
 
     def test_reclassify_answers_the_address_its_restore_takes(
@@ -1306,19 +1306,21 @@ class TestTheAnswerAJourneyWaitsFor:
         DecisionWriter(config.app_db_path).upsert(folder, "movie", self.FOLDER, None, "no_match", "[]", None)
         return folder, media_id
 
-    def _say(self, client: TestClient, config: Config, media_id: str) -> Any:
+    def _say(self, client: TestClient, config: Config, media_id: str, *journeys: str) -> Any:
         """Answer that it is no medium: an application.
 
         Args:
             client: The client.
             config: The configuration.
             media_id: The medium.
+            journeys: Every journey of its folder, said whole to be no medium; none for the only one it has.
 
         Returns:
             The answer.
         """
         apps = next(one for one in config.staging_dirs if one.file_type == "app")
-        return client.post(f"/staging/media/{media_id}/reclassify", json={"destination": apps.name})
+        said = {"journeys": list(journeys)} if journeys else {}
+        return client.post(f"/staging/media/{media_id}/reclassify", json={"destination": apps.name, **said})
 
     @staticmethod
     def _request(config: Config, wanted: int) -> tuple[str, str | None, tuple[str, ...], int]:
@@ -1479,7 +1481,7 @@ class TestTheAnswerAJourneyWaitsFor:
         store.tunnels.save(queued)
         store.tunnels.save(left)
 
-        filed = self._say(client, test_config, media_id)
+        filed = self._say(client, test_config, media_id, "tunnel-0", "tunnel-1", "tunnel-2")
 
         assert filed.status_code == 200, filed.text
         assert {one.state for one in store.tunnels.listed()} == {TunnelState.DONE}

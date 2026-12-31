@@ -7,8 +7,12 @@
 // - THE COUNT the server serves: aired, held, and those of the lacking ones a release taken or a journey not ended
 //   brings (`onItsWay`). All three come in one answer, so they agree with each other whenever they were read;
 // - THE SEASON'S OWN RECOVERY, as its live card says it: from the ask to the count, its Plex check included, no
-//   episode of it is said missing — the card may be newer than the count;
-// - THE SETTLING of a season whose journey just ended, while the count is asked again (`season-settling.ts`).
+//   episode of it is said missing — the card may be newer than the count. Filed and counted, its Plex check is still
+//   said, as « En cours » says it;
+// - ITS REQUEST, which stands after a search that found nothing and has then no card: asked, never missing, and asked
+//   again at a tap;
+// - ITS EPISODES ASKED BY THEMSELVES: asked, never missing. Asked or missing, the season is offered until a search
+//   waits or runs for it.
 //
 // A SEASON NOT ASKED WHOLE keeps saying what it truly lacks beside what comes: one episode asked alone leaves the
 // others missing, and the season still offers its recovery.
@@ -23,26 +27,34 @@ export type SeasonFacts = {
   held: number;
   /** Of those not held, how many something brings, as served. */
   onItsWay?: number | null;
+  /** Of `onItsWay`, how many are only asked: no release is taken for them yet. */
+  onlyAsked?: number;
+  /** Whether a search or a take waits or runs now, for the season or for one of its episodes. */
+  searching?: boolean;
   /** The numbers of its aired episodes not held, where the surface lists them. */
   lacking?: readonly number[];
   /** Of `lacking`, the numbers something brings. */
   coming?: readonly number[];
   /** Its whole recovery's card, while it lives; `filed` once its files are in the library and its Plex check owed. */
-  recovery?: { filed?: boolean };
-  /** Whether its journey just ended and its count is being asked again. */
-  settling?: boolean;
+  recovery?: { filed?: boolean; waits?: boolean; removed?: boolean };
 };
 
 /** Where one season stands. */
 export type SeasonStanding = {
   /** Aired, not held, on their way: said beside the fraction. */
   onItsWay: number;
+  /** Of these, the ones only asked: said apart, « 3 demandés ». */ // french-ok: the UI's words
+  onlyAsked: number;
   /** Aired, not held, and nothing brings them. */
   missing: number;
   /** Their numbers, where the surface lists them. */
   missingNumbers: readonly number[];
   /** Whether its whole recovery is under way: the row says the step, and offers no second one. */
   underWay: boolean;
+  /** Whether the row says where its recovery stands: under way, at its Plex check, or asked and waiting for a search. */
+  said: boolean;
+  /** Whether « Récupérer la saison » has something to do: something missing, or asked with no search under way. */
+  takeable: boolean;
 };
 
 /**
@@ -55,14 +67,22 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   const lacks = season.aired === null ? 0 : Math.max(0, season.aired - season.held);
   // FILED AND COUNTED: the library holds every aired episode, and the check Plex still owes is « En cours »'s to say.
   const counted = season.recovery?.filed === true && season.aired !== null && lacks === 0;
-  const underWay = (season.recovery !== undefined && !counted) || season.settling === true;
+  const waits = season.recovery?.waits === true;
+  // ITS TORRENT REMOVED, nothing brings it: said, counted missing and offered again.
+  const removed = season.recovery?.removed === true;
+  const underWay = season.recovery !== undefined && !counted && !waits && !removed;
+  const asked = underWay || waits;
   const onItsWay = Math.min(season.onItsWay ?? 0, lacks);
+  const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
   const coming = new Set(season.coming ?? []);
   return {
     onItsWay,
-    missing: underWay ? 0 : lacks - onItsWay,
-    missingNumbers: underWay ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
+    onlyAsked,
+    missing: asked ? 0 : lacks - onItsWay,
+    missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
+    said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
+    takeable: !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0),
   };
 }
 
@@ -82,13 +102,18 @@ export function episodeInSeason<State extends string>(state: State, standing: Se
 }
 
 /**
- * What is on its way, in words: « 10 en cours ».
+ * What is on its way, in words: « 10 en cours », and what is only asked beside it: « 10 en cours · 8 demandés ».
  *
- * @param count How many episodes.
+ * @param count How many episodes, those only asked included.
+ * @param asked Of them, how many are only asked, no release taken for them yet.
  * @returns The words, or null for none.
  */
-export function onItsWaySaid(count: number | null | undefined): string | null {
-  return count ? i18next.t("common.onItsWay", { count }) : null;
+export function onItsWaySaid(count: number | null | undefined, asked?: number | null): string | null {
+  const only = Math.min(asked ?? 0, count ?? 0);
+  const coming = (count ?? 0) - only;
+  const said = [coming > 0 ? i18next.t("common.onItsWay", { count: coming }) : null, only > 0 ? i18next.t("common.onlyAsked", { count: only }) : null]
+    .filter((part) => part !== null);
+  return said.length > 0 ? said.join(" · ") : null;
 }
 
 /**
@@ -99,8 +124,11 @@ export function onItsWaySaid(count: number | null | undefined): string | null {
  * @param held What the library holds.
  * @param aired What aired, null or 0 when nobody knows.
  * @param onItsWay Of the others, those something brings.
+ * @param asked Of these, those only asked.
  * @returns The words.
  */
-export function heldAndComing(held: number, aired: number | null | undefined, onItsWay?: number | null): string {
-  return [heldOverTotal(held, aired), onItsWaySaid(onItsWay)].filter((part) => part !== null).join(" · ");
+export function heldAndComing(
+  held: number, aired: number | null | undefined, onItsWay?: number | null, asked?: number | null,
+): string {
+  return [heldOverTotal(held, aired), onItsWaySaid(onItsWay, asked)].filter((part) => part !== null).join(" · ");
 }

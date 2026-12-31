@@ -276,11 +276,24 @@ export const footRow = cva(
  *
  * THE LINE KEEPS SIX REMS, or the foot goes under it: with no width of its own it was left one letter's, and stood
  * upright beside « Ouvrir la taille maximale d'un film → » at 390 px.
+ *
+ * ON A STEADY CARD IT KEEPS THREE, over two lines at most, an ellipsis after them: the act of a step (« Chercher
+ * maintenant », a download removed) went under the line and made the card 22 px taller than at the step before.
  */
 export const originRow = cva(
   "flex flex-wrap items-center gap-4 mt-4 [&>button]:mt-0 [&>button]:flex-none [&>button]:w-auto " +
   "[&>button]:ml-auto [&>button]:max-w-full [&>button]:[text-wrap:balance] " +
-  "[&>button]:min-h-[44px] [&>span]:min-w-0 [&>span]:flex-[1_1_6rem]",
+  "[&>button]:min-h-[44px] [&>span]:min-w-0",
+  {
+    variants: {
+      steady: {
+        true: "[&>span]:flex-[1_1_3rem] [&>span]:[display:-webkit-box] [&>span]:[-webkit-line-clamp:2] "
+          + "[&>span]:[-webkit-box-orient:vertical] [&>span]:overflow-hidden",
+        false: "[&>span]:flex-[1_1_6rem]",
+      },
+    },
+    defaultVariants: { steady: false },
+  },
 );
 
 /** The decision block's heading, a step above its facts (L24 S1). */
@@ -299,4 +312,14 @@ export const filmYearForm = cva("flex flex-col gap-2 mt-6 mb-4 text-3 text-muted
 export const filmYearField = cva(
   "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
     + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
+);
+
+/**
+ * The follows' rows, at the height of a card saying all it can on one line each: its asks' sentence, three pixels over
+ * the card's own floor, came and went with each search and moved every follow under it. A card with an act at its foot
+ * (« Suivre aussi ») keeps the room of that sentence too, two lines of it at a phone's width.
+ */
+export const followRows = cva(
+  "[&_.card]:min-h-[130px] [&_.card:has([data-part='card/foot'])]:min-h-[196px] "
+    + "desktop:[&_.card:has([data-part='card/foot'])]:min-h-[166px]",
 );

@@ -30,8 +30,8 @@ export type AskedRelaunch = AskedOfJourney & { kind: "relaunch"; was?: StoppedAs
 /** One release set aside for another, whose search is asked once its files are gone. */
 export type AskedReplacement = AskedOfJourney & { kind: "replace"; was?: StoppedAs };
 
-/** One run asked for, kept by its uid: a medium's rescrape, a follow's search. */
-export type AskedRun = Asked & { kind: "rescrape" | "search" };
+/** One run asked for, kept by its uid: a medium's rescrape, a follow's search, the taking of a release picked. */
+export type AskedRun = Asked & { kind: "rescrape" | "search" | "pick" };
 
 /** One maintenance command asked for, kept by its run's uid, its title the command's id: blank, it changed nothing. */
 export type AskedCommand = Asked & { kind: "maintenance"; dry: boolean };

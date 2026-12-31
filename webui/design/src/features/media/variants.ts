@@ -59,9 +59,9 @@ export const heroImage = cva(
   // arrival would be new design and is not invented here.
   // `isolate`: the cover and the melt (z-index 1 and 2) stack inside the banner, under the title
   // that follows it, and not against the title.
-  "herobg relative isolate bg-cover bg-muted [background-position:center_16%] " +
-    // THE VERTICAL POSTER, when the sheet has no wide visual, is the tiles' `PosterArtwork` (row 641):
-    // its picture and its fallback fill the banner the way the background did, from the same 16%.
+  "herobg relative isolate bg-muted " +
+    // THE VERTICAL POSTER is the tiles' `PosterArtwork` (row 641), and the wide visual lies over it (`heroWide`):
+    // both pictures, and the poster's fallback, fill the banner from the same 16%.
     "[&>img]:absolute [&>img]:inset-0 [&>img]:w-full [&>img]:h-full [&>img]:object-cover " +
     "[&>img]:[object-position:center_16%] [&>.pfall]:absolute [&>.pfall]:inset-0 [&>.pfall]:text-[64px] " +
     // THE FALLBACK'S ICON, centred behind the initials. The tile's watermark bleeds out of a corner
@@ -94,6 +94,18 @@ export const heroImage = cva(
     defaultVariants: { poster: true },
   },
 );
+
+/**
+ * The wide picture, over the poster it takes the place of.
+ *
+ * ONE LAYER OVER THE OTHER, and only this one's opacity moves: the poster stays whole under it, so the banner is covered
+ * at every frame of the change. Above the poster's own arrival cover (`styles/base.css`, the same rank and before it in
+ * the tree), under the melt. Where movement is refused it stands at once.
+ */
+export const heroWide = cva("absolute inset-0 z-[1] [&>img]:w-full [&>img]:h-full [&>img]:object-cover [&>img]:[object-position:center_16%]", {
+  variants: { fades: { true: "motion-safe:animate-artwork-fade", false: "" } },
+  defaultVariants: { fades: false },
+});
 
 /**
  * The hero's text block.
@@ -225,6 +237,9 @@ export const seasonGrabTaken = cva("aria-busy:opacity-50");
  * every line under the row (« Manquants… », the episode panel) — misaligned at 390 px.
  */
 export const upcomingMark = cva("inline-flex items-center py-1 text-1 text-muted-foreground");
+
+/** The step a season stands at beside two figures: in the sentence's case, so that both hold on one line of a phone. */
+export const besideFiguresMark = cva("inline-flex items-center py-1 text-1 text-muted-foreground normal-case [letter-spacing:normal]");
 
 /**
  * The held episodes a season's catalogue does not list, said under its row (§ 1.10).
@@ -387,3 +402,11 @@ export const synopsisText = cva("m-0 text-3 leading-[1.55] text-muted-foreground
 
 /** Who rates, beside the rating: quieter than the figure. */
 export const ratingSource = cva("font-normal text-muted-foreground");
+
+/**
+ * A part of the sheet laid out once what stands above it has its size: its children are the body's own, or take no room.
+ */
+export const sheetPart = cva("", { variants: { waits: { true: "hidden", false: "contents" } }, defaultVariants: { waits: false } });
+
+/** The lines standing for a part of the sheet still being read. */
+export const sheetWaits = cva("flex flex-col gap-4");

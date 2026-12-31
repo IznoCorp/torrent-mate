@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.domain import WantedItem
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.tunnels.facts import AcquireFacts
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, OnItsWay
 from tests.unit.app.acquisition.follow_world import ALICE, NOW, FollowWorld, actor
@@ -92,9 +94,46 @@ def _figures(world: FollowWorld) -> tuple[int, int]:
     return seasons[3].on_its_way, follow.on_its_way
 
 
-def test_an_ask_that_took_nothing_brings_nothing(world: FollowWorld) -> None:
-    """Asked, no release taken: the season is still missing."""
+@pytest.mark.parametrize("status", ["pending", "searching", "available"])
+def test_a_season_asked_and_not_taken_yet_is_missing_on_no_screen(world: FollowWorld, status: str) -> None:
+    """Its request stands, « Demandée » on its row: counted on its way, and no release said taken."""
+    world.season_row(1, 3, status=status)
+    assert _figures(world) == (2, 2)
+    assert world.on_its_way.read().taken({"tvdb": 81189}) == frozenset()
+
+
+@pytest.mark.parametrize("outcome", ["no_matching_season", "trackers_unavailable"])
+def test_a_season_searched_in_vain_stays_asked_while_its_request_stands(world: FollowWorld, outcome: str) -> None:
+    """Asked by a person: no card stands in the queue, no screen says it missing, and nothing brings it."""
+    world.store.wanted.ask_by_person((world.searched_row(1, 3, last_search_at=NOW - 60, outcome=outcome),))
+    assert _figures(world) == (2, 2)
+    (follow,) = world.follows.read_follows(actor(ALICE))
+    assert follow.only_asked == 2
+    coming = world.on_its_way.read()
+    assert (coming.only_asked({"tvdb": 81189}), coming.taken({"tvdb": 81189})) == ({(3, None)}, frozenset())
+
+
+def test_the_seasons_asked_unread_leave_what_is_taken_and_are_logged_once(
+    world: FollowWorld, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Whatever stops that part, the season downloading stays on its way, and the log says it once."""
+    _ask(world, "grabbed")
+
+    def unread() -> list[tuple[frozenset[str], int]]:
+        """Fail, as an unreadable queue does."""
+        raise ValueError("unreadable")
+
+    reader = OnItsWay(app_db=tmp_path / "app.db", acquire_db=world.acquire_db, asked=unread)
+    with caplog.at_level("WARNING"):
+        read = [reader.read().of({"tvdb": 81189}) for _ in range(3)]
+    assert read == [frozenset({(3, None)})] * 3
+    assert caplog.text.count("asked_seasons_unreadable") == 1
+
+
+def test_a_paused_follows_ask_brings_nothing(world: FollowWorld) -> None:
+    """No pass takes a paused follow's row: its season stays missing."""
     world.season_row(1, 3)
+    world.follows.set_pause(actor(ALICE), SHOW, True)
     assert _figures(world) == (0, 0)
 
 
@@ -142,6 +181,86 @@ def test_a_show_whose_pass_still_searches_says_what_already_comes(tmp_path: Path
         assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["verifying"]
         _ask(world, "grabbed")
         assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+    finally:
+        world.close()
+
+
+def test_a_film_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(tmp_path: Path) -> None:
+    """Its journey under way: « acquiring » with no next search, and no card of its waiting request beside its own."""
+    world = FollowWorld(tmp_path)
+    try:
+        film = AcquisitionKey.parse("tmdb:10001")
+        world.follows.create(actor(ALICE), film, title="Nebula", kind="movie", year=2026)
+        world.settle_all()
+        world.store.wanted.add(
+            WantedItem(media_ref=film.ref(), kind="movie", status="pending", enqueued_at=NOW, followed_id=1)
+        )
+        cards = AcquireFacts(
+            open_store=world.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: ALICE,
+            on_its_way=world.on_its_way,
+        )
+        assert len(cards.open_acquisitions()) == 1
+        journey = Tunnel(id=TunnelId("t"), created_at=NOW, updated_at=NOW, info_hash=HASH, media_key=film.wire)
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.status, follow.next_search_at) == ("acquiring", None)
+        assert cards.open_acquisitions() == []
+        journey.done(NOW)
+        world.app_store.tunnels.save(journey)
+        assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["unverified"]
+        assert len(cards.open_acquisitions()) == 1
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize("carried", [(), ((3, 1), (3, 2))], ids=["whole", "its episodes named"])
+def test_a_season_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(
+    tmp_path: Path, carried: tuple[tuple[int, int], ...]
+) -> None:
+    """Asked whole, every aired episode of it brought by hand: no next search and no second card, sorted or not."""
+    world = FollowWorld(tmp_path)
+    try:
+        show = AcquisitionKey.parse("tvdb:81189")
+        world.follows.create(actor(ALICE), show, title="Breaking Bad", kind="show", year=2008)
+        world.settle_all()
+        world.aired(1, [(3, 1, "2020-01-01"), (3, 2, "2020-01-08")])
+        world.store.wanted.add(
+            WantedItem(
+                media_ref=show.ref(),
+                kind="season",
+                status="pending",
+                enqueued_at=NOW,
+                followed_id=1,
+                season=3,
+                last_search_at=NOW - 3_600,
+            )
+        )
+        cards = AcquireFacts(
+            open_store=world.open_store,
+            name_of=lambda account: (str(account), False),
+            owner=lambda: ALICE,
+            open_ownership=lambda: world.ownership,
+            on_its_way=world.on_its_way,
+        )
+        journey = Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash=HASH,
+            media_key=show.wire,
+            season=3,
+            carried=carried,
+        )
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert (follow.next_search_at, cards.open_acquisitions()) == (None, [])
+        journey.done(NOW)
+        world.app_store.tunnels.save(journey)
+        (follow,) = world.follows.read_follows(actor(ALICE))
+        assert follow.next_search_at is not None
+        assert len(cards.open_acquisitions()) == 1
     finally:
         world.close()
 

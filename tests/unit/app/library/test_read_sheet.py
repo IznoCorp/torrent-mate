@@ -16,6 +16,7 @@ from personalscraper.api.metadata._base import ArtworkItem, CastMember, MediaDet
 from personalscraper.app.composition import LazyProviders, build_app_services
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import CastFact, GenreId, MediaStatus
+from personalscraper.app.library.folder_look import FolderLook
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.app.owed.model import Cause
 from personalscraper.app.owed.reads import OwedThing
@@ -771,6 +772,21 @@ def test_a_sheet_does_not_wait_for_a_long_folder(world: World, tmp_path: Path) -
         assert time.monotonic() < deadline
     assert "episode_image" in {one.params["part"] for one in told.lacks}
     assert judges == [1]
+
+
+def test_a_sheet_read_ahead_opens_no_folder(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A list read ahead asks for dozens of sheets: none looks at a disk, and each says its folder is still unread."""
+    looked: list[object] = []
+    monkeypatch.setattr(FolderLook, "look", lambda _self, mounted, _kind: looked.append(mounted))
+    movie = world.index.item("Heat", tmdb="949", year=1995)
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = _movie_details()
+
+    ahead = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), ahead=True)
+
+    assert (looked, ahead.owned, ahead.folder_being_read, ahead.lacks) == ([], True, True, ())
+    world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+    assert len(looked) == 1
 
 
 def _held_show(world: World, tmp_path: Path) -> Path:

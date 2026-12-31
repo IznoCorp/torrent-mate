@@ -31,7 +31,7 @@ import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
-import { settleSwipeRow } from "./follow-verbs";
+import { settleSwipeRow } from "./settle-swipe-row";
 
 /* THE PAGE'S SELECTORS. A TAB IS A SETTING OF THE PAGE, so its address
    REPLACES the entry it is on and the list starts again from the top; a
@@ -159,7 +159,8 @@ fillLandingDoor((page, dial) => {
   // brought into view, focused and highlighted (`./landing`).
   const { tab, acquisition } = dialParts(dial);
   const landed = landingTab(tab);
-  store.write({ acqTab: landed });
+  // A CARD NAMED IS SHOWN, whatever the list kept: « Pour vous » leaves out one the account only reads, a cause any other.
+  store.write({ acqTab: landed, ...(landed === "todo" && acquisition !== undefined ? { todoFilter: "all" } : {}) });
   // LOOKED FOR WHILE HE STAYS on that tab of this page, and no longer (row 781).
   if (acquisition !== undefined)
     landOnCard(acquisition, () => staysOn(store.read().state, landed), () => cardDrawnFor(acquisition));

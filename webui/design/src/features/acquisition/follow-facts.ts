@@ -18,10 +18,12 @@ import { heldIdentity, identityTarget, providerAddress } from "../../lib/held-id
 import { mediaRefOf, membershipByRefQuery, membershipQuery, type Membership } from "../../lib/membership";
 import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { removalMedium } from "../../lib/staged-removal";
 import { seasonStanding } from "../../lib/season-standing";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
-import { currentRung, rungName } from "../../lib/current-rung";
+import { currentRung } from "../../lib/current-rung";
+import { rungStanding } from "../../lib/download-standing";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -36,7 +38,7 @@ import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, nothingToTakeWord, waitsForAPick } from "../../lib/follow-outcome";
-import { failureInWords, asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
+import { failureInWords, asksAnother, asksAudio, asksYear, abandonedInPlace, tooShort } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
@@ -77,6 +79,11 @@ export type FollowFacts = {
    */
   catalogue: KnownCatalogue | null;
   isFilm: boolean;
+  /**
+   * Something says where the medium stands: a follow, its card, or the library holding it whole. False for a medium
+   * nothing served says anything of, whose panel then draws no state.
+   */
+  statusKnown: boolean;
   /**
    * Something says what the medium is: a follow, its card or the library. False for a release nothing
    * identifies and no card types (`isFilm` is then only the fall-back that draws it no seasons): the
@@ -133,6 +140,10 @@ export type FollowFacts = {
   asksYear: boolean;
   /** One of them waits on a choice about its audio: the act opens the journey it is made in. */
   asksAudio: boolean;
+  /** One of them is a film far too short, in place of which another version can be looked for. */
+  asksAnother?: boolean;
+  /** One of them is a file too short its request still holds: no release can be picked for it. */
+  holdsTooShort?: boolean;
   /** One of them lost its folder, or carries no medium: its journey is given up, nothing is set aside. */
   abandonedInPlace: boolean;
   /** One of them carries a year typed for its film, which can still be corrected in its journey. */
@@ -154,11 +165,15 @@ export type FollowFacts = {
    */
   errorMedium: string | null;
   setAsideMedium: string | null;
+  /** The journey of the card set aside, whose own files « Supprimer » takes while others use the folder. */
+  setAsideJourneyId?: string | null;
   resolveMedium: string | null;
   /** The journey of the card to resolve: what names a filed medium in correction, which has no staged one. */
   resolveJourney: string | null;
-  /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its card's title, for the words said of it, else null. */
+  /** A closed tunnel the panel stands for (Q8, Q9): its card's title, for the words said of it, else null. */
   closure: string | null;
+  /** Somebody marked it seen, for everybody: a notification's link still opens it, and it asks nothing more. */
+  closureSeen?: boolean;
   /**
    * The ids the panel's acts address by (served-state P1): the journey's key of the card a tunnel's act
    * (Plex, relaunch) acts on, the closed tunnel's own, the follow's key, and the acquisition id of the
@@ -338,6 +353,20 @@ function oneMediumOf(cards: readonly QueueCard[], subject: MediumTarget): string
 }
 
 /**
+ * The one staged medium a removal opened from a panel names: none where several journeys answer, each card its own.
+ *
+ * @param cards The cards of one section the act reads.
+ * @param subject What the panel is about.
+ * @returns The folder; null when none, several, or several journeys of one folder answer.
+ */
+function oneRemovalOf(cards: readonly QueueCard[], subject: MediumTarget): string | null {
+  const served = new Map(answeringCards(cards, subject)
+    .map((one) => [`${removalMedium(one) ?? ""}|${one.journeyId ?? ""}`, removalMedium(one)]));
+  const [only] = served.values();
+  return served.size === 1 ? only ?? null : null;
+}
+
+/**
  * The one id a field of the cards answering to a panel's subject serves.
  *
  * @param cards The cards of one section the act reads.
@@ -463,7 +492,7 @@ function standingOf(card: Pick<QueueCard, "ladder"> & Partial<QueueCard>): strin
   // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
   if (card.foundNothing) return nothingToTakeWord(card, i18next.t);
   const rung = ladder[currentRung(ladder)];
-  return rungName(rung.rung, rung.state);
+  return rungStanding(rung);
 }
 
 /** Whether a card's ladder has not passed its last rung. */
@@ -652,6 +681,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     seasonsPending: !isFilm && ((address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined)),
     catalogue: knownCatalogue(sheet?.seasons),
     isFilm,
+    // « ACQUIS » AND « À JOUR » ARE SAID OF WHAT THE LIBRARY HOLDS: a follow the account may see no more left its panel
+    // on the fall-back above, « Acquis » beside « 0 / 46 ».
+    statusKnown: served !== undefined || incompleteShow !== undefined || inFlight || standingCards.length > 0 || ended
+      || (membership.inLibrary && (follow.kind === "movie" || held >= aired)),
     kindKnown: known,
     incomplete,
     isFollowed,
@@ -684,19 +717,23 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     plexNoSection: plexNoSection(todo?.plexMatch),
     tunnelError: stops.some((one) => one.failedStep !== undefined),
     asksAudio: stops.some((one) => asksAudio(one.failedReason)),
+    asksAnother: stops.some((one) => asksAnother(one.failedReason)),
+    holdsTooShort: stops.some((one) => tooShort(one.failedReason) && one.acquisitionId != null),
     asksYear: stops.some((one) => asksYear(one.failedReason)),
     abandonedInPlace: stops.some(abandonedInPlace),
     typedYear: stops.some((one) => one.typedYear !== undefined),
     failures: failuresOf(answer, subject, several),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
-    errorMedium: oneMediumOf(stops, subject),
-    setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
+    errorMedium: oneRemovalOf(stops, subject),
+    setAsideMedium: answer ? oneRemovalOf(setAsideCards(answer), subject) : null,
+    setAsideJourneyId: answer ? oneIdOf(setAsideCards(answer), subject, "journeyId") : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     resolveJourney: oneIdOf(resolvable, subject, "journeyId"),
     closure: closed === undefined ? null : closed.title,
     journeyId: oneIdOf(stops, subject, "journeyId"),
     closureJourneyId: closed?.journeyId ?? null,
+    closureSeen: closed?.closure?.seenAt !== undefined,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
     // for a medium nobody follows that waits to be taken, the key its one takeable card serves.
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),

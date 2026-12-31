@@ -51,8 +51,8 @@ export type LiveRule = {
    * measurement would be about the test rather than the map. The example is
    * the smallest payload the predicate accepts.
    */
-  sample?: Record<string, string>;
-  /** The least time between two reads of each of these keys, the last event always read; none by default. */
+  sample?: Record<string, string | boolean>;
+  /** The least time between two reads of each of these keys, the last event always read; `LIVE_EVERY_MS` by default. */
   everyMs?: number;
   /**
    * What was read before the event may no longer be drawn: a right moved, and the answers held name what it hid. The
@@ -64,21 +64,86 @@ export type LiveRule = {
 };
 
 /**
- * The least time between two reads of what the index holds. A filing tells the index in three steps, each with its
- * event, and a scrolled listing reads every page it holds again: twenty media filed in a row asked for it each time.
+ * The least time between two reads of what costs more than a queue: a scrolled listing reads every page it holds again,
+ * and a sheet its medium's folders. A filing tells the index in three steps, each with its event. TWO SECONDS, what two
+ * screens may differ by at most: at ten, a film filed after another was missing from an open library (dev, 2026-12-31).
  */
-export const LIBRARY_EVERY_MS = 10_000;
+export const LIBRARY_EVERY_MS = 2_000;
 
-/** The event types a feature sees and deliberately ignores, and why. */
-export type LiveExemptions = {
-  types: readonly string[];
-  /** Addresses this feature reads that no event refreshes. */
-  keys: readonly string[];
-  because: string;
-};
+/**
+ * The least time between two reads of the disks' room and of the index's own counts, drawn on « Système » alone: each
+ * reading asks every disk.
+ */
+export const DISKS_EVERY_MS = 10_000;
 
 /**
  * The least time between two reads of a show's figures: several media filed at once say it several times a second. The
  * first event is read at once, and the last one always.
  */
 export const FIGURES_EVERY_MS = 2_000;
+
+/**
+ * The least time between two reads of any key: a medium being filed says a dozen things a second, and each one asked the
+ * queue, the follows and the dependencies again. The first event is read at once, and the last one always.
+ */
+export const LIVE_EVERY_MS = 1_000;
+
+/**
+ * WHAT MOVES A SHOW'S FIGURES, held, on its way, missing (`lib/season-standing.ts`), said once: the follows,
+ * « Incomplets » and the seasons read of a sheet each say them, and three lists of events written apart had them say
+ * two counts of one season.
+ *
+ * Not `ItemDispatched`, which comes 0.3 to 0.6 s BEFORE the index holds the episodes: the list was read then, and kept
+ * the former count (preprod, 2026-12-30). Nor `ItemProgressed`, one per item and step.
+ *
+ * @param key The read that says the figures, a prefix.
+ * @returns Its rules.
+ */
+export function showFiguresRules(key: unknown[]): readonly LiveRule[] {
+  return [
+    {
+      types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved",
+              "TunnelQueued", "TunnelProgressed", "TunnelClosed", "TunnelDone",
+              "WantedEnqueued", "WantedAbandoned", "SeasonAbsorbedEpisodes",
+              "SeasonEscalatedAfterEpisodeFailures", "SeasonFellBackToEpisodes",
+              "AcquisitionChanged", "SeriesFollowed", "SeriesUnfollowed", "FilmAcquired",
+              "LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted", "LibraryItemsDeleted"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      because:
+        "a season asked, a release taken or a journey opened puts episodes on their way, its sort says which, its end, "
+        + "an ask given up or a torrent removed takes them off, and the index told is the moment the library counts them",
+    },
+    {
+      types: ["RunSettled"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      when: (data) => data.kind === "acquisition" || data.kind === "rescrape" || data.kind === "maintenance",
+      sample: { kind: "acquisition" },
+      because:
+        "a search that found nothing gives the season back as missing, a detection says what is wanted, and a rescrape "
+        + "or a maintenance command wrote the index: the run that ends says it, and nothing else does",
+    },
+    {
+      types: ["RunQueued", "RunAdmitted"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      when: (data) => data.kind === "acquisition",
+      sample: { kind: "acquisition" },
+      because:
+        "a search asked again puts the episodes it looks for back among those asked, and withdraws « Récupérer la saison » " // french-ok: the act's name
+        + "on every screen left open, another account's included",
+    },
+    {
+      types: ["DownloadsMoved"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      // A DOWNLOAD MOVES EVERY TEN SECONDS, and its percents change no figure.
+      when: (data) => data.coming === true,
+      sample: { coming: true },
+      because:
+        "a torrent removed from the client brings its episodes no more, and one back in it brings them again: the "
+        + "engine's own word (`TorrentRemoved`) comes half an hour later",
+    },
+  ];
+}

@@ -29,6 +29,8 @@ const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VID
 let copies: unknown = folderOf("Lucky");
 /** What each write carried. */
 const bodies: unknown[] = [];
+/** The queue as read. */
+const queues: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
@@ -45,7 +47,7 @@ vi.mock("../../lib/query-client", () => ({
     return answer;
   },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
-  sharedQueryClient: { invalidateQueries: async (filters: unknown) => void invalidated.push(filters) },
+  sharedQueryClient: { getQueriesData: () => queues, invalidateQueries: async (filters: unknown) => void invalidated.push(filters) },
 }));
 vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
@@ -67,9 +69,10 @@ vi.mock("../../lib/queue", async (original) => {
  *
  * @param title The card's title, the verb's value.
  * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ * @param journeyId The card's journey, as the act carries it.
  */
-function tap(title: string, carried?: string): void {
-  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+function tap(title: string, carried?: string, journeyId = ""): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried, journeyId };
   verbs.get("staging-delete")?.(title, { dataset } as unknown as HTMLElement);
 }
 
@@ -80,9 +83,10 @@ await import("./delete-set-aside-verb");
  *
  * @param title The card's title.
  * @param carried The card's staged medium as its act carries it; by default its served id.
+ * @param journeyId The card's journey, if any.
  */
-async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
-  tap(title, carried);
+async function confirm(title: string, carried: string | undefined = `staged-${title}`, journeyId?: string): Promise<void> {
+  tap(title, carried, journeyId);
   await vi.waitFor(() => expect(opened).toHaveLength(1));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   // The act is a promise nothing awaits: let it settle, and any rejection it leaves reach the runner.
@@ -133,6 +137,17 @@ describe("deleting a folder set aside", () => {
     answering = null;
     await vi.waitFor(() => expect(said).toHaveLength(2));
     expect(said[1]).toBe(i18next.t("verbs.acquisition.deleteStaged.done", { title: "Lucky" }));
+  });
+
+  it("names the season that stays in the folder its card stood for", async () => {
+    const folderJourneys = [{ journeyId: "tunnel-1", season: 1, episode: null }, { journeyId: "tunnel-2", season: 2, episode: null }];
+    queues.push([[], { arrivals: [{ title: "Owl", mediaId: "staged-Owl", journeyId: "tunnel-2", season: 2, folderJourneys }] }]);
+    copies = { ...folderOf("Owl · S02E01"), staying: [] };
+    tap("Owl", "staged-Owl", "tunnel-2");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(JSON.stringify(opened[0]?.body)).toContain(i18next.t("verbs.acquisition.deleteStaged.bodyLeft", { left: "S01" }));
+    queues.length = 0;
+    copies = folderOf("Lucky");
   });
 
   it("says the folder is deleted when the layer accepts", async () => {
@@ -226,6 +241,17 @@ describe("deleting a folder set aside", () => {
     ] });
     expect(bodies).toEqual([{ videos: [E01, E02] }]);
     expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.done", { title: "Silo · S01E01, S01E02" })]);
+  });
+
+  it("deletes one journey's own files alone while others use the folder, and names what stays in doubt", async () => {
+    copies = { ...folderOf("Silo · S04E01"), staying: ["Saison 04/Bonus.mkv"] };
+    await confirm("Silo", "staged-Silo", "tunnel-4");
+    expect(addressed[0]).toBe("GET /api/v1/staging/media/staged-Silo/copies?journeyId=tunnel-4");
+    expect(bodies).toEqual([{ videos: ONE_VIDEO, journeyId: "tunnel-4" }]);
+    const shown = JSON.stringify(opened[0]?.body);
+    expect(shown).toContain(i18next.t("verbs.acquisition.deleteStaged.ownAfter"));
+    expect(shown).toContain(i18next.t("verbs.acquisition.deleteStaged.caseOnlyOwn"));
+    expect(shown).toContain("Bonus.mkv");
   });
 
   it("offers nothing where the folder holds another account's files, and says it does", async () => {

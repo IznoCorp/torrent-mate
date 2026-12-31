@@ -23,7 +23,7 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden,
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexUnavailable
 from tests.acquire.test_follow_rules import PosedCatalogue, film, show
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, OWNER, WATCHER, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, WATCHER, FollowWorld, actor
 
 _DAY = 86_400
 
@@ -308,6 +308,23 @@ class TestAnswering:
         assert world.states(rule_id)[1] == "proposed"
         with pytest.raises(AppNotFound):
             world.rules.undo_refusal(actor(ALICE), rule_id, "movie:tmdb:1")
+
+    @pytest.mark.parametrize("who", [BOB, DAVE])
+    def test_a_title_somebody_else_follows_is_joined(self, world: RulesWorld, who: AccountId) -> None:
+        """Seen by the rule's account or not, it is proposed, then followed too, with no second search."""
+        world.follows.create(
+            actor(ALICE), AcquisitionKey.of(MediaRef(tmdb_id=1), "movie"), title="Film", kind="movie", year=2026
+        )
+        ((row,),) = [world.store.follow.find_all_by_refs([(MediaRef(tmdb_id=1), "movie")])[0]]
+        before = (world.store.wanted.list_for_followed(row.id, kind="movie"), world.primes())
+        rule_id = _id(world.rules.create(actor(who), RuleDraft("studio", "41077", kinds="movie")))
+        assert world.states(rule_id, who)[1] == "proposed"
+
+        (outcome,) = world.rules.request(actor(who), rule_id, ["movie:tmdb:1"])
+
+        assert outcome.result == "requested"
+        assert set(world.requesters(row.id)) == {ALICE, who}
+        assert (world.store.wanted.list_for_followed(row.id, kind="movie"), world.primes()) == before
 
     def test_deleting_a_rule_leaves_what_it_asked_for(self, world: RulesWorld) -> None:
         """The follow stays and still says the rule; a new rule on the same thing does not propose it again."""

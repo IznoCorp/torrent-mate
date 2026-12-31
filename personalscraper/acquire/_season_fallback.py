@@ -213,8 +213,9 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
 
     A live row is reused as-is — a duplicate ``(follow, season, episode)`` would
     double-search and double-grab. A row that only holds a terminal/absorbed
-    status DOES get a fresh one: absorption is irreversible by design. The rows
-    are an engine writer's, so they carry ``trigger='automatic'`` (SR5).
+    status DOES get a fresh one: absorption is irreversible by design. Each is a
+    person's request still when the season was, or when the episode the season
+    absorbed was; else an engine writer's (SR5).
 
     Args:
         store: The acquire store.
@@ -228,6 +229,11 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
     assert item.season is not None
     open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
     reenqueued = 0
+    theirs = {
+        row.episode
+        for row in store.wanted.list_for_followed(item.followed_id, kind="episode")
+        if row.season == item.season and row.absorbed_by == item.id and row.trigger == "manual"
+    }
     for episode_number in episode_numbers:
         existing = store.wanted.find(
             followed_id=item.followed_id,
@@ -236,7 +242,10 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
             episode=episode_number,
             statuses=open_statuses,
         )
+        by_person = item.trigger == "manual" or episode_number in theirs
         if existing is not None:
+            if by_person and existing.id is not None:
+                store.wanted.ask_by_person((existing.id,))
             continue
         # An episode a person stopped waiting for is not handed a fresh row (``episode_set_aside``).
         if store.set_aside.holds(item.followed_id, item.season, episode_number):
@@ -250,7 +259,7 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
                 followed_id=item.followed_id,
                 season=item.season,
                 episode=episode_number,
-                trigger="automatic",
+                trigger="manual" if by_person else "automatic",
             ),
         )
         reenqueued += 1

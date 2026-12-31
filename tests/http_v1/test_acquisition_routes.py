@@ -210,13 +210,15 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
 
 
 def test_following_a_followed_medium_joins_it_never_a_409(v1_client: ClientFactory) -> None:
-    """Another account asking for the same medium becomes a second requester of the one follow."""
-    first, second = v1_client(), v1_client(role="requester")
+    """Another account asking for the same medium becomes a second requester of the one follow, told of nobody else."""
+    first, second = v1_client(role="admin"), v1_client(role="requester")
 
     _follow(first)
     joined = _follow(second)
 
-    assert {one["id"] for one in joined["requesters"]} == {_account_id(first), _account_id(second)}
+    (seen,) = first.get("/acquisition/followed").json()
+    assert {one["id"] for one in seen["requesters"]} == {_account_id(first), _account_id(second)}
+    assert [one["id"] for one in joined["requesters"]] == [_account_id(second)]
     assert _titles(first) == ["Silo"]
 
 
@@ -886,14 +888,14 @@ def test_a_part_left_out_changes_nothing_and_one_emptied_does(v1_client: ClientF
 
 
 def test_an_account_that_joins_reads_the_profile_in_force_attributed_to_nobody(v1_client: ClientFactory) -> None:
-    """The first requester's override stands; the requesters are named, never with what each chose."""
+    """The first requester's override stands; it is named alone, and nobody with what each chose."""
     first, second = v1_client(role="admin"), v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(first, {**SILO, "profile": {"override": {"codecs": ["x264"]}}})
 
     joined = _follow(second, {**SILO, "profile": {"override": {"codecs": ["x265"]}}})
 
     assert joined["profileOverride"] == {"codecs": ["x264"]}
-    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}] * 2
+    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}]
 
 
 def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
@@ -932,7 +934,7 @@ def test_the_pause_the_caller_sets_is_its_own_and_pauses_the_follow_when_alone(v
 
 def test_a_co_requesters_pause_leaves_the_follow_running(v1_client: ClientFactory) -> None:
     """Two ask, one pauses: its own ask is paused, the follow is not (round 10 Q6)."""
-    first, second = v1_client(), v1_client(role="requester")
+    first, second = v1_client(role="admin"), v1_client(role="requester")
     _follow(first)
     _follow(second)
 
@@ -1125,8 +1127,8 @@ def test_the_read_only_instance_refuses_every_write_even_to_an_admin(
 def test_an_act_on_a_follow_the_caller_did_not_ask_for_is_refused(
     v1_client: ClientFactory, method: str, suffix: str, body: dict[str, Any] | None
 ) -> None:
-    """Own-scoped: 403 ``acquisition.not_requester`` naming the follow, and the follow is untouched."""
-    owner, stranger = v1_client(), v1_client(rights=MEMBER_WITH_QUALITY)
+    """Own-scoped, on a follow it sees: 403 ``acquisition.not_requester``, and the follow is untouched."""
+    owner, stranger = v1_client(), v1_client(rights=MEMBER_WITH_QUALITY | {Right.ACQUISITION_SEE_OTHERS})
     _follow(owner)
 
     response = stranger.request(method, f"/acquisition/followed/{SILO_KEY}{suffix}", json=body)
@@ -1365,6 +1367,18 @@ def test_a_film_the_library_does_not_hold_is_a_409(v1_client: ClientFactory) -> 
     assert response.status_code == 409
     assert response.json()["code"] == "replacement.not_held"
     assert _titles(client) == []
+
+
+def test_a_better_copy_is_asked_over_the_wire_and_a_held_film_is_not_followed(v1_client: ClientFactory) -> None:
+    """``resolution`` is read: not above the 2160p in place, it is refused; ``createFollow`` is ``acquisition.held``."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY))
+
+    better = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "resolution": "2160p"})
+    followed = client.post("/acquisition/followed", json=HEAT_REPLACEMENT)
+
+    assert (better.status_code, better.json()["code"]) == (409, "replacement.not_better")
+    assert better.json()["params"]["held"] == "2160p"
+    assert (followed.status_code, followed.json()["code"]) == (409, "acquisition.held")
 
 
 def test_a_replacement_asked_twice_is_a_409_already_asked(v1_client: ClientFactory) -> None:

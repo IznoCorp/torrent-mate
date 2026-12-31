@@ -62,16 +62,23 @@ describe("twenty media filed while the listing is open", () => {
     vi.useRealTimers();
   });
 
-  it("reads the listing once every ten seconds at most, and ends on the last one filed", async () => {
+  it("reads the listing once every two seconds at most, and ends on the last one filed", async () => {
     for (let one = 0; one < 20; one += 1) await file();
     await vi.advanceTimersByTimeAsync(20_000);
 
     expect(shown).toBe(20);
-    // Forty seconds: at 0, 10, 20, 30 and 40.
-    expect(read / PAGES).toBeLessThanOrEqual(5);
+    // Forty seconds of filings, three events each: at once, then every two seconds.
+    expect(read / PAGES).toBeLessThanOrEqual(22);
   });
 
-  it("reads it at once for a single one, before the ten seconds", async () => {
+  it("shows one filed just after another within two seconds", async () => {
+    await file();
+    await vi.advanceTimersByTimeAsync(2_100);
+
+    expect(shown).toBe(1);
+  });
+
+  it("reads it at once for a single one, before the two seconds", async () => {
     announce({ id: "9-one", type: "LibraryEpisodesCorrected", data: {} });
     filed = 1;
     await vi.advanceTimersByTimeAsync(300);

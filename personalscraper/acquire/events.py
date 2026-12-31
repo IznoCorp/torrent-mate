@@ -54,10 +54,11 @@ class SeriesUnfollowed(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class AcquisitionChanged(Event):
-    """A standing follow or request was changed: its pause, its quality floor or who asks for it.
+    """A standing follow or request was changed: its pause, its quality floor, who asks for it, or its search ended.
 
     Emitted once the write is committed, never for a write that changed nothing. A follow made or
-    left is ``SeriesFollowed`` / ``SeriesUnfollowed``.
+    left is ``SeriesFollowed`` / ``SeriesUnfollowed``. A search pass emits one per season or film searched, once it
+    is done with all of it: a search that found nothing changes what the queue says and publishes nothing else.
 
     Attributes:
         media_ref: Provider-ID key of the medium.
@@ -791,14 +792,29 @@ class DownloadRates(Event):
     """The torrents moving bytes at one watcher poll, batched (K5 E10, DESIGN O-16 A).
 
     Emitted by the supervisor's watcher cycle from the listings its poll already made: no client
-    call is added for it. It carries only the entries with a non-zero rate, so a poll that saw
-    none emits nothing and an idle client is silent. One event per poll, never one per torrent.
+    call is added for it. It carries only the entries with a non-zero rate: the first poll that
+    sees none says so with no entry, then an idle client is silent. One event per poll, never one per torrent.
 
     Attributes:
         entries: The torrents with a non-zero download or upload rate, in the client's order.
     """
 
     entries: tuple[DownloadRate, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadsMoved(Event):
+    """What the queue says of the downloads under way changed at one reading, batched.
+
+    A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
+    client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
+
+    Attributes:
+        coming: Whether WHAT COMES changed too: a torrent read as removed, or back in the client. The figures of a show
+            (held, on its way, missing) are read again then, and not at each percent.
+    """
+
+    coming: bool = False
 
 
 __all__ = [
@@ -812,6 +828,7 @@ __all__ = [
     "DownloadRate",
     "DownloadRates",
     "DownloadStarted",
+    "DownloadsMoved",
     "FilmAcquired",
     "GrabFailed",
     "GrabSucceeded",

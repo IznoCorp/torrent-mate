@@ -211,6 +211,43 @@ export function todoCards(queue: CardLists, isReaders: (card: QueueCard) => bool
   }));
 }
 
+/**
+ * What the one card a shared folder draws, in « À traiter » as in « Mis de côté », is named by: each journey it stands
+ * for, as the server counts them (`folderJourneys`).
+ *
+ * @param card The card drawn.
+ * @returns « S01, S02 », or all the folder holds where a journey's season is not known; undefined for a card that
+ *     stands for itself alone.
+ */
+export function standsFor(card: Pick<QueueCard, "folderJourneys" | "folderHolds">): string | undefined {
+  if (card.folderJourneys === undefined) return undefined;
+  return journeysNamed(card.folderJourneys) ?? card.folderHolds?.join(", ");
+}
+
+/**
+ * What stays in a folder once one journey's own files left it.
+ *
+ * @param cards The cards the queue serves.
+ * @param mediaId The staged medium.
+ * @param journeyId The journey whose files go; null where the folder goes whole.
+ * @returns The other journeys at rest there, « S02 »; undefined where none is, or none can be named.
+ */
+export function leftInFolder(cards: readonly QueueCard[], mediaId: string, journeyId: string | null): string | undefined {
+  const own = cards.find((card) => card.mediaId === mediaId && card.journeyId === journeyId);
+  return journeysNamed((own?.folderJourneys ?? []).filter((one) => one.journeyId !== journeyId));
+}
+
+/**
+ * The seasons or episodes of several journeys, each once, in their order.
+ *
+ * @param journeys Them.
+ * @returns « S01, S02 »; undefined where there is none, or where one of them is of no known season.
+ */
+function journeysNamed(journeys: readonly Pick<QueueCard, "season" | "episode">[]): string | undefined {
+  const codes = journeys.map(seasonCode);
+  return codes.length === 0 || codes.includes(undefined) ? undefined : [...new Set(codes)].sort().join(", ");
+}
+
 /** The three lists of the queue's answer a stopped card may be in. */
 type CardLists = { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] };
 
@@ -273,7 +310,8 @@ export function drawnFor(queue: CardLists, acquisitionId: string, isReaders: (ca
  * reading). Read by the folded section alone — it counts for nothing else.
  *
  * ONE CARD PER MEDIUM, as `todoCards` keeps it: an in-flight row whose arrival
- * is drawn already is the arrival's.
+ * is drawn already is the arrival's. AND ONE PER STAGED FOLDER, the latest journey's as the server serves it: the
+ * tap that sets a shared folder aside sets each of its cards aside before the server answers.
  *
  * @param queue The queue's answer.
  * @returns The cards, in the order the section draws them.
@@ -281,7 +319,9 @@ export function drawnFor(queue: CardLists, acquisitionId: string, isReaders: (ca
 export function setAsideCards(queue: { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] }): QueueCard[] {
   const inFlight = queue.inFlight.filter((row) => isSetAside(row)
     && !queue.arrivals.some((arrival) => sameMedium(row, arrival)));
-  return [...queue.blocked.filter(isSetAside), ...slotArrivals(queue.arrivals).setAside, ...inFlight];
+  const arrivals = slotArrivals(queue.arrivals).setAside;
+  const latest = arrivals.filter((card) => card.mediaId == null || card === arrivals.filter((one) => one.mediaId === card.mediaId).at(-1));
+  return [...queue.blocked.filter(isSetAside), ...latest, ...inFlight];
 }
 
 // The episode a card's subtitle opens with, when it names one.

@@ -144,7 +144,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchProviderById": holds(Right.ACQUISITION_REQUEST),
         "readReleases": _PILOT,
         "createFollow": holds(Right.ACQUISITION_REQUEST),
-        "askReplacement": holds(Right.LIBRARY_DELETE),
+        # Replacing a held film by any copy of one's choice is what deletes from the library; asking it again in a
+        # quality strictly above the copy in place is choosing one's own quality (ruling of 2026-12-31). The service
+        # tells the two apart (``FollowService.ask_replacement``).
+        "askReplacement": AnyOf(frozenset({Right.LIBRARY_DELETE, Right.ACQUISITION_QUALITY_OWN})),
         "updateFollow": holds(Right.ACQUISITION_FOLLOW),
         "deleteFollow": holds(Right.ACQUISITION_FOLLOW),
         "restoreFollow": holds(Right.ACQUISITION_FOLLOW),

@@ -15,6 +15,11 @@ import type { SearchResult, SearchResults } from "./types";
 
 const held = vi.hoisted(() => ({ results: [] as unknown[], client: undefined as unknown }));
 
+// THE ACCOUNT MAY ASK FOR A MEDIUM: what an add is offered to.
+vi.mock("../../lib/account", async (original) => ({
+  ...(await original<typeof import("../../lib/account")>()),
+  heldRights: () => ({ id: "ada", holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("./search-queries", () => ({
   searchResults: () => ({ total: held.results.length, shown: held.results.length, results: held.results } as SearchResults),
 }));

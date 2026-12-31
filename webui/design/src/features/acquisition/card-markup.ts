@@ -10,7 +10,7 @@
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
-import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -30,13 +30,15 @@ import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
-import { filingLine, filingShare } from "../../lib/filing-progress";
+import { downloadCardLine, downloadSentences, downloadShare, downloadStep } from "../../lib/download-standing";
+import { filingCardLine, filingLine, filingShare } from "../../lib/filing-progress";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
 import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup, closureWords } from "./closure-markup";
+import { requesterName } from "../../lib/co-followers";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
@@ -69,6 +71,8 @@ type Rung = {
   replacementWithheld?: Schemas["ReplacementWithheld"] | null;
   /** On « rangé » while its copy onto a disk runs: where that copy stands. */
   filing?: Schemas["FilingProgress"];
+  /** On « téléchargement » while it is not done: where the download stands. */
+  download?: Schemas["DownloadStanding"];
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
 export type MediumCard = {
@@ -116,6 +120,8 @@ export type MediumCard = {
   episode?: number | null;
   /** Every episode or video its staged folder holds, when the folder holds more than this journey's own. */
   folderHolds?: string[];
+  /** Every journey at rest on its folder, itself among them, where one card stands for several. */
+  folderJourneys?: Schemas["FolderJourney"][];
   /** What its files really hold, where that differs from what was asked or announced. */
   tracksRead?: Schemas["TracksRead"];
   /** What its scrape, though it passed, left for a person. */
@@ -158,12 +164,32 @@ export type MediumCard = {
   searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
   searchStopped?: boolean;
-  /** The tunnel's closure, until the account has seen it (Q8, Q9). */
+  /** The tunnel's closure, to read (Q8, Q9), or settled for everybody (`seenAt`). */
   closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean; libraryFolder?: boolean } | null;
 };
 
 /** The foot a section offers for its own action. */
-export type MediumCardFoot = { label: string; solid?: boolean; attributes?: Record<string, string> };
+export type MediumCardFoot = {
+  label: string;
+  solid?: boolean;
+  attributes?: Record<string, string>;
+  /** Set on a door that only shows the account something: a card with no other foot is not its to settle. */
+  reads?: true;
+};
+
+/** A foot that is a door: it always carries where it leads. */
+type DoorFoot = MediumCardFoot & { attributes: Record<string, string> };
+
+/**
+ * Marks a door as one to read, for an account that settles nothing behind it.
+ *
+ * @param rights What the account may do.
+ * @param settles The rights that settle what the door leads to, any one of them.
+ * @returns The mark, or nothing where the account holds one.
+ */
+export function readUnless(rights: Rights, settles: readonly Right[]): { reads?: true } {
+  return rights.holdsAny(settles) ? {} : { reads: true };
+}
 
 /**
  * The tone a rung's name is drawn in, by the rung's state. A rung that WAITS
@@ -272,13 +298,15 @@ function trackersOf(rung: Rung): string[] {
   return rung.tracker ? rung.tracker.split(TRACKERS_JOINED) : [];
 }
 
-/** A door: its words, the right that opens the page it lands on, where it lands. */
-type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
+/** A door: its words, the right that opens the page it lands on, those that settle what stands there, where it lands. */
+type Door = { label: string; right: Right; settles: readonly Right[]; attributes: (rung: Rung) => Record<string, string> | undefined };
 
 // To the tracker the block names, its panel up — none where the rung names none.
 const TRACKER_DOOR: Door = {
   label: "screens.acquisition.ratioReasonTracker",
   right: "trackers.view",
+  // ITS KEY, ITS THRESHOLDS AND ITS SEARCH are settings; its torrents are controlled.
+  settles: ["configuration.write", "trackers.control"],
   attributes: (rung) => {
     const named = trackersOf(rung);
     if (named.length === 0) return undefined;
@@ -288,13 +316,14 @@ const TRACKER_DOOR: Door = {
   },
 };
 // To Système, one of its sections in view.
-const systemDoor = (label: string, section: string): Door => ({
+const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
   label,
   right: "system.view",
+  settles,
   attributes: () => ({ "data-go": SYSTEM_PAGE, "data-dial": section }),
 });
-const DISKS_DOOR = systemDoor("screens.acquisition.blockDisks", "disks");
-const DEPENDENCIES_DOOR = systemDoor("screens.acquisition.blockDependencies", "dependencies");
+const DISKS_DOOR = systemDoor("screens.acquisition.blockDisks", "disks", ["library.delete", "configuration.write"]);
+const DEPENDENCIES_DOOR = systemDoor("screens.acquisition.blockDependencies", "dependencies", ["configuration.write", "pipeline.control"]);
 
 /**
  * WHERE EACH EXTERNAL CAUSE IS SETTLED (Q7, « où elle se règle »;
@@ -339,7 +368,7 @@ export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, r
   const door = rung.resumes === "auto" ? DOORS[rung.reason ?? ""] : undefined;
   const attributes = door?.attributes(rung);
   if (door === undefined || attributes === undefined || !rights.holds(door.right)) return undefined;
-  return { label: i18next.t(door.label), attributes };
+  return { label: i18next.t(door.label), attributes, ...readUnless(rights, door.settles) };
 }
 
 /**
@@ -365,7 +394,7 @@ function diskSentence(disk: string, state: NonNullable<Rung["diskState"]>): stri
  * @param rung The rung the card stands on, its reason set.
  * @returns The sentence, or the two.
  */
-function causeSentence(rung: Rung): string {
+export function causeSentence(rung: Rung): string {
   const reason = rung.reason ?? "";
   // A RATIO DEFERRAL NAMING NO FLOOR OR NO TRACKER says the torrent's own ratio is under the filing floor, with no
   // name and no figure (row 821): the ingest may read a floor no tracker carries, and an empty placeholder is no word.
@@ -398,6 +427,19 @@ function causeSentence(rung: Rung): string {
 }
 
 /**
+ * What a rung that waits by itself says on one line of a card whose list is read while it moves; its journey says it whole.
+ *
+ * @param rung The rung the card stands on, its reason set.
+ * @returns The line, or the whole sentence of a reason that asks something of a person.
+ */
+function causeLine(rung: Rung): string {
+  const trackers = trackersOf(rung);
+  const key = `surfaces.ladder.cardReasons.${rung.reason ?? ""}`;
+  const values = { tracker: trackers.map(trackerName).join(", "), count: Math.max(1, trackers.length) };
+  return i18next.exists(key, values) ? i18next.t(key, values) : causeSentence(rung);
+}
+
+/**
  * The day a rung was set aside, as the sentence says it.
  *
  * @param at When, epoch seconds, if the rung carries it.
@@ -413,15 +455,18 @@ function dayAside(at: number | null | undefined): string {
  *
  * @param nextAt When the row's next search is due, epoch seconds, if the answer carries it.
  * @param filtered Releases exist and his profile rejects them all: the verdict says that, never « rien trouvé ».
+ * @param refusals What its search refused, where the server says it.
+ * @param steady Whether it must hold on one line: a bare « rien trouvé » is then its chip's to say.
  * @returns The sentence.
  */
 function searchVerdict(
-  nextAt: number | null | undefined, filtered = false, refusals?: Schemas["SearchRefusals"],
+  nextAt: number | null | undefined, filtered = false, refusals?: Schemas["SearchRefusals"], steady = false,
 ): string {
   // THE ROW'S OWN CAUSE, where its search names one (row 886): « 3 trouvées, aucune en français », never the
   // one sentence every refused request shared.
   const cause = refusals === undefined || refusals.rawCount === 0 ? null : refusalVerdict(refusals, i18next.t);
-  const verdict = cause !== null ? "searchRefused" : filtered ? "searchFiltered" : "searchVerdict";
+  const verdict = cause !== null ? "searchRefused" : filtered ? "searchFiltered"
+    : steady && nextAt != null ? "searchNext" : "searchVerdict";
   const words = cause === null ? {} : { verdict: cause };
   if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`, words);
   if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`, words);
@@ -464,20 +509,40 @@ function chipLabel(name: string, reason: string | undefined, match: MediumCard["
  * journey's to say (row 954).
  *
  * @param rung The rung the card stands on.
+ * @param steady Whether it must hold on one line.
  * @returns The sentence, or undefined where nothing is held back.
  */
-function withheldLine(rung: Rung): string | undefined {
-  return rung.replacementWithheld ? withheldSince(rung.replacementWithheld, dayAside) : undefined;
+function withheldLine(rung: Rung, steady: boolean): string | undefined {
+  return rung.replacementWithheld ? withheldSince(rung.replacementWithheld, dayAside, steady) : undefined;
 }
 
 /**
- * What a card says of the rung that runs: the copy it makes, or the replacement of its dead download held back.
+ * What a card says of the rung that runs: the copy it makes, its download and why it does not move, or the replacement
+ * of its dead download held back.
  *
  * @param rung The rung the card stands on.
+ * @param steady Whether it must hold on one line.
  * @returns The sentence, or undefined where the rung says nothing more.
  */
-function runningLine(rung: Rung): string | undefined {
-  return rung.filing === undefined ? withheldLine(rung) : filingLine(rung.filing);
+function runningLine(rung: Rung, steady: boolean): string | undefined {
+  if (rung.filing !== undefined) return steady ? filingCardLine(rung.filing) : filingLine(rung.filing);
+  const withheld = withheldLine(rung, steady);
+  if (rung.download == null) return withheld;
+  // ONE LINE ALONE: a silent client first, what it last gave may be true no more; then what holds the replacement back.
+  if (steady) return rung.download.knownAt == null && withheld !== undefined ? withheld : downloadCardLine(rung.download);
+  const said = downloadSentences(rung.download, withheld !== undefined);
+  return [...said, ...(withheld === undefined ? [] : [withheld])].join(" ") || undefined;
+}
+
+/**
+ * The share of the rung's own work that is done, for its bar: the copy's, or the download's.
+ *
+ * @param rung The rung the card stands on.
+ * @returns The share, or undefined where the rung has none to say.
+ */
+function runningShare(rung: Rung) {
+  if (rung.filing !== undefined) return filingShare(rung.filing);
+  return rung.download == null ? undefined : downloadShare(rung.download);
 }
 
 /**
@@ -486,9 +551,10 @@ function runningLine(rung: Rung): string | undefined {
  * @param ladder The medium's rungs.
  * @param match The card's Plex match, if it carries one.
  * @param searchNothing The chip's word where its last search concluded with nothing to take, else null.
+ * @param steady Whether its sentence must hold on one line.
  * @returns What the card draws of it.
  */
-function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: string | null) {
+function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: string | null, steady: boolean) {
   const current = currentRung(ladder, { foundNothing: searchNothing !== null });
   const strip: StripCell[] = ladder.map((rung) => ({ state: asksSomebody(rung) ? "asks" : rung.state }));
   const reason = ladder[current].reason;
@@ -508,13 +574,15 @@ function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNoth
     // — a ratio deferral naming its tracker and THAT tracker's own threshold.
     // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
     // invented « 0 ».
-    reason: reason === undefined ? runningLine(ladder[current]) : causeSentence(ladder[current]),
-    progress: ladder[current].filing === undefined ? undefined : filingShare(ladder[current].filing),
+    reason: reason === undefined ? runningLine(ladder[current], steady)
+      : steady ? causeLine(ladder[current]) : causeSentence(ladder[current]),
+    progress: runningShare(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
-      label: searchNothing ?? chipLabel(name, reason, match),
+      label: searchNothing ?? (ladder[current].download == null
+        ? chipLabel(name, reason, match) : downloadStep(ladder[current].download, name)),
     },
   };
 }
@@ -525,16 +593,6 @@ const ASKED = "asked";
 
 // What the answer's own `via` on each requester is read against.
 const KNOWN_VIA = new Set(["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"]);
-
-/**
- * How a requester is named: a deleted account keeps the name it had, said to be removed (§ 17).
- *
- * @param one The requester.
- * @returns Its name, in words.
- */
-export function requesterName(one: { name: string; removed?: boolean }): string {
-  return one.removed ? i18next.t("surfaces.card.requester.removedAccount", { name: one.name }) : one.name;
-}
 
 /**
  * The line saying where an acquisition came from — ONE composition, read by its
@@ -676,9 +734,16 @@ function plexSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): s
  * What a card says of its Plex check under way: since when, and when its answer comes at the latest.
  *
  * @param check The check, where the card serves one.
+ * @param steady Whether it must hold on one line: until when, or since when it waits its turn.
  * @returns The sentence.
  */
-export function plexCheckSaid(check: Schemas["PlexCheck"] | undefined): string {
+export function plexCheckSaid(check: Schemas["PlexCheck"] | undefined, steady = false): string {
+  if (steady) {
+    if (check === undefined) return i18next.t("surfaces.card.plexShort");
+    return check.until === undefined
+      ? i18next.t("surfaces.card.plexShortWaits", { since: timeOfDay(check.since) })
+      : i18next.t("surfaces.card.plexShortUntil", { until: timeOfDay(check.until) });
+  }
   if (check === undefined) return i18next.t("surfaces.card.plexChecking");
   const since = timeOfDay(check.since);
   return check.until === undefined
@@ -753,11 +818,12 @@ function withRemarks(medium: MediumCard, reason: string | undefined): string | u
  * A card's ladder, drawn, or null for a card that has none.
  *
  * @param medium The medium.
+ * @param steady Whether its sentence must hold on one line.
  * @returns What the card draws of it.
  */
-function ladderDrawn(medium: MediumCard) {
+function ladderDrawn(medium: MediumCard, steady = false) {
   return medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch,
-    medium.foundNothing === true ? nothingToTakeWord(medium, i18next.t) : null) : null;
+    medium.foundNothing === true ? nothingToTakeWord(medium, i18next.t) : null, steady) : null;
 }
 
 /**
@@ -765,9 +831,10 @@ function ladderDrawn(medium: MediumCard) {
  *
  * @param medium The medium.
  * @param onLadder Its ladder, drawn.
+ * @param steady Whether what runs by itself must hold on one line.
  * @returns The sentence, or undefined for a card that has nothing to say beside its step.
  */
-function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>): string | undefined {
+function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>, steady = false): string | undefined {
   if (medium.closure) return closureWords(medium.closure);
   if (medium.plexMatch) return plexSaid(medium.plexMatch, medium.title);
   // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
@@ -783,7 +850,7 @@ function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>
   if (medium.pickHeld) return heldPickSentence(medium.pickHeld, i18next.t) ?? "";
   if (onLadder?.reason) return onLadder.reason;
   // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
-  if (medium.ladder && plexCheckOwed(medium)) return plexCheckSaid(medium.plexCheck);
+  if (medium.ladder && plexCheckOwed(medium)) return plexCheckSaid(medium.plexCheck, steady);
   // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
   if (medium.trackerKeyRefused === true) return i18next.t("surfaces.card.trackerKeyRefused");
   // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.
@@ -796,7 +863,7 @@ function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>
   // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
   // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
   return medium.foundNothing
-    ? searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals)
+    ? searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals, steady)
     : undefined;
 }
 
@@ -866,25 +933,27 @@ function stripAct(medium: MediumCard, item: string | undefined, step: string | u
  *
  * @param medium The medium, as the list holds it.
  * @param foot The section's action, if it offers one.
+ * @param steady Whether the card keeps one height at every step, for a list read while its cards move.
  * @returns The card's markup.
  */
-export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
+export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[], steady = false): string {
   const title = medium.title;
   // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
   const hasSheet = providerAddress(medium.ids, medium.k ?? medium.kind) !== null;
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const onLadder = ladderDrawn(medium);
+  const onLadder = ladderDrawn(medium, steady);
   const chip = chipOf(medium, onLadder);
-  const sentence = sentenceOf(medium, onLadder);
+  const sentence = sentenceOf(medium, onLadder, steady);
   const awaited = awaitsRelease(medium);
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
   // ITS OWN JOURNEY'S, NEVER ITS NEIGHBOUR'S: a season's card in a folder two seasons share named both (2026-12-30). All
   // the folder holds is said by its panel, beside the acts that reach it, and names a card with no season of its own.
-  const line = medium.secondaryLine ?? seasonCode(medium) ?? medium.folderHolds?.join(", ");
+  // BUT ONE CARD THAT STANDS FOR BOTH NAMES BOTH, waiting or set aside: the other was named nowhere (2026-12-31).
+  const line = standsFor(medium) ?? medium.secondaryLine ?? seasonCode(medium) ?? medium.folderHolds?.join(", ");
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value
@@ -950,8 +1019,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),
+     steady,
      footRow: footRow(),
-     originRow: originRow(),
+     originRow: originRow({ steady }),
   });
 }
 
@@ -959,6 +1029,22 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
 const NON_MEDIUM_TRACKER = "tracker";
 // The tone of an outage's chip: the engine lifts it on its own, so it WAITS (DECIDED 3).
 const OUTAGE_TONE = RUNG_TONE.waiting;
+
+/**
+ * An outage's foot: the door to its tracker, drawn when the account may open the Trackers page (§ 17).
+ *
+ * @param outage The outage.
+ * @param rights What the account may do.
+ * @returns The door, or none.
+ */
+export function outageFoot(outage: TrackerOutage, rights: Rights): DoorFoot | undefined {
+  if (!rights.holds(TRACKER_DOOR.right)) return undefined;
+  return {
+    label: i18next.t(TRACKER_DOOR.label),
+    attributes: { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` },
+    ...readUnless(rights, TRACKER_DOOR.settles),
+  };
+}
 
 /**
  * ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10: « Une seule
@@ -974,12 +1060,10 @@ const OUTAGE_TONE = RUNG_TONE.waiting;
  * @returns The card's markup.
  */
 export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string {
+  const foot = outageFoot(outage, rights);
   // THE TRACKER IS SAID AS THE INTERFACE NAMES IT (« C411 »), its key kept for where it leads.
   const name = trackerName(outage.tracker);
   const values = { tracker: name, count: outage.waiting };
-  const door = rights.holds(TRACKER_DOOR.right)
-    ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` }
-    : undefined;
   const cause = outage.since == null
     ? i18next.t("screens.acquisition.outage.cause", values)
     : i18next.t("screens.acquisition.outage.causeSince", { tracker: name, time: momentOf(outage.since) });
@@ -994,12 +1078,27 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
       values),
     reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
     chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
-    foot: door === undefined ? undefined : [{ label: i18next.t(TRACKER_DOOR.label), attributes: door }],
+    foot: foot === undefined ? undefined : [foot],
   });
 }
 
 // What a lost seed's card is marked by, among the cards that are no medium (R46).
 const NON_MEDIUM_TORRENT = "torrent";
+
+/**
+ * A lost seed's foot: its torrent's panel, where its removal stands.
+ *
+ * @param lost The torrent.
+ * @param rights What the account may do.
+ * @returns The door.
+ */
+export function lostSeedFoot(lost: LostSeed, rights: Rights): DoorFoot {
+  return {
+    label: i18next.t("screens.acquisition.lostSeed.door"),
+    attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
+    ...readUnless(rights, ["trackers.control"]),
+  };
+}
 
 /**
  * ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: the client still holds it, sends
@@ -1009,9 +1108,10 @@ const NON_MEDIUM_TORRENT = "torrent";
  * account that sees the trackers.
  *
  * @param lost The torrent, as the queue serves it.
+ * @param rights What the account may do.
  * @returns The card's markup.
  */
-export function lostSeedCardMarkup(lost: LostSeed): string {
+export function lostSeedCardMarkup(lost: LostSeed, rights: Rights): string {
   const name = trackerName(lost.tracker);
   const values = { tracker: name, time: momentOf(lost.since) };
   return cardMarkup({
@@ -1026,10 +1126,7 @@ export function lostSeedCardMarkup(lost: LostSeed): string {
     chip: lost.filesBack
       ? { tone: "warning", label: i18next.t("screens.acquisition.lostSeed.backChip") }
       : { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
-    foot: [{
-      label: i18next.t("screens.acquisition.lostSeed.door"),
-      attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
-    }],
+    foot: [lostSeedFoot(lost, rights)],
   });
 }
 
@@ -1037,6 +1134,23 @@ export function lostSeedCardMarkup(lost: LostSeed): string {
 const NON_MEDIUM_TRIGGER = "trigger";
 // Système's pipeline section, where a person turns the trigger back on.
 const PIPELINE_SECTION = "pipeline";
+
+/**
+ * The trigger's hold's foot: Système's pipeline section, where a person turns it back on.
+ *
+ * @param hold The hold.
+ * @param rights What the account may do.
+ * @returns The door; none where the configuration turned it off, nor for an account that may not open Système.
+ */
+export function triggerHoldFoot(hold: TriggerHold, rights: Rights): DoorFoot | undefined {
+  if (hold.reason !== "person") return undefined;
+  const door = systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION, ["pipeline.control"]);
+  if (!rights.holds(door.right)) return undefined;
+  return {
+    label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {},
+    ...readUnless(rights, door.settles),
+  };
+}
 
 /**
  * ONE CARD FOR THE AUTOMATIC TRIGGER'S HOLD (row 403; operator-method, « chaque carte dit sa
@@ -1051,10 +1165,7 @@ const PIPELINE_SECTION = "pipeline";
  * @returns The card's markup.
  */
 export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string {
-  const door = hold.reason === "person" ? systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION) : undefined;
-  const foot = door !== undefined && rights.holds(door.right)
-    ? [{ label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {} }]
-    : undefined;
+  const foot = triggerHoldFoot(hold, rights);
   // THE PICTURE NAMES IT SHORT: the title's long words would be cut at a poster's width.
   const picture = i18next.t("screens.acquisition.triggerHold.picture");
   return cardMarkup({
@@ -1066,6 +1177,6 @@ export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string
     reason: escapeMarkup(`${i18next.t(`screens.acquisition.triggerHold.cause.${hold.reason}`)} ${
       i18next.t(`screens.acquisition.triggerHold.lift.${hold.reason}`)}`),
     chip: { tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") },
-    foot,
+    foot: foot === undefined ? undefined : [foot],
   });
 }

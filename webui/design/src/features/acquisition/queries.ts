@@ -4,7 +4,8 @@
 // forbids one feature importing another. What is here is this surface's alone:
 // the reserve of suggestions its deck draws, and the follows it lists.
 import i18next from "i18next";
-import { heldRights, useRights } from "../../lib/account";
+import { accountQuery, heldRights, useRights, type Account } from "../../lib/account";
+import { followedByOthers, followedWith, othersOf } from "../../lib/co-followers";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isSameMedium } from "../../lib/adds-out";
 import { isOwn } from "../../lib/rights";
@@ -14,15 +15,16 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
-import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
+import { drawnFor } from "../../lib/arrival-slots";
+import { todoCount } from "./todo-list";
+import { fillFollowedTitlesDoor, fillOthersFollowingDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
 import { unreadIn } from "../../lib/unread";
 import { sentIdentity } from "./sent-identity";
 import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
-import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -419,6 +421,14 @@ export function installFollowActions(queryClient: QueryClient): void {
     () => held().filter((follow) => follow.filedSinceAsked === true).map((follow) => follow.title),
     () => queryClient.ensureQueryData(followsQuery()).then(() => undefined, () => undefined),
   );
+  // WHO ELSE FOLLOWS IT, for the same reader: a deletion stops no follow of theirs.
+  fillOthersFollowingDoor((title) => {
+    const found = held().find((follow) => follow.title === title);
+    if (found === undefined) return null;
+    const theirs = followedByOthers(found, heldRights());
+    const others = theirs ?? followedWith(found, heldRights());
+    return others === null ? null : { others, mine: theirs === null };
+  });
   // WHETHER A SEARCH IS SCHEDULED, for the same reader: its warning promises no « prochaine recherche »
   // where the scheduler names none. Undefined while unread — nothing is asserted of an answer not held.
   fillSearchScheduledDoor(() => {
@@ -482,7 +492,14 @@ export function installFollowActions(queryClient: QueryClient): void {
     remove: (key) => {
       const before = held();
       if (!before.some(isFollowOf(key))) return Promise.resolve("gone" as const);
-      write(before.filter((follow) => !isFollowOf(key)(follow)));
+      // LEFT, NOT ENDED, WHERE OTHERS FOLLOW IT: whoever may see their follows keeps the row, no longer theirs.
+      const rights = heldRights();
+      const without = (follow: Follow): Follow[] => {
+        const others = othersOf(follow, rights);
+        return others.length === 0 || !rights.holds("acquisition.see.others") ? []
+          : [{ ...follow, requesters: [...others], ownPaused: false }];
+      };
+      write(before.flatMap((follow) => (isFollowOf(key)(follow) ? without(follow) : [follow])));
       return settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before, key);
     },
     // PUTTING A REMOVED FOLLOW BACK IS NOT ADDING ONE. `add` posts a title and
@@ -519,7 +536,12 @@ export function installFollowActions(queryClient: QueryClient): void {
     add: (follow, profile) => {
       const before = held();
       // ASKED AGAIN, a film another one came for is drawn once: its former row leaves with the ask.
-      write([follow as Follow, ...before.filter((one) => !isSameMedium(one, follow))]);
+      // JOINED, NOT REPLACED, WHERE OTHERS FOLLOW IT: its row stays what it is, with one follower more.
+      const theirs = before.find((one) => one.answeredBy === undefined && isSameMedium(one, follow));
+      const me = queryClient.getQueryData<Account>(accountQuery.queryKey);
+      const drawn = theirs === undefined || me === undefined || followedByOthers(theirs, heldRights()) === null ? follow as Follow
+        : { ...theirs, requesters: [...(theirs.requesters ?? []), { id: me.id, name: me.name }] };
+      write([drawn, ...before.filter((one) => !isSameMedium(one, follow))]);
       // THE IDENTITY IS SENT when the act carried one: the layer joins the
       // title against what it serves otherwise, and refuses a create it can
       // identify from neither (B-366). A provider identifier the contract can
@@ -607,23 +629,20 @@ export let followActions: Window["__followActions"];
  * been fetched.
  *
  * Returns:
- *     How many cards « À traiter » holds.
+ *     How many cards of « À traiter » the account can do something of.
  */
 export function acquisitionBadge(): number {
   // THE ANSWER AS IT WAS READ, arrivals included: « À traiter » holds them too.
   const scenario = String(store.read().state.scen ?? "") === "loaded" ? "loaded" : "";
   const queue = sharedQueryClient?.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  // THE ACCOUNT'S OWN CARDS, as the tab counts them (R-L18-g).
+  // THE CARDS THE ACCOUNT CAN DO SOMETHING OF, as the tab counts them (`todoCount`).
   // AND ONLY UNDER THE RIGHT TO SEE THEM (round 9 Q13): a count of a tab the
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
   // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
   const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
-  return queue
-    ? todoCards(queue, (card) => isOwn(card, rights)).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
-      + triggerHolds(queue, off).length + lostSeedCards(queue).length
-    : 0;
+  return queue ? todoCount(queue, rights, off) : 0;
 }
 
 /**

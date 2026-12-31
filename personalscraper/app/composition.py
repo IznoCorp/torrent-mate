@@ -28,6 +28,7 @@ from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
@@ -42,6 +43,7 @@ from personalscraper.app.services import (
     TunnelServices,
 )
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -54,6 +56,7 @@ from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import UnconfiguredOwnershipChecker
+from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
 from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
@@ -82,6 +85,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.acquisition.held_films import HeldFilm
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -99,8 +103,10 @@ if TYPE_CHECKING:
     from personalscraper.app.supervisor.model import CrossSeedJob
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.health import TrackerHealth
+    from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.on_its_way import OnItsWay
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
@@ -342,6 +348,8 @@ def _finish_app_context(
         film_length=ProviderFilmLength(provider_registry),
         # An episode or a season's pack alone, too light for the length of its episodes, is too.
         show_length=ProviderShowLength(provider_registry),
+        # What comes already, a torrent added by hand included, is neither asked, searched nor taken again.
+        on_its_way=None if config.acquire.db_path is None else _way_of(config, config.acquire.db_path),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -615,8 +623,10 @@ class LazyProviders:
             return self._registry
 
 
-def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path) -> None:
-    """Write what a long-running process loaded as it started, in the environment's ``app.db``.
+def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path, event_bus: EventBus) -> None:
+    """Write what a long-running process loaded as it started, in the environment's ``app.db``, and say it started.
+
+    A screen left open says a restart is owed until it hears that it was made.
 
     Fail-soft: the row only says whether a restart is owed, so failing to write it stops no boot.
 
@@ -624,6 +634,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
         config: The loaded configuration, which names the ``app`` store.
         process: The process starting.
         config_dir: The directory it booted with.
+        event_bus: Where ``ConfigurationChanged`` is published once the row is written.
     """
     try:
         store = build_app_store(config)
@@ -631,6 +642,7 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
             record_boot(store.boots, process, config_dir=config_dir, env_path=env_file_path())
         finally:
             store.close()
+        event_bus.emit(ConfigurationChanged())
     except Exception:  # visibility only
         log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
 
@@ -718,13 +730,14 @@ def build_app_services(
         tunnels=config.pipeline.tunnels,
     )
     owed = _build_owed(config, app_store)
-    view, library, sheets, rescrape, deletion = _build_library_services(
-        config, lookup, plex, runs, event_bus, app_store, owed
-    )
     sessions = SessionService(app_store, idle_days=config.web.session_idle_days, bus=event_bus)
+    credentials = CredentialService(app_store, sessions)
+    on_its_way = _on_its_way(config, app_store, credentials)
+    view, library, sheets, rescrape, deletion = _build_library_services(
+        config, lookup, plex, runs, event_bus, app_store, owed, on_its_way
+    )
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
-    credentials = CredentialService(app_store, sessions)
     # The channel the setting names: without a service account the in-app notice is written and the push is
     # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
     push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
@@ -733,7 +746,9 @@ def build_app_services(
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
     push_relay = build_push_relay(config, app_store, push_channel, bus=event_bus)
     push_relay.subscribe(event_bus)
-    acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus, sessions)
+    acquisition = _build_acquisition_services(
+        config, lookup, app_store, runs, credentials, view, event_bus, sessions, on_its_way
+    )
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
@@ -769,7 +784,9 @@ def build_app_services(
         acquisition=acquisition,
         tunnels=tunnels,
         trackers=trackers,
-        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
+        notifications=NotificationServices(
+            devices=PushDevices(app_store, config.push.fcm.web, sessions, bus=event_bus)
+        ),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         acts=HandActs(
@@ -955,7 +972,9 @@ def _build_configuration_services(
             restart_owed=restart.owed,
             cross_seeds=cross_seeds,
         ),
-        secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
+        secrets=ConfigurationSecrets(
+            example_path=_ENV_EXAMPLE, env_path=env_path, event_bus=event_bus, restart_owed=restart.owed
+        ),
         restart=restart,
     )
 
@@ -1018,6 +1037,29 @@ class _PerCallTrackerHealth:
         return call
 
 
+def _failure_of_run(app_db: Path, uid: RunUid) -> RunErrorCode | None:
+    """Why a settled run did not do what it was asked, as its history says.
+
+    Args:
+        app_db: The application store.
+        uid: The run.
+
+    Returns:
+        The code; ``None`` for a run that failed with none, and for a history that cannot be read (logged): the
+        page that asked then goes on without it.
+    """
+    from personalscraper.app.history.reads import error_code_of  # noqa: PLC0415 — the history loads on first use
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — idem
+
+    try:
+        with RunHistoryIndex(app_db).reader() as reader:
+            row = reader.run(uid)
+    except RunHistoryUnavailable:
+        log.warning("app.acquisition.run_failure_unread", uid=uid, exc_info=True)
+        return None
+    return None if row is None else error_code_of(row.error_code)
+
+
 def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
     """Build the pipeline's levers (K4b P21), inert: the run history is opened only to read the last run.
 
@@ -1069,7 +1111,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -1086,8 +1128,10 @@ def _build_tunnel_services(
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
+        WatchedDownloads,
         queued_follow_passes,
         searches_under_way,
+        takes_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
@@ -1163,9 +1207,14 @@ def _build_tunnel_services(
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
+                takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
+                on_its_way=_way_of(config, acquire_db),
+                holds=lambda: account_rights(app_store),
             ),
-            client if client is not None else _NoDownloads(),
+            WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
+            if client is not None
+            else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
@@ -1192,6 +1241,7 @@ def _build_tunnel_services(
             held_key=held_key,
             sheet_medium=sheet_medium,
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
+            name_of=name_of,
         )
 
     decisions = DecisionService(
@@ -1457,6 +1507,7 @@ def _build_acquisition_services(
     view: CatalogueView,
     event_bus: EventBus,
     sessions: SessionService,
+    on_its_way: OnItsWay,
 ) -> AcquisitionServices:
     """Build the acquisition's services (K3), inert, and subscribe the follows to the rights' moves.
 
@@ -1475,6 +1526,7 @@ def _build_acquisition_services(
         view: The aired catalogue and the ownership the library services share.
         event_bus: The process's bus, whose ``AccountRightsChanged`` re-projects the follows.
         sessions: Names the actor an account is, for a follow rule that asks by itself.
+        on_its_way: Reads what is on its way to the library.
 
     Returns:
         The bundle.
@@ -1497,7 +1549,7 @@ def _build_acquisition_services(
     )
     from personalscraper.app.acquisition.follow_repository import FollowRepository  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.follow_rules import FollowRules  # noqa: PLC0415 — idem
-    from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import FollowService, account_rights  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_titles import held_titles  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
@@ -1509,6 +1561,8 @@ def _build_acquisition_services(
     )
     from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.releases import ReleaseOffers  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.removed_downloads import RemovedDownloads  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.replacement import already_asks, lines_held  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search import (  # noqa: PLC0415 — idem
         ProviderSearch,
         scoped_provider_clients,
@@ -1521,7 +1575,6 @@ def _build_acquisition_services(
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
@@ -1559,19 +1612,19 @@ def _build_acquisition_services(
 
     schedules = LiveSchedules(resolve_config_path(), config.schedules).read
 
-    def reads_follow(reader: Actor, row: FollowedSeries) -> bool:
-        """Whether an account reads a follow: its own, or every one with ``acquisition.see.others``.
+    def asks_follow(reader: Actor, row: FollowedSeries) -> bool:
+        """Whether an account is one of a follow's own requesters, whatever else its role reads.
 
         Args:
             reader: The account.
             row: The follow's row.
 
         Returns:
-            :meth:`Follow.readable_by`'s answer; ``False`` for a row gone meanwhile.
+            Whether :meth:`Follow.ask_of` finds its ask; ``False`` for a row gone meanwhile.
         """
         with closing(open_store()) as store:
             follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
-        return follow is not None and follow.readable_by(reader, owner())
+        return follow is not None and follow.ask_of(reader.account_id, owner=owner()) is not None
 
     held_films = IndexedFilms(LibraryIndex(index_db), open_store=open_store)
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
@@ -1598,12 +1651,29 @@ def _build_acquisition_services(
             entry_tracker=EntryTracker(config),
         )
 
+    def asks_replacement(reader: Actor, row: FollowedSeries, film: HeldFilm) -> bool:
+        """Whether an account is among those a film's running replacement is asked by.
+
+        Args:
+            reader: The account.
+            row: The film's follow.
+            film: The copy held.
+
+        Returns:
+            Whether a second ask of the same would be refused.
+        """
+        with closing(open_store()) as store:
+            follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
+        own = None if follow is None else follow.ask_of(reader.account_id, owner=owner())
+        return already_asks(own, account_rights(app_store), lines_held(film))
+
     owned_copies = OwnedCopyReader(
         held=held_films,
         authority=partial(
             filing_authority, open_store, partial(shared_torrent_client, config.torrent), build_authority
         ),
         open_store=open_store,
+        asks=asks_replacement,
     )
 
     def read_show(ref: MediaRef, title: str, today: date) -> SeriesCatalog | None:
@@ -1616,7 +1686,6 @@ def _build_acquisition_services(
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
-    on_its_way = OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read
     follows = FollowService(
         read_show=read_show,
         poster_of=poster_of,
@@ -1633,7 +1702,7 @@ def _build_acquisition_services(
         held_films=held_films,
         titles=titles,
         journeys=FilmJourneys(config.app_db_path),
-        on_its_way=on_its_way,
+        on_its_way=on_its_way.read,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
             SharedTorrentClient(config.torrent).read_downloads,
@@ -1644,6 +1713,16 @@ def _build_acquisition_services(
         else None,
     )
     follows.subscribe(event_bus)
+    removed = (
+        RemovedDownloads(
+            open_store=open_store,
+            listed=SharedTorrentClient(config.torrent).listed,
+            journeyed=lambda info_hash: app_store.tunnels.by_hash(info_hash) is not None,
+            bus=event_bus,
+        )
+        if config.torrent.active and not config.torrent.active_client_disabled()
+        else None
+    )
 
     def show_seasons_out(ref: MediaRef, title: str, today: date) -> int | None:
         """Count the seasons a show's follow would ask for on a day; ``None`` when they cannot be read."""
@@ -1660,6 +1739,8 @@ def _build_acquisition_services(
             runs=runs,
             owner=owner,
             bus=event_bus,
+            on_its_way=on_its_way.taken_now,
+            removed=removed,
         ),
         completeness=FollowCompleteness(
             open_store=open_store,
@@ -1670,7 +1751,7 @@ def _build_acquisition_services(
             if config.torrent.active and not config.torrent.active_client_disabled()
             else None,
             titles=titles,
-            on_its_way=on_its_way,
+            on_its_way=on_its_way.read,
         ),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
         ranking=RankingPreview(
@@ -1683,7 +1764,7 @@ def _build_acquisition_services(
             follows=_PerCallFollowLookup(open_store),
             owned_copy=owned_copies.owned_copy,
             titles=titles,
-            reads=reads_follow,
+            asks=asks_follow,
             poster_of=poster_of,
         ),
         suggestions=Suggestions(
@@ -1705,6 +1786,9 @@ def _build_acquisition_services(
             runs=runs,
             owner=owner,
             schedules=schedules,
+            failure_of=partial(_failure_of_run, config.app_db_path),
+            open_ownership=open_ownership,
+            removed=removed,
         ),
         rules=FollowRules(
             open_store=open_store,
@@ -1831,6 +1915,67 @@ def _build_plex_sign_in(
     )
 
 
+def _way_of(config: Config, acquire_db: Path, asked: Callable[[], Iterable[AskedUnit]] = tuple) -> OnItsWay:
+    """Build the reader of what is on its way, the same facts for every screen and for the engine.
+
+    Args:
+        config: The configuration.
+        acquire_db: ``acquire.db``.
+        asked: Reads what the shows are asked for, no release taken yet; nothing for who asks what is taken alone.
+
+    Returns:
+        It.
+    """
+    from personalscraper.app.tunnels.filed_index import index_owed  # noqa: PLC0415 — the engine loads lazily
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
+
+    return OnItsWay(
+        app_db=config.app_db_path,
+        acquire_db=acquire_db,
+        asked=asked,
+        unindexed=partial(index_owed, config.paths.data_dir),
+    )
+
+
+def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialService) -> OnItsWay:
+    """Build the one reader of what is on its way to the library, for the figures and the season's ask.
+
+    Args:
+        config: The typed configuration.
+        app_store: The environment's ``app.db``.
+        credentials: Names the account a requester-less follow is the ask of (ruling 9).
+
+    Returns:
+        The reader; nothing is opened until a read.
+    """
+    from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        AcquireTrackers,
+        searches_under_way,
+        takes_under_way,
+    )
+
+    acquire_db = config.acquire.db_path
+    assert acquire_db is not None  # resolved by the config loader
+    # EVERY SCREEN'S FIGURES READ IT: it neither creates, locks nor migrates the store the engine writes.
+    open_store = partial(AcquireStore.read_only, acquire_db)
+    facts = AcquireFacts(
+        open_store=open_store,
+        name_of=partial(requester_name, app_store),
+        owner=lambda: credentials.system_actor().account_id,
+        searches=lambda: searches_under_way(app_store.runs),
+        takes=lambda: takes_under_way(app_store.runs),
+        down=AcquireTrackers(
+            open_store=open_store,
+            names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
+        ).unreachable_trackers,
+        holds=lambda: account_rights(app_store),
+    )
+    return _way_of(config, acquire_db, facts.asked)
+
+
 def _build_library_services(
     config: Config,
     providers: ProviderLookup,
@@ -1839,6 +1984,7 @@ def _build_library_services(
     event_bus: EventBus,
     app_store: AppStore,
     owed: OwedReads,
+    on_its_way: OnItsWay,
 ) -> tuple[CatalogueView, LibraryReads, MediaSheets, LibraryRescrape, LibraryDeletion]:
     """Build the library's services over one catalogue view, one index, the providers and Plex.
 
@@ -1864,6 +2010,7 @@ def _build_library_services(
         event_bus: The process's bus, where a deletion is published.
         app_store: The environment's ``app.db``, where a deletion reads who writes the library.
         owed: What the filed media still miss, which a sheet says.
+        on_its_way: Reads what is on its way to the library.
 
     Returns:
         The catalogue view (which owns and closes the catalogue store and the ownership
@@ -1909,7 +2056,6 @@ def _build_library_services(
     )
     from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1959,7 +2105,7 @@ def _build_library_services(
             language_synopses=language_synopses,
             original_languages=lambda: read_original_languages(acquire_db),
             disks={disk.id: disk.path for disk in config.disks},
-            on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db).read,
+            on_its_way=on_its_way.read,
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

@@ -5,7 +5,8 @@
 // consent (NE-DOIT-PAS-6): the tap opens a confirmation of the Médiathèque's
 // care that NAMES the folder — it has no provider identity — and says whether
 // this copy is the only one; only the confirmation calls the operation. EVERY VIDEO THAT GOES IS LISTED, and
-// the ask carries the list (`staged-removal.ts`): what is confirmed is exactly what goes.
+// the ask carries the list (`staged-removal.ts`): what is confirmed is exactly what goes. WHILE OTHER JOURNEYS USE
+// THE FOLDER, this one's own files go alone.
 //
 // THE CASE IS READ WHEN THE CONFIRMATION OPENS, never from the day it arrived:
 // the torrent may have left the download client since. A read that fails says
@@ -21,7 +22,12 @@ import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { absentWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { idOn } from "../../lib/act-ids";
+import { leftInFolder } from "../../lib/arrival-slots";
+import { heldCards } from "./abandon-verb";
+import {
+  absentWords, heldForOthers, leftThere, listed, readStagedFolder, removalAsk, type StagedFolder,
+} from "../../lib/staged-removal";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
@@ -44,11 +50,14 @@ async function readAgain(): Promise<void> {
  * pipeline's right confirming a dialog another account opened).
  *
  * @param mediaId The staged medium the tapped card named, never re-found by its title (row 106).
+ * @param journeyId The journey whose card was tapped, if any.
  * @param folder What was confirmed: what it is named, and the videos it listed.
  */
-async function deleteStaged(mediaId: string, { label: title, videos }: StagedFolder): Promise<void> {
+async function deleteStaged(
+  mediaId: string, journeyId: string | null, { label: title, videos, staying }: StagedFolder,
+): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title });
-  const outcome = await sendVerb("DELETE", stagedMediaAddress(mediaId), { videos });
+  const outcome = await sendVerb("DELETE", stagedMediaAddress(mediaId), removalAsk(videos, journeyId));
   // HELD: the outbox keeps the deletion, the folder is still on the disk, and nothing is read again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
@@ -65,7 +74,7 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
   await readAgain();
   const queued = queuedAct(outcome.answer);
   if (queued !== null) return sayQueued("delete_staged", title, queued);
-  toast?.show({ message: say("done") });
+  toast?.show({ message: say(staying != null && videos?.length === 0 ? "doneNone" : "done") });
 }
 
 /**
@@ -81,11 +90,14 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
  *
  * @param title The card's title.
  * @param mediaId The staged medium the tapped card named; null where it named none.
+ * @param journeyId The journey the tapped card named, if any: its own files go alone while others use the folder.
  * @param control The act tapped, busy until the answer.
  */
-async function openDeleteConfirm(title: string, mediaId: string | null, control?: HTMLElement): Promise<void> {
+async function openDeleteConfirm(
+  title: string, mediaId: string | null, journeyId: string | null, control?: HTMLElement,
+): Promise<void> {
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title: name });
-  const act = `delete-staged:${mediaId ?? title}`;
+  const act = `delete-staged:${mediaId ?? title}:${journeyId ?? ""}`;
   if (actIsTaken(act)) {
     return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
   }
@@ -93,7 +105,7 @@ async function openDeleteConfirm(title: string, mediaId: string | null, control?
     heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }],
   });
   const sayAlone = (text: string) => nothing([{ type: "paragraph", runs: [{ text }] }]);
-  const answer = mediaId === null ? null : await readStagedFolder(mediaId);
+  const answer = mediaId === null ? null : await readStagedFolder(mediaId, journeyId);
   if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
   if ("refusal" in answer) {
     const absent = absentWords(answer.refusal, title);
@@ -104,19 +116,34 @@ async function openDeleteConfirm(title: string, mediaId: string | null, control?
   const { folder } = answer;
   if (folder.holdsOthers) return nothing([heldForOthers()]);
   if (folder.videos === null) return sayAlone(say("unread"));
+  const alone = folder.staying != null;
+  const none = alone && folder.videos.length === 0;
+  const left = alone ? leftInFolder(heldCards(), mediaId, journeyId) : undefined;
   dialog?.open({
     heading: say("heading", folder.label),
     body: [
-      { type: "paragraph", runs: [{ text: say("bodyBefore") }, { text: folder.label, strong: true }, { text: say("bodyAfter") }] },
+      { type: "paragraph", runs: [
+        ...(none ? [{ text: say("bodyNone") }] : [
+          { text: say(alone ? "ownBefore" : "bodyBefore") }, { text: folder.label, strong: true },
+          { text: say(alone ? "ownAfter" : "bodyAfter") },
+        ]),
+        // ITS CARD NAMED THEM ALL: what this act does not take is said to stay, set aside.
+        ...(left === undefined ? [] : [{ text: i18next.t("verbs.acquisition.deleteStaged.bodyLeft", { left }) }]),
+      ] },
       ...listed(folder.videos),
-      { type: "paragraph", runs: [{ text: say(CASE_WORDS[folder.case] ?? UNKNOWN_WORDS) }] },
+      ...(none ? [] : [{ type: "paragraph" as const, runs: [{ text: say(alone && folder.case === "only_copy" ? "caseOnlyOwn"
+        : alone && folder.case === "keeps_files" ? "caseKeepsOwn" : CASE_WORDS[folder.case] ?? UNKNOWN_WORDS) }] }]),
+      ...leftThere(folder.staying),
     ],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => whileTaken(act, null, control, () => deleteStaged(mediaId, folder)) },
+      {
+        text: say(none ? "confirmNone" : "confirm"), tone: "danger",
+        run: () => whileTaken(act, null, control, () => deleteStaged(mediaId, journeyId, folder)),
+      },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
 // THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`).
-registerVerb("staging-delete", (title, element) => void openDeleteConfirm(title, stagedMediumOf(element) ?? null, element));
+registerVerb("staging-delete", (title, element) => void openDeleteConfirm(title, stagedMediumOf(element) ?? null, idOn(element, "journeyId"), element));

@@ -153,7 +153,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
     # The cause is a Piece (bonus, part, short, unread, beside); each length in minutes, absent when unknown.
-    SCRAPE_PIECE_HELD = "step.scrape.piece_held"  # name, file, cause, minutes, expected: kept as named, not filed
+    # release: only for a short film in place of which another one can be looked for (``app/tunnels/real_audio.py``).
+    SCRAPE_PIECE_HELD = "step.scrape.piece_held"  # name, file, cause, minutes, expected, release: kept as named
     SCRAPE_NAMES_ANOTHER = "step.scrape.names_another"  # name, files: list, whose names say another work, kept as named
     SCRAPE_MEDIUM_GONE = "step.scrape.medium_gone"  # name: deleted from the library meanwhile. Nothing failed.
     SCRAPE_FOLDER_UNREADABLE = "step.scrape.folder_unreadable"  # name: in the library, its folder not on the disks

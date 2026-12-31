@@ -98,7 +98,7 @@ from personalscraper.indexer.destructive_journal import (
 )
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import PATTERNS, is_frame_size
+from personalscraper.naming_patterns import MAX_BARE_SPAN, PATTERNS, is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.verify.unplaced import is_unplaced, releases_left, unplaced_entries
 
@@ -549,12 +549,12 @@ _PUT_BACK_JOURNAL_DETAIL = "kept-newer aside removed once put back"
 #: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
 #: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span. The season has one
 #: or two digits, or four for a show its provider numbers by year (``S1946E14``), as verify accepts.
-_COVERED_RE = re.compile(r"[Ss](\d{1,2}|\d{4})((?:[Ee]\d{1,3})+)(?:[-–](?:[Ee](\d{1,4})|(\d{1,3})(?!\d)))?")
-_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
-
-#: Widest believable bare span (``S09E23-24``): a larger one is a parsing artefact (a resolution, a year)
-#: and the file covers its marked episodes only. An ``-Ezz`` span is the scraper's own and is believed.
-_MAX_BARE_SPAN = 60
+#: Each number has four digits at most and is read whole: the first three of ``E1015`` name another episode, whose
+#: place in the library the file would take. A bare end that a ``p`` or an ``i`` follows is a resolution.
+_COVERED_RE = re.compile(
+    r"[Ss](\d{1,2}|\d{4})((?:[Ee]\d{1,4}(?!\d))+)(?:[-–](?:[Ee](\d{1,4})(?!\d)|(\d{1,4})(?![\dpiPI])))?"
+)
+_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,4})")
 
 #: Another episode marker after the ones read, whatever joins them (``-S01E02``, ``.E02``, `` & E02``,
 #: ``+E02``, ``,E02``, ``-1x02``): coverage the name holds but no parser here reads (v0's purge rule).
@@ -655,7 +655,7 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
         return None
     if match.group(3) is not None and int(match.group(3)) > last:
         numbers += range(last + 1, int(match.group(3)) + 1)
-    elif match.group(4) is not None and last < int(match.group(4)) <= last + _MAX_BARE_SPAN:
+    elif match.group(4) is not None and last < int(match.group(4)) <= last + MAX_BARE_SPAN:
         numbers += range(last + 1, int(match.group(4)) + 1)
     return tuple((season, episode) for episode in sorted(set(numbers)))
 

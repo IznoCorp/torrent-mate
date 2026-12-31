@@ -65,7 +65,7 @@ export function emptyIncompleteLead(category: { id: string; label: string } | un
  * @returns The fraction, or the held count in words.
  */
 export function incompleteFraction(show: IncompleteShow): string {
-  return heldAndComing(show.owned, show.aired, show.onItsWay);
+  return heldAndComing(show.owned, show.aired, show.onItsWay, show.onlyAsked);
 }
 
 export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
@@ -114,7 +114,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
               tileMarkup({
                 title: show.title,
                 subtitle: show.aired > 0
-                  ? [t("screens.library.incompleteEpisodes", { owned: show.owned, all: show.aired }), onItsWaySaid(show.onItsWay)]
+                  ? [t("screens.library.incompleteEpisodes", { owned: show.owned, all: show.aired }), onItsWaySaid(show.onItsWay, show.onlyAsked)]
                     .filter((part) => part !== null).join(" · ")
                   : incompleteFraction(show),
                 artwork: posterArtwork(reference.icons, show.poster, show.title),

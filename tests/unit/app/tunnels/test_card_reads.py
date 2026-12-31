@@ -18,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.acquire.domain import SeasonReason
+from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -49,6 +50,7 @@ from personalscraper.app.tunnels.read_model import (
     CardReads,
     CardRequester,
     Closure,
+    ClosureSeen,
     Download,
     LadderRung,
     ParkedFolder,
@@ -689,23 +691,28 @@ def test_an_absorbed_episodes_absorbed_by_is_the_seasons_journey(
     assert episode.journey_id is None
 
 
-def test_a_closure_seen_by_the_account_is_absent(
+def test_a_closure_seen_by_one_account_is_absent_for_every_other(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
-    """A closed tunnel is said once per account: gone for the one that saw it, there for the other."""
+    """A closed tunnel is said until one of its requesters saw it: then ``closed`` alone holds it, for both."""
     acquisitions.add(_acquisition(1, ALICE, BOB))
     closed = _tunnel("t-closed", rungs=_passed(Rung.INGEST), rung=Rung.SORT)
     closed.state = TunnelState.RUNNING
     closed.close(ClosureReason.TORRENT_REMOVED, None, 300)
     repository.save(closed)
+    for reader in (ALICE, BOB):
+        assert _only(reads.queue(_actor(reader)).arrivals).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None)
     repository.mark_seen(closed.id, ALICE, now=310)
 
-    assert reads.queue(_actor(ALICE)).arrivals == ()
-    card = _only(reads.queue(_actor(BOB)).arrivals)
-    assert card.closure is not None
-    assert card.closure.reason is ClosureReason.TORRENT_REMOVED
-    assert card.closure.at == 300
-    assert card.closure.winner is None
+    for reader in (ALICE, BOB):
+        queue = reads.queue(_actor(reader))
+        assert queue.arrivals == ()
+        # BOB MAY NOT SEE OTHERS: seen, and when, never by whom.
+        seen = ClosureSeen(ALICE, str(ALICE), False, 310) if reader == ALICE else ClosureSeen(None, "", False, 310)
+        assert _only(queue.closed).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None, seen=seen)
+    # Listed for whoever may read it, as any other card: nobody else.
+    assert reads.queue(_actor(OWNER)).closed == ()
+    assert reads.journey(_actor(BOB), closed.id) is not None
 
 
 @pytest.mark.parametrize(
@@ -919,6 +926,10 @@ def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
         ("t-error", "Silo S02E02", "t-error", 130),
     ]
     assert {one.askers for one in waiting} == {frozenset({ALICE})}
+    assert [one.settled_by for one in waiting] == [
+        frozenset({"resolveDecision"}),
+        frozenset({"requeueJourney", "abandonJourney"}),
+    ]
 
 
 def _refused(trigger: str, waited_days: float, *causes: RefusalCause, outcome: str = "all_filtered") -> Acquisition:
@@ -2069,6 +2080,36 @@ def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_doe
     assert ALICE in hers and ALICE not in owners
 
 
+@pytest.mark.parametrize("stands", ["blocked", "set aside"])
+def test_the_journeys_a_folder_holds_are_named_to_who_sees_them(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders, stands: str
+) -> None:
+    """Alice's season and one of the owner's at rest on it: her card is silent on it; the Admin's names both."""
+    acquisitions.add(_acquisition(1, ALICE))
+    at_rest = {"state": TunnelState.DONE} if stands == "set aside" else {"state": TunnelState.BLOCKED}
+    theirs = _tunnel(
+        "t-early",
+        info_hash="d" * 40,
+        wanted_id=None,
+        season=2,
+        rung=Rung.SCRAPE,
+        block_reason=BlockReason.IDENTITY_PENDING,
+        **at_rest,
+    )
+    mine = replace(_beside(theirs, "Silo.S01"), info_hash="e" * 40, wanted_id=1, season=1)
+    repository.save(theirs)
+    repository.save(mine)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+
+    def named(actor: Actor) -> tuple[str, ...]:
+        """The journeys the latest one's card names."""
+        [card] = [one for one in reads.queue(actor).arrivals if one.journey_id == "t-late"]
+        return tuple(one.journey_id for one in card.folder_journeys)
+
+    assert named(_actor(ALICE)) == ()
+    assert named(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)) == ("t-early", "t-late")
+
+
 def test_a_folder_is_asked_for_by_whoever_its_downloads_were_grabbed_for(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
 ) -> None:
@@ -3180,17 +3221,17 @@ def test_a_superseded_folder_still_staged_is_its_closed_tunnels_card(
 def test_a_superseded_closure_the_account_saw_leaves_no_staging_card_for_it(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:
-    """Seen, the closure is gone for that account, and the folder is no hand-dropped medium; another still reads it."""
+    """Seen by one, the closure is gone for everybody, and the folder is no hand-dropped medium."""
     _held_folder(folders)
     closed = _superseded("t-old")
     repository.save(closed)
+    readers = [_actor(one, Right.ACQUISITION_SEE_OTHERS) for one in (ALICE, BOB)]
+    assert [[card.journey_id for card in reads.staging(one).stuck] for one in readers] == [["t-old"]] * 2
     repository.mark_seen(closed.id, ALICE, now=140)
 
-    seen = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
-    unseen = reads.staging(_actor(BOB, Right.ACQUISITION_SEE_OTHERS))
-
-    assert (seen.stuck, seen.moving, seen.settled) == ((), (), ())
-    assert [card.journey_id for card in unseen.stuck] == ["t-old"]
+    for one in readers:
+        seen = reads.staging(one)
+        assert (seen.stuck, seen.moving, seen.settled) == ((), (), ())
 
 
 def test_a_superseded_folder_s_card_is_read_as_its_tunnel_s_requesters_read_it(
@@ -4057,7 +4098,10 @@ def test_a_complete_download_the_ingest_record_already_lists_says_why_it_will_no
     ("ended", "reason"),
     [
         ({"state": TunnelState.DONE}, StageWait.ALREADY_TAKEN),
-        ({"state": TunnelState.CLOSED, "closure_reason": ClosureReason.SUPERSEDED}, StageWait.SUPERSEDED),
+        (
+            {"state": TunnelState.CLOSED, "closure_reason": ClosureReason.SUPERSEDED, "closed_at": 190},
+            StageWait.SUPERSEDED,
+        ),
     ],
 )
 def test_a_complete_download_whose_journey_ended_says_why_it_will_not_arrive(
@@ -4372,3 +4416,99 @@ def test_two_providers_are_compared_by_every_id_the_folder_and_the_request_hold(
 
     assert _only(reads.queue(_actor(ALICE)).arrivals).title == title
     assert set(read) <= {Path("/staging/001-MOVIES/Harbour Lights (2020)")}
+
+
+@pytest.mark.parametrize(
+    ("standing", "state"),
+    [
+        (DownloadStanding.RUNNING, StageState.NOW),
+        (DownloadStanding.STILL, StageState.NOW),
+        (DownloadStanding.PAUSED, StageState.WAITING),
+        (DownloadStanding.BROKEN, StageState.WAITING),
+        (DownloadStanding.REMOVED, StageState.WAITING),
+    ],
+)
+def test_a_download_under_way_is_carried_by_its_rung(
+    reads: CardReads,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    standing: DownloadStanding,
+    state: StageState,
+) -> None:
+    """« Téléchargement » says how far it is and how it stands; its card stays in « En cours », the engine's to end."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    held = downloads.torrents["d" * 40] = Download(0.4, standing=standing, since=100)
+
+    rung = _rung(_only(reads.queue(_actor(ALICE)).in_flight).ladder, LadderRung.DOWNLOADING)
+
+    assert (rung.state, rung.download) == (state, held)
+
+
+def test_a_complete_download_removed_before_its_filing_is_not_said_downloaded(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Its files are gone with it: « téléchargé » would promise a filing that cannot come."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    downloads.torrents["d" * 40] = Download(1.0, standing=DownloadStanding.REMOVED, since=100)
+
+    ladder = _only(reads.queue(_actor(ALICE)).in_flight).ladder
+
+    assert _rung(ladder, LadderRung.DOWNLOADING).state is StageState.WAITING
+    assert _rung(ladder, LadderRung.ARRIVED).state is StageState.PENDING
+
+
+def test_a_fallen_back_season_whose_pack_was_removed_keeps_no_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Its row is at its end and nothing brings the pack any more."""
+    acquisitions.add(
+        _acquisition(1, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="e" * 40)
+    )
+    downloads.torrents["e" * 40] = Download(0.4, standing=DownloadStanding.REMOVED, since=100)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.in_flight, queue.blocked) == ((), ())
+
+
+def test_a_settled_closure_reads_no_library_disk(repository: TunnelRepository, acquisitions: FakeAcquisitions) -> None:
+    """Built again at every reading of the queue: neither an unfinished correction nor a filed film opens its folder."""
+    read: list[Path] = []
+
+    def _on_the_disk(folder: Path, *_key: object) -> None:
+        """Hold what was read in the library, and refuse it.
+
+        Args:
+            folder: The folder read.
+            *_key: The medium asked of it.
+
+        Raises:
+            OSError: Always.
+        """
+        read.append(folder)
+        raise OSError("a library disk was read")
+
+    correction = "/disk/séries/Maid (2021)"
+    _gone_arrival(repository, "t-correction", correction, filed_path=correction, media_key="tvdb:357616")
+    filed = _identified(repository, acquisitions)
+    filed.filed_path = "/disk/films/Harbour Lights (2020)"
+    repository.save(filed)
+    for tunnel in repository.listed():
+        tunnel.close(ClosureReason.FILES_ABSENT, None, 300)
+        repository.save(tunnel)
+        assert repository.mark_seen(tunnel.id, OWNER, now=400)
+
+    queue = CardReads(
+        repository,
+        acquisitions,
+        FakeDownloads(),
+        FakeFolders(),
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        sheet_medium=_on_the_disk,  # type: ignore[arg-type] # it never answers
+        held_key=_on_the_disk,
+        held_title=_on_the_disk,
+    ).queue(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert read == []
+    assert {card.title for card in queue.closed} == {"Maid", "Harbour Lights"}

@@ -23,7 +23,7 @@ import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membe
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
-import { comingBySeason, comingInAll, completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { asksOf, comingBySeason, comingInAll, completenessQuery, onlyAskedInAll, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
@@ -38,7 +38,8 @@ import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
-import { ownPauses } from "./follow-pause";
+import { joinAct, joinNote } from "./join-follow";
+import { followedByOthers } from "../../lib/co-followers";
 import { mediumAddress, mediumOfSubject } from "../../lib/medium-address";
 import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
@@ -84,7 +85,8 @@ function redrawOnIdentityArrival(address: string, target: MediumTarget): void {
   cancelWaiting = null;
   if (sharedQueryClient === undefined) return;
   const cancel = sharedQueryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.query.state.data === undefined) return;
+    // A READ THAT FAILED IS AN END TOO: the room kept for what it would have brought is given back.
+    if (event.type !== "updated" || (event.query.state.data === undefined && event.query.state.status !== "error")) return;
     const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
     const shownNow = panel?.isOpen() === true && shown?.address === address;
     if (shownNow && identityOf(target) == null) return;
@@ -237,19 +239,42 @@ function readsOf(target: MediumTarget, follow: Followed | undefined): PanelNeed[
   ] as PanelNeed[];
 }
 
+/** How many episodes a season has, to count seasons by the episodes aired. */
+const EPISODES_A_SEASON = 10;
+
+/** How many season rows are expected of a show nothing says a count of. */
+const SEASONS_UNSAID = 3;
+
+/**
+ * How many season rows the panel keeps the room of while they are read.
+ *
+ * @param target What the panel is about.
+ * @param facts What is known of it.
+ * @param cache What the query cache holds.
+ * @returns What a read already held counts; else what the follow's aired episodes suggest.
+ */
+function expectedSeasons(target: MediumTarget, facts: FollowFacts, cache: PanelCache): number {
+  const [seasons] = readsOf(target, facts.isFollowed ? facts.follow : undefined);
+  const counted = seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey)?.aired;
+  if (counted !== undefined) return Math.max(1, Object.keys(counted).length);
+  if (facts.catalogue !== null) return Math.max(1, facts.catalogue.seasons);
+  const aired = facts.follow.aired;
+  return aired == null || aired === 0 ? SEASONS_UNSAID : Math.ceil(aired / EPISODES_A_SEASON);
+}
+
 /**
  * How many episodes of a show are on their way, from the read its panel's seasons are drawn from.
  *
  * @param target What the panel is about.
  * @param follow The follow that watches it, whose completeness counts it; else the seasons read does.
  * @param cache What the query cache holds.
- * @returns The count.
+ * @returns The words, what is only asked apart; null for none.
  */
-function comingOf(target: MediumTarget, follow: Followed | undefined, cache: PanelCache): number {
+function comingSaid(target: MediumTarget, follow: Followed | undefined, cache: PanelCache): string | null {
   const [seasons, completeness] = readsOf(target, follow);
-  return comingInAll(comingBySeason(
-    completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined,
-    seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey)));
+  const answer = seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey);
+  const counted = completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined;
+  return onItsWaySaid(comingInAll(comingBySeason(counted, answer)), onlyAskedInAll(asksOf(counted, answer)));
 }
 
 /**
@@ -307,7 +332,7 @@ function followPanel(
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
   // WHAT COMES, beside what is held: from the read the panel's seasons are drawn from, as the follow's card says it.
-  const coming = isFilm ? null : onItsWaySaid(comingOf(target, facts.isFollowed ? facts.follow : undefined, cache));
+  const coming = isFilm ? null : comingSaid(target, facts.isFollowed ? facts.follow : undefined, cache);
   // IDENTIFIED is the library's, a follow's or a sheet's identity (see the season note below).
   const identified = facts.hasSheet || facts.inLibrary || facts.isFollowed;
   // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).
@@ -338,6 +363,9 @@ function followPanel(
   // NO PRIMARY ACT ON A LIBRARY FOLDER either: see its secondary acts below.
   const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts, rights)], follow, rights);
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
+  const theirs = facts.isFollowed ? followedByOthers(follow, rights) : null;
+  const join = theirs === null ? [] : offeredActs([joinAct(follow as Follow)], follow, rights)
+    .map((act) => (act === null || primary.length > 0 ? act : { ...act, ton: "primary" as const }));
   const pause = pauseOffer(follow, rights);
   const notAsked = notAskedSaid(facts.acquisitionCard?.kind, facts.acquisitionCard?.askedFor);
   const wholeSeason = wholeSeasonSaid(facts.acquisitionCard);
@@ -366,7 +394,8 @@ function followPanel(
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
     // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
-    puce: target.libraryFolder !== undefined ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
+    // NOR A MEDIUM NOTHING SAYS ANYTHING OF: neither followed, nor on its way, nor held, it wore « Acquis ».
+    puce: target.libraryFolder !== undefined || !facts.statusKnown ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[shownStatus(follow)],
       // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
       facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"
@@ -408,6 +437,9 @@ function followPanel(
       // WHAT « SUIVRE » BRINGS TO A SERIES, held in part or not at all, in the words of the search result's own panel.
       primary[0]?.target?.follow !== undefined && !isFilm
         ? { type: "note", text: translate(facts.inLibrary ? "panels.add.ownedShow" : "panels.add.unownedShow") } : null,
+      // OTHERS FOLLOW IT, AND THE ACCOUNT MAY TOO: who they are, what following it does, and the act.
+      theirs === null ? null : { type: "note", text: joinNote(follow, theirs) },
+      join.length === 0 ? null : { type: "actions", actions: join },
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,
       taken ? { type: "note", text: taken } : null,
@@ -445,6 +477,9 @@ function followPanel(
         ? null
         : seasons.length
           ? { type: "saisons", follow, seasons }
+          // STILL BEING READ: their room, never « aucune donnée », which an answer alone may say. // french-ok: the UI's words
+          : pendingSeasons(target) !== null
+            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache) }
           // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
@@ -471,8 +506,6 @@ function followPanel(
           ...offeredActs([requestDropAction(facts.acquisitionCard, follow.title, rights.id)], follow, rights),
           // « NE PLUS ATTENDRE CET ÉPISODE », the card's own foot (R43): a followed show's episode never filed.
           ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
-          // ITS OWN PAUSE, per requester (round 10 Q6), where the generic pause above is not already its own.
-          ...(facts.isFollowed && facts.followKey !== null ? ownPauses(follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
           facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
         ],
@@ -733,18 +766,30 @@ function namedByTitle(title: string, cache: PanelCache): MediumTarget {
   return card !== undefined && card.ids == null ? { ...target, identity: { ids: null, kind: card.kind ?? "" } } : target;
 }
 
+/**
+ * The target a medium's subject names, its follow with it.
+ *
+ * Args:
+ *     subject: The medium, by its kind and provider id, or by its title where nothing identifies it.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The target, or null where nothing held says the medium.
+ */
+function mediumTarget(subject: string, cache: PanelCache): MediumTarget | null {
+  return mediumOfSubject(subject) === null
+    ? namedByTitle(subject, cache)
+    : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+}
+
 registerProducer("media", {
   followsEvents: true,
-  alsoReads: (subject, cache) => seasonReads(mediumOfSubject(subject) === null
-    ? namedByTitle(subject, cache)
-    : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache), cache),
+  alsoReads: (subject, cache) => seasonReads(mediumTarget(subject, cache), cache),
   // A MEDIUM NAMED BY ITS KIND AND PROVIDER ID (`lib/medium-address.ts`) — a library card, a follows tile — and,
   // where a card serves no id at all, by its title. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow,
   // else its medium's: a reload reopens exactly what was drawn.
   produce: (subject, cache) => {
-    const target = mediumOfSubject(subject) === null
-      ? namedByTitle(subject, cache)
-      : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+    const target = mediumTarget(subject, cache);
     return target === null ? null : followPanel(
       (facts) => {
         const key = facts.isFollowed ? followKeyOf(facts.follow) : null;
@@ -774,4 +819,11 @@ registerProducer("media", {
   },
   // HELD ONCE A LIST OR ITS SHEET SAYS IT, for an address of ids; a title is held by no address (ruling).
   holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
+  // THE FOLLOW IT DRAWS, OR THE CARD: the medium itself stays known after them, by the library or its sheet.
+  names: (subject, cache) => {
+    const target = mediumTarget(subject, cache);
+    if (target === null) return null;
+    const follow = followOf(target, cache.held<Follow[]>(followsQuery().queryKey) ?? []);
+    return follow !== undefined ? followKeyOf(follow) ?? follow.title : heldCardWhere(cache.held, target.own)?.title ?? null;
+  },
 });

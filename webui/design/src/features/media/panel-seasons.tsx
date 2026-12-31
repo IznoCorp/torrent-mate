@@ -18,28 +18,26 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
-import { comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
-import { episodeInSeason, onItsWaySaid, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
+import { askedOf, asksOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
+import { episodeInSeason, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
-import { askForSeason, useAskedInFlight } from "./season-grab";
+import { askForSeason } from "./season-grab";
 import { resumeSeason } from "./season-resume";
 import { runVerb } from "../../lib/verbs";
-import { seasonAskKey } from "./season-ask-key";
 import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useAskedSeasons, type SeasonRecovery } from "./asked-seasons";
-import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
+import { SeasonMark } from "./season-requested";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
 import type { MediaSheetFields } from "./sheet-fields";
 import { useRequestsUnread } from "./film-acquisition";
-import { SurfaceUnread } from "../../ui/state-surfaces";
+import { AwaitedRoom, SurfaceUnread } from "../../ui/state-surfaces";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
 // two served reads — the owned numbers and the episode catalogue — `title` for
@@ -63,6 +61,8 @@ export type Season = [number, number | null, number];
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
     saisons: { follow: Follow; seasons: Season[] };
+    /** The room of the seasons still being read: how many rows are expected. */
+    saisonsAwaited: { rows: number };
   }
 }
 
@@ -77,6 +77,8 @@ type Served = {
   /** Of the missing ones, how many of each season something brings, and their numbers. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
+  /** What is asked of the show and not taken yet: its seasons whole, its episodes by themselves. */
+  asks?: SeasonAsks;
   /** Where the show stands at its provider. */
   status?: MediaSheetFields["status"];
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
@@ -144,8 +146,8 @@ function cellState(served: Served, follow: Follow, seasonNum: number, number: nu
 }
 
 /** Where one season stands: held, on its way or missing, for its row and for the legend alike. */
-function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined, settling: boolean): SeasonStanding {
-  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], recovery, settling });
+function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined): SeasonStanding {
+  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], ...askedOf(served.asks, number), recovery });
 }
 
 function catalogFor(served: Served, number: number): EpisodeCatalog | null {
@@ -157,7 +159,6 @@ function SeasonDetails({
   season,
   served,
   owns,
-  settling,
   requestUnread,
 }: {
   follow: Follow;
@@ -165,25 +166,19 @@ function SeasonDetails({
   served: Served;
   /** Whether the library holds the medium. */
   owns: boolean;
-  /** Whether the season's tunnel just ended and its count is being read again (row 478). */
-  settling: boolean;
   /** Whether what is being acquired could not be read: the season may be under way. */
   requestUnread: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const askedInFlight = useAskedInFlight();
   // WHETHER THE SEASON'S WHOLE RECOVERY IS LIVE, followed or not (Q5), and
   // whether the engine launched it (Q19) — undefined when nothing recovers it. A
   // tunnel's card is titled with its release: matched by the medium's identity,
   // as the sheet's rows match it (row 420).
   const ids = follow.ids ?? undefined;
-  const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
-  const askedOnce = recovery !== undefined;
-  // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
-  const waiting = recovery?.queued === true ? [season[0]] : [];
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
+  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asks).get(season[0]);
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
@@ -191,9 +186,8 @@ function SeasonDetails({
   const aired = rawAired ?? 0;
   const complete = owned >= aired;
   // WHERE IT STANDS: held, on its way or missing, the one derivation the media sheet reads too.
-  const standing = standingOf(served, season, recovery, settling);
+  const standing = standingOf(served, season, recovery);
   const { missing } = standing;
-  const allComing = missing === 0 && standing.onItsWay > 0;
   // An ANNOUNCED episode appears in the matrix but NEVER in the
   // denominator: it is not missing, it is not out yet. The provider
   // catalogue knows more than what has aired.
@@ -245,28 +239,9 @@ function SeasonDetails({
               ? heldOverTotal(owned, rawAired)
               : `${rawAired ?? "?"} ${t("screens.media.episodesShort")}`}
         </span>{" "}
-        {/* DOIT-4's VISIBLE HALF, ON THE SURFACE THE ASK WAS MADE FROM. The
-            button below is where the operator acts, so this is where he looks
-            afterwards: the verb's message is gone in four seconds and the
-            pastille is what he can come back to. Drawn on the sheet's own
-            season list too, because the two are one fact about one season and a
-            fact stated on only one of two surfaces is a fact the reader has to
-            know where to look for. */}
-        {waiting.includes(num) ? (
-          <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">
-            {t("screens.media.seasonWaitingOnPipeline")}
-          </span>
-        ) : null}{" "}
-        {/* « DEMANDÉE » WHILE THE SEASON'S RECOVERY LIVES, and the act below is
-            withdrawn: the surface pressed says what the ask did. ONE MARK AT A
-            TIME (DECIDED 4): « En file » while the ask waits, then « Demandée ». */}
-        {askedOnce && standing.underWay && !waiting.includes(num) ? (
-          <SeasonRequested title={follow.title} season={num} recovery={recovery} />
-        ) : null}{" "}
-        {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
-        {owns && !askedOnce && standing.onItsWay > 0 ? (
-          <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{onItsWaySaid(standing.onItsWay)}</span>
-        ) : null}{" "}
+        {/* WHAT IS ASKED OF IT AND WHAT COMES, on the surface the ask was made from: the message is gone in four
+            seconds, and the mark is what he can come back to. */}
+        <SeasonMark title={follow.title} season={num} recovery={recovery} standing={standing} counted />{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
             of a medium nobody holds, nor of a count nobody knows. */}
         {!owns || missing === 0 ? null : (
@@ -307,13 +282,13 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || standing.underWay || allComing || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
+      {/* « VÉRIFICATION EN COURS »: the pass asked for the show is finding out which seasons to ask. */}
+      {complete || !standing.takeable || follow.status === "verifying" || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
           data-part="season/grab"
           data-grab-season={`${follow.title}|${num}`}
-          aria-busy={askedInFlight.has(seasonAskKey(followKey, num)) || undefined}
           onClick={() => {
             void askForSeason(client, follow.title, num, followKey);
           }}
@@ -399,6 +374,7 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
+    asks: asksOf(completeness, seasonsRead.data),
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,
@@ -419,15 +395,13 @@ function SeasonsDrawn({
 }) {
   const { t } = useTranslation();
   const { follow, seasons } = block;
-  // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
-  const settling = useSettlingSeasons(follow.title);
   // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
   const requestsUnread = useRequestsUnread();
   // EVERY EPISODE LISTED WITH NO DATE, OR ONE AHEAD, says its own state: the legend names it.
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined);
+  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks);
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [
@@ -437,7 +411,7 @@ function SeasonsDrawn({
       ...((season[1] ?? 0) > season[2]
         ? [epState(served, follow, season[0], season[1] ?? 0, season[2])]
         : []),
-    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]), settling.has(season[0]))))),
+    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]))))),
   ]);
   return (
     <>
@@ -450,7 +424,6 @@ function SeasonsDrawn({
           season={season}
           served={served}
           owns={owns}
-          settling={settling.has(season[0])}
           requestUnread={requestsUnread !== null}
         />
       ))}
@@ -461,3 +434,23 @@ function SeasonsDrawn({
 // Declared to the registry as this module evaluates. The shell imports this
 // file at boot, before any panel can open.
 registerBlock("saisons", (block) => <SeasonsBlock block={block} />);
+
+/**
+ * The room of the legend and of the rows still being read, each folded: the panel rises once, at its height, and
+ * nothing in it moves as the answer lands (it grew from 569 to 658 px, preprod, 2026-12-31).
+ */
+function SeasonsAwaited({ rows }: { rows: number }) {
+  const { t } = useTranslation();
+  return (
+    <div data-part="season/awaited">
+      <AwaitedRoom>
+        <EpisodeLegend present={new Set(["in_library"])} />
+        {Array.from({ length: rows }, (_, at) => (
+          <Disclosure kind="season" key={at} summary={<>{t("common.season")} {at + 1}</>}>{null}</Disclosure>
+        ))}
+      </AwaitedRoom>
+    </div>
+  );
+}
+
+registerBlock("saisonsAwaited", (block) => <SeasonsAwaited rows={block.rows} />);

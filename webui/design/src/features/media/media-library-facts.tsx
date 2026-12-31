@@ -3,7 +3,7 @@
 // list beneath.
 import type { AcquisitionStanding } from "../../lib/film-request";
 import type { MediaSeasons } from "./queries";
-import { comingInAll } from "../../lib/season-rows";
+import { comingInAll, onlyAskedInAll, type SeasonAsks } from "../../lib/season-rows";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -121,6 +121,7 @@ export function MediaLibraryFacts({
   missing,
   coming = {},
   comingNumbers,
+  asks,
   offCatalogue,
   undated,
   uncounted,
@@ -192,6 +193,8 @@ export function MediaLibraryFacts({
   /** Of those, how many of each season something brings, and their numbers — handed to the season list. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
+  /** What is asked of the show and not taken yet: counted here, and handed to the season list. */
+  asks?: SeasonAsks;
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
@@ -224,6 +227,7 @@ export function MediaLibraryFacts({
   sheetInFlight: boolean;
 }) {
   const { t } = useTranslation();
+  const onlyAsked = onlyAskedInAll(asks);
   const known = knownCatalogue(catalog);
   const lacks = lacksOf(sheet?.lacks);
   return (
@@ -349,10 +353,16 @@ export function MediaLibraryFacts({
               </span>
             </div>
             {/* WHAT COMES, beside what is held and never in it: the figure every other screen says of the show. */}
-            {comingInAll(coming) > 0 && !seasonsInFlight && !seasonsFailed ? (
+            {comingInAll(coming) > onlyAsked && !seasonsInFlight && !seasonsFailed ? (
               <div className={keyValueRow()} data-part="key-value" data-line="coming">
                 <span>{t("screens.media.onItsWay")}</span>
-                <span>{comingInAll(coming)}</span>
+                <span>{comingInAll(coming) - onlyAsked}</span>
+              </div>
+            ) : null}
+            {onlyAsked > 0 && !seasonsInFlight && !seasonsFailed ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="asked">
+                <span>{t("screens.media.onlyAsked")}</span>
+                <span>{onlyAsked}</span>
               </div>
             ) : null}
             <div className={keyValueRow()} data-part="key-value">
@@ -422,6 +432,7 @@ export function MediaLibraryFacts({
         missing={missing}
         coming={coming}
         comingNumbers={comingNumbers}
+        asks={asks}
         offCatalogue={offCatalogue}
         undated={undated}
         uncounted={uncounted}

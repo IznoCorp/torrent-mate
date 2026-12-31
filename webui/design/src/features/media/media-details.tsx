@@ -7,7 +7,8 @@ import { sheetHeadingPlace } from "./variants";
 import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine } from "../../ui/state-surfaces";
-import { actionButton, factKey, factsPanel, keyValueRow, sectionHeading, sheetActions } from "../../ui/variants";
+import { actionButton, actionDetail, factKey, factsPanel, keyValueRow, mentionedAction, sectionHeading, sheetActions } from "../../ui/variants";
+import { followedByOthers, followedWith, ownPauseWords, type Shared } from "../../lib/co-followers";
 import { dateLabel } from "./format";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
@@ -32,6 +33,7 @@ export function MediaDetails({
   owns,
   followed,
   standing,
+  follow,
   pauses = [],
   prov,
   inFlight,
@@ -39,6 +41,7 @@ export function MediaDetails({
   identified,
   metadataRefreshedAt,
   acquiring = false,
+  replacing = null,
   acquisitionMoves = true,
   acquisitionLeft = false,
   acquisitionPanel = null,
@@ -54,6 +57,8 @@ export function MediaDetails({
   followed: boolean;
   /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
   standing: FollowStanding;
+  /** The medium's follow, whoever holds it. */
+  follow?: Shared & { title?: string; ownPaused?: boolean; paused?: boolean };
   /** The pauses the account is offered on the show's follow. */
   pauses?: Action[];
   prov: Record<string, string | number>;
@@ -77,6 +82,8 @@ export function MediaDetails({
   acquisitionMoves?: boolean;
   /** The panel address of that live card, or null when the card serves no id to address it by. */
   acquisitionPanel?: string | null;
+  /** The replacement the account already asks of the film held: its card, and whether it moves. Null where it asks none. */
+  replacing?: { panel: string | null; moves: boolean } | null;
   /** What leads to the show's journeys under way, null where none is. */
   journeys?: Action | null;
   /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
@@ -92,13 +99,17 @@ export function MediaDetails({
   // greyed, for an account that does not hold them — the library is whole to
   // read, so nothing missing needs explaining (§ 3.0).
   const rights = useRights();
+  const theirs = followedByOthers(follow, rights);
+  const together = followedWith(follow, rights);
+  const paused = follow === undefined ? null : ownPauseWords(follow, rights);
   const rescrape = rights.holds("library.rescrape");
   const remove = rights.holds("library.delete");
   // THE REMOVAL IS HANDED THE SHEET'S OWN IDENTITY — the one its address names,
   // TMDB first for a film — never the title, which two media may share.
   const removalRef = mediaRefOf(prov, isFilm ? "movie" : "show");
   const request = rights.holds("acquisition.request");
-  // THE REPLACEMENT'S RIGHT IS THE DELETION'S: the filing replaces the copy the library holds. THE ACT IS
+  // THE REPLACEMENT'S RIGHT IS THE DELETION'S, since the filing replaces the copy the library holds; or the choice of
+  // one's own quality, for a copy above the one in place (operator, 2026-12-31). THE ACT IS
   // OFFERED ON EVERY RIGHT IT ASKS: it first reads the film by its id from the provider search (the copy in
   // place as the server reads it now), which asks `acquisition.request` — offered without it, the tap was
   // answered 403 and the reader was told the copy could not be read.
@@ -127,10 +138,27 @@ export function MediaDetails({
     // KEYED BY ITS VERB, never by its words: they change at the tap, and the button drawn anew was no longer held.
     <button key={Object.keys(act.target ?? {})[0]} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
       <Icon paths={act.icone ?? icons.pause} />
-      {act.text}
+      {act.detail === undefined ? act.text : (
+        <span className={mentionedAction()}>{act.text}<span className={actionDetail()}>{act.detail}</span></span>
+      )}
     </button>
   ));
-  const replaceId = isFilm === true && !requestUnread && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
+  // OTHERS FOLLOW IT, and the account may too (operator, 2026-12-30): said whatever else the sheet offers, since the
+  // seasons on their way are theirs. NOT FOR A FILM THE LIBRARY HOLDS, which is replaced and never followed again.
+  const joins = theirs !== null && asked === null && request && identified && !settling && isFilm !== null
+    && !(isFilm && owns) && Object.keys(prov).length > 0;
+  const join = theirs === null ? null : (<>
+    <NoInfo>{t("panels.follow.followedBy", { names: theirs })}</NoInfo>
+    {joins ? (
+      <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="sheet/action"
+        // THE FOLLOW'S OWN TITLE: a filed show is titled after its folder, year and all.
+        data-follow={follow?.title ?? title} data-fkind={isFilm ? "movie" : "show"} data-follow-ids={JSON.stringify(prov)}>
+        <Icon paths={icons.plus} />
+        {t("panels.follow.followToo")}
+      </button>
+    ) : null}
+  </>);
+  const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
       <div>
@@ -196,6 +224,8 @@ export function MediaDetails({
             {journeys.text}
           </button>
         )}
+        {join}
+        {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and
@@ -239,9 +269,16 @@ export function MediaDetails({
             ) : null}{" "}
             {/* A FILM IN PLACE IS REPLACED, never added again: the act asks first, saying the folder and
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
-                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While the
-                replacement runs, the act is the way to its card: one replacement at a time. */}
-            {replaceId === null ? null : acquiring ? (
+                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While a
+                replacement the account asks runs, the act is the way to its card. */}
+            {replaceId === null ? null : replacing !== null ? (
+              replacing.panel === null ? null : (
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={replacing.panel}>
+                  <Icon paths={icons.right} />
+                  {t(replacing.moves ? "screens.media.seeAcquisition" : "screens.media.seeRequest")}
+                </button>
+              )
+            ) : acquiring ? (
               acquisitionPanel !== null ? (
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
                   <Icon paths={icons.right} />
@@ -291,7 +328,7 @@ export function MediaDetails({
         ) : asked !== null ? asked : followUnread || (isFilm && requestUnread) ? (
           // ASKED FOR ALREADY, OR NOT: nobody read it, and the surface above reads it again.
           request ? <NoInfo>{t("screens.media.askWaitsForRead")}</NoInfo> : null
-        ) : followed && answeredBy === undefined ? (
+        ) : theirs !== null && answeredBy === undefined ? null : followed && answeredBy === undefined ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}

@@ -66,6 +66,15 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
     because: "a medium set aside enters the quarantine, and an entry deleted leaves it",
   },
   {
+    types: ["RunQueued", "RunAdmitted", "RunProgressed", "RunSettled"],
+    keys: [QUARANTINE_KEY],
+    when: (data) => data.kind === "act",
+    sample: { kind: "act" },
+    because:
+      "an entry whose deletion or return waits its turn says so and offers neither again; done or taken back, the act's "
+      + "end is what gives it back, on every screen",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [DESTRUCTIVE_LOG_KEY],
     // A `moved` DESTROYS NOTHING and journals nothing; the event carries which

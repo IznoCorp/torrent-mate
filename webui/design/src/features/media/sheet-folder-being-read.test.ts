@@ -23,7 +23,10 @@ describe("a sheet whose folder is still being read", () => {
   it("is asked again every few seconds until it has been read, and no more after", async () => {
     // The library polls in a window alone: what it is told is read here.
     const { useMediaSheet } = await import("./queries");
-    useMediaSheet("tvdb", "1", "show");
+    renderToStaticMarkup(createElement(() => {
+      useMediaSheet("tvdb", "1", "show");
+      return null;
+    }));
     const again = asked.options!.refetchInterval as (query: unknown) => number | false;
     expect(again({ state: { data: { folderBeingRead: true } } })).toBe(4_000);
     expect(again({ state: { data: {} } })).toBe(false);

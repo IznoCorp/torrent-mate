@@ -17,7 +17,7 @@ import { carriedBy } from "../../lib/navigation-entry";
 import type { MediaKind } from "../../lib/held-identity";
 import { followKeyOf } from "../../lib/follow-key";
 import { mediaSheetQuery } from "../../lib/media-sheet";
-import { apartOf, comingBySeason, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
+import { apartOf, asksOf, comingBySeason, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
 import type { MediaRef } from "../../lib/membership";
 
@@ -29,7 +29,7 @@ export type MediaSheetPayload = Record<string, unknown>;
 
 /** What the seasons read answers — written once, in `lib/season-rows.ts`. */
 export type MediaSeasons = SeasonsAnswer;
-export { apartOf, comingBySeason, completenessHeld, offCatalogueBySeason, seasonTally, seasonsHeld };
+export { apartOf, asksOf, comingBySeason, completenessHeld, offCatalogueBySeason, seasonTally, seasonsHeld };
 
 /**
  * What the current entry carries about the sheet at one address.
@@ -75,7 +75,7 @@ export function useMediaSheet(provider: string, identifier: string, kind?: Media
   // data stays outside the cache and is flagged `isPlaceholderData`, which is
   // what lets a rule tell PRIMED content from SERVED content. A rule that cannot
   // is green on a screen that never enriches.
-  return useQuery({
+  const sheet = useQuery({
     // THE KEY AND THE READ ARE THE SHARED ONES (`lib/media-sheet.ts`): the follow panel reads the same entry.
     ...mediaSheetQuery(provider, identifier, kind),
     placeholderData: () => carriedSheet(provider, identifier),
@@ -84,6 +84,23 @@ export function useMediaSheet(provider: string, identifier: string, kind?: Media
     refetchInterval: (query) => query.state.data?.folderBeingRead === true ? FOLDER_READ_AGAIN_MS : false,
     enabled: provider !== "" && identifier !== "",
   });
+  // READ AHEAD, IT CAME WITHOUT ITS FOLDER (`app/read-ahead.ts`): opened, it is asked for what the folder lacks.
+  const awaited = folderAwaited(sheet) && !sheet.isFetching;
+  const { refetch } = sheet;
+  useEffect(() => {
+    if (awaited) void refetch();
+  }, [awaited, refetch]);
+  return sheet;
+}
+
+/**
+ * Whether a sheet read ahead still waits for what its folder lacks.
+ *
+ * @param sheet The sheet's read.
+ * @returns True until the read that opens the folder has answered, or failed.
+ */
+export function folderAwaited(sheet: { data?: unknown; isError: boolean }): boolean {
+  return !sheet.isError && (sheet.data as { folderAwaited?: boolean } | null | undefined)?.folderAwaited === true;
 }
 
 /**

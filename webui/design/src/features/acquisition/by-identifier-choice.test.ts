@@ -26,6 +26,11 @@ vi.mock("../../lib/query-client", async (original) => ({
   read: async () => ({ results: [SERIES, FILM] }),
   onceHeldSent: (listener: () => void) => void outbox.sent.push(listener),
 }));
+// THE ACCOUNT MAY ASK FOR A MEDIUM: what an add is offered to.
+vi.mock("../../lib/account", async (original) => ({
+  ...(await original<typeof import("../../lib/account")>()),
+  heldRights: () => ({ id: "ada", holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => unknown) => void verbs.set(name, run),
 }));
@@ -113,6 +118,12 @@ describe("« ou ajouter par identifiant »", () => {
     await act;
     expect(card()).toContain(i18next.t("screens.add.verb.added"));
     expect(addedCount()).toBe(1);
+
+    // GIVEN UP SINCE, here or elsewhere: the check held by the visit went on saying « added », and offered nothing.
+    follows = [];
+    expect(card()).not.toContain(i18next.t("screens.add.verb.added"));
+    expect(card()).toContain("data-add=");
+    expect(addedCount()).toBe(0);
   });
 
   // PLAYED: the screen left and opened again while the request was out read « already followed », then « added ».

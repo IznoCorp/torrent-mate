@@ -41,6 +41,7 @@ from personalscraper.http_v1.models.acquisition import (
     SetEpisodeAsideBody,
     SetPauseBody,
     UpdateFollowBody,
+    floor_of,
 )
 
 router = APIRouter()
@@ -172,7 +173,7 @@ def create_follow(
         AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.
         AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.
         AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show that is over
-            and held whole, with nothing to follow of it.
+            and held whole, with nothing to follow of it; ``acquisition.held`` for a film the library holds.
     """
     key, kind = _identity(body)
     view = app_services.acquisition.follows.create(
@@ -212,14 +213,18 @@ def ask_replacement(
     Raises:
         AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.
         AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;
-            ``replacement.already_asked`` when its replacement is asked and not ended; ``follow.ambiguous``
-            when two rows hold the key.
+            ``replacement.already_asked`` when the actor already asks its replacement and nothing higher;
+            ``replacement.not_better`` and ``replacement.quality_unknown`` for a quality not above the copy's, or
+            that nothing compares;
+            ``follow.ambiguous`` when two rows hold the key.
         AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether it is held.
     """
     if body.kind != "movie":
         raise refuse_film_only()
     key = AcquisitionKey.of(parse_media_ref(body.provider, str(body.provider_id)), "movie")
-    view = app_services.acquisition.follows.ask_replacement(signed_in, key, title=body.title, year=body.year)
+    view = app_services.acquisition.follows.ask_replacement(
+        signed_in, key, title=body.title, year=body.year, asked=floor_of(body.resolution)
+    )
     return FollowModel.from_view(view, _now())
 
 
@@ -250,7 +255,7 @@ def update_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
-        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.
         AppForbidden: ``acquisition.follow_shared`` on a follow others asked for too,
             ``acquisition.not_requester`` on one the caller did not ask for.
     """
@@ -290,7 +295,7 @@ def delete_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
-        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.
         AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
         AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.
     """
@@ -360,7 +365,8 @@ def set_episode_aside(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.
-        AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds
+            the key.
         AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
     """
     view = app_services.acquisition.follows.set_episode_aside(
@@ -396,7 +402,8 @@ def resume_season(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.
-        AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds
+            the key.
         AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
     """
     view = app_services.acquisition.follows.resume_season(signed_in, AcquisitionKey.parse(followed_id), season)
@@ -431,7 +438,7 @@ def set_acquisition_profile(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
-        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.
         AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,
             or sends a floor for an acquisition it did not ask for.
     """
@@ -466,7 +473,7 @@ def set_acquisition_pause(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
-        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.
         AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
     """
     view = app_services.acquisition.follows.set_pause(signed_in, AcquisitionKey.parse(followed_id), body.paused)
@@ -499,7 +506,7 @@ def reassign_requester(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``acquisition`` for a malformed key.
         AppNotFound: ``account.unknown`` when the target is no account of the roster,
-            ``acquisition.not_found`` when no such subject holds the key.
+            ``acquisition.not_found`` when no such subject the caller may see holds the key.
         AppForbidden: ``acquisition.not_requester`` when the source did not ask for it.
     """
     try:

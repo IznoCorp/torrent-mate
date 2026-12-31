@@ -85,7 +85,7 @@ from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed
 from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -136,14 +136,14 @@ def _list_open_rows(store: AcquireStore) -> list[WantedItem]:
 
 
 def _end_finished_requests(store: AcquireStore, *, now: int) -> int:
-    """Remove every one-off request whose season is closed and whose rows are all closed (DESIGN § 2.7).
+    """Remove every one-off request whose rows are all closed (DESIGN § 2.7).
 
-    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when its season
-    wanted row has closed (``done``, ``abandoned`` or ``fallback_episodes``) AND nothing of
-    it is open any more, the episodes a fallback re-queued included. A request with no
-    season row at all is never ended: the ask writes that row in the same transaction as the
-    request, so none means nothing was asked yet, and ending it on that silence would end it
-    before it began. The row, its wanted rows and its history stay (``removed_at``, inactive).
+    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when nothing of it is
+    open any more (``done``, ``abandoned`` or ``fallback_episodes``): its season row and the
+    episodes a fallback re-queued, or the episodes alone of a season mostly held. A request with
+    no row at all is never ended: the ask writes its rows in the same transaction as the request,
+    so none means nothing was asked yet, and ending it on that silence would end it before it
+    began. The row, its wanted rows and its history stay (``removed_at``, inactive).
 
     The conditions are checked by :meth:`end_request` inside its own write, never from a
     snapshot read here: a row a concurrent pass opens meanwhile keeps the request standing.
@@ -254,6 +254,29 @@ def season_ownership(
         if not ownership.owns(row.media_ref, kind="episode", season=row.season, episode=episode):
             missing.append(episode)
     return SeasonOwnership(aired=len(episodes), missing=tuple(missing))
+
+
+def missing_of_season(
+    store: AcquireStore, ownership: OwnershipChecker | None, row: WantedItem
+) -> tuple[int, ...] | None:
+    """Name the aired episodes of a season the library does not hold.
+
+    Args:
+        store: The acquire store.
+        ownership: What the library holds; ``None`` when the caller has no reader of it.
+        row: The season's request.
+
+    Returns:
+        Their numbers; ``None`` when the library or the aired catalogue has no answer, which stands for the whole
+        aired season.
+    """
+    if ownership is None:
+        return None
+    try:
+        return season_ownership(store, ownership, row).missing
+    except OwnershipUnknown as exc:
+        log.warning("acquire.reconcile.season_library_unread", wanted_id=row.id, reason=reason_of(exc))
+        return None
 
 
 def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:

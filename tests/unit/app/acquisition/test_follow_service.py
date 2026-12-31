@@ -69,6 +69,7 @@ from tests.unit.app.acquisition.follow_world import (
     NOW,
     OWNER,
     READ_ONLY,
+    SEER,
     SYSTEM,
     TODAY,
     FollowWorld,
@@ -228,7 +229,7 @@ class TestRequesters:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.remove(actor(BOB), SHOW)
+            world.follows.remove(actor(BOB, role=SEER), SHOW)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}
@@ -281,7 +282,7 @@ class TestSettings:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
+            world.follows.set_profile(actor(BOB, role=SEER), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.profile_floor(row) is None
@@ -874,6 +875,59 @@ class TestPrime:
 
         assert world.primes() == [row]
 
+    @pytest.mark.parametrize(("first", "second"), [(ALICE, BOB), (BOB, ALICE), (ALICE, CAROL), (CAROL, ALICE)])
+    @pytest.mark.parametrize("paused", [False, True])
+    def test_joining_a_show_on_its_way_asks_no_season_again(
+        self, world: FollowWorld, first: AccountId, second: AccountId, paused: bool
+    ) -> None:
+        """Five seasons downloading, one held, one set aside, and another account follows too: nothing moves.
+
+        No second search, no second grab: the rows stay as they were, torrents included. A follow its every follower
+        had paused wakes, and the one pass it is then given reads these same rows (operator, 2026-12-30).
+        """
+        row = _create(world, first)
+        for season in range(1, 6):
+            world.grabbed(world.season_row(row, season, "grabbed"), f"{season:040x}")
+        world.searched_row(row, 6, last_search_at=NOW - 60, status="available", outcome="available")
+        world.season_row(row, 7)
+        world.follows.set_episode_aside(actor(first), SHOW, 7, None)
+        if paused:
+            world.follows.set_pause(actor(first), SHOW, True)
+        world.settle_all()
+
+        def asked() -> tuple[list[object], list[object]]:
+            """The show's rows whole, and what was set aside of it."""
+            return (
+                [one for one in world.store.wanted.list_for_followed(row, kind="season")],
+                [*world.store.set_aside.list_for(row)],
+            )
+
+        before = asked()
+        _create(world, second)
+
+        assert set(world.requesters(row)) == {first, second}
+        assert asked() == before
+        assert world.row(row).active is True
+        assert world.primes() == ([row] if paused else [])
+
+    def test_a_follow_names_who_keeps_it_going_beside_the_reader(self, world: FollowWorld) -> None:
+        """The pause of one says who still follows; once the other pauses too, nobody does (operator, 2026-12-30)."""
+        _create(world, DAVE)
+        _create(world, CAROL)
+
+        assert [one.id for one in world.follows.read_follows(actor(DAVE))[0].kept_going_by] == [CAROL]
+        first = world.follows.set_pause(actor(DAVE), SHOW, True)
+        assert (first.paused, [one.id for one in first.kept_going_by]) == (False, [CAROL])
+        last = world.follows.set_pause(actor(CAROL), SHOW, True)
+        assert (last.paused, last.kept_going_by) == (True, ())
+        # ONE RESUMES: it goes on again, and the other reads who keeps it going.
+        world.follows.set_pause(actor(CAROL), SHOW, False)
+        again = world.follows.read_follows(actor(DAVE))[0]
+        assert (again.paused, [one.id for one in again.kept_going_by]) == (False, [CAROL])
+        world.follows.remove(actor(CAROL), SHOW)
+        left = world.follows.read_follows(actor(DAVE))[0]
+        assert (left.paused, left.kept_going_by) == (True, ())
+
     def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
         """A season asked, then the show followed: its other seasons get their first look at once."""
         row = world.legacy_follow(SHOW.ref(), title="Breaking Bad")
@@ -987,7 +1041,7 @@ class TestGenericPauseRefusals:
         _create(world, DAVE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_status(actor(BOB), SHOW, "disabled")
+            world.follows.set_status(actor(BOB, role=SEER), SHOW, "disabled")
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.row(row).active is True
@@ -1027,11 +1081,13 @@ class TestReassign:
         assert world.requesters(row) == {BOB: ("request", None, False)}
 
     def test_a_source_that_did_not_ask_is_not_requester(self, world: FollowWorld) -> None:
-        """Bob asked nothing: moving his ask is ``acquisition.not_requester``."""
+        """Bob asked nothing: moving his ask is ``acquisition.not_requester``, said to who sees the follow."""
+        erin = actor(ERIN)
+        seeing = dataclasses.replace(erin, role_rights=erin.role_rights | {Right.ACQUISITION_SEE_OTHERS})
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.reassign(actor(ERIN), "follow", SHOW, BOB, DAVE)
+            world.follows.reassign(seeing, "follow", SHOW, BOB, DAVE)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}
@@ -1909,16 +1965,16 @@ class TestADeletedAccount:
     def test_its_follow_stands_and_names_it_as_removed(self, world: FollowWorld) -> None:
         """The follow is still there, its requester named as it was and said removed; the others are not."""
         _create(world, ALICE)
-        _create(world, BOB)
+        _create(world, DAVE)
         name = world.app_store.accounts.account(ALICE)
         assert name is not None
 
         world.delete_account(ALICE)
 
-        (view,) = world.follows.read_follows(actor(BOB))
+        (view,) = world.follows.read_follows(actor(DAVE))
         assert [(one.id, one.name, one.removed) for one in view.requesters] == [
             (ALICE, name.name, True),
-            (BOB, world.app_store.accounts.account(BOB).name, False),  # type: ignore[union-attr]
+            (DAVE, world.app_store.accounts.account(DAVE).name, False),  # type: ignore[union-attr]
         ]
 
     def test_what_it_had_set_stays_in_force(self, world: FollowWorld) -> None:

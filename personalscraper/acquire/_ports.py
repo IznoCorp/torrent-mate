@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire.desired import ProfileOverride
+    from personalscraper.acquire.download_readings import DownloadReading
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
@@ -234,6 +235,10 @@ class WantedSubStore(Protocol):
         """Transition a row's ``status`` only while it holds *expected*; return whether it wrote."""
         ...
 
+    def list_at(self, *statuses: WantedStatus) -> list[WantedItem]:
+        """Return the ``wanted`` rows holding any of *statuses*, read at one instant."""
+        ...
+
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (partial-index path)."""
         ...
@@ -414,6 +419,10 @@ class WantedSubStore(Protocol):
         """Write a row's search criteria, whole (a replacement's held copy, row 1012)."""
         ...
 
+    def list_higher_after(self) -> list[WantedItem]:
+        """Return the closed wants whose film is to be asked again above the copy they filed."""
+        ...
+
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
         ...
@@ -549,8 +558,8 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def clear_season_reason(self, wanted_id: int) -> None:
-        """Forget why the engine asked a season whole: a person asks it now."""
+    def ask_by_person(self, wanted_ids: Collection[int]) -> None:
+        """Make open requests a person's, whoever opened them, the engine's reason for them forgotten."""
         ...
 
 
@@ -713,6 +722,23 @@ class WatchSubStore(Protocol):
         self, prefix: str, values: dict[str, float], *, delete: set[str] | frozenset[str] = frozenset()
     ) -> None:
         """Write and delete reading marks under *prefix* in one transaction."""
+        ...
+
+
+@runtime_checkable
+class DownloadReadingsSubStore(Protocol):
+    """Writer + reader for the ``download_reading`` table: what the watcher last read of the downloads."""
+
+    def every(self) -> dict[str, DownloadReading]:
+        """Return every reading, by lower-case hash."""
+        ...
+
+    def get(self, info_hash: str) -> DownloadReading | None:
+        """Return the reading of *info_hash*, or ``None``."""
+        ...
+
+    def settle(self, readings: Iterable[DownloadReading], dropped: Collection[str] = ()) -> None:
+        """Write a cycle's readings and drop those no row holds any more, in one transaction."""
         ...
 
 
@@ -1325,6 +1351,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def download_readings(self) -> DownloadReadingsSubStore:
+        """``download_reading`` sub-store: what the watcher last read of the downloads (opens on access)."""
+        ...
+
+    @property
     def aired(self) -> AiredSubStore:
         """``aired_episode`` catalog-cache sub-store (opens on access)."""
         ...
@@ -1471,6 +1502,14 @@ class ProvenanceSubStore(Protocol):
         """Take the open rows of a removed folder out of every folder, their journeys kept."""
         ...
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shares with others, its journey kept."""
+        ...
+
+    def move_release(self, info_hash: str, new_path: str) -> None:
+        """Point one release at the folder its files went to, the others of the folder it shared left alone."""
+        ...
+
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...
@@ -1611,6 +1650,7 @@ __all__ = [
     "RatioSubStore",
     "SeedSubStore",
     "SetAsideSubStore",
+    "DownloadReadingsSubStore",
     "StallWatchSubStore",
     "SuggestionSubStore",
     "SynopsisSubStore",

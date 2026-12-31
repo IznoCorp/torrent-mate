@@ -52,6 +52,7 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
   follow_not_active: {},
   release_gone: {},
   release_not_taken: {},
+  release_already_chosen: {},
   torrent_category_missing: { category: "tm-play" },
   torrent_category_misplaced: { category: "tm-play" },
   torrent_client_unread: {},

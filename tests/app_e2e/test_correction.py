@@ -785,13 +785,18 @@ def test_correct_is_never_offered_then_taken_away_while_the_sheet_loads(
     link = page.locator(f'button[data-mediasheet][data-provider-id="{_MAGNOLIA}"]', has_text=re.compile("sheet", re.I))
     link.wait_for()
     page.evaluate(_HEAR_CORRECT)
-    # The sheet's own read takes its time, as over a slow network.
-    page.route(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*", lambda route: (page.wait_for_timeout(500), route.continue_()))
+    # The sheet's own read takes its time, as over a slow network: held until the act awaited was seen, never a delay.
+    held: list[Route] = []
+    page.route(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*", held.append)
 
     page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
     link.click()
     page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")
-    page.locator('[data-part="decision/correct-awaited"]').wait_for()
+    # Laid out with the sheet, not before it: the act awaited is in the page, not yet in view.
+    page.locator('[data-part="decision/correct-awaited"]').wait_for(state="attached")
+    for route in held:
+        route.continue_()
+    page.unroute(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*")
     page.locator('[data-part="decision/correct-awaited"]').wait_for(state="detached")
     page.locator('[data-part="decision"]').wait_for()
 

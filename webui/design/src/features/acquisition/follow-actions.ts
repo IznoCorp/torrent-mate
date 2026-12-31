@@ -15,11 +15,12 @@ import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
-import { PAUSED, pauseAct } from "./follow-pause";
+import { ownPauses, PAUSED, pauseAct, type PausableFollow } from "./follow-pause";
+import { othersOf, stillFollowed } from "../../lib/co-followers";
 import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
-import { journeysAct } from "./journeys";
+import { journeysAct, readableJourneys } from "./journeys";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -61,7 +62,9 @@ const ofItem = (item: string | null | undefined): Pick<Action, "mention"> => (it
  * @returns The act, or null where no journey is served.
  */
 function seeJourney(facts: FollowFacts): Action | null {
-  if (facts.journeys !== undefined && facts.journeys.cards.length > 1) return journeysAct(facts.journeys);
+  const readable = facts.journeys === undefined ? 0 : readableJourneys(facts.journeys);
+  // OR ONE ALONE, SETTLED: no list holds its card any more, and it is still read from here.
+  if (facts.journeys !== undefined && (readable > 1 || (readable === 1 && facts.journey === null))) return journeysAct(facts.journeys);
   return facts.journey === null ? null : { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } };
 }
 
@@ -148,7 +151,9 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // A CLOSED TUNNEL ASKS TO BE READ, once (Q8, Q9): « Marquer comme vu » is the
   // card's own act, in its panel and never as a « × » on it (DECIDED 2).
-  if (facts.closure !== null && idOffered(facts.closureJourneyId))
+  // BY WHOM IT IS ABOUT: a mere reader is led by what the medium offers next.
+  if (facts.closure !== null && facts.closureSeen !== true && idOffered(facts.closureJourneyId)
+    && (rights === undefined || actOffered("closure-seen", follow, rights)))
     return {
       text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary", ...ofItem(facts.closureItem),
       target: { "closure-seen": facts.closure, ...onJourney(facts, facts.closureJourneyId) },
@@ -158,6 +163,12 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     : facts.asksYear && rights !== undefined && actOffered("journey-year", follow, rights)
     ? answerInJourney(facts, i18next.t("screens.acquisition.todoYearFoot")) : null;
   if (answered !== null) return { ...answered, ton: "primary" };
+  // A FILM FAR TOO SHORT is refused again as it is: another version is looked for in its place.
+  if (facts.asksAnother === true && idOffered(facts.journeyId) && rights !== undefined && actOffered("audio-replace", follow, rights))
+    return {
+      text: i18next.t("panels.journey.audioReplace"), icone: icons.search, ton: "primary", ...ofItem(facts.stopItem),
+      target: { "audio-replace": follow.title, ...onJourney(facts) },
+    };
   if (facts.tunnelError && idOffered(facts.journeyId))
     return {
       text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
@@ -219,7 +230,8 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // A PAUSED FOLLOW IS NOT SEARCHED: the engine skips it, and « recherche en file » promised a result that never
   // came. What a tap can do for it is resume it, and that is what the panel leads with.
   if (facts.isFollowed && idOffered(facts.followKey) && follow.status === PAUSED)
-    return { ...pauseAct(follow, facts.followKey, facts.isFilm), ton: "primary" };
+    // ONE'S OWN FIRST, where others follow it too: resumed for one, it goes on again.
+    return { ...((rights === undefined ? undefined : ownPauses(follow as PausableFollow, rights)[0]) ?? pauseAct(follow, facts.followKey, facts.isFilm)), ton: "primary" };
   // ANOTHER FILM CAME FOR IT: this search would open nothing. The panel's own « Chercher à nouveau » asks it anew.
   if (facts.isFollowed && follow.answeredBy !== undefined) return null;
   // A FOLLOW THAT WANTS NOTHING HAS NOTHING TO SEARCH: the search the server queues for it runs idle and says so
@@ -267,7 +279,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   // FOLLOWS HAS NO SEARCH RUNNING either: the screen said « rien n'est en cours d'acquisition pour ce titre ».
   const sought = !noReleaseYet(follow) && follow.answeredBy === undefined
     && ((facts.isFollowed && (!nothingSought(follow.status) || facts.incomplete)) || facts.toTake);
-  const lead = primaryAction(facts);
+  const rights = heldRights();
+  const lead = primaryAction(facts, rights);
+  // OTHERS FOLLOW IT TOO: leaving takes only this account off, and says who still does.
+  const others = facts.isFollowed ? othersOf(follow, rights) : [];
   // THE COST LIMIT THAT REFUSED THEM, alone or beside the profile: neither setting lets a release through without the
   // other then, so the panel offers both.
   const limitDoor = facts.costDoor ?? facts.costDoorBeside;
@@ -295,11 +310,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "lost-abandon": follow.title, ...onJourney(facts) } }
       // NOR IS IT OFFERED WITHOUT ONE FOLDER TO SET ASIDE: none, or several, which their own cards each offer.
       : facts.tunnelError && facts.errorMedium !== null && facts.closure === null
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", ...ofItem(facts.stopItem), target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium), [JOURNEY_ID]: carriedId(facts.journeyId) } }
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", ...ofItem(facts.setAsideItem), target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", ...ofItem(facts.setAsideItem), target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium), [JOURNEY_ID]: carriedId(facts.setAsideJourneyId) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is
@@ -323,7 +338,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // Offered on a complete one it is a button that can only disappoint.
     // OMITTED WHEN THE PRIMARY ACT IS THE PROFILE: the releases screen lists none then, and the panel never draws the
     // same door twice.
-    sought && !facts.toProfile && lead?.target?.releases === undefined
+    // NOR WHILE THE REQUEST HOLDS A FILE TOO SHORT: it takes no pick before that file is set aside.
+    sought && facts.holdsTooShort !== true && !facts.toProfile && lead?.target?.releases === undefined
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
       : null,
     // THE COST LIMIT'S SETTING, where the panel does not already lead with it.
@@ -342,12 +358,16 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // the library is not one: nothing is watching it, so there is nothing to
     // stop.
     // NOT TWICE: where the panel leads with the resume, it is not offered again below.
+    // ITS OWN PAUSE, per requester (round 10 Q6), before the one that stops the follow for everybody.
+    ...(facts.isFollowed && idOffered(facts.followKey) && lead?.target?.["pause-own"] === undefined
+      ? ownPauses(follow as PausableFollow, rights) : []),
     facts.isFollowed && idOffered(facts.followKey) && lead?.target?.pause === undefined
       ? pauseAct(follow, facts.followKey, isFilm)
       : null,
     facts.isFollowed && idOffered(facts.followKey)
       ? {
-          text: say(isFilm ? "removeFilm" : "removeSeries"),
+          text: others.length > 0 ? say("leave") : say(isFilm ? "removeFilm" : "removeSeries"),
+          ...(others.length > 0 ? { detail: stillFollowed(others, follow.kind) } : {}),
           icone: icons.trash, ton: "danger", target: { remove: follow.title, ...onFollow(facts) },
         }
       : null,

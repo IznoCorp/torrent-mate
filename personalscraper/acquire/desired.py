@@ -309,17 +309,24 @@ class SourceCriteria:
         held_copy: The copy in place a REPLACEMENT's want replaces, as the library knew it at the ask
             (row 1012): the engine takes no release the ranking does not score strictly above it
             (:func:`personalscraper.acquire.held_copy.above_held`). ``None`` for every other want.
+        higher_after: A higher floor came in force while this film's download was under way, or just filed. The
+            download goes on to its end; once filed, the film is asked again above it, once
+            (:mod:`personalscraper.app.acquisition.replacement`).
     """
 
     preferred_resolution: Resolution | None = None
     required_audio: frozenset[str] = field(default_factory=frozenset)
     held_copy: HeldCopy | None = None
+    higher_after: bool = False
 
 
 # ---------------------------------------------------------------------------
 # JSON helpers (mirrors _media_ref_to_json style in store.py)
 # ---------------------------------------------------------------------------
 
+
+#: The criteria's key of :attr:`SourceCriteria.higher_after`, which the store lists the wants by.
+HIGHER_AFTER: Final = "higher_after"
 
 #: The audio an acquisition accepts under the VOSTFR exception a person asked for it: French first, else the
 #: original version subtitled in French. French only stays the rule of every other (ruling of 2026-12-23).
@@ -423,6 +430,8 @@ def source_criteria_to_json(c: SourceCriteria) -> str:
     }
     if c.held_copy is not None:  # a replacement's want alone names one: every other keeps its shape
         data["held_copy"] = c.held_copy.to_dict()
+    if c.higher_after:
+        data[HIGHER_AFTER] = True
     return json.dumps(data)
 
 
@@ -446,6 +455,7 @@ def source_criteria_from_json(blob: str | None) -> SourceCriteria:
         preferred_resolution=Resolution(pref_res_val) if pref_res_val is not None else None,
         required_audio=frozenset(data.get("required_audio", [])),
         held_copy=HeldCopy.from_dict(data.get("held_copy")),
+        higher_after=data.get(HIGHER_AFTER) is True,
     )
 
 
@@ -462,6 +472,21 @@ def held_copy_of(criteria_json: str | None) -> HeldCopy | None:
         json.JSONDecodeError: On a corrupt blob, as :func:`source_criteria_from_json` raises it.
     """
     return source_criteria_from_json(criteria_json).held_copy
+
+
+def asked_resolution_of(criteria_json: str | None) -> Resolution | None:
+    """The quality a want asks for by itself: a replacement asked in a higher one than the copy in place.
+
+    Args:
+        criteria_json: The want's ``criteria_json``.
+
+    Returns:
+        The lowest resolution it takes; ``None`` when it asks for none.
+
+    Raises:
+        json.JSONDecodeError: On a corrupt blob, as :func:`source_criteria_from_json` raises it.
+    """
+    return source_criteria_from_json(criteria_json).preferred_resolution
 
 
 def cadence_from_json(blob: str | None) -> Cadence | None:
@@ -592,6 +617,7 @@ __all__ = [
     "SUBTITLES_ACCEPTED",
     "SourceCriteria",
     "accepts_subtitles",
+    "asked_resolution_of",
     "cadence_from_config",
     "cadence_from_json",
     "effective_cadence",

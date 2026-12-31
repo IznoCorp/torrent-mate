@@ -7,7 +7,7 @@ on it (:data:`EVENT_OPERATIONS`): the event asks what one of those reads asks, t
 
 A read open to every signed-in account (the acquisition reads) answers a **subset** by right,
 which a stream cannot cut. So an event carries no payload out but the fields a live rule's
-predicate reads (:data:`EVENT_FIELDS`): no medium, path, hash or account leaves the server on
+predicate or a listener reads (:data:`EVENT_FIELDS`): no medium, path, hash or account leaves the server on
 the stream, and the interface reads what changed through the operations, which scope it.
 """
 
@@ -23,6 +23,7 @@ from personalscraper.app.accounts.authorise import authorise
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Requirement, Right, SignedIn
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.relay import GAP_TYPE
 
 
 @dataclass(frozen=True)
@@ -43,9 +44,17 @@ type EventRequirement = Requirement | Addressed
 EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
         # A trailer that came: the retry of a filed medium, or a filing.
-        "TrailerDownloaded": ("readMediaSheet", "readMediaSeasons", "readMediaFiles", "readOwedMedia"),
+        "TrailerDownloaded": (
+            "readMediaSheet",
+            "readMediaFiles",
+            "readOwedMedia",
+        ),
         # A try of that retry, whatever it gave: the sheet says when the next one is.
-        "OwedTried": ("readMediaSheet", "readMediaSeasons", "readMediaFiles", "readOwedMedia"),
+        "OwedTried": (
+            "readMediaSheet",
+            "readMediaFiles",
+            "readOwedMedia",
+        ),
         # The accounts, to whoever reads them; E8 below reaches the accounts it concerns.
         "RosterChanged": ("readAccounts",),
         # The pipeline.
@@ -77,7 +86,6 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readStaging",
             "readOffCatalogue",
             "readMediaSheet",
-            "readMediaSeasons",
             "readMediaFiles",
             "readDeletionJournal",
             "readDisks",
@@ -91,9 +99,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readJourney",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
         ),
         "TunnelAdmitted": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelProgressed": (
@@ -104,9 +110,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipelineHistory",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
         ),
         "TunnelBlocked": ("readAcquisitionQueue", "readStaging", "readJourney", "readDecisions"),
         "TunnelResumed": (
@@ -124,10 +128,9 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDecisions",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
         ),
+        "TunnelClosureSeen": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelDone": (
             "readAcquisitionQueue",
             "readStaging",
@@ -135,21 +138,29 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDecisions",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
         ),
         # The engine's queue, its jobs and the system.
         # A pass asked for a follow waits, then starts: its card's « in the queue » follows both ([551]).
         "RunQueued": (
+            # An episode asked is counted so while a search waits or runs for it.
+            "readLibraryIncomplete",
+            "readMediaSeasons",
             "readMaintenanceActions",
             "readLocks",
             "readSchedulers",
             "readPipelineHistory",
             "readAcquisitionQueue",
             "readQueuedActs",
+            "readFollows",
+            "readJourney",
+            "readQuarantine",
+            "readPipeline",
         ),
         "RunAdmitted": (
+            # An episode asked is counted so while a search waits or runs for it.
+            "readLibraryIncomplete",
+            "readMediaSeasons",
             "readQueuedActs",
             "readAcquisitionQueue",
             "readMaintenanceActions",
@@ -157,9 +168,16 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readSchedulers",
             "readPipelineHistory",
             "readPipeline",
+            "readFollows",
+            "readJourney",
+            "readQuarantine",
         ),
         # A check that runs says what it detected, found and took as it goes; an act, that it ended.
-        "RunProgressed": ("readPipelineHistory", "readQueuedActs"),
+        "RunProgressed": (
+            "readPipelineHistory",
+            "readQueuedActs",
+            "readQuarantine",
+        ),
         "RunSettled": (
             "readQueuedActs",
             "readMaintenanceActions",
@@ -188,6 +206,12 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readFollows",
             "readAcquisitionQueue",
             "readAcquisitionStatus",
+            "readJourney",
+            "readReleases",
+            "readQuarantine",
+            "readIndexHealth",
+            "readDisks",
+            "readTorrentYields",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),
@@ -203,6 +227,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaFiles",
             "readIndexHealth",
             "readServices",
+            "readFollows",
         ),
         "RegistryBootValidated": ("readIndexHealth", "readServices"),
         "LibraryScanCompleted": (
@@ -235,10 +260,17 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readSchedulers",
             # « Suivis » says when the next search runs, to every account.
             "readAcquisitionStatus",
+            "readSecrets",
+            "readTrackers",
         ),
         # The writes made by hand that no engine event names.
         "DecisionsChanged": ("readDecisions",),
-        "StagingChanged": ("readStaging", "readDeletionJournal", "readQuarantine"),
+        "StagingChanged": (
+            "readStaging",
+            "readDeletionJournal",
+            "readQuarantine",
+            "readDisks",
+        ),
         "LibraryItemsDeleted": (
             "readLibraryItems",
             "readLibraryIndex",
@@ -254,6 +286,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDisks",
             "readDeletionJournal",
             "readFollows",
+            "readIndexHealth",
         ),
         "OffCatalogueAnswered": ("readOffCatalogue",),
         "LibraryEpisodesCorrected": (
@@ -269,11 +302,34 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSeasons",
             "readMediaFiles",
             "readDeletionJournal",
+            "readIndexHealth",
         ),
         # Acquisition.
-        "AcquisitionChanged": ("readFollows", "readAcquisitionQueue"),
-        "SeriesFollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue", "readFollowRules"),
-        "SeriesUnfollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue", "readFollowRules"),
+        "AcquisitionChanged": (
+            "readFollows",
+            "readAcquisitionQueue",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "SeriesFollowed": (
+            "readFollows",
+            "readSuggestions",
+            "readAcquisitionQueue",
+            "readFollowRules",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "SeriesUnfollowed": (
+            "readFollows",
+            "readSuggestions",
+            "readAcquisitionQueue",
+            "readFollowRules",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
         "FilmAcquired": (
             "readFollows",
             "readAcquisitionQueue",
@@ -282,41 +338,94 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSheet",
             "readMediaSeasons",
             "readMediaFiles",
+            "readJourney",
         ),
-        "WantedEnqueued": ("readAcquisitionQueue",),
-        "WantedAbandoned": ("readAcquisitionQueue",),
-        "SeasonAbsorbedEpisodes": ("readAcquisitionQueue",),
-        "SeasonEscalatedAfterEpisodeFailures": ("readAcquisitionQueue",),
-        "SeasonFellBackToEpisodes": ("readAcquisitionQueue",),
+        "WantedEnqueued": (
+            "readAcquisitionQueue",
+            "readFollows",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "WantedAbandoned": (
+            "readAcquisitionQueue",
+            "readFollows",
+            "readJourney",
+            "readReleases",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "SeasonAbsorbedEpisodes": (
+            "readAcquisitionQueue",
+            "readFollows",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "SeasonEscalatedAfterEpisodeFailures": (
+            "readAcquisitionQueue",
+            "readFollows",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "SeasonFellBackToEpisodes": (
+            "readAcquisitionQueue",
+            "readFollows",
+            "readJourney",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
+        "DownloadsMoved": (
+            "readAcquisitionQueue",
+            "readJourney",
+            "readFollows",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
         "GrabSucceeded": (
             "readJourney",
             "readAcquisitionQueue",
             "readRatioCosts",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
+            "readReleases",
         ),
         "GrabFailed": (
             "readAcquisitionQueue",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
+            "readJourney",
+            "readReleases",
         ),
         "GrabReswitched": (
             "readAcquisitionQueue",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
+            "readJourney",
+            "readReleases",
         ),
-        "DownloadStarted": ("readAcquisitionQueue", "readDownloads"),
-        "DownloadProgressed": ("readAcquisitionQueue", "readDownloads"),
-        "DownloadCompleted": ("readJourney", "readAcquisitionQueue", "readDownloads"),
+        "DownloadStarted": (
+            "readAcquisitionQueue",
+            "readDownloads",
+            "readJourney",
+            "readDisks",
+        ),
+        "DownloadProgressed": (
+            "readAcquisitionQueue",
+            "readDownloads",
+            "readJourney",
+            "readDisks",
+        ),
+        "DownloadCompleted": (
+            "readJourney",
+            "readAcquisitionQueue",
+            "readDownloads",
+            "readDisks",
+        ),
         # Trackers.
         "DownloadRates": ("readDownloads",),
         "TorrentRemoved": (
@@ -326,20 +435,34 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaCrossSeed",
             "readFollows",
             "readLibraryIncomplete",
-            "readMediaSheet",
             "readMediaSeasons",
-            "readMediaFiles",
+            "readReleases",
+            "readDisks",
         ),
         "TrackerAuthFailed": ("readErrors",),
         "TrackerDisabled": ("readTrackers",),
         "TrackerReenabled": ("readTrackers",),
         "RatioMeasured": ("readTrackers", "readTrackerLedger"),
         "BrokenObligationSeen": ("readTrackers",),
-        "LostSeedMoved": ("readObligations", "readTrackers", "readAcquisitionQueue"),
+        "LostSeedMoved": (
+            "readObligations",
+            "readTrackers",
+            "readAcquisitionQueue",
+            "readJourney",
+        ),
         "SeedObligationRecorded": ("readObligations",),
         "SeedObligationSatisfied": ("readObligations",),
-        "SeedObligationReleased": ("readObligations", "readAcquisitionQueue"),
-        "SeedObligationBreached": ("readObligations", "readTrackers", "readAcquisitionQueue"),
+        "SeedObligationReleased": (
+            "readObligations",
+            "readAcquisitionQueue",
+            "readJourney",
+        ),
+        "SeedObligationBreached": (
+            "readObligations",
+            "readTrackers",
+            "readAcquisitionQueue",
+            "readJourney",
+        ),
         "CrossSeedInjected": ("readTrackers", "readDownloads", "readObligations", "readMediaCrossSeed"),
         "CrossSeedRejected": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
         "CrossSeedSearched": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
@@ -352,10 +475,11 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 #: stops holding fails ``tests/http_v1/test_event_rights.py``.
 UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType({})
 
-#: The payload fields relayed, per type: what a live rule's predicate reads. Every other
+#: The payload fields relayed, per type: what a live rule's predicate or a listener reads. Every other
 #: field of every event stays on the server.
 EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
+        "DownloadsMoved": ("coming",),
         "ItemDispatched": ("action",),
         "ItemProgressed": ("status",),
         "RunQueued": ("kind",),
@@ -410,6 +534,9 @@ def requirement_of(event_type: object) -> EventRequirement | None:
     Returns:
         The requirement.
     """
+    if event_type == GAP_TYPE:
+        # The stream's own word, no bus event: « some were dropped, read again » names nothing.
+        return SignedIn()
     return EVENT_RIGHTS.get(event_type) if isinstance(event_type, str) else None
 
 

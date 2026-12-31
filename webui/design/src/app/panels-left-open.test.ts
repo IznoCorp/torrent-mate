@@ -3,9 +3,10 @@
 // WHAT MAKES THIS NON-VACUOUS. The panel host, the live rules, the cache and the producers are the real ones, and only
 // the network answers for itself: a journey's panel kept « Téléchargement » and its buttons to the end of the filing,
 // closed on nothing when the right to see it was withdrawn, and a suggestion's was addressed by a place in a list that
-// moves (2026-12-30).
+// moves (2026-12-30). A follow's, opened as its medium's, stayed with its title and « Acquis » over 0 of 46 episodes.
 import { QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIVE_EVERY_MS } from "../lib/live-rule";
 import i18next from "../lib/unit-words";
 
 vi.stubGlobal("location", { pathname: "/acquisition", search: "" });
@@ -35,7 +36,12 @@ const suggestion = (id: string) => ({
   why: { code: "similar_to_owned", titles: ["Another"], count: 1 },
 });
 
-const server = { ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
+const SHOW = { title: "An Invented Show", kind: "show", ids: { tvdb: 77 }, year: 2031, poster: null };
+const FOLLOW = { ...SHOW, status: "to_grab", owned: 0, aired: 46, nextAirDate: null, searches: 0, showStatus: null,
+  addedAt: "2031-01-01T00:00:00Z", requesters: [{ id: "b", name: "Somebody Else" }] };
+const ROSTER = { accounts: [{ id: "c", name: "A Third", email: "", signInKind: "local", role: { id: "r", name: "R", kind: "ordinary", rights: [] } }], roles: [] };
+
+const server = { rights: [] as string[], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
 
 /** What the network answers: the queue and the journey cut by the reader's right, as the server cuts them. */
 function served(address: string): { status: number; body: unknown } {
@@ -45,11 +51,20 @@ function served(address: string): { status: number; body: unknown } {
   if (address.includes("/acquisition/journeys"))
     return server.seen ? { status: 200, body: server.ladder }
       : { status: 400, body: { title: "unknown", detail: "", code: "request.invalid", params: { keys: ["journeyId"] } } };
+  if (address.includes("/acquisition/followed/"))
+    return server.followed ? { status: 200, body: { seasons: [{ number: 1, aired: 46, owned: 0, missing: [], onItsWay: [], airedEpisodes: [] }] } } : { status: 404, body: {} };
+  if (address.includes("/acquisition/followed")) return { status: 200, body: server.followed ? [FOLLOW] : [] };
+  if (address.includes("/acquisition/status")) return { status: 200, body: { nextSearch: null } };
+  if (address.includes("/library/membership")) return { status: 200, body: { inLibrary: false, kind: null, ids: null } };
+  if (address.includes("/seasons")) return { status: 200, body: { seasons: [], tally: { owned: 0, aired: 46 } } };
+  if (address.includes("/api/v1/media/")) return { status: 200, body: { ...SHOW, seasons: [] } };
+  if (address.endsWith("/api/v1/accounts"))
+    return server.manages ? { status: 200, body: ROSTER } : { status: 403, body: { title: "", detail: "", code: "right.missing" } };
   if (address.includes("/staging/media")) return { status: 200, body: { stuck: [], moving: [], settled: [] } };
   if (address.includes("/decisions")) return { status: 200, body: { pending: [], settled: [] } };
   if (address.includes("/acquisition/suggestions")) return { status: 200, body: { suggestions: server.suggestions, nextCursor: null } };
   if (address.includes("/auth/me"))
-    return { status: 200, body: { id: "a", name: "Reader", email: "", role: { id: "r", kind: "ordinary", rights: [] }, forbiddenWrites: [] } };
+    return { status: 200, body: { id: "a", name: "Reader", email: "", role: { id: "r", kind: "ordinary", rights: server.rights }, forbiddenWrites: [] } };
   if (address.includes("/api/v1/acts")) return { status: 200, body: { acts: [] } };
   return { status: 200, body: [] };
 }
@@ -69,6 +84,10 @@ const { registerProducer } = await import("../ui/panel/contract");
 const { currentQueueQuery } = await import("../lib/queue");
 await import("../features/acquisition/panel-journey");
 await import("../features/acquisition/panel-suggestion");
+await import("../features/acquisition/panel-follow");
+await import("../features/acquisition/panel-journeys");
+await import("../features/account/roster-panels");
+const { accountQuery, accountsQuery, heldRights } = await import("../lib/account");
 
 const said: string[] = [];
 const store = createStore();
@@ -88,7 +107,7 @@ const settled = () => new Promise((done) => setTimeout(done, 30));
 beforeEach(async () => {
   doors.panel.close();
   client.clear();
-  Object.assign(server, { ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
+  Object.assign(server, { rights: [], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
   said.length = 0;
 });
 
@@ -110,7 +129,8 @@ describe("a journey's panel left open", () => {
     server.ladder = FILED;
     tell("GrabSucceeded");
 
-    await vi.waitFor(() => expect(drawn()).not.toBe(before));
+    // THE CASE BEFORE HAS JUST READ THE QUEUE: the next read waits for its second.
+    await vi.waitFor(() => expect(drawn()).not.toBe(before), 3 * LIVE_EVERY_MS);
   });
 
   it("closes, and says so, once the account may no longer see its medium", async () => {
@@ -133,6 +153,60 @@ describe("a journey's panel left open", () => {
     await settled();
     expect(isOpen()).toBe(true);
     expect(said).toEqual([]);
+  });
+});
+
+describe("a panel left open over what a withdrawn right hides", () => {
+  const closes = async () => {
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    expect(said).toEqual([i18next.t("navigation.panelWithdrawn")]);
+  };
+
+  // THE SHEET STILL ANSWERS THE MEDIUM, so its panel could be drawn: only the follow is hidden.
+  it.each([["media", "show:tvdb:77"], ["follow", "tvdb:77"]])("closes a follow's, opened as %s", async (kind, subject) => {
+    await doors.panel.produce(kind, subject);
+    expect(drawn()).toContain("follow:tvdb:77");
+    server.followed = false;
+    tell("AccountRightsChanged");
+    await closes();
+  });
+
+  it("closes another's card's, and the list of its journeys", async () => {
+    for (const [kind, subject] of [["media", "movie:tmdb:41"], ["journeys", "movie:tmdb:41"], ["acquisition", "wanted-41"]]) {
+      Object.assign(server, { seen: true });
+      said.length = 0;
+      client.clear();
+      await doors.panel.produce(kind, subject);
+      expect(isOpen(), kind).toBe(true);
+      server.seen = false;
+      tell("AccountRightsChanged");
+      await closes();
+    }
+  });
+
+  it("closes an account's while « Comptes » is drawn under it", async () => {
+    const leave = new QueryObserver(client, accountsQuery as never).subscribe(() => undefined);
+    await doors.panel.produce("roster", "c");
+    expect(isOpen()).toBe(true);
+    server.manages = false;
+    tell("AccountRightsChanged");
+    await closes();
+    leave();
+  });
+
+  it("leaves the panel of a medium that named nobody's request", async () => {
+    server.followed = false;
+    await doors.panel.produce("media", "show:tvdb:77");
+    tell("AccountRightsChanged");
+    await settled();
+    expect(isOpen()).toBe(true);
+  });
+
+  it("says no state of a medium nothing says where it stands", async () => {
+    server.followed = false;
+    await doors.panel.produce("media", "show:tvdb:77");
+    expect(drawn()).toContain(SHOW.title);
+    expect((store.read().state.panelDescriptor as { puce: unknown }).puce).toBeNull();
   });
 });
 
@@ -200,5 +274,43 @@ describe("a suggestion's panel left open", () => {
 
     expect(drawn()).toContain("Invented two");
     expect(drawn()).not.toContain("Invented one");
+  });
+});
+
+describe("the acts of a panel left open", () => {
+  // A CHOICE BEING MADE, OR A FIELD BEING FILLED, is left alone by events: these panels went on offering what the
+  // account could no longer do, and only the refusal of the tap said so (accounts play, 2026-12-31).
+  const act = { type: "actions" as const, actions: [{ text: "Do it", target: { "do-it": "1" } }] };
+  const kept = { type: "actions" as const, actions: [{ text: "See it", target: { "see-it": "1" } }] };
+  const field = { value: "typed", defaultValue: "", closest: () => ({}), matches: (one: string) => one !== "select" };
+  registerProducer("invented-choice", {
+    followsEvents: false, because: "a test's choice",
+    produce: () => ({ title: "Invented", blocs: heldRights().holds("library.delete") ? [act, kept] : [kept] }) as never,
+  });
+
+  it.each([["a choice stands", null], ["a field is being filled", field]])("go with the right, where %s", async (_where, focused) => {
+    server.rights = ["library.delete"];
+    await client.fetchQuery(accountQuery);
+    await doors.panel.produce("invented-choice", "x");
+    expect(drawn()).toContain("do-it");
+    Object.assign(document, { activeElement: focused });
+    server.rights = [];
+    tell("AccountRightsChanged");
+
+    await vi.waitFor(() => expect(drawn()).not.toContain("do-it"));
+    expect(drawn()).toContain("see-it");
+    expect(isOpen()).toBe(true);
+    Object.assign(document, { activeElement: null });
+  });
+
+  it("leaves a choice alone while every act of it stands", async () => {
+    await client.fetchQuery(accountQuery);
+    await doors.panel.produce("invented-choice", "x");
+    const before = store.read().state.panelDescriptor;
+    server.rights = ["library.delete"];
+    tell("AccountRightsChanged");
+    await settled();
+
+    expect(store.read().state.panelDescriptor).toBe(before);
   });
 });

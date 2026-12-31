@@ -26,28 +26,32 @@ import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { accountQuery, heldRights } from "../../lib/account";
+import { isOwn } from "../../lib/rights";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { askFor, read } from "../../lib/query-client";
-import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
-import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { askFor, isRequestFailure, read } from "../../lib/query-client";
+import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, setAsideCards, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
+import { removalMedium, removalTarget } from "../../lib/staged-removal";
+import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
+import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
-import { plexCheckSaid } from "./card-markup";
+import { causeSentence, plexCheckSaid } from "./card-markup";
+import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
+import { failureInWords, isStop, asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks } from "./search-again-foot";
+import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
 
 
@@ -101,6 +105,8 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  * @returns The words.
  */
 function timeWords(stage: Stage, lived: boolean, closed = false): string {
+  // A DOWNLOAD UNDER WAY SAYS HOW FAR IT IS, or that it was stopped or removed: « en cours » said none of it.
+  if (stage.download != null) return downloadChip(stage.download) ?? downloadShare(stage.download)?.label ?? NO_TIME;
   if (stage.at != null) {
     // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
     // by the day it was added, and a folder set aside by the day he did it.
@@ -286,6 +292,34 @@ function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard 
 }
 
 /**
+ * The last card each journey opened here had. A JOURNEY THAT ENDS LOSES ITS CARD, and its open panel stood for ever on
+ * the step before (« vérification Plex en cours », preprod, 2026-12-31): its rungs are then read by the key that card
+ * carried, and its title and release are the ones it had.
+ */
+const lastCards = new Map<string, QueueCard>();
+
+/** The journey answers that nothing is kept under its key any more. */
+const GONE = 404;
+
+/**
+ * The rungs of a journey whose card left the queue and the staging.
+ *
+ * @param ladderId The id the sheet is addressed by.
+ * @returns Them; none for a journey no card of this page had, or that is kept no more.
+ */
+async function rungsAfterItsCard(ladderId: string): Promise<Stage[]> {
+  const journeyId = lastCards.get(ladderId)?.journeyId;
+  if (journeyId == null) return [];
+  try {
+    return await read<Stage[]>(journeyAddress(journeyId));
+  } catch (failure) {
+    if (!isRequestFailure(failure) || failure.status !== GONE) throw failure;
+    lastCards.delete(ladderId);
+    return [];
+  }
+}
+
+/**
  * The stages of one journey, as a query definition.
  *
  * CACHED AND ADDRESSED BY THE ID ITS CARD SERVES (served-state P2): its acquisition's, else its tunnel's
@@ -304,7 +338,7 @@ function journeyQuery(ladderId: string): PanelNeed {
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
       // NO CARD SERVES IT: the journey a decision names by that id (row 101).
       const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
-      return decision === undefined ? [] : read<Stage[]>(journeyAddress(ladderId));
+      return decision === undefined ? rungsAfterItsCard(ladderId) : read<Stage[]>(journeyAddress(ladderId));
     },
     // AN EMPTY ANSWER IS A « NOT YET », never kept: a sheet opened before the queue served its card read no
     // rung, and the cache's « for ever » kept that nothing under a card that had its ladder by the next
@@ -323,7 +357,7 @@ function journeyQuery(ladderId: string): PanelNeed {
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
 function coverOf(ladderId: string, queue: AcquisitionQueue | undefined, staging: Staging | undefined) {
-  const cards = everyCard(queue, staging);
+  const cards = readableCards(queue, staging);
   const own = ladderCardOf(cards, ladderId);
   // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
   // downloading has none yet. The id a landing is dialled to is that acquisition's.
@@ -368,6 +402,18 @@ function running(stages: Stage[]): boolean {
 const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged", "reclassify_staged"];
 
 /**
+ * Who marked a closure seen, and when: one mark for every account.
+ *
+ * @param closure The closure, as served.
+ * @returns The sentence; without a name where the server gives none.
+ */
+function closureSeenWords(closure: { seenAt?: number; seenBy?: { name: string; removed?: boolean } }): string {
+  const day = stampOf(closure.seenAt ?? 0);
+  return closure.seenBy === undefined ? i18next.t("surfaces.card.closure.seen", { day })
+    : i18next.t("surfaces.card.closure.seenBy", { day, name: requesterName(closure.seenBy) });
+}
+
+/**
  * The act asked by hand that this journey's medium waits for, if any.
  *
  * @param own The sheet's card, if any.
@@ -377,7 +423,8 @@ const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", 
 function openActOn(own: QueueCard | undefined, acts: readonly QueuedAct[] | undefined): QueuedAct | undefined {
   if (own === undefined) return undefined;
   return (acts ?? []).find((act) => isOpenAct(act) && TAKES_THE_MEDIUM.includes(act.verb)
-    && ((act.journeyId !== null && act.journeyId === own.journeyId) || (act.mediaId !== null && act.mediaId === own.mediaId)));
+    && (act.journeyId !== null && own.journeyId != null ? act.journeyId === own.journeyId
+      : act.mediaId !== null && act.mediaId === own.mediaId));
 }
 
 /**
@@ -401,11 +448,25 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
       text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
       target: { "lost-abandon": own.title, [JOURNEY_ID]: carriedId(own.journeyId) },
     }];
-  if (own?.mediaId == null || own.closure != null) return [];
+  if (own === undefined || removalMedium(own) === null || own.closure != null) return [];
   return [{
     text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
-    target: { "journey-abandon": own.title, [STAGED_MEDIUM]: carriedMedium(own.mediaId) },
+    target: { "journey-abandon": own.title, ...removalTarget(own) },
   }];
+}
+
+/**
+ * What « À traiter » or « Mis de côté » names a journey's card by, where it stands for others at rest on its folder.
+ *
+ * @param own The sheet's card.
+ * @param queue The queue's answer, when held.
+ * @returns Every journey it stands for; undefined for one that stands for itself, or that another's card stands for.
+ */
+function namedInTodo(own: QueueCard, queue: AcquisitionQueue | undefined): string | undefined {
+  if (queue === undefined || own.journeyId == null) return undefined;
+  const rights = heldRights();
+  const drawn = [...todoCards(queue, (card) => isOwn(card, rights)), ...setAsideCards(queue)].find((card) => card.journeyId === own.journeyId);
+  return drawn === undefined ? undefined : standsFor(drawn);
 }
 
 /**
@@ -431,10 +492,15 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const decision = own === undefined ? decisionOfJourney(decisions, subject) : undefined;
   // NO CARD AND NO DECISION SERVES THE ID: nothing opens, and the host says so (the auditor's round 2 on
   // torrent-mate#1416, point 2) — never a sheet with an empty title.
-  if (own === undefined && decision === undefined) return null;
+  // BUT FOR A JOURNEY THAT ENDED UNDER ITS OPEN PANEL: it goes on to its last rung, under the names its card had.
+  if (own !== undefined) lastCards.set(subject, own);
+  const ended = own === undefined && decision === undefined && stages.length > 0 ? lastCards.get(subject) : undefined;
+  if (own === undefined && decision === undefined && ended?.journeyId == null) return null;
   // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
-  const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
-  const item = own === undefined ? undefined : seasonCode(own);
+  const named = own ?? ended;
+  const title = named?.title ?? decision?.title ?? decision?.folder ?? "";
+  const item = named === undefined ? undefined
+    : namedInTodo(named, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey)) ?? seasonCode(named);
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
   // THE YEAR IS ASKED OF WHOEVER MAY SEND IT: a field with no act under it would take what nobody can send.
@@ -450,8 +516,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // THE RELEASE IS THE CARD'S ALONE, the name its torrent carries (SR4). A decision's `folder` is the staging
   // folder's PATH, renamed to the medium's own name once identified: printed as « release » it showed a server
   // path (row 836, L3). Where the card names none, the journey says « Parcours de l'acquisition » alone.
-  const release = own?.release || null;
-  const toSheet = sheetTarget(subject, title, own, decisions);
+  const release = named?.release || null;
+  const toSheet = sheetTarget(subject, title, named, decisions);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
   // season has left both tabs, where it went and the sheet.
@@ -473,6 +539,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const removed = removedLine(own, stages);
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
+  // WHAT ITS CARD SAYS SHORT is said whole here: the trackers by their names, the maintenance that runs before it.
+  const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
+    || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
@@ -488,6 +557,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // AND WHO SETTLED IT, FOR EVERYBODY: it left « À traiter » by one person's act, which nobody else has to guess.
+      ...(own?.closure?.seenAt === undefined ? [] : [{ type: "note" as const, text: closureSeenWords(own.closure) }]),
       // THE RELEASE NAMED ABOVE IS ANOTHER FILM'S: said before any rung reads as this one's.
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
@@ -525,6 +596,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
+      ...(waits === undefined ? [] : [{ type: "note" as const, text: causeSentence(waits) }]),
       // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:
       // « on peut pas savoir est-ce qu'il y a vraiment un problème »). A check that found something says that instead. // french-ok: operator verbatim
       ...(own === undefined || own.closure != null || own.plexMatch != null || own.failedStep != null || isBlock(own) || !plexCheckOwed(own) ? []
@@ -544,6 +616,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
           stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
+          // WHY A DOWNLOAD DOES NOT MOVE, since when, and what will happen.
+          ...(stage.download ? downloadSentences(stage.download, stage.replacementWithheld != null).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: TRACE_PIP, terne: false,
@@ -575,11 +651,12 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             }), true, closed);
             return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
           }),
-          // THE COPY UNDER WAY, under the last of them, the move onto a disk: how much, how long still, and the folder it goes to.
-          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
-            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
-          })) : []),
-        ]),
+        ]).concat(
+          // THE COPY UNDER WAY, how much, how long still, and the folder it goes to: under the whole ladder, since it comes
+          // while the sheet is read, and no rung may move under the eye.
+          stages.flatMap(({ filing }) => (filing ? [filingLine(filing), ...filingDetails(filing)] : []))
+            .map((sentence) => ({ c: sentence, v: "", pip: STAGE_PIP.now, terne: false })),
+        ),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
@@ -614,6 +691,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
               target: { journey: episodeLadder },
             }];
           }),
+          // ITS TORRENT WAS REMOVED: the search it waits for, asked now.
+          removedSearchAction(own),
           // THE TUNNEL'S OWN VERBS (B-302, §20: it « reprend là où il s'est
           // arrêté, par l'opérateur »). Their `data-*` names are answered by
           // `lib/verbs`: a verb that never existed in the engine had no branch
@@ -621,7 +700,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // put back in the queue while it goes on.
           // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
           // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
-          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
+          ...(running(stages) || !tunnelled || closed || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
             // KEPT AS IT IS, OR SET ASIDE FOR ANOTHER RELEASE: put back as it is, it would ask the same again.
             // THE WHOLE EPISODES OF A PACK FIRST, where nothing else files them without its broken one.
             ...(mayLeaveBroken(own?.failedReason) ? [{ text: translate("panels.journey.audioLeave"), icone: icons.check, ton: "primary" as const,
@@ -646,14 +725,21 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             text: translate("panels.journey.yearCorrect"),
             icone: icons.check,
             target: { "journey-year": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
-          }]), {
+          }]),
+          // A FILM FAR TOO SHORT: another version first, and the relaunch for a file put right since.
+          ...(asksAnother(own?.failedReason) ? [{
+            text: translate("panels.journey.audioReplace"),
+            icone: icons.search,
+            ton: "primary" as const,
+            target: { "audio-replace": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
+          }] : []), {
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
-            ton: "primary" as const,
+            ...(asksAnother(own?.failedReason) ? {} : { ton: "primary" as const }),
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
-          ...(tunnelled && !asksAudio(own?.failedReason) ? [{
+          ...(tunnelled && !closed && !asksAudio(own?.failedReason) ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },

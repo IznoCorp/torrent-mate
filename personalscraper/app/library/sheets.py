@@ -295,7 +295,9 @@ class MediaSheets:
         self._provider_episodes = ProviderEpisodes(providers, clock)
 
     @requires("readMediaSheet")
-    def read_sheet(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> MediaSheetFacts:
+    def read_sheet(
+        self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None, *, ahead: bool = False
+    ) -> MediaSheetFacts:
         """Read a medium's sheet: the provider's facts crossed with the library's.
 
         A medium the library does not hold is still answered (owned ``False``). One it holds is answered
@@ -310,6 +312,8 @@ class MediaSheets:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
             ref: The medium.
             kind: ``"movie"`` or ``"show"`` when the caller knows it.
+            ahead: Whether the sheet is read before anyone opens it: its library folder is then not looked at, so
+                that a list read ahead opens no disk, and it is said to be still being read.
 
         Returns:
             The sheet's facts.
@@ -356,7 +360,7 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        folder_read, lacks, trailer_filed, owed = self._folder_facts(held, mounted, answer.kind)
+        folder_read, lacks, trailer_filed, owed = self._folder_facts(held, mounted, answer.kind, ahead=ahead)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -440,7 +444,7 @@ class MediaSheets:
     # ------------------------------------------------------------------ the sheet's parts
 
     def _folder_facts(
-        self, held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind
+        self, held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind, *, ahead: bool
     ) -> tuple[bool, tuple[StepReason, ...], bool, tuple[OwedThing, ...]]:
         """Say what a held medium's folder lacks, and what is asked for again.
 
@@ -448,6 +452,7 @@ class MediaSheets:
             held: The live row holding the medium, or ``None``: nothing then lacks.
             mounted: Its media folders on mounted disks.
             kind: What it is.
+            ahead: Whether nobody has opened the sheet: the folder is not looked at.
 
         Returns:
             Whether the folder was read in time, what it lacks, whether it holds a trailer, and what the medium is
@@ -455,7 +460,7 @@ class MediaSheets:
         """
         if held is None:
             return True, (), False, ()
-        found = self._folder_look.look(mounted, kind)
+        found = None if ahead else self._folder_look.look(mounted, kind)
         if found is None:
             return False, (), False, self._owed(held, None)
         if found.lacks is None:

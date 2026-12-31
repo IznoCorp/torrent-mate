@@ -257,7 +257,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 // PUSH (fcm-push DESIGN § 3.5). A data-only FCM message arrives as
-// `{ data: { code, params, link, tag, language }, … }`; the words are looked
+// `{ data: { code, params, link, tag, language, resent }, … }`; the words are looked
 // up here, in the catalogue of the RECIPIENT ACCOUNT's language (FG-2 A) —
 // English when the message names none the interface speaks.
 //
@@ -342,10 +342,11 @@ const composePush = (payload) => {
     data: { link: safeLink(data.link) },
   };
   // `renotify` is only valid with a tag (the browser throws otherwise): a repeated
-  // alert of one code replaces the one on screen and still rings.
+  // alert of one code replaces the one on screen and still rings. ONE THE SERVER MAY
+  // ALREADY HAVE SENT (`resent`: its process died as it left) replaces it in silence.
   if (typeof data.tag === "string" && data.tag) {
     options.tag = data.tag;
-    options.renotify = true;
+    options.renotify = data.resent !== "true";
   }
   return { title: fillParams(words.title, params), options };
 };

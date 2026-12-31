@@ -17,6 +17,7 @@ from _repo_paths import CONTRACT
 from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, OFFERED_TYPES, NotificationType
 from personalscraper.app.services import AppServices
@@ -324,6 +325,16 @@ class TestUpdateNotificationPreference:
         client.put("/notifications/preferences/tracker.ratio_low", json={"enabled": True})
         listed = {one["type"]: one["enabled"] for one in client.get("/notifications/preferences").json()["preferences"]}
         assert listed["tracker.ratio_low"] is True
+
+    def test_a_switch_moved_is_said_to_the_account_alone(self, v1_client: Callable[..., TestClient]) -> None:
+        """The same Profil open on another device shows the switch where it now is."""
+        client = v1_client(role="admin")
+        said: list[OwnAccountMoved] = []
+        _services(client).event_bus.subscribe(OwnAccountMoved, said.append)
+
+        client.put("/notifications/preferences/tracker.ratio_low", json={"enabled": False})
+
+        assert [event.account_ids for event in said] == [(_caller_id(client),)]
 
     def test_a_type_the_account_may_not_receive_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """403 ``right.missing`` naming the right; nothing is stored."""

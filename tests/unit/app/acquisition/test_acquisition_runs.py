@@ -27,7 +27,7 @@ from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, 
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, OWNER, SYSTEM, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, DAVE, OWNER, SEER, SYSTEM, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 
@@ -225,7 +225,7 @@ def test_a_search_of_a_follow_named_by_its_row_is_the_same_search(world: FollowW
     assert _triggers(world).search_follow(actor(ALICE), row) == _triggers(world).search(actor(ALICE), SHOW)
     assert _queued(world) == [(_queued(world)[0][0], AcquisitionJob(JobKind.SEARCH, followed_id=row))]
     with pytest.raises(AppForbidden) as other:
-        _triggers(world).search_follow(actor(BOB), row)
+        _triggers(world).search_follow(actor(BOB, role=SEER), row)
     with pytest.raises(AppNotFound):
         _triggers(world).search_follow(actor(ALICE), row + 1)
     assert other.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
@@ -313,16 +313,17 @@ def test_a_grab_of_a_chosen_release_names_it_and_binds_its_row(world: FollowWorl
     ]
 
 
-def test_two_same_named_releases_are_two_asks_each_bound_to_its_own(world: FollowWorld) -> None:
-    """One name, two releases: the two picks are never joined, and each job names its own (review-949 2)."""
+def test_a_second_pick_of_a_row_is_no_repeat_of_the_first_even_under_one_name(world: FollowWorld) -> None:
+    """One name, two releases: the second is told one was just chosen, never answered with the first's run."""
     row = _followed(world)
     _, handles = _offered(world, row, 1, "Show S01E01 1080p-AAA", "Show S01E01 1080p-AAA")
 
-    first = _triggers(world).grab(actor(ALICE), SHOW, handles[0])
-    second = _triggers(world).grab(actor(ALICE), SHOW, handles[1])
+    _triggers(world).grab(actor(ALICE), SHOW, handles[0])
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).grab(actor(ALICE), SHOW, handles[1])
 
-    assert first != second
-    assert [job.release_id for _, job in _queued(world)] == handles
+    assert refused.value.code is RefusalCode.ACQUISITION_RELEASE_CHOSEN
+    assert [job.release_id for _, job in _queued(world)] == handles[:1]
 
 
 @pytest.mark.parametrize(
@@ -392,11 +393,11 @@ def test_a_removed_follow_is_not_found(world: FollowWorld, act: str) -> None:
 
 @pytest.mark.parametrize("act", ["search", "grab"])
 def test_another_accounts_acquisition_is_refused_not_requester(world: FollowWorld, act: str) -> None:
-    """``pilot.own`` on a follow the caller did not ask for: ``403 acquisition.not_requester``."""
+    """``pilot.own`` on a follow the caller did not ask for: ``403 acquisition.not_requester`` to who sees it."""
     _followed(world)
 
     with pytest.raises(AppForbidden) as refused:
-        _ask(_triggers(world), act, BOB, SHOW)
+        _ask(_triggers(world), act, DAVE, SHOW)
 
     assert refused.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
     assert _queued(world) == []
@@ -489,3 +490,24 @@ def _ask(service: AcquisitionRuns, act: str, account: str, key: AcquisitionKey) 
     """
     who = actor(account)  # type: ignore[arg-type]
     return service.search(who, key) if act == "search" else service.grab(who, key, None)
+
+
+@pytest.mark.parametrize("season_first", [True, False], ids=["the season first", "the episode first"])
+def test_a_pick_for_a_season_and_one_for_its_episode_never_both_go(world: FollowWorld, season_first: bool) -> None:
+    """Two rows, one content: each pick was accepted, and the episode came twice, alone and within its season."""
+    row = _followed(world)
+    _, episode = _offered(world, row, 1, "Show S01E01 1080p-AAA")
+    other_id, other = _offered(world, row, 2, "Show S02E02 1080p-AAA")
+    world.store.wanted._conn.execute("UPDATE wanted SET season = 2 WHERE id = ?", (other_id,))
+    season_id, season = _offered(world, row, 0, "Show S01 1080p-AAA")
+    world.store.wanted._conn.execute("UPDATE wanted SET kind = 'season', episode = NULL WHERE id = ?", (season_id,))
+    first, second = (season, episode) if season_first else (episode, season)
+
+    _triggers(world).grab(actor(ALICE), SHOW, first[0])
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).grab(actor(ALICE), SHOW, second[0])
+
+    assert refused.value.code is RefusalCode.ACQUISITION_RELEASE_CHOSEN
+    # AN EPISODE OF ANOTHER SEASON is another content: it goes.
+    _triggers(world).grab(actor(ALICE), SHOW, other[0])
+    assert [job.release_id for _, job in _queued(world)] == [first[0], other[0]]

@@ -44,11 +44,28 @@ describe("the return to the foreground", () => {
     now += AWAY_MS;
     turn("visible");
     expect(invalidate).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledWith();
 
     // SHOWN TWICE WITH NO ABSENCE BETWEEN reads nothing more.
     turn("visible");
     expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a deletion's list as its confirmation shows it, and reads the others again", () => {
+    const client = new QueryClient();
+    const preview = ["/api/v1/library/deletion-preview", "movie"];
+    const follows = ["/api/v1/acquisition"];
+    client.setQueryData(preview, {});
+    client.setQueryData(follows, []);
+    const { target, turn } = page();
+    let now = 0;
+    installForegroundRefresh(client, target, () => now);
+
+    turn("hidden");
+    now += AWAY_MS;
+    turn("visible");
+
+    expect(client.getQueryState(follows)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(preview)?.isInvalidated).toBe(false);
   });
 
   it("stops listening when it is taken down", () => {

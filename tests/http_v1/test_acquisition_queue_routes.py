@@ -312,11 +312,11 @@ class TestReadAcquisitionQueue:
 
         assert (card["poster"], card.get("withoutPoster")) == (_POSTER, None)
 
-    def test_a_closure_seen_by_the_reader_is_no_longer_served_to_them(
+    def test_a_closure_marked_seen_leaves_what_is_to_handle_and_says_who(
         self, v1_client: Callable[..., TestClient]
     ) -> None:
-        """Once ``dismissClosure`` answered, the reader's queue no longer carries the closed card (BK5)."""
-        client = v1_client(rights=_READER)
+        """Once ``dismissClosure`` answered, ``closed`` alone carries the card, with who marked it and when."""
+        client = v1_client(rights=_PILOT)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.TORRENT_REMOVED, None, 1300))
         assert [card["closure"]["reason"] for card in client.get("/acquisition/to-handle").json()["arrivals"]] == [
@@ -325,7 +325,11 @@ class TestReadAcquisitionQueue:
 
         assert client.post("/acquisition/journeys/tunnel-1/closure/seen").status_code == 200
 
-        assert client.get("/acquisition/to-handle").json()["arrivals"] == []
+        queue = client.get("/acquisition/to-handle").json()
+        assert queue["arrivals"] == []
+        [card] = queue["closed"]
+        assert (card["journeyId"], card["closure"]["seenBy"]) == ("tunnel-1", {"id": "account-1", "name": "Account 1"})
+        assert card["closure"]["seenAt"] >= card["closure"]["at"]
 
     def test_the_maquette_s_dial_is_ignored(self, v1_client: Callable[..., TestClient]) -> None:
         """``scenario`` is the maquette's data dial: v1 answers its one body of data whatever it says."""
@@ -520,7 +524,12 @@ def _awaiting_year(client: TestClient, missing: str | None = "year") -> Tunnel:
 
 
 def _awaiting_audio(
-    client: TestClient, *, closed: bool = False, code: StepReasonCode | None = None, **more: ReasonParam
+    client: TestClient,
+    *,
+    closed: bool = False,
+    code: StepReasonCode | None = None,
+    bare: bool = False,
+    **more: ReasonParam,
 ) -> None:
     """Store a tunnel whose files hold none of the audio asked.
 
@@ -528,9 +537,11 @@ def _awaiting_audio(
         client: The client whose ``app.db`` holds it.
         closed: Its request is closed: no other release can be looked for.
         code: Another reason it stopped for, if any.
+        bare: Its question says nothing but what is given.
         **more: What its question says besides.
     """
-    facts: dict[str, Any] = {"name": "A Quiet Quarry", "release": "r", "accepted": ["VF"], "found": ["en"], **more}
+    said = {} if bare else {"name": "A Quiet Quarry", "release": "r", "accepted": ["VF"], "found": ["en"]}
+    facts: dict[str, Any] = {**said, **more}
     reason = StepReason(code or StepReasonCode.VERIFY_AUDIO_MISSING, facts | ({"request": "closed"} if closed else {}))
     tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH)
     tunnel.tracks_read = TracksRead(
@@ -605,6 +616,28 @@ class TestAnswerJourneyAudio:
 
         assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
         assert client.post(self._ADDRESS, json={"answer": "replace"}).status_code == 202
+
+    @pytest.mark.parametrize(
+        ("facts", "taken"),
+        [
+            ({"cause": "short", "release": "r"}, {"replace"}),
+            ({"cause": "short"}, set()),
+            ({"cause": "part"}, set()),
+        ],
+        ids=["another-can-be-looked-for", "none-can", "one-disc-of-two"],
+    )
+    @pytest.mark.parametrize("answer", ["keep", "leave", "replace"])
+    def test_a_film_too_short_takes_the_one_answer_its_reason_offers(
+        self, v1_client: Callable[..., TestClient], facts: dict[str, str], taken: set[str], answer: str
+    ) -> None:
+        """« Look for another », once, and only where the reason names the release: 409 else, a second tap included."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client, code=StepReasonCode.SCRAPE_PIECE_HELD, bare=True, name="Glass Harbour", **facts)
+
+        first = client.post(self._ADDRESS, json={"answer": answer})
+
+        assert first.status_code == (202 if answer in taken else 409)
+        assert _problem(client.post(self._ADDRESS, json={"answer": answer})) == (409, "journey.audio_not_awaited")
 
     def test_no_other_release_is_asked_for_a_closed_request(self, v1_client: Callable[..., TestClient]) -> None:
         """Nothing would be searched: 409; the file can still be kept."""
@@ -1129,11 +1162,21 @@ class TestAbandonJourney:
 
 
 class TestDismissClosure:
-    """``dismissClosure``: the account's own seen mark on a closed tunnel."""
+    """``dismissClosure``: the seen mark of a closed tunnel, one for everybody."""
+
+    def test_a_mere_reader_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """An account that sees the others' acquisitions reads the closure and settles nothing: 403."""
+        client = v1_client(rights=_READER)
+        _closed(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/closure/seen")
+
+        assert _problem(response) == (403, "right.missing")
+        assert len(client.get("/acquisition/to-handle").json()["arrivals"]) == 1
 
     def test_a_closure_is_marked_seen_twice_alike(self, v1_client: Callable[..., TestClient]) -> None:
         """Seen again, the same answer."""
-        client = v1_client(rights=_READER)
+        client = v1_client(rights=_PILOT)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.SUPERSEDED, "The.Matrix.2160p", 1300))
 
@@ -1145,7 +1188,7 @@ class TestDismissClosure:
 
     def test_a_journey_not_closed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """No closure to see: 409 ``journey.not_closed``."""
-        client = v1_client(rights=_READER)
+        client = v1_client(rights=_PILOT)
         _stored(client)
 
         assert _problem(client.post("/acquisition/journeys/tunnel-1/closure/seen")) == (409, "journey.not_closed")

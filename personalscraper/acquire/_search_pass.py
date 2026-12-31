@@ -16,11 +16,13 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
+from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_past_cutoff
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -116,6 +118,18 @@ _STARVATION_THRESHOLD = 2
 _SPLIT_SEASON = "fallback_episodes"
 
 
+def search_part(item: WantedItem) -> object:
+    """What a row's search is a part of: its season, whole or episode by episode, or itself for a film.
+
+    Args:
+        item: The row.
+
+    Returns:
+        A key two rows of one season share.
+    """
+    return item.id if item.season is None or item.followed_id is None else (item.followed_id, item.season)
+
+
 class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     """The search pass: one item in, one persisted verdict out."""
 
@@ -129,6 +143,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     #: Per-pass count of the searches that found nothing but releases a former grab took.
     _only_tried: int
     _only_removed: int
+    #: Per-pass: the parts (:func:`search_part`) a row of which was searched, their end not said yet.
+    _searched: set[object]
 
     def _search_item(
         self,
@@ -179,6 +195,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         # cadence would hold back is absorbed now rather than at its next turn.
         if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="search"):
             return "absorbed"
+
+        if self._comes_already(item, door="search"):
+            return "skipped"
 
         gate = self._apply_cadence_gates(item, now, cadence=cadence, at_once=at_once)
         if gate != "proceed":
@@ -340,6 +359,11 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                 season=item.season,
                 reason="library_unread" if held is None else "mostly_held",
             )
+            return False
+        coming = read_arriving(self._store, self._on_its_way, self._ownership)
+        if any(coming.holds_back(replace(item, episode=one)) for one in held.missing or ()):
+            # Its pack would bring again what comes already: the season is judged anew once that is filed.
+            log.info("acquire.service.season_escalation_refused", season=item.season, reason="already_coming")
             return False
         season_probed.add(key)
         return self._probe_season_pack(item, profile, self._tried_by(ended))
@@ -536,6 +560,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         if not self._store.wanted.set_status_from(wanted_id, written, expected="searching"):
             log.info("acquire.service.search_status_superseded", wanted_id=wanted_id, status=written)
             return "skipped"
+        self._searched.add(search_part(item))
 
         if status == "available":
             log.info("acquire.service.search_available", wanted_id=wanted_id, found=found)

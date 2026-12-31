@@ -496,3 +496,37 @@ def test_an_arrival_no_device_took_is_asked_again(store: AppStore, tmp_path: Pat
     event_bus.emit(_show())
 
     assert len(_arrivals(channel)) == 2
+
+
+def test_an_arrival_whose_process_died_as_it_was_sent_does_not_ring_twice(
+    store: AppStore, push: _Push, tmp_path: Path
+) -> None:
+    """The next process says it again, for the push may not have left: marked so, the device rings once."""
+
+    class _Killed(BaseException):
+        """The process ends, once the push has left."""
+
+    class _Dying(_Push):
+        def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+            """Record the push, then end the process.
+
+            Args:
+                account_id: The account.
+                message: The message.
+
+            Raises:
+                _Killed: Always.
+            """
+            push.sent.append((account_id, message))
+            raise _Killed
+
+    memory_path = tmp_path / "app.pushed.json"
+    dying = _relay(store, _Dying(), PushMemory(memory_path))
+    with pytest.raises(_Killed):
+        dying.on_item_dispatched(_show())
+    for _ in range(2):
+        _relay(store, push, PushMemory(memory_path)).on_item_dispatched(_show())
+
+    said = [message for _, message in _arrivals(push)]
+    assert [message.webpush_data().get("resent") for message in said] == [None, "true"]
+    assert len({message.tag for message in said}) == 1

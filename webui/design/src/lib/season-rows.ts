@@ -42,6 +42,12 @@ export type SeasonsAnswer = {
   missing: Record<string, number[]>;
   /** Of those, the numbers something brings, keyed by season number; a season with none is absent. */
   onItsWay?: Record<string, number[]>;
+  /** Of those, the numbers no release is taken for yet, keyed by season number: « demandés », apart from what comes. */
+  onlyAsked?: Record<string, number[]>;
+  /** The seasons asked whole whose request stands, no release taken yet. */
+  asked?: number[];
+  /** The seasons a search or a take waits or runs for now, whole or for one of their episodes. */
+  searching?: number[];
 };
 
 /**
@@ -64,14 +70,16 @@ export function heldOverTotal(held: number, total: number | null | undefined): s
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
  * @param kind What the address says the medium is, when it says: a film and a show can share one number.
+ * @param init How the browser asks, for a read nobody waits for.
  * @returns The query's key and function.
  */
-export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null) {
+export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null, init?: RequestInit) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null, "seasons"] as const,
+    // ITS OWN ADDRESS, never a child of the sheet's: a figure that moves asks it alone (`features/media/live.ts`).
+    queryKey: ["/api/v1/media/seasons", provider, identifier, kind ?? null] as const,
     queryFn: async (): Promise<SeasonsAnswer> => {
       const answered = await read<Record<string, unknown>>(
-        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"));
+        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"), undefined, init);
       // The catalogue is the sheet's own, so it wears the sheet's names — the
       // contract's.
       return {
@@ -82,6 +90,9 @@ export function seasonsQuery(provider: string, identifier: string, kind?: MediaK
         heldAired: (answered.heldAired ?? {}) as SeasonsAnswer["heldAired"],
         missing: (answered.missing ?? {}) as SeasonsAnswer["missing"],
         onItsWay: (answered.onItsWay ?? {}) as SeasonsAnswer["onItsWay"],
+        onlyAsked: (answered.onlyAsked ?? {}) as SeasonsAnswer["onlyAsked"],
+        asked: (answered.asked ?? []) as SeasonsAnswer["asked"],
+        searching: (answered.searching ?? []) as SeasonsAnswer["searching"],
       };
     },
   };
@@ -316,4 +327,65 @@ export function comingBySeason(
  */
 export function comingInAll(coming: Record<number, number>): number {
   return Object.values(coming).reduce((sum, count) => sum + count, 0);
+}
+
+/** What a show is asked for and no release is taken for yet. */
+export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "missing" | "onItsWay">> & {
+  /** How many episodes of each season are only asked; a season with none is absent. */
+  onlyAsked?: Record<number, number>;
+};
+
+/**
+ * What a show is asked for, its counts from the very answer `comingBySeason` takes what comes from.
+ *
+ * TWO ANSWERS OF TWO INSTANTS said « 16 en cours » of seasons only asked, until the second came (preprod, 2026-12-31). // french-ok: operator's screen
+ *
+ * @param completeness What the follow's completeness answered; undefined for a show nobody follows.
+ * @param held What the seasons read answered.
+ * @returns The asks.
+ */
+export function asksOf(completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined): SeasonAsks {
+  const counts = completeness !== undefined
+    ? completeness.seasons.map((one) => [one.season, one.onlyAsked ?? 0] as const)
+    : Object.entries(held?.onlyAsked ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
+  return {
+    asked: held?.asked, searching: held?.searching, missing: held?.missing, onItsWay: held?.onItsWay,
+    onlyAsked: Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0)),
+  };
+}
+
+/**
+ * Whether the seasons read says a season missing: an aired episode of it that nothing brings, its request not standing.
+ *
+ * NOT ASKED ANY MORE IS NOT MISSING: a release taken for it leaves the asks too, and it comes.
+ *
+ * @param asks What `asksOf` answered.
+ * @param season The season's number.
+ * @returns It; false until the seasons are read.
+ */
+export function saidMissing(asks: SeasonAsks | undefined, season: number): boolean {
+  if (asks?.asked === undefined || asks.asked.includes(season)) return false;
+  const coming = asks.onItsWay?.[String(season)] ?? [];
+  return (asks.missing?.[String(season)] ?? []).some((number) => !coming.includes(number));
+}
+
+/**
+ * What of one season is only asked: how many episodes, and whether a search or a take waits or runs for it now.
+ *
+ * @param asks What `asksOf` answered.
+ * @param season The season's number.
+ * @returns Both, as `seasonStanding` reads them.
+ */
+export function askedOf(asks: SeasonAsks | undefined, season: number): { onlyAsked: number; searching: boolean } {
+  return { onlyAsked: asks?.onlyAsked?.[season] ?? 0, searching: asks?.searching?.includes(season) === true };
+}
+
+/**
+ * Of the episodes on their way, how many are only asked, their season whole or by themselves.
+ *
+ * @param asks What `asksOf` answered.
+ * @returns The count.
+ */
+export function onlyAskedInAll(asks: SeasonAsks | undefined): number {
+  return Object.values(asks?.onlyAsked ?? {}).reduce((sum, count) => sum + count, 0);
 }

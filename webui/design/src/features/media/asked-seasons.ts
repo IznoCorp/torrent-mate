@@ -16,15 +16,22 @@
 // name. Matched by the title alone, the row offered « Récupérer la saison N » while
 // that season was dispatching. Its card is the medium's by its served identity.
 import { isBlock, liveCards, plexCheckOwed } from "../../lib/arrival-slots";
+import { useFlights } from "../../lib/acts-in-flight";
+import { seasonsInFlight } from "./season-ask-key";
 import { isSetAside } from "../../lib/set-aside";
 import { ofMedium } from "../../lib/film-request";
 import { currentRung } from "../../lib/current-rung";
+import type { DownloadStanding } from "../../lib/download-standing";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
+import { saidMissing, type SeasonAsks } from "../../lib/season-rows";
 import { useStoreContent } from "../../lib/store-access";
 
 // The ladder's first rung: a recovery standing there has only been asked for.
 const REQUESTED = "requested";
+
+// The search's rung: past it, a release was found.
+const SEARCHED = "searched";
 
 // A rung the card never lived: « requested » skipped is a tunnel nobody asked for.
 const SKIPPED = "skipped";
@@ -37,6 +44,8 @@ export type SeasonRecovery = {
   asked: boolean; rung: string | null;
   /** How that rung stands: under way it is named as such, « téléchargement », never « téléchargé ». */
   state: string;
+  /** On « téléchargement » while it is not done: where the download stands. */
+  download?: DownloadStanding | null;
   /** It stopped, for a person or an outside cause: « À traiter » draws its card. */
   stopped?: boolean;
   /** Its last search concluded and nothing is being grabbed: the row says that, not a rung it has not reached. */
@@ -52,6 +61,12 @@ export type SeasonRecovery = {
   queued?: boolean;
   /** Filed, its Plex check owed: the recovery ends once the library's count holds the season. */
   filed?: boolean;
+  /** Its torrent was removed from the client: nothing brings the season, the row says so and offers it again. */
+  removed?: boolean;
+  /** Nobody asked for it but its follow, and no release is found yet. */
+  byItself?: boolean;
+  /** Its request stands with no card: its last search ended with nothing, and nothing moves before the next one. */
+  waits?: boolean;
 };
 
 /**
@@ -81,11 +96,15 @@ export function askedSeasons(
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
       asked, rung: standing === REQUESTED ? null : standing, state: at.state, foundNothing,
+      ...("download" in at && at.download != null ? { download: at.download } : {}),
       ...(isBlock(card) ? { stopped: true } : {}),
       allFiltered: card.allFiltered === true,
       ...(card.searchRefusals === undefined ? {} : { searchRefusals: card.searchRefusals }),
       queued: card.searchQueued === true,
+      ...(card.trigger !== "manual" && (standing === REQUESTED || standing === SEARCHED) ? { byItself: true } : {}),
       ...(plexCheckOwed(card) ? { filed: true } : {}),
+      // As the server's figures count it missing (`on_its_way.py`, the same reading).
+      ...("download" in at && at.download?.state === "removed" ? { removed: true } : {}),
     });
   }
   return seasons;
@@ -94,12 +113,34 @@ export function askedSeasons(
 /**
  * The seasons of one medium being recovered whole, for a surface drawing its rows.
  *
+ * A TAP COUNTS BEFORE ITS CARD: from « Récupérer la saison » to the queue read again, the season is « Demandée » on every
+ * surface, a panel closed and opened again included, since the asks in flight are the application's.
+ *
  * @param title The medium.
  * @param ids The medium's provider identity, when known.
- * @returns Each season's recovery, redrawn when the queue is read again.
+ * @param key The key its asks are addressed by, null where its act carries none.
+ * @param asks What the seasons read says of them. The seasons whose request stands: the queue has no card for one
+ *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until read.
+ * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
-export function useAskedSeasons(title: string, ids?: Record<string, unknown>): Map<number, SeasonRecovery> {
+export function useAskedSeasons(
+  title: string, ids: Record<string, unknown> | undefined, key: string | null, asks?: SeasonAsks,
+): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
-  return askedSeasons(data, title, ids);
+  const flights = useFlights();
+  const seasons = askedSeasons(data, title, ids);
+  for (const [season, one] of seasons) {
+    // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search. Its
+    // release taken, the seasons read may say so before the queue does: its mark stays, and goes on to the next step.
+    if (one.byItself && saidMissing(asks, season)) seasons.delete(season);
+  }
+  const free = (season: number) => seasons.get(season)?.removed ?? !seasons.has(season);
+  for (const season of seasonsInFlight(flights, key)) {
+    if (free(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
+  }
+  for (const season of asks?.asked ?? []) {
+    if (free(season)) seasons.set(season, { asked: true, rung: "searched", state: "pending", waits: true });
+  }
+  return seasons;
 }

@@ -79,6 +79,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.download_readings import READ_EVERY_S
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
@@ -457,6 +458,8 @@ class Supervisor:
         self._watcher = watcher
         self._arrivals = arrivals
         self._tunnel_ended = False
+        # True as it starts: what the process before it said may stand on a screen.
+        self._rates_said = True
         self._torrent_client = torrent_client
         self._engine: DecisionEngine = (
             watcher_service
@@ -478,6 +481,7 @@ class Supervisor:
         self._lifts = lifts
         self._lift_probes = lift_probes
         self._connection_watch: Callable[[float], None] | None = None
+        self._download_reader: Callable[[float], None] | None = None
         self._to_handle_watch: Callable[[float], None] | None = None
         self._end_left_asks: Callable[[], object] | None = None
         self._tell_index: Callable[[], object] | None = None
@@ -584,6 +588,25 @@ class Supervisor:
         if self._holding and read is not None:
             read(self._clock())
 
+    def attach_download_reader(self, read: Callable[[float], None]) -> None:
+        """Hand over the read of the downloads under way, made on its own cadence, that the queue says.
+
+        Args:
+            read: Reads them if it is time to, given the tick's epoch; it never raises.
+        """
+        self._download_reader = read
+
+    def tick_downloads(self) -> None:
+        """Read the downloads under way, under the lease alone, renewed only while a slow client holds the loop."""
+        read = self._download_reader
+        if not self._holding or read is None:
+            return
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            read(self._clock())
+
     def attach_to_handle_watch(self, tick: Callable[[float], None]) -> None:
         """Hand over the watch that pushes what enters « À traiter », ticked on the watch cadence.
 
@@ -667,13 +690,16 @@ class Supervisor:
         Raises:
             SupervisorWedged: When one kind of tick failed that many times in a row.
         """
-        next_watch = 0.0
+        next_watch = next_downloads = 0.0
         failures: dict[str, int] = {}
         try:
             while not should_stop():
                 self._guarded(self.tick_admission, failures)
                 self._guarded(self.tick_schedules, failures)
                 self._guarded(self.tick_components, failures)
+                if self._clock() >= next_downloads:
+                    self._guarded(self.tick_downloads, failures)
+                    next_downloads = self._clock() + READ_EVERY_S
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
@@ -850,9 +876,11 @@ class Supervisor:
         polled = watcher.poll()
         if polled is None:
             return
-        if polled.download_rates:
-            # E10: what the poll already read, in one batched event; a poll that saw nothing moving is silent.
+        if polled.download_rates or self._rates_said:
+            # E10: what the poll already read, in one batched event. THE FIRST POLL THAT SEES NOTHING MOVING SAYS SO,
+            # then they are silent: the last speed said stood on the rows of torrents that had stopped.
             self._bus.emit(DownloadRates(entries=polled.download_rates))
+            self._rates_said = bool(polled.download_rates)
         view = self._runs.queue_view()
         busy = view.running is not None or bool(view.queued)
         inp = dataclasses.replace(polled, pipeline_lock_held=busy)

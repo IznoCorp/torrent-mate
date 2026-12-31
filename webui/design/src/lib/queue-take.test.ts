@@ -14,6 +14,7 @@ vi.mock("./query-client", () => ({
   HELD: Symbol.for("test-held"),
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   send: async () => {
+    if (refusal === null) return { runUid: "run-7" };
     throw refusal;
   },
   read: async () => [],
@@ -56,6 +57,24 @@ describe("a refused take", () => {
 
     expect(said).toEqual([i18next.t("refusals.acquisition.release_unavailable")]);
     expect(client.getQueryData(queueKey(""))).toEqual(held);
+  });
+
+  it("says that somebody has just chosen one, naming the title and nobody", async () => {
+    refusal = { status: 409, title: "no", detail: "no", code: "acquisition.release_chosen", params: { followedId: "tvdb:1", title: "Lucky" } };
+
+    expect(await take()).toBe("refused");
+
+    expect(said).toEqual([i18next.t("refusals.acquisition.release_chosen", { title: "Lucky" })]);
+    expect(client.getQueryData(queueKey(""))).toEqual(held);
+  });
+
+  it("hands the run of one accepted to its caller, which follows it to its end", async () => {
+    refusal = null;
+    const runs: string[] = [];
+    const actions = (await import("./queue")).queueActions;
+
+    expect(await actions?.take({ followKey: "tvdb:1", acquisitionId: "wanted-lucky" }, "7:abcdef", (uid) => runs.push(uid))).toBe("taken");
+    expect(runs).toEqual(["run-7"]);
   });
 
   it("words a take the network lost as failed, not refused", async () => {

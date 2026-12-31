@@ -10,20 +10,18 @@ import { actionButton, chip, factsPanel } from "../../ui/variants";
 import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeSet, missingList, noInfo, noInfoPlace, seasonFraction, seasonListPlace } from "./variants";
 import { EpisodeLegend } from "./episode-legend";
 import { useAskedSeasons } from "./asked-seasons";
-import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
+import { SeasonMark } from "./season-requested";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
-import { askForSeason, useAskedInFlight } from "./season-grab";
-import { seasonAskKey } from "./season-ask-key";
+import { askForSeason } from "./season-grab";
 import { followKeyOf } from "../../lib/follow-key";
 import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
-import { heldOverTotal } from "../../lib/season-rows";
-import { episodeInSeason, onItsWaySaid, seasonStanding } from "../../lib/season-standing";
+import { askedOf, heldOverTotal, type SeasonAsks } from "../../lib/season-rows";
+import { episodeInSeason, seasonStanding } from "../../lib/season-standing";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 import { notAiredState, type ServedEpisodeStates } from "./episode-states";
@@ -43,6 +41,7 @@ export function SeasonList({
   missing: servedMissing = {},
   coming,
   comingNumbers,
+  asks,
   offCatalogue,
   undated = {},
   uncounted = {},
@@ -103,6 +102,8 @@ export function SeasonList({
   coming?: Record<number, number>;
   /** Their numbers, as the seasons read serves them beside `missing`. */
   comingNumbers?: MediaSeasons["onItsWay"];
+  /** What is asked of the show and not taken yet, as the seasons read serves it. */
+  asks?: SeasonAsks;
   /**
    * How many held numbers each season's catalogue does not list, by season
    * number (BK7) — the line under the row, never the fraction.
@@ -135,19 +136,15 @@ export function SeasonList({
 }) {
   const TODAY = today();
   const { t } = useTranslation();
-  const askedInFlight = useAskedInFlight();
   // THE STATES OF A FOLLOWED SHOW ARE THE SERVER'S: until they are read, and while nobody knows whether it is followed,
   // a missing episode is not called « à récupérer ».
   const statesUnread = servedPending || followUnread;
+  // THE GRAB IS ADDRESSED BY THE MEDIUM'S OWN KEY, the identity the sheet stands on (served-state P1): the
+  // act is not offered where the sheet serves none, and the title two media share finds nothing.
+  const grabKey = followKeyOf({ ids: sheet?.ids, kind: sheet?.kind });
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
-  const asked = useAskedSeasons(followTitle, sheet?.ids);
-  // WHICH SEASONS ARE WAITING IN THE QUEUE, as their served cards say: read from the queue
-  // every screen reads, so the mark holds after a reload and on another device.
-  const waiting = [...asked].filter(([, recovery]) => recovery.queued === true).map(([season]) => season);
-  // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
-  // « in flight » any more, not yet counted — neither missing nor offered.
-  const settling = useSettlingSeasons(followTitle);
+  const asked = useAskedSeasons(followTitle, sheet?.ids, grabKey, asks);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.
@@ -159,13 +156,10 @@ export function SeasonList({
   const follow = followed
     // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's
     // requesters are the same in each.
-    ? client.getQueriesData<{ title: string; requesters?: { id: string }[] }[]>({ queryKey: FOLLOWS_KEY })
-      .flatMap(([, answer]) => answer ?? []).find((one) => one.title === followTitle) ?? { requesters: [] }
+    ? client.getQueriesData<{ title: string; status?: string; requesters?: { id: string }[] }[]>({ queryKey: FOLLOWS_KEY })
+      .flatMap(([, answer]) => answer ?? []).find((one) => one.title === followTitle) ?? { status: undefined, requesters: [] }
     : undefined;
   const takeOffered = seasonTakeOffered(follow, rights);
-  // THE GRAB IS ADDRESSED BY THE MEDIUM'S OWN KEY, the identity the sheet stands on (served-state P1): the
-  // act is not offered where the sheet serves none, and the title two media share finds nothing.
-  const grabKey = followKeyOf({ ids: sheet?.ids, kind: sheet?.kind });
   const eps = sheet?.episodes ?? {};
   // WHICH ROWS EXIST is the SEASONS read's answer; how full each one is, is the
   // sheet's. With ownership still out the rows are drawn from what has landed —
@@ -232,11 +226,10 @@ export function SeasonList({
         // WHERE IT STANDS: held, on its way or missing, the one derivation the follow's panel reads too.
         const comes = comingNumbers?.[String(row.n)] ?? [];
         const standing = seasonStanding({
-          aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], coming: comes,
+          aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], ...askedOf(asks, row.n), coming: comes,
           lacking: owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [],
-          recovery: asked.get(row.n), settling: settling.has(row.n),
+          recovery: asked.get(row.n),
         });
-        const allComing = standing.missing === 0 && standing.onItsWay > 0;
         // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
         // owned numbers carry no date. A season that has not aired yet is not
         // missing — nothing of it can be held — so it is offered no act; one
@@ -378,36 +371,9 @@ export function SeasonList({
                           ? t("screens.media.listedAiredUnknown", { count: listed })
                           : t("screens.media.episodeCountUnknown")}
               </span>{" "}
-              {/* DOIT-4's VISIBLE HALF, and it is the only thing this lot
-                  draws. An ask that arrived while the pipeline was running is
-                  queued — never refused — and the clause's word is VISIBLY.
-                  The verb already says it in a message; a message is gone in
-                  four seconds, and after it goes nothing distinguishes a season
-                  whose ask is waiting from one nobody asked for. The pastille
-                  is what the operator can come back to.
-
-                  IT SITS BEFORE THE SHORTFALL, because it is the newer fact and
-                  the one that explains why the shortfall has not moved. */}
-              {waiting.includes(row.n) ? (
-                <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">
-                  {t("screens.media.seasonWaitingOnPipeline")}
-                </span>
-              ) : asked.has(row.n) && standing.underWay ? (
-                /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
-                   a folded season still says it is asked for. One mark
-                   at a time, « En file » first (DECIDED 4). */
-                <SeasonRequested title={followTitle} season={row.n} recovery={asked.get(row.n)!} />
-              ) : (
-                ""
-              )}{" "}
-              {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
-              {ownershipKnown && owns && standing.onItsWay > 0 && !asked.has(row.n) ? (
-                <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">
-                  {onItsWaySaid(standing.onItsWay)}
-                </span>
-              ) : (
-                ""
-              )}{" "}
+              {/* WHAT IS ASKED OF IT AND WHAT COMES, in the row's head: a folded season says it too. Said of a show
+                  nothing is held of as well: it is what comes, not what one holds. */}
+              <SeasonMark title={followTitle} season={row.n} recovery={asked.get(row.n)} standing={standing} counted={ownershipKnown} />{" "}
               {ownershipKnown && owns && standing.missing > 0 ? (
                 <span className={chip({ tone: "warning" })} data-part="season/missing" data-tone="warning">
                   {standing.missing}{" "}
@@ -477,14 +443,13 @@ export function SeasonList({
                 make a medium one of the reader's. The behaviour is shared —
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
-                stands in the row's head. */}
-            {standing.underWay || allComing ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
+                stands in the row's head. Searched in vain, a tap searches it again. */}
+            {!standing.takeable || follow?.status === "verifying" ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
               followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
                 data-part="season/grab"
                 data-grab-season={`${followTitle}|${row.n}`}
-                aria-busy={askedInFlight.has(seasonAskKey(grabKey, row.n)) || undefined}
                 onClick={() => {
                   void askForSeason(client, followTitle, row.n, grabKey);
                 }}

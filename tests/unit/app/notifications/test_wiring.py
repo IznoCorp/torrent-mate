@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,15 +12,18 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import redis
 
 from personalscraper.acquire.events import SeedObligationReleased, TrackerDisabled
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.events import PlexSessionOpened
 from personalscraper.app.accounts.model import Account
+from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.notifications import wiring
 from personalscraper.app.store.store import AppStore, build_app_store
+from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -252,3 +257,35 @@ def test_the_services_push_a_new_session_through_the_setting_channel(test_config
     services.close()
 
     assert [(account, m.code) for account, m in push.sent] == [("account-admin", "account.sign_in.device")]
+
+
+@pytest.mark.parametrize(
+    ("write", "code"),
+    [
+        (lambda *process: wiring.push_job_failed(*process, "search"), "system.run_failed.job"),
+        (
+            lambda *process: wiring.push_health_finding(*process, "system.service_down", {"service": "plex"}),
+            "system.service_down",
+        ),
+        (supervise_command._tell_admins_boot_refused, BOOT_REFUSED_CODE),
+    ],
+    ids=["job", "health", "boot"],
+)
+def test_a_notice_written_outside_a_process_s_bus_reaches_the_open_screens(
+    test_config: Config,
+    push: _Push,
+    monkeypatch: pytest.MonkeyPatch,
+    write: Callable[[Config, Settings], None],
+    code: str,
+) -> None:
+    """The live feed tells the account it was written for, once it can be read; no phone is reached by this test."""
+    monkeypatch.setattr(supervise_command, "build_push_channel", lambda *_args: push)
+    _add_admin(test_config)
+
+    write(test_config, _settings())
+
+    [(_, entry)] = redis.Redis.from_url("").xrange(test_config.web.stream_key)
+    assert entry[b"type"] == b"OwnAccountMoved"
+    assert json.loads(entry[b"envelope"])["data"]["account_ids"] == ["account-admin"]
+    with closing(build_app_store(test_config)) as store:
+        assert [row.code for row in store.notices.notices_of("account-admin", limit=5)] == [code]

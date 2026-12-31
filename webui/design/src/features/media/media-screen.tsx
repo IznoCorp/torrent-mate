@@ -23,10 +23,10 @@ import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
 import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
-import { sheetHeadingPlace, synopsisText } from "./variants";
+import { sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, comingBySeason, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
+import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, asksOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -37,6 +37,7 @@ import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
 import { servedEpisodeStates } from "./episode-states";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
+import { useRights } from "../../lib/account";
 import { bridge } from "../../lib/shell-doors";
 import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
@@ -45,7 +46,7 @@ import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
 import { useShowJourneys } from "../acquisition/show-journeys";
 import { useLiveCard, useRequestsUnread } from "./film-acquisition";
-import { acquisitionStanding } from "../../lib/film-request";
+import { acquisitionStanding, asksReplacement } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import type { Unread } from "../../lib/unread";
@@ -76,6 +77,17 @@ export type MediaScreenProperties = {
 /** The provider whose numbers name a series alone. */
 const SERIES_PROVIDER = "tvdb";
 
+/** What stands under the title while the sheet's next part is read: lines, taken away whole when it lands. */
+function SheetWaits() {
+  return (
+    <div className={sheetWaits()} data-part="media/waits">
+      <SkeletonLine width="full" />
+      <SkeletonLine width="wide" />
+      <SkeletonLine width="half" />
+    </div>
+  );
+}
+
 export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
@@ -96,6 +108,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const reference = useEngineDrawing();
   const { t } = useTranslation();
   const { icons } = reference;
+  const rights = useRights();
   // THE ACTIONS WAIT FOR « IDENTIFICATION », which stands above them: it moved them down as they were tapped, or up
   // where the medium has none.
   const settling = useDecisionsAwaited();
@@ -160,6 +173,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // aired — so their flight is the plain one. A read never asked is not in
   // flight: a film waits for nothing. One that waits for the kind is still to come.
   const seasonsInFlight = kind !== "movie" && isFilm !== true && seasonsRead.isPending;
+  // WHAT STANDS BELOW THE CAST waits for the seasons, and for the folder of a sheet read ahead of its opening.
+  const heldInFlight = seasonsInFlight || folderAwaited(sheetRead);
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader
@@ -270,6 +285,11 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
   const acquisitionPanel = acquisition !== null && (acquisition.journeyId != null || acquisition.acquisitionId != null)
     ? cardPanelAddress(acquisition) : null;
+  // A FILM HELD WHOSE REPLACEMENT THE ACCOUNT ASKS leads to its card too: asked again, it would be refused.
+  const replacing = isFilm === true && owns && asksReplacement(follow, rights) ? {
+    panel: liveCard !== null && (liveCard.journeyId != null || liveCard.acquisitionId != null) ? cardPanelAddress(liveCard) : null,
+    moves: acquisitionStanding(liveCard, follow)?.moving === true,
+  } : null;
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried
   // at frame one and what the sheet then served. Before either, the bar says nothing rather
@@ -310,7 +330,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           className={bodyClass()}
           data-part="surface/body"
           data-region="screen-media/body"
-          aria-busy={inFlight || seasonsInFlight || undefined}
+          aria-busy={inFlight || heldInFlight || undefined}
         >
           {/* AND THE FAILURE IS SAID, ONCE, WHERE A READER MEETS IT. Keeping
               what the tap knew is half the answer; the other half is that the
@@ -339,8 +359,14 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
           ) : null}
           <QueuedActs of={{ [provider]: id, ...prov }} />
-          <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
+          <MediaHero key={`${provider}/${id}/${kind ?? ""}`} title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
 
+          {/* NOTHING IS LAID UNDER WHAT IS STILL TO GROW. Drawn while the synopsis was one line, « Médiathèque » and
+              « Informations » stood in view, then left it as the sheet landed (a shift of 0.45 at 390 px, 2026-12-30): a
+              finger going to « Suivre » met something else. Each part is laid out once what stands above it has its
+              size: the synopsis and the cast with the sheet, the library's block and the acts with the seasons too. */}
+          {inFlight ? <SheetWaits /> : null}
+          <div className={sheetPart({ waits: inFlight })} data-part="media/told">
           <div>
             <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
               {t("screens.media.synopsis")}
@@ -357,6 +383,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           </div>
 
           <MediaCast sheet={sheet} isFilm={isFilm} inFlight={inFlight} failed={unread} />
+          </div>
+          {!inFlight && heldInFlight ? <SheetWaits /> : null}
+          <div className={sheetPart({ waits: inFlight || heldInFlight })} data-part="media/held">
 
           {/* A FILM HAS NO SEASONS, so a failed seasons read is nothing to tell
               its reader about — and the read is no longer issued for one: it waits for the
@@ -389,6 +418,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             missing={catalogue?.missing}
             coming={comingBySeason(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
             comingNumbers={catalogue?.onItsWay}
+            asks={asksOf(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
             offCatalogue={offCatalogueBySeason(catalogue)}
             undated={apart.undated}
             uncounted={apart.uncounted}
@@ -409,11 +439,12 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}
           {crossSeed(provider, id, kind)}
+          </div>
 
         </div>
       </div>

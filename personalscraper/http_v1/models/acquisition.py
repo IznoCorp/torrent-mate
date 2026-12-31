@@ -349,6 +349,26 @@ class FollowRuleRefModel(ContractModel):
     automatic: bool
 
 
+def _set_apart(view: FollowView) -> dict[str, Any]:
+    """What an acquisition changes for itself, and who else keeps it going; each left out where there is nothing.
+
+    Args:
+        view: The service's view.
+
+    Returns:
+        The fields to assign, by name.
+    """
+    # Left out, not false, where the acquisition keeps the common rule: the same reading.
+    exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
+    if not view.profile_override.empty:
+        exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
+    if view.refused_by_profile > 0:
+        exception["refused_by_profile"] = view.refused_by_profile
+    if view.kept_going_by:
+        exception["kept_going_by"] = [AccountRefModel.from_ref(one) for one in view.kept_going_by]
+    return exception
+
+
 class FollowModel(ContractModel):
     """The contract's ``Follow``: a medium followed, as the signed-in account reads it.
 
@@ -375,6 +395,7 @@ class FollowModel(ContractModel):
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         on_its_way: Of those not held, the ones something brings; unassigned when none.
+        only_asked: Of those, the ones asked, that no release is taken for yet; unassigned when none.
         fresh: Made recently enough to be marked as such.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
@@ -400,6 +421,7 @@ class FollowModel(ContractModel):
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
+        kept_going_by: Who else follows it, may pause it and has not; left out when nobody.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
         rule: The follow rule that asked for it; left out when a person did.
     """
@@ -420,6 +442,7 @@ class FollowModel(ContractModel):
     owned: int | None = None
     aired: int | None = None
     on_its_way: int | None = None
+    only_asked: int | None = None
     fresh: bool | None = None
     ids: dict[str, ProviderIdValue]
     poster: str | None
@@ -440,6 +463,7 @@ class FollowModel(ContractModel):
     subtitles_accepted: bool | None = None
     profile_override: ProfileOverrideModel | None = None
     refused_by_profile: int | None = None
+    kept_going_by: list[AccountRefModel] | None = None
     grab_failed: GrabFailure | None = None
     rule: FollowRuleRefModel | None = None
 
@@ -456,7 +480,12 @@ class FollowModel(ContractModel):
         """
         # Integers in the contract: a count the service does not know (no aired catalogue cached) is left unassigned.
         counts = (
-            {"owned": view.owned, "aired": view.aired, "on_its_way": view.on_its_way or None}
+            {
+                "owned": view.owned,
+                "aired": view.aired,
+                "on_its_way": view.on_its_way or None,
+                "only_asked": view.only_asked or None,
+            }
             if view.kind == "show"
             else {}
         )
@@ -506,12 +535,7 @@ class FollowModel(ContractModel):
             awaited["filed_since_asked"] = True
         if view.answered_by is not None:
             awaited["answered_by"] = view.answered_by
-        # Left out, not false, where the acquisition keeps the common rule: the same reading.
-        exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
-        if not view.profile_override.empty:
-            exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
-        if view.refused_by_profile > 0:
-            exception["refused_by_profile"] = view.refused_by_profile
+        exception = _set_apart(view)
         return cls(
             **held,
             **awaited,
@@ -605,6 +629,8 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        resolution: The quality asked, strictly above the copy's; left out, whatever the ranking puts above it,
+            which asks the right to delete from the library.
     """
 
     title: str
@@ -612,6 +638,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
+    resolution: QualityProfile | None = None
 
 
 class UpdateFollowBody(ContractModel):
@@ -746,6 +773,7 @@ class SeasonCompletenessModel(ContractModel):
         episodes: Its episodes, by number.
         set_aside: How many of its episodes a person stopped waiting for; left out when none.
         on_its_way: Of the aired ones not held, those something brings; left out when none.
+        only_asked: Of those, the ones no release is taken for yet; left out when none.
     """
 
     season: int
@@ -756,6 +784,7 @@ class SeasonCompletenessModel(ContractModel):
     episodes: list[EpisodeCompletenessModel]
     set_aside: int | None = None
     on_its_way: int | None = None
+    only_asked: int | None = None
 
     @classmethod
     def from_fact(cls, fact: SeasonCompleteness) -> SeasonCompletenessModel:
@@ -776,6 +805,7 @@ class SeasonCompletenessModel(ContractModel):
             episodes=[EpisodeCompletenessModel.from_fact(one) for one in fact.episodes],
             **({"set_aside": fact.set_aside} if fact.set_aside else {}),
             **({"on_its_way": fact.on_its_way} if fact.on_its_way else {}),
+            **({"only_asked": fact.only_asked} if fact.only_asked else {}),
         )
 
 

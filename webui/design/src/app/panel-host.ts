@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import i18next from "i18next";
 import {
   holderFor,
+  namedBy,
   needsFor,
   producerFor,
   producerNeeds,
@@ -24,7 +25,7 @@ import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads, standAgain } from "./panel-stale-read";
 import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
-import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
+import { isOnItsOwnEntry, notOpenedWords, panelAddress, subjectGoneWords } from "./panel-readers";
 
 /** Re-asks for what the moved producers read — filled at install. */
 export let refillProducers: (() => void) | undefined;
@@ -63,6 +64,8 @@ let onCurrentEntry = false;
    cache as it WAS, and putting that back would redraw the same stale sheet. */
 let openKind: string | null = null;
 let openSubject = "";
+/* What the open panel named that the account's rights let it see, when it was drawn (`namedBy`). */
+let openNamed: string | null = null;
 
 /* WHAT THE PANEL ON SCREEN IS ABOUT, null while none is: the same subject drawn again is the same opening, whose
    fields keep what is typed; another one, or the same after a close, is a new one (`lib/panel-opening.ts`). */
@@ -199,7 +202,8 @@ function isPanelOpen(): boolean {
    nobody registered is the other case entirely, and it RAISES — the two look
    the same from outside and only one of them is a defect. */
 /* SET FOR THE ONE SYNCHRONOUS CALL `redrawPanel` makes, and captured by the deferred open it may start: a redraw
-   whose subject left says nothing, where a tap or a typed address is told (`notOpenedWords`). */
+   whose subject left closes the panel (`subjectGoneWords`), where a tap or a typed address is told it opens nothing
+   (`notOpenedWords`). */
 let redrawing = false;
 
 function producePanel(kind: string, subject = ""): Promise<void> | undefined {
@@ -210,6 +214,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   if (descriptor !== null) {
     openKind = kind;
     openSubject = subject;
+    openNamed = namedBy(kind, subject, { held });
     openPanel(descriptor, { kind, subject });
     readStaleNeeds(kind, subject);
     return undefined;
@@ -260,13 +265,23 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
 
          ENGLISH, and not in the i18n resources: a console message is a tool
          message, read by a developer, never by a reader of the interface. */
+      if (silent) {
+        /* THE OPEN PANEL'S SUBJECT IS GONE: left as it was, it said for ever the state its subject had left. A read
+           that failed proves nothing of it, and the panel then stays. */
+        const unread = needsFor(kind, subject)
+          .some((required) => queryClient.getQueryState(required.queryKey)?.status === "error");
+        if (unread) return;
+        closePanel();
+        // THE ACT THAT ENDED IT SAYS ITS OWN, where one did.
+        if (toast?.read?.()?.shown !== true) toast?.show({ message: subjectGoneWords(queryClient, kind, subject) });
+        return;
+      }
       console.warn(
         "the panel's subject is not in what the layer answered, and nothing opens:",
         kind, subject);
       /* AND THE READER IS TOLD, on the screen (served-state P2, the auditor's round 2 on torrent-mate#1416):
-         an id address typed or reloaded cold, or a tap whose id is gone, opened nothing in silence. A REDRAW
-         stays silent: the panel it puts back was open, and the act that moved its subject says its own. */
-      if (!silent) toast?.show({ message: notOpenedWords(queryClient, kind, subject) });
+         an id address typed or reloaded cold, or a tap whose id is gone, opened nothing in silence. */
+      toast?.show({ message: notOpenedWords(queryClient, kind, subject) });
       return;
     }
     /* RECORDED HERE AS WELL AS ON THE SYNCHRONOUS PATH, and leaving it out
@@ -278,6 +293,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
        screen had been opened down this branch and nothing knew what it was. */
     openKind = kind;
     openSubject = subject;
+    openNamed = namedBy(kind, subject, { held });
     if (addressed) openPanelOnCurrentEntry(() => openPanel(landed, { kind, subject }));
     else openPanel(landed, { kind, subject });
   });
@@ -285,7 +301,9 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
 
 /* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
 const onScreen = {
-  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject }),
+  open: () => (openKind === null || !isPanelOpen() ? null : {
+    kind: openKind, subject: openSubject, named: openNamed, drawn: store.read().state.panelDescriptor,
+  }),
   redraw: redrawPanel,
 };
 const readStaleNeeds = followStaleReads(queryClient, onScreen);

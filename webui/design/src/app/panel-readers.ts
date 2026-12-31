@@ -9,11 +9,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import { needsFor } from "../ui/panel/contract";
 import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import { failureWords } from "../lib/refusal";
+import { isRequestFailure } from "../lib/query-client";
 import { liveCards } from "../lib/arrival-slots";
 import { membershipByRefQuery, refOfKey, type MediaRef, type Membership } from "../lib/membership";
 import { currentQueueQuery, type AcquisitionQueue } from "../lib/queue";
 import { layerRecordOf } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
+
+/** The status of a read the account has no right to. */
+const FORBIDDEN = 403;
 
 /* The address an addressed panel travels at — D1 read literally. The query
    says how THIS surface is being looked at, and under a screen the surface IS
@@ -98,6 +102,19 @@ export function notReopenedWords(queryClient: QueryClient | undefined, kind: str
 }
 
 /**
+ * Says why an open panel closes by itself: what it was about is gone from what the server serves.
+ *
+ * @param queryClient The cache a producer reads.
+ * @param kind The panel's kind.
+ * @param subject What it was about.
+ * @returns The sentence the toast shows.
+ */
+export function subjectGoneWords(queryClient: QueryClient | undefined, kind: string, subject: string): string {
+  const ref = kind === "follow" ? refOfKey(subject) : null;
+  return ref === null ? i18next.t("navigation.panelSubjectGone") : followEndedWords(queryClient, ref);
+}
+
+/**
  * Says why a panel whose reads answered opens nothing.
  *
  * A READ THAT FAILED is not a subject gone: it is said in the layer's own outage words — the refusal's, where a
@@ -115,6 +132,8 @@ export function notOpenedWords(queryClient: QueryClient, kind: string, subject: 
   const failed = needsFor(kind, subject)
     .map((required) => queryClient.getQueryState(required.queryKey))
     .find((state) => state?.status === "error");
-  if (failed === undefined) return notReopenedWords(queryClient, kind, subject);
+  // A RIGHT THE ACCOUNT LACKS names nothing of what stands there: it is answered as an address of no subject.
+  const refused = isRequestFailure(failed?.error) && failed.error.status === FORBIDDEN;
+  if (failed === undefined || refused) return notReopenedWords(queryClient, kind, subject);
   return failureWords(failed.error) ?? i18next.t("surfaces.error.body").replace(/\s+/g, " ").trim();
 }

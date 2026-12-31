@@ -107,9 +107,15 @@ class RemovalAsk(ContractModel):
 
     Attributes:
         videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
+        journey_id: The journey whose card asked it: while others use the folder, its own files go alone. Left out, the
+            folder goes whole, and is refused while several journeys use it.
+        journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them, when the confirmation showed
+            the whole folder: it goes whole and all of them end; refused when they are not exactly those that use it.
     """
 
     videos: list[StagedVideoModel] | None
+    journey_id: str | None = None
+    journeys: list[str] | None = None
 
     def confirmed(self) -> Confirmed:
         """Map the ask.
@@ -121,6 +127,7 @@ class RemovalAsk(ContractModel):
             videos=None
             if self.videos is None
             else tuple(StagedVideo(unicodedata.normalize("NFC", one.name), one.size_bytes) for one in self.videos),
+            journeys=None if self.journeys is None else tuple(self.journeys),
         )
 
 
@@ -130,12 +137,13 @@ class DiscardedModel(ContractModel):
     Attributes:
         ok: True.
         journaled: Whether the move was read back from the deletion journal.
-        quarantine_path: Where the folder was put (snake_case on the wire, as the contract spells it).
+        quarantine_path: Where it was put (snake_case on the wire, as the contract spells it); null when no file was
+            surely the journey's: none moved.
     """
 
     ok: bool
     journaled: bool
-    quarantine_path: str = Field(alias="quarantine_path")
+    quarantine_path: str | None = Field(alias="quarantine_path")
 
     @classmethod
     def from_discarded(cls, discarded: Discarded) -> DiscardedModel:
@@ -147,7 +155,8 @@ class DiscardedModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(ok=True, journaled=discarded.journaled, quarantine_path=str(discarded.quarantine_path))
+        put = discarded.quarantine_path
+        return cls(ok=True, journaled=discarded.journaled, quarantine_path=None if put is None else str(put))
 
 
 class DeletedModel(ContractModel):
@@ -353,9 +362,14 @@ class ReclassifyAsk(ContractModel):
 
     Attributes:
         destination: The label of a destination ``readStagingDestinations`` lists.
+        journey_id: The journey said to be no medium: while others use the folder, its own files go alone. Left out,
+            the folder goes whole, and is refused while several journeys use it unless they are all named.
+        journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them: it goes whole.
     """
 
     destination: str
+    journey_id: str | None = None
+    journeys: list[str] | None = None
 
 
 class ReclassifiedModel(ContractModel):
@@ -371,6 +385,18 @@ class ReclassifiedModel(ContractModel):
     ok: bool
     destination: str
     media_id: str
+
+
+class RestoredModel(ContractModel):
+    """``restoreReclassifiedMedia``'s answer.
+
+    Attributes:
+        ok: True.
+        left: The files that stay where they were filed, by path: another file has their place.
+    """
+
+    ok: bool
+    left: list[str]
 
 
 class EnqueueAsk(ContractModel):
@@ -457,12 +483,18 @@ class CopiesModel(ContractModel):
         videos: Every video of it; null when it cannot be read whole.
         holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing
             of it is named, and it is not theirs to remove.
+        staying: While other journeys use the folder, the files an act leaves there because nobody can say whose they
+            are, by path below it; null when the whole folder goes.
+        journeys: The journeys that end with it: every one of the folder's, or the one asked for whose files go alone;
+            null when nothing is named.
     """
 
     case: Literal["keeps_files", "only_copy", "unknown"]
     label: str
     videos: list[StagedVideoModel] | None
     holds_others: bool
+    staying: list[str] | None
+    journeys: list[str] | None
 
     @classmethod
     def from_contents(cls, contents: Contents) -> CopiesModel:
@@ -479,4 +511,6 @@ class CopiesModel(ContractModel):
             label=contents.label,
             videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
             holds_others=contents.holds_others,
+            staying=None if contents.staying is None else list(contents.staying),
+            journeys=None if contents.journeys is None else list(contents.journeys),
         )

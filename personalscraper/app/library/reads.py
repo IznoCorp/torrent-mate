@@ -149,13 +149,15 @@ class IncompleteEntry:
         entry: The show.
         owned: Its aired episodes the library holds.
         aired: Its aired episodes.
-        on_its_way: Of those not held, the ones a release taken or a journey brings.
+        on_its_way: Of those not held, the ones a release taken or a journey brings, or of a season asked whole.
+        only_asked: Of those, the ones asked, that no release is taken for yet.
     """
 
     entry: LibraryEntry
     owned: int
     aired: int
     on_its_way: int = 0
+    only_asked: int = 0
 
 
 @dataclass(frozen=True)
@@ -209,7 +211,10 @@ class SeasonsFacts:
             season); ``None`` where ``aired`` is ``None``.
         missing: Per season, the numbers of the aired episodes not held, ascending (empty for a season
             with nothing aired, the specials, and a show never catalogued).
-        on_its_way: Per season, those of the missing ones a release taken or a journey brings.
+        on_its_way: Per season, those of the missing ones a release taken or a journey brings, or asked and not taken.
+        only_asked: Of those, per season, the ones no release is taken for yet.
+        asked: The seasons asked whole whose request stands, no release taken yet.
+        searching: The seasons a search or a take waits or runs for now, whole or for one of their episodes.
     """
 
     seasons: tuple[SeasonFacts, ...]
@@ -219,6 +224,9 @@ class SeasonsFacts:
     held_aired: Mapping[int, int | None]
     missing: Mapping[int, tuple[int, ...]]
     on_its_way: Mapping[int, tuple[int, ...]] = MappingProxyType({})
+    only_asked: Mapping[int, tuple[int, ...]] = MappingProxyType({})
+    asked: tuple[int, ...] = ()
+    searching: tuple[int, ...] = ()
 
 
 def _named(rows: Iterable[IndexItem]) -> list[tuple[str, Mapping[str, int | str]]]:
@@ -285,7 +293,7 @@ class LibraryReads:
         original_languages: Callable[[], OriginalLanguages] = dict,
         disks: Mapping[str, Path] = MappingProxyType({}),
         mounted: Callable[[Path], bool] = is_mounted,
-        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
+        on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -302,7 +310,7 @@ class LibraryReads:
                 by default.
             disks: Where each configured disk is, by its id.
             mounted: Whether a disk is there.
-            on_its_way: Reads what is on its way to the library; nothing is without it.
+            on_its_way: Reads what is on its way to the library, as an account reads it; nothing is without it.
         """
         self._on_its_way = on_its_way
         self._disks = disks
@@ -508,7 +516,7 @@ class LibraryReads:
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, self._today())
@@ -525,14 +533,14 @@ class LibraryReads:
                             _entry(row, posters, synopses),
                             counts.owned,
                             counts.aired,
-                            self._count_coming(row, coming),
+                            *self._count_coming(row, coming),
                         ),
                     )
                 )
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
 
-    def _count_coming(self, row: IndexItem, coming: Coming) -> int:
+    def _count_coming(self, row: IndexItem, coming: Coming) -> tuple[int, int]:
         """Count a show's missing episodes something brings.
 
         Args:
@@ -540,13 +548,15 @@ class LibraryReads:
             coming: What is on its way.
 
         Returns:
-            The count; its catalogue is read only for a show something is on its way for.
+            The count, and how many of them are only asked; its catalogue is read only for a show something is on
+            its way for.
         """
         units = coming.of(row.ids)
         if not units:
-            return 0
+            return 0, 0
         lacking = missing_pairs(self._view.catalogue_of(row) or [], self._view.owned_pairs(row), self._today())
-        return len(brought(units, lacking))
+        on_their_way = brought(units, lacking)
+        return len(on_their_way), len(on_their_way - brought(coming.taken(row.ids), lacking))
 
     @requires("readLibraryMembership")
     def read_membership(self, actor: Actor, ref: MediaRef) -> Membership:
@@ -683,7 +693,7 @@ class LibraryReads:
         provider, provider_id = ref_key(ref)
         if kind == "movie":
             raise refuse_not_found(provider.value)
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
             # A ``show`` kind asks the index for the show holders: a film held at the same TMDB number
             # would otherwise be the only holder it answers.
@@ -737,7 +747,12 @@ class LibraryReads:
             counted = completeness(listed, owned_pairs, today)
             held_aired[number] = counted.owned if counted is not None and aired[number] is not None else None
             missing[number] = tuple(sorted(episode for _, episode in missing_pairs(listed, owned_pairs, today)))
-        units = coming.of(ref) | (coming.of(held_row.ids) if held_row is not None else frozenset())
+        ids: list[Mapping[str, object] | MediaRef] = [ref] if held_row is None else [ref, held_row.ids]
+        units = frozenset().union(*(coming.of(one) for one in ids))
+        taken = frozenset().union(*(coming.taken(one) for one in ids))
+        asked = frozenset().union(*(coming.only_asked(one) for one in ids))
+        lacking = [(one, number) for one in missing for number in missing[one]]
+        on_their_way = brought(units, lacking)
         return SeasonsFacts(
             seasons=tuple(seasons),
             owned=owned,
@@ -745,5 +760,8 @@ class LibraryReads:
             tally=completeness(episodes, owned_pairs, today),
             held_aired=held_aired,
             missing=missing,
-            on_its_way=_by_season(set(brought(units, ((one, number) for one in missing for number in missing[one])))),
+            on_its_way=_by_season(set(on_their_way)),
+            only_asked=_by_season(set(on_their_way - brought(taken, lacking))),
+            asked=tuple(sorted(number for number, episode in asked if episode is None)),
+            searching=tuple(sorted(frozenset().union(*(coming.searched(one) for one in ids)))),
         )

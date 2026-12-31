@@ -7,7 +7,7 @@ import { mediumCardMarkup } from "./card-markup";
 import { awaitsRelease, inFlightCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
-import { searchAgainFoot } from "./search-again-foot";
+import { removedSearchFoot, searchAgainFoot } from "./search-again-foot";
 import { requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { filingAbandonFoot } from "./filing-abandon";
@@ -94,6 +94,7 @@ export function NowTab(): ReactElement {
           }
         : undefined,
       searchAgainFoot(card.askedFor, card.askedForIds),
+      removedSearchFoot(card),
       requestDropFoot(card, card.title, rights.id),
       episodeSetAsideFoot(card, card.title),
       filingAbandonFoot(card),
@@ -101,6 +102,8 @@ export function NowTab(): ReactElement {
     return mediumCardMarkup(
       reason === undefined ? card : { ...card, reason },
       offeredFeet(feet.length === 0 ? undefined : feet.length === 1 ? feet[0] : feet, card, rights),
+      // READ WHILE IT MOVES: no step of a journey changes the height of its card, so no list jumps.
+      true,
     );
   };
 

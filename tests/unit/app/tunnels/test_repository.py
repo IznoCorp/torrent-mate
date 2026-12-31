@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import _MIGRATIONS_DIR
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -29,7 +30,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.app.tunnels.repository import ClosureSight, TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -250,16 +251,36 @@ def test_by_staging_path_finds_the_latest_tunnel_of_a_folder(repository: TunnelR
     assert found.id == "t-new"
 
 
-def test_a_closure_is_seen_per_account(repository: TunnelRepository) -> None:
-    """``mark_seen`` records one account's sight; another's stays unseen; marking twice keeps the first."""
+def test_a_closure_is_seen_once_for_everybody(repository: TunnelRepository) -> None:
+    """``mark_seen`` records one sight, the first; a tunnel saved again keeps it, one not closed takes none."""
     tunnel = _blocked_tunnel()
     repository.save(tunnel)
+    assert not repository.mark_seen(tunnel.id, "account-a", now=1)
+    tunnel.close(ClosureReason.TORRENT_REMOVED, None, 1000)
+    repository.save(tunnel)
+    assert repository.closure_seen(tunnel.id) is None
 
-    repository.mark_seen(tunnel.id, "account-a", now=300)
-    repository.mark_seen(tunnel.id, "account-a", now=400)
+    assert repository.mark_seen(tunnel.id, "account-a", now=1300)
+    assert not repository.mark_seen(tunnel.id, "account-b", now=1400)
+    repository.save(tunnel)
 
-    assert repository.has_seen(tunnel.id, "account-a")
-    assert not repository.has_seen(tunnel.id, "account-b")
+    assert repository.closure_seen(tunnel.id) == ClosureSight(AccountId("account-a"), 1300)
+    assert repository.closures_seen() == {tunnel.id}
+
+
+def test_a_tunnel_closed_again_is_to_be_seen_again(repository: TunnelRepository) -> None:
+    """The mark is on ONE closure: a journey taken up again and closed later says so anew."""
+    tunnel = _blocked_tunnel()
+    tunnel.close(ClosureReason.TORRENT_REMOVED, None, 1000)
+    repository.save(tunnel)
+    repository.mark_seen(tunnel.id, "account-a", now=1300)
+
+    tunnel.closed_at = 1500
+    repository.save(tunnel)
+
+    assert repository.closure_seen(tunnel.id) is None
+    assert repository.closures_seen() == frozenset()
+    assert repository.mark_seen(tunnel.id, "account-b", now=1600)
 
 
 def test_a_unit_never_filed_has_no_record(repository: TunnelRepository) -> None:

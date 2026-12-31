@@ -64,12 +64,9 @@ beforeEach(async () => {
 });
 
 describe("the journey sheet over a medium being copied", () => {
-  it("says the copy and its folder under the steps of « rangé », right after its move onto a disk", () => {
+  it("says the copy and its folder under the whole ladder: it comes while the sheet is read, and moves no rung", () => {
     const lines = linesOver(ladder(FILING));
-    const move = i18next.t("surfaces.ladder.step", { name: i18next.t("surfaces.ladder.steps.shelved") });
-    const at = lines.indexOf(move);
-    expect(at).toBeGreaterThan(0);
-    expect(lines.slice(at + 1, at + 3)).toEqual([filingLine(FILING), ...filingDetails(FILING)]);
+    expect(lines).toEqual([...linesOver(ladder(null)), filingLine(FILING), ...filingDetails(FILING)]);
   });
 
   it("adds no line without a copy", () => {
