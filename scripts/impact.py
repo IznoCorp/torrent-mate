@@ -33,6 +33,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -129,6 +130,10 @@ class Tree:
         self._visible: Any = _UNREAD
         self._files: dict[str, list[str]] = {}
         self._at: dict[tuple[str, int], str | None] = {}
+        self._unit_imports: dict[tuple[str, str], frozenset[str]] = {}
+        self._named: dict[str, frozenset[str]] = {}
+        self._kinds: dict[str, str] = {}
+        self.digests: dict[tuple[int, str], Any] = {}
 
     # ── Syntax ────────────────────────────────────────────────────────────────
 
@@ -330,6 +335,8 @@ class Tree:
         Returns:
             The repository files.
         """
+        if relative in self._named:
+            return self._named[relative]
         tree = self.parse(relative)
         found: set[str] = set()
         for node in ast.walk(tree) if tree else ():
@@ -341,7 +348,22 @@ class Tree:
                         if files:
                             found.update(files)
                             break
-        return frozenset(found)
+        self._named[relative] = frozenset(found)
+        return self._named[relative]
+
+    def unit_imports(self, relative: str, name: str) -> frozenset[str]:
+        """The repository files a function's body imports.
+
+        Args:
+            relative: The module.
+            name: The function's name.
+
+        Returns:
+            Their paths.
+        """
+        if (relative, name) not in self._unit_imports:
+            self._unit_imports[relative, name] = self.imports_in(relative, self.units(relative).get(name, []))
+        return self._unit_imports[relative, name]
 
     # ── Hashes ────────────────────────────────────────────────────────────────
 
@@ -404,13 +426,16 @@ class Tree:
         Returns:
             `file`, `dir` or `-`.
         """
-        path = os.path.join(self.root, relative)
-        visible = self.visible()
-        if os.path.isdir(path):
-            return "dir" if visible is None or relative in visible[1] else "-"
-        if os.path.exists(path):
-            return "file" if visible is None or relative in visible[0] else "-"
-        return "-"
+        if relative not in self._kinds:
+            path = os.path.join(self.root, relative)
+            visible = self.visible()
+            found = "-"
+            if os.path.isdir(path):
+                found = "dir" if visible is None or relative in visible[1] else "-"
+            elif os.path.exists(path):
+                found = "file" if visible is None or relative in visible[0] else "-"
+            self._kinds[relative] = found
+        return self._kinds[relative]
 
     def listing(self, relative: str) -> str:
         """The hash of the names a folder holds, ignored files, run outputs and caches left out.
@@ -550,6 +575,52 @@ def test_ancestors(path: str) -> list[str]:
     return ["/".join([*parts[:end], "conftest.py"]) for end in range(len(parts) + 1)]
 
 
+@dataclass(frozen=True)
+class _Seen:
+    """What one bucket adds to a file that uses it.
+
+    Attributes:
+        keys: Inputs.
+        modules: Repository files and memo values to close over.
+        units: (module, function) executed.
+        opaque: Reasons the file cannot be proved.
+    """
+
+    keys: frozenset[str]
+    modules: frozenset[str]
+    units: frozenset[tuple[str, str]]
+    opaque: frozenset[str]
+
+
+def _digest_bucket(tree: Tree, seen: dict[str, Any]) -> _Seen:
+    """Read one bucket, once for all the files that use it.
+
+    Args:
+        tree: The checkout.
+        seen: The bucket (`funcs`, `modules`, `opened`, `probed`, `listed`, `opaque`).
+
+    Returns:
+        What it adds.
+    """
+    keys: set[str] = set()
+    modules: set[str] = set(seen.get("modules", ()))
+    units: set[tuple[str, str]] = set()
+    for path in seen.get("opened", ()):
+        keys.add(f"e:{path}" if secret(path) else f"s:{path}")
+    for path in seen.get("probed", ()):
+        code = path.endswith(".py") and path.startswith(FUNCTION_TREES)
+        content = not code and not secret(path) and tree.kind(path) == "file"
+        keys.add(f"s:{path}" if content else f"e:{path}")
+    keys.update(f"d:{path}" for path in seen.get("listed", ()))
+    for path, line in seen.get("funcs", ()):
+        modules.add(path)
+        name = tree.unit_at(path, line)
+        if name is not None:
+            units.add((path, name))
+            modules.update(tree.unit_imports(path, name))
+    return _Seen(frozenset(keys), frozenset(modules), frozenset(units), frozenset(seen.get("opaque", ())))
+
+
 def inputs_of(
     tree: Tree, test: str, buckets: dict[str, dict[str, Any]], common: dict[str, Any]
 ) -> tuple[dict[str, str], list[str]]:
@@ -562,8 +633,7 @@ def inputs_of(
     Args:
         tree: The checkout the run tested.
         test: The test file.
-        buckets: `f:<test>` and `i:<module>` to what was seen there (`funcs`, `modules`,
-            `opened`, `probed`, `listed`, `opaque`).
+        buckets: `f:<test>` and `i:<module>` to what was seen there.
         common: What ran for every file: the session's fixtures and hooks.
 
     Returns:
@@ -573,44 +643,37 @@ def inputs_of(
     opaque: set[str] = set()
     modules: set[str] = set()
     units: set[tuple[str, str]] = set()
-    pending: list[str] = []
+    pending: set[str] = {test}
 
-    def take(seen: dict[str, Any]) -> None:
-        opaque.update(seen.get("opaque", ()))
-        for path in seen.get("opened", ()):
-            keys.add(f"e:{path}" if secret(path) else f"s:{path}")
-        for path in seen.get("probed", ()):
-            code = path.endswith(".py") and path.startswith(FUNCTION_TREES)
-            content = not code and not secret(path) and tree.kind(path) == "file"
-            keys.add(f"s:{path}" if content else f"e:{path}")
-        keys.update(f"d:{path}" for path in seen.get("listed", ()))
-        pending.extend(seen.get("modules", ()))
-        for path, line in seen.get("funcs", ()):
-            pending.append(path)
-            name = tree.unit_at(path, line)
-            if name is not None and (path, name) not in units:
-                units.add((path, name))
-                pending.extend(tree.imports_in(path, tree.units(path)[name]))
+    def take(name: str, seen: dict[str, Any]) -> None:
+        cached = tree.digests.get((id(seen), name))
+        if cached is None:
+            cached = tree.digests[id(seen), name] = _digest_bucket(tree, seen)
+        keys.update(cached.keys)
+        units.update(cached.units)
+        opaque.update(cached.opaque)
+        pending.update(cached.modules - modules)
 
-    pending.append(test)
     for conftest in test_ancestors(test):
         if (tree.root / conftest).is_file():
-            pending.append(conftest)
+            pending.add(conftest)
         else:
             keys.add(f"e:{conftest}")
-    take(common)
-    take(buckets.get(f"f:{test}", {}))
+    take("c", common)
+    if f"f:{test}" in buckets:
+        take(f"f:{test}", buckets[f"f:{test}"])
     while pending:
         module = pending.pop()
         if module in modules or skipped(module):
             continue
         modules.add(module)
-        take(buckets.get(f"i:{module}", {}))
+        if f"i:{module}" in buckets:
+            take(f"i:{module}", buckets[f"i:{module}"])
         if module.startswith("memo:"):
             continue
-        pending.extend(tree.imports_in(module))
+        pending.update(tree.imports_in(module) - modules)
         if module.startswith("tests/"):
-            pending.extend(tree.named_modules(module))
+            pending.update(tree.named_modules(module) - modules)
     for module in (found for found in modules if not found.startswith("memo:")):
         keys.add(f"m:{module}" if module.startswith(FUNCTION_TREES) else f"s:{module}")
     keys.update(f"f:{path}::{name}" for path, name in units if path.startswith(FUNCTION_TREES))
