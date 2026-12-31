@@ -1,11 +1,12 @@
-// The place of « Récupérer la saison N » under a season that offers none for the moment.
+// The place of « Récupérer la saison N » while the show's verification holds it back.
 import { useTranslation } from "react-i18next";
 import { actionButton } from "../../ui/variants";
 import { seasonGrabPlace, seasonGrabSpacing } from "./variants";
 
 /**
- * The act's room, unseen: a search hides the act and its end brings it back, and each moved every row below by its
- * height, under a finger that had touched nothing. The very text of the act, so the room is its own.
+ * The act's room, unseen, while the show is « Vérification en cours »: the act comes back by itself a moment later, and
+ * moved every row below by its height. The very text of the act, so the room is its own. Only then: a season requested
+ * or on its way keeps no room, its mark saying why, and a blank for hours under it would read as a defect.
  *
  * @param props The season.
  * @returns The room, which is no act: unseen, unread and untouchable.

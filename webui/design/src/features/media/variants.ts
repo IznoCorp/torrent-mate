@@ -224,7 +224,7 @@ export const seasonGrabSpacing = cva("mt-4 mb-1");
  */
 export const seasonGrabTaken = cva("aria-busy:opacity-50");
 
-/** A season act's room while it is not offered: it takes its height and shows nothing. */
+/** A season act's room while the show is being verified: it takes its height and shows nothing. */
 export const seasonGrabPlace = cva("invisible");
 
 /**

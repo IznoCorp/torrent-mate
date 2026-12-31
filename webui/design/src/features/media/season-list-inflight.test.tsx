@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 import { queueKey } from "../../lib/queue";
+import { FOLLOWS_KEY } from "../../lib/query-keys";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
@@ -58,12 +59,15 @@ const TUNNEL = {
 /**
  * The list a followed show the library holds nothing of draws, while season 3's tunnel runs.
  *
+ * @param status Where the follow stands.
  * @returns The markup.
  */
-async function drawn(): Promise<string> {
+async function drawn(status?: "verifying"): Promise<string> {
   const { SeasonList } = await import("./season-list");
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
+  // THE SHEET READS WHERE THE FOLLOW STANDS from the follows list, as every list does.
+  client.setQueryData(FOLLOWS_KEY, [{ title: TITLE, kind: "show", ids: { tvdb: 350665 }, status, requesters: [] }]);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
@@ -92,10 +96,15 @@ describe("SeasonList on a followed show whose season a tunnel carries", () => {
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
   });
 
-  // THE ACT'S PLACE STAYS: withdrawn and drawn again as a search came and went, it moved every row below it (preprod,
-  // 2026-12-31: « les écrans sautent »). Hidden from sight and from a reader, it is no act. // french-ok: operator's words
-  it("keeps the act's place, unseen, under the season that offers none", async () => {
-    const html = await drawn();
+  // NO BLANK FOR HOURS: what brings the season says why it offers no act.
+  it("keeps no place under the season a tunnel carries", async () => {
+    expect(await drawn()).not.toContain('data-part="season/grab-place"');
+  });
+
+  // THE VERIFICATION ENDS BY ITSELF, and the act coming back moved every row below it (« les écrans sautent »). // french-ok: operator's words
+  it("keeps the act's place, unseen, while the show is being verified, under the season that had the act", async () => {
+    const html = await drawn("verifying");
+    expect(html).not.toContain("data-grab-season");
     expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
   });
 

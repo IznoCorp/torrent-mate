@@ -51,9 +51,10 @@ const TUNNEL = {
 /**
  * The follow panel's two seasons, while season 3's tunnel runs.
  *
+ * @param status Where the follow stands.
  * @returns The markup.
  */
-async function panel(): Promise<string> {
+async function panel(status?: "verifying"): Promise<string> {
   await import("./panel-seasons");
   const render = rendererFor("saisons");
   expect(render).not.toBeNull();
@@ -63,7 +64,7 @@ async function panel(): Promise<string> {
     createElement(
       QueryClientProvider,
       { client },
-      render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
+      render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 }, status }, seasons: [[2, 20, 0], [3, 20, 0]] }),
     ),
   );
 }
@@ -74,10 +75,15 @@ describe("The follow panel's seasons of a show whose season a tunnel carries", (
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
   });
 
-  // THE ACT'S PLACE STAYS: withdrawn and drawn again as a search came and went, it moved every row below it (preprod,
-  // 2026-12-31: « les écrans sautent »). Hidden from sight and from a reader, it is no act. // french-ok: operator's words
-  it("keeps the act's place, unseen, under the season that offers none", async () => {
-    const html = await panel();
+  // NO BLANK FOR HOURS: what brings the season says why it offers no act.
+  it("keeps no place under the season a tunnel carries", async () => {
+    expect(await panel()).not.toContain('data-part="season/grab-place"');
+  });
+
+  // THE VERIFICATION ENDS BY ITSELF, and the act coming back moved every row below it (« les écrans sautent »). // french-ok: operator's words
+  it("keeps the act's place, unseen, while the show is being verified, under the season that had the act", async () => {
+    const html = await panel("verifying");
+    expect(html).not.toContain("data-grab-season");
     expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
   });
 });
