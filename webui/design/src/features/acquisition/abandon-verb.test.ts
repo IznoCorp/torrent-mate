@@ -257,6 +257,7 @@ describe("abandoning a tunnel error", () => {
   it("names the season that stays to handle in the folder its card stood for", async () => {
     // THE CARD NAMED BOTH, and the act takes one journey's files: the other is said to go on, never left out.
     const on = (journeyId: string, season: number) => ({ title: "Silo", mediaId: "staged-Silo", journeyId, season, episode: null,
+      folderJourneys: [{ journeyId: "tunnel-4", season: 4, episode: null }, { journeyId: "tunnel-5", season: 5, episode: null }],
       ladder: [{ rung: "identified", state: "blocked", reason: "identity" }] });
     queues.push([[], { arrivals: [on("tunnel-4", 4), on("tunnel-5", 5)] }]);
     folder = { case: "unknown", label: "Silo · S04E01", videos: VIDEOS, holdsOthers: false, staying: [] };

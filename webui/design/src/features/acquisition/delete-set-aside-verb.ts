@@ -23,6 +23,8 @@ import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { idOn } from "../../lib/act-ids";
+import { leftInFolder } from "../../lib/arrival-slots";
+import { heldCards } from "./abandon-verb";
 import {
   absentWords, heldForOthers, leftThere, listed, readStagedFolder, removalAsk, type StagedFolder,
 } from "../../lib/staged-removal";
@@ -117,12 +119,17 @@ async function openDeleteConfirm(
   if (folder.videos === null) return sayAlone(say("unread"));
   const alone = folder.staying != null;
   const none = alone && folder.videos.length === 0;
+  const left = alone ? leftInFolder(heldCards(), mediaId, journeyId) : undefined;
   dialog?.open({
     heading: say("heading", folder.label),
     body: [
-      { type: "paragraph", runs: none ? [{ text: say("bodyNone") }] : [
-        { text: say(alone ? "ownBefore" : "bodyBefore") }, { text: folder.label, strong: true },
-        { text: say(alone ? "ownAfter" : "bodyAfter") },
+      { type: "paragraph", runs: [
+        ...(none ? [{ text: say("bodyNone") }] : [
+          { text: say(alone ? "ownBefore" : "bodyBefore") }, { text: folder.label, strong: true },
+          { text: say(alone ? "ownAfter" : "bodyAfter") },
+        ]),
+        // ITS CARD NAMED THEM ALL: what this act does not take is said to stay, set aside.
+        ...(left === undefined ? [] : [{ text: i18next.t("verbs.acquisition.deleteStaged.bodyLeft", { left }) }]),
       ] },
       ...listed(folder.videos),
       ...(none ? [] : [{ type: "paragraph" as const, runs: [{ text: say(alone && folder.case === "only_copy" ? "caseOnlyOwn"

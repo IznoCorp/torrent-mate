@@ -91,7 +91,7 @@ from personalscraper.acquire._query import build_glued_search_query, build_searc
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cadence import KEY_REFUSED_OUTCOME, OUTAGE_OUTCOMES
 from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
-from personalscraper.acquire.desired import ProfileOverride, held_copy_of
+from personalscraper.acquire.desired import ProfileOverride, asked_resolution_of, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     CHOSEN_RELEASE_NOT_BETTER,
@@ -1736,6 +1736,7 @@ class GrabOrchestrator:
                 screened.survivors,
                 held_copy_of(item.criteria_json),
                 self._ranking,
+                asked=asked_resolution_of(item.criteria_json),
                 exclude_hashes=exclude_hashes,
             )
 
@@ -2135,7 +2136,7 @@ class GrabOrchestrator:
         held = held_copy_of(item.criteria_json)
         if held is None:
             return ranked, 0
-        return above_held(ranked, held, self._ranking)
+        return above_held(ranked, held, self._ranking, asked=asked_resolution_of(item.criteria_json))
 
     def _judge_of(self, item: WantedItem, title: str | None, original_title: str | None) -> ShowJudge:
         """Tell the wanted show's releases from those of the other shows of its title.

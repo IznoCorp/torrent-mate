@@ -101,6 +101,7 @@ if TYPE_CHECKING:
     from personalscraper.app.supervisor.model import CrossSeedJob
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.health import TrackerHealth
+    from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
     from personalscraper.app.tunnels.on_its_way import OnItsWay
@@ -314,7 +315,6 @@ def _finish_app_context(
         build_tracker_health,
         fail_open,
     )
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — same
 
     films = ProviderOtherFilm(provider_registry)
     series = ProviderOtherSeries(provider_registry)
@@ -347,13 +347,7 @@ def _finish_app_context(
         # An episode or a season's pack alone, too light for the length of its episodes, is too.
         show_length=ProviderShowLength(provider_registry),
         # What comes already, a torrent added by hand included, is neither asked, searched nor taken again.
-        on_its_way=None
-        if config.acquire.db_path is None
-        else OnItsWay(
-            app_db=config.app_db_path,
-            acquire_db=config.acquire.db_path,
-            never_filed=_never_filed(config),
-        ),
+        on_its_way=None if config.acquire.db_path is None else _way_of(config, config.acquire.db_path),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1115,7 +1109,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -1138,7 +1132,6 @@ def _build_tunnel_services(
         takes_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
         held_key,
         held_keys,
@@ -1214,11 +1207,8 @@ def _build_tunnel_services(
                 searches=lambda: searches_under_way(app_store.runs),
                 takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
-                on_its_way=OnItsWay(
-                    app_db=config.app_db_path,
-                    acquire_db=acquire_db,
-                    never_filed=_never_filed(config),
-                ),
+                on_its_way=_way_of(config, acquire_db),
+                holds=lambda: account_rights(app_store),
             ),
             WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
             if client is not None
@@ -1939,6 +1929,29 @@ def _never_filed(config: Config) -> Callable[[Mapping[str, int | None]], Collect
     )
 
 
+def _way_of(config: Config, acquire_db: Path, asked: Callable[[], Iterable[AskedUnit]] = tuple) -> OnItsWay:
+    """Build the reader of what is on its way, the same facts for every screen and for the engine.
+
+    Args:
+        config: The configuration.
+        acquire_db: ``acquire.db``.
+        asked: Reads what the shows are asked for, no release taken yet; nothing for who asks what is taken alone.
+
+    Returns:
+        It.
+    """
+    from personalscraper.app.tunnels.filed_index import index_owed  # noqa: PLC0415 — the engine loads lazily
+    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
+
+    return OnItsWay(
+        app_db=config.app_db_path,
+        acquire_db=acquire_db,
+        asked=asked,
+        unindexed=partial(index_owed, config.paths.data_dir),
+        never_filed=_never_filed(config),
+    )
+
+
 def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialService) -> OnItsWay:
     """Build the one reader of what is on its way to the library, for the figures and the season's ask.
 
@@ -1951,14 +1964,13 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         The reader; nothing is opened until a read.
     """
     from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         AcquireTrackers,
         searches_under_way,
         takes_under_way,
     )
-    from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
@@ -1974,13 +1986,9 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
             open_store=open_store,
             names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
         ).unreachable_trackers,
+        holds=lambda: account_rights(app_store),
     )
-    return OnItsWay(
-        app_db=config.app_db_path,
-        acquire_db=acquire_db,
-        asked=facts.asked,
-        never_filed=_never_filed(config),
-    )
+    return _way_of(config, acquire_db, facts.asked)
 
 
 def _build_library_services(

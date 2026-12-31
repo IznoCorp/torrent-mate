@@ -31,7 +31,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, isRequestFailure, read } from "../../lib/query-client";
-import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
+import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, setAsideCards, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
 import { removalMedium, removalTarget } from "../../lib/staged-removal";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -457,7 +457,7 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
 }
 
 /**
- * What « À traiter » names a journey's card by, where that card stands for others stopped on the same folder.
+ * What « À traiter » or « Mis de côté » names a journey's card by, where it stands for others at rest on its folder.
  *
  * @param own The sheet's card.
  * @param queue The queue's answer, when held.
@@ -466,8 +466,8 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
 function namedInTodo(own: QueueCard, queue: AcquisitionQueue | undefined): string | undefined {
   if (queue === undefined || own.journeyId == null) return undefined;
   const rights = heldRights();
-  const drawn = todoCards(queue, (card) => isOwn(card, rights)).find((card) => card.journeyId === own.journeyId);
-  return drawn === undefined ? undefined : standsFor(queue, drawn);
+  const drawn = [...todoCards(queue, (card) => isOwn(card, rights)), ...setAsideCards(queue)].find((card) => card.journeyId === own.journeyId);
+  return drawn === undefined ? undefined : standsFor(drawn);
 }
 
 /**

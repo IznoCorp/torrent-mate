@@ -453,7 +453,7 @@ class FollowCompleteness:
         owner: Callable[[], AccountId],
         today: Callable[[], date] = date.today,
         titles: OneTitle | None = None,
-        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
+        on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
     ) -> None:
         """Build the service; nothing is opened until a read.
 
@@ -463,7 +463,7 @@ class FollowCompleteness:
             owner: The account a follow with no requester is the ask of (ruling 9).
             today: Today's date.
             titles: The titles the library says (row 811); without it the follow's own title is said.
-            on_its_way: Reads what is on its way; nothing is without it.
+            on_its_way: Reads what is on its way, as an account reads it; nothing is without it.
         """
         self._on_its_way = on_its_way
         self._titles = titles
@@ -499,7 +499,7 @@ class FollowCompleteness:
             row = repository.row(follow.id)
             if row is None:
                 raise refuse_not_found(key)
-            coming = self._on_its_way()
+            coming = self._on_its_way(actor)
             with closing(self._open_ownership()) as ownership:
                 episodes, refreshed_at = episode_states(store, ownership, row, self._today(), coming)
         return Completeness(

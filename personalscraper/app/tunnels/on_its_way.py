@@ -6,7 +6,9 @@ said missing offered its recovery a second time, and each screen counted it its 
 Two facts say an episode is on its way, read together:
 
 - a JOURNEY not ended carries it, from its arrival to its Plex check included, stopped for a person or not. Sorted, its
-  release names its episodes and those alone are on their way; before, the season or the episode it was taken for;
+  release names its episodes and those alone are on their way; before, what the requests holding its torrent asked: a
+  journey just opened names nothing yet, and an episode being copied was said missing by every screen. What it FILED
+  still comes, its journey ended or not, while the library's index is owed the folder: a scan held the index;
 - a RELEASE TAKEN for it is downloading, its journey not opened yet, and the torrent client still holds it. Once a
   journey stands for that torrent the journey alone speaks: ended with an episode left out, that episode is missing
   again.
@@ -40,6 +42,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.core.identity import MediaRef
 
@@ -219,6 +222,38 @@ def brought(units: frozenset[Unit], pairs: Iterable[tuple[int, int]]) -> frozens
     return frozenset(pair for pair in pairs if pair in units or (pair[0], None) in units)
 
 
+def _unit(season: int | None, episode: int | None) -> frozenset[Unit] | None:
+    """What one request asked, or one record filed.
+
+    Args:
+        season: Its season; ``None`` for a film.
+        episode: Its episode; ``None`` for the season whole.
+
+    Returns:
+        It; ``None`` for a film.
+    """
+    return None if season is None else frozenset({(season, episode)})
+
+
+def _held_for(
+    requests: Iterable[tuple[int, str, str, int | None, int | None]],
+) -> dict[str | int | None, list[Carrier]]:
+    """What each torrent was taken for, whatever became of the request since: its files come all the same.
+
+    Args:
+        requests: The requests that hold one: their row, its hash, their medium, season and episode.
+
+    Returns:
+        What they asked, by torrent and by request.
+    """
+    held: dict[str | int | None, list[Carrier]] = {}
+    for wanted_id, torrent, ref, season, episode in requests:
+        one = Carrier(torrent, keys_of(json.loads(ref)), _unit(season, episode))
+        held.setdefault(torrent, []).append(one)
+        held.setdefault(wanted_id, []).append(one)
+    return held
+
+
 class OnItsWay:
     """Reads what is on its way, from ``app.db`` (the journeys) and ``acquire.db`` (the releases taken)."""
 
@@ -229,6 +264,7 @@ class OnItsWay:
         acquire_db: Path,
         asked: Callable[[], Iterable[AskedUnit]] = tuple,
         never_filed: Callable[[Mapping[str, int | None]], Collection[str]] | None = None,
+        unindexed: Callable[[], Mapping[str, float]] = dict,
     ) -> None:
         """Hold where both are; nothing is opened until a read.
 
@@ -238,15 +274,22 @@ class OnItsWay:
             asked: Reads what the shows are asked for, no release taken yet.
             never_filed: Of the torrents taken, each with the instant its request took it, those whose complete
                 download will never be filed; without it, or while the client does not answer, every one comes.
+            unindexed: Reads the filed folders the index was not told of yet, each with since when it is owed
+                (:func:`~personalscraper.app.tunnels.filed_index.index_owed`).
         """
         self._never_filed = never_filed
         self._app_db = app_db
         self._acquire_db = acquire_db
         self._asked = asked
+        self._unindexed = unindexed
         self._asked_unread = False
 
-    def read(self) -> Coming:
+    def read(self, reader: Actor | None = None) -> Coming:
         """Read what is on its way now.
+
+        Args:
+            reader: The account whose screens say it: an ask its own pause leaves aside is not in it
+                (:func:`~personalscraper.app.tunnels.read_model.left_aside`). ``None`` reads every ask.
 
         Returns:
             It; nothing when a database is absent or cannot be read (logged): the figures then say missing what may
@@ -257,11 +300,14 @@ class OnItsWay:
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
-        asked, searching = self._asked_now()
+        asked, searching = self._asked_now(reader)
         return replace(taken, asked=asked, searching=searching)
 
-    def _asked_now(self) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:
+    def _asked_now(self, reader: Actor | None) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:
         """Read what is asked: what fails here costs no screen its answer.
+
+        Args:
+            reader: The account it is read for; ``None`` for every ask.
 
         Returns:
             It by show key, then what of it is searched or taken now; none when ``acquire.db`` is absent, or when it
@@ -273,6 +319,8 @@ class OnItsWay:
         searching: dict[str, set[Unit]] = {}
         try:
             for one in self._asked():
+                if reader is not None and one.left_aside_for(reader):
+                    continue
                 for key in one.keys:
                     asked.setdefault(key, set()).add((one.season, one.episode))
                     if one.searching:
@@ -314,27 +362,48 @@ class OnItsWay:
         """
         if not self._app_db.is_file() or not self._acquire_db.is_file():
             return NOTHING_COMING
+        # READ FIRST: a folder told to the index meanwhile is held by the library, which every caller reads after.
+        unindexed = self._unindexed()
         with closing(connect_read_only(self._app_db)) as conn:
             journeys = conn.execute(
                 "SELECT lower(info_hash), followed_id, media_key, kind, season, episode, carried_json, state,"
-                " filed_path IS NOT NULL FROM tunnel"
+                " filed_path, wanted_id FROM tunnel"
             ).fetchall()
+            filed_units = (
+                conn.execute(
+                    "SELECT lower(one.info_hash), journey.followed_id, one.media_key, one.season, one.episode,"
+                    " one.filed_at FROM filed_release AS one JOIN tunnel AS journey ON journey.id = one.tunnel_id"
+                ).fetchall()
+                if unindexed
+                else []
+            )
         with closing(connect_read_only(self._acquire_db)) as conn:
-            taken = conn.execute(
-                "SELECT lower(w.grabbed_hash), w.media_ref_json, w.season, w.episode, p.grabbed_at FROM wanted w"
-                " LEFT JOIN staging_provenance p ON p.info_hash = lower(w.grabbed_hash) WHERE w.status = 'grabbed'"
+            requests = conn.execute(
+                "SELECT w.id, lower(w.grabbed_hash), w.media_ref_json, w.season, w.episode,"
+                # A RELEASE HANDED TO THE CLIENT holds its request, « searching » until the client answered.
+                " w.status IN ('grabbed', 'searching')"
                 # REMOVED FROM THE CLIENT, as the watcher read it: it brings nothing, and its season may be asked again.
                 " AND NOT EXISTS (SELECT 1 FROM download_reading AS read WHERE read.removed_at IS NOT NULL"
-                " AND read.info_hash = lower(w.grabbed_hash))"
+                " AND read.info_hash = lower(w.grabbed_hash)), p.grabbed_at"
+                " FROM wanted w LEFT JOIN staging_provenance p ON p.info_hash = lower(w.grabbed_hash)"
+                " WHERE w.grabbed_hash IS NOT NULL AND w.grabbed_hash != ''"
             ).fetchall()
             follows = {
                 row_id: (kind == "movie", keys_of(json.loads(ref)))
                 for row_id, kind, ref in conn.execute("SELECT id, kind, media_ref_json FROM followed_series")
             }
-        carriers: list[Carrier] = []
+        held_for = _held_for(row[:5] for row in requests)
+        owed_since = {row[2]: int(unindexed[row[8]]) for row in journeys if row[8] in unindexed}
+        carriers = [
+            Carrier(
+                torrent, follows.get(followed_id, (False, frozenset()))[1] | {key}, _unit(season, episode), filed=True
+            )
+            for torrent, followed_id, key, season, episode, filed_at in filed_units
+            if key in owed_since and filed_at >= owed_since[key]
+        ]
         # A TORRENT A JOURNEY STANDS FOR, ended or not: the journey says what is left of it.
         arrived = {row[0] for row in journeys if row[0] is not None}
-        for torrent, followed_id, media_key, kind, season, episode, carried, state, filed in journeys:
+        for torrent, followed_id, media_key, kind, season, episode, carried, state, filed, wanted_id in journeys:
             if state not in OPEN_STATES:
                 continue
             of_a_film, keys = follows.get(followed_id, (kind == TunnelKind.MOVIE, frozenset()))
@@ -342,16 +411,18 @@ class OnItsWay:
             named: set[Unit] = {(int(one), int(number)) for one, number in json.loads(carried or "[]")}
             if named or season is not None:
                 units: frozenset[Unit] | None = frozenset(named or {(season, episode)})
+            elif not of_a_film and (asked := held_for.get(torrent) or held_for.get(wanted_id)):
+                # NOTHING NAMED YET: each request that holds its torrent says what it was taken for.
+                carriers.extend(replace(one, torrent=torrent, filed=filed is not None) for one in asked)
+                continue
             elif of_a_film or (kind is None and followed_id is None):
                 # A torrent added by hand names no kind: with no season and no episode, what it brings is a film.
                 units = None
             else:
                 continue
             if keys:
-                carriers.append(Carrier(torrent, keys, units, bool(filed)))
-        refused = self._refused({row[0]: row[4] for row in taken if row[0] is not None})
-        for torrent, ref, season, episode, _taken_at in taken:
-            if torrent not in arrived and torrent not in refused:
-                units = None if season is None else frozenset({(season, episode)})
-                carriers.append(Carrier(torrent, keys_of(json.loads(ref)), units))
+                carriers.append(Carrier(torrent, keys, units, filed is not None))
+        coming = {row[1]: row[6] for row in requests if row[5] and row[1] not in arrived}
+        refused = self._refused(coming)
+        carriers.extend(one for torrent in sorted(coming.keys() - refused) for one in held_for[torrent])
         return Coming.by(carriers, refused)

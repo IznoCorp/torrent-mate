@@ -2725,6 +2725,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description one journey at rest on a staged folder */
+        FolderJourney: {
+            /** @description the journey */
+            journeyId: string;
+            /** @description its season; null for a film, or one not known */
+            season: number | null;
+            /** @description its episode; null for a whole season or a film */
+            episode: number | null;
+        };
         QueueCard: {
             /** @description the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch`, `abandonJourney` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1) */
             journeyId: string | null;
@@ -2827,6 +2836,8 @@ export interface components {
             releaseUnread?: boolean;
             /** @description every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. `season` and `episode` stay those of this card's journey. Left out otherwise */
             folderHolds?: string[];
+            /** @description every journey stopped on its staged folder by the same answer, or left there as it is (« Mis de côté »), this card's among them, the oldest first: one card stands for them all and names each. Only those the reader sees. Left out for a journey alone there */
+            folderJourneys?: components["schemas"]["FolderJourney"][];
             /** @description what its files really hold, once its verification read them, where that differs from what was asked or announced, or cannot be said. Left out otherwise */
             tracksRead?: components["schemas"]["TracksRead"];
             /** @description what the scrape of this journey, though it passed, left for a person: a subtitle whose video cannot be told, one whose language is unknown, a category given by default, a season its provider did not answer for. An image or a sheet not put in place is in `lacks`, never here. Codes and facts, worded by the interface from its `reasons` catalogue. Its next scrape replaces them. Left out when it left nothing */

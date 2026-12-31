@@ -12333,6 +12333,35 @@
   },
   "components": {
     "schemas": {
+      "FolderJourney": {
+        "type": "object",
+        "description": "one journey at rest on a staged folder",
+        "properties": {
+          "journeyId": {
+            "type": "string",
+            "description": "the journey"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its season; null for a film, or one not known"
+          },
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its episode; null for a whole season or a film"
+          }
+        },
+        "required": [
+          "journeyId",
+          "season",
+          "episode"
+        ]
+      },
       "QueueCard": {
         "type": "object",
         "properties": {
@@ -12592,6 +12621,13 @@
               "type": "string"
             },
             "description": "every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. `season` and `episode` stay those of this card's journey. Left out otherwise"
+          },
+          "folderJourneys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderJourney"
+            },
+            "description": "every journey stopped on its staged folder by the same answer, or left there as it is (« Mis de côté »), this card's among them, the oldest first: one card stands for them all and names each. Only those the reader sees. Left out for a journey alone there"
           },
           "tracksRead": {
             "$ref": "#/components/schemas/TracksRead",
