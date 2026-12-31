@@ -5213,7 +5213,7 @@
     },
     "acquisition": {
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
-      "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
+      "searchQueued": "“{{title}}”: search queued — a release that suits is downloaded at once.",
       "searchDone_one": "“{{title}}”: {{count}} search made, {{found}} with a release to take.",
       "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release to take.",
       "searchOnlyTried_one": "“{{title}}”: {{count}} search found only releases already tried, which are not taken again automatically.",

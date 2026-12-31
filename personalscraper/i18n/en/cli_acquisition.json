@@ -185,7 +185,7 @@
     "help": "Run the search pass — state availability for pending wanted items.",
     "dry_run_help": "Show what WOULD be searched after cadence gating. No tracker calls, no writes.",
     "limit_help": "Maximum number of wanted items to search. Default: all pending.",
-    "followed_id_help": "Restrict the run to one followed series' pending items.",
+    "followed_id_help": "Restrict the run to one followed series' pending items; under a supervisor, what it finds is taken at once.",
     "no_context": "AcquireContext not available.",
     "no_store": "No acquire store — cannot run search.",
     "complete_label": "Search complete:",

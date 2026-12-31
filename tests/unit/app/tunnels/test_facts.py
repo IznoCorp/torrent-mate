@@ -42,6 +42,7 @@ from personalscraper.app.tunnels.facts import (
     WatchedDownloads,
     queued_follow_passes,
     searches_under_way,
+    takes_under_way,
 )
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import (
@@ -447,6 +448,8 @@ class TestSearchQueued:
         )
 
         assert searches_under_way(runs) == {7: 120.0, 8: math.inf}  # type: ignore[arg-type]
+        # The search a person asked of one follow takes what it finds; the schedule's, of every follow, does not.
+        assert takes_under_way(runs) == {(7, None), (8, None), (9, None)}  # type: ignore[arg-type]
 
     def test_an_unreadable_queue_says_nothing_and_keeps_the_rows(self, test_config: Config) -> None:
         """A queue that cannot be read is no reason to lose the cards: no row is said queued."""

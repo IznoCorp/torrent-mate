@@ -66,7 +66,6 @@ from personalscraper.app.notifications.wiring import attach_push_relay, push_fol
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import (
-    NEEDS_TORRENT_CLIENT,
     PASS_COMMANDS,
     AcquisitionEngine,
     AcquisitionUnavailable,
@@ -560,9 +559,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
 
     with (
-        per_step_boundary(
-            config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT, torrent_client_awaited=True
-        ) as context,
+        per_step_boundary(config, settings, build_torrent_client=job.grabs, torrent_client_awaited=True) as context,
         # A tracker switched off during the pass is pushed to the accounts that receive it (K5).
         closing(
             attach_push_relay(
@@ -589,11 +586,11 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK)
             else None
         )
-        core = acquire.grab if job.kind in NEEDS_TORRENT_CLIENT else None
+        core = acquire.grab if job.grabs else None
         if job.kind is JobKind.GRAB and core is None:
             raise PassRefused("no torrent client: the grab service is not wired", RunErrorCode.NO_TORRENT_CLIENT)
-        # A prime or a check whose client is off, or does not answer, still detects and searches: only its grab
-        # needs the client.
+        # A prime, a check or a search by hand whose client is off, or does not answer, still searches: only its
+        # grab needs the client.
         search = core.service if core is not None else None
         if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK):
             search = build_search_service(acquire, config, context.event_bus)
@@ -632,9 +629,10 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 # The sweep closed no owned row and the pass is refused (``_reconciled_or_blind``): a reswitch
                 # would requeue rows, burn a release and delete a torrent on a pass that touches nothing.
                 return reconciled
-            if job.kind is JobKind.CHECK or job.wanted_ids:
+            if job.kind is JobKind.CHECK or job.wanted_ids or job.asked_by_hand:
                 # The reswitch replaces OLDER downloads that stalled: the scheduled grab's work. A check takes what
-                # it has just detected, a pass held to rows takes those, and neither spends anything on the rest.
+                # it has just detected, a pass held to rows takes those, a search by hand
+                # what it found: none spends anything on the rest.
                 return reconciled
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
             surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)

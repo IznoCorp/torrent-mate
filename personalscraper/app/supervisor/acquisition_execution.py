@@ -461,9 +461,6 @@ class AcquisitionEngine:
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
 EngineOpener = Callable[["Config", "Settings", AcquisitionJob], "AbstractContextManager[AcquisitionEngine]"]
 
-#: Whether a pass needs a connected torrent client, which only a grab adds a torrent through.
-NEEDS_TORRENT_CLIENT = frozenset({JobKind.GRAB, JobKind.PRIME, JobKind.CHECK})
-
 
 def _unnamed(code: RunErrorCode) -> None:
     """Drop a failure's cause: the default of a caller that reads the exit code alone.
@@ -492,6 +489,9 @@ def run_acquisition_job(
     (:func:`_left`), a named release's grab included. The job also exits 1 on a search that concluded on nothing
     (every item unverified: « panne ≠ absence »). A pass that raises ends the job: the exception goes to the
     caller, which turns it into an exit 1.
+
+    A ``search`` of one follow is a person's: it takes at once what it found, and starts no grab
+    where it found nothing.
 
     A ``prime`` held to rows (a follow's profile changed) detects nothing, and searches and grabs those rows alone.
     Their verdict was cleared, so they are due: one a scheduled pass searched since is not searched twice.
@@ -522,6 +522,7 @@ def run_acquisition_job(
         AcquisitionUnavailable: If a service the job needs is not in *engine* (a prime's grab excepted).
     """
     code = 0
+    found = False
     if job.kind is JobKind.CHECK:
         return _check(job, engine, clock, run_uid, record, on_failure)
     detects = job.kind is JobKind.DETECT or (job.kind is JobKind.PRIME and not job.wanted_ids)
@@ -534,16 +535,16 @@ def run_acquisition_job(
         if engine.search is None:
             raise AcquisitionUnavailable("the engine has no search service")
         reconciled = _reconciled_or_blind(engine.before_search, "search", run_uid)
-        # A SEARCH of one acquisition is a person's own ask (« Chercher maintenant »): it searches a film
+        # A SEARCH of one acquisition is a person's own ask (« Chercher ce qui manque »): it searches a film
         # before its release date. The schedule's pass and a follow's amorce never do (row 813).
-        by_hand = job.kind is JobKind.SEARCH and job.followed_id is not None
         if job.wanted_ids:
             searched = engine.search.run_search(wanted_ids=frozenset(job.wanted_ids))
-        elif by_hand:
+        elif job.asked_by_hand:
             searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id, before_release=True)
         else:
             searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
         _log_pass("search", job, run_uid, asdict(searched))
+        found = job.asked_by_hand and searched.available > 0
         inconclusive = bool(searched.unverified) and not (searched.available or searched.waiting or searched.abandoned)
         # The step says what the job says: recorded « success », the run's page read « échoué » over
         # steps all « faite », and the search that concluded nothing was the one step not to look at.
@@ -552,7 +553,7 @@ def run_acquisition_job(
             log.error("worker.acquisition_search_inconclusive", uid=run_uid, followed_id=job.followed_id)
             on_failure(RunErrorCode.SEARCH_INCONCLUSIVE)
             code = 1
-    if job.kind in (JobKind.GRAB, JobKind.PRIME):
+    if job.kind in (JobKind.GRAB, JobKind.PRIME) or found:
         code = _run_grab(job, engine, run_uid, record, on_failure) or code
     return code
 
@@ -564,7 +565,7 @@ def _run_grab(
     record: CountsRecorder,
     on_failure: Callable[[RunErrorCode], None],
 ) -> int:
-    """Run the grab pass of a grab or a prime, and judge it.
+    """Run the grab pass of a grab, a prime or a search asked by hand, and judge it.
 
     Args:
         job: The job.
@@ -580,7 +581,7 @@ def _run_grab(
         PassRefused: If a grab has no grab service, or the pass was refused.
     """
     if engine.grab is None:
-        if job.kind is not JobKind.PRIME:
+        if job.kind is JobKind.GRAB:
             raise PassRefused("no torrent client: the engine has no grab service", RunErrorCode.NO_TORRENT_CLIENT)
         log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
         on_failure(RunErrorCode.NO_TORRENT_CLIENT)

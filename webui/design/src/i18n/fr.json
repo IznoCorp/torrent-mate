@@ -5213,7 +5213,7 @@
     },
     "acquisition": {
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
-      "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
+      "searchQueued": "« {{title}} » : recherche en file — si une version convient, elle est téléchargée aussitôt.",
       "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
       "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
       "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",

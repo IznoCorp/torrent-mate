@@ -271,7 +271,8 @@ Takes = Collection[tuple[int, int | None]]
 def takes_under_way(runs: QueueRepository) -> frozenset[tuple[int, int | None]]:
     """The rows whose found release a pass asked of their follow takes, waiting or running.
 
-    A pass that takes the one release a person picked speaks for no other row.
+    A pass that takes the one release a person picked speaks for no other row. A search a person asked of one follow
+    takes what it finds; the schedule's, of every follow, takes nothing.
 
     Args:
         runs: The supervisor's queue.
@@ -282,7 +283,7 @@ def takes_under_way(runs: QueueRepository) -> frozenset[tuple[int, int | None]]:
     found: set[tuple[int, int | None]] = set()
     for request in (*runs.running(Lane.ACQUISITION), *runs.queued(Lane.ACQUISITION)):
         job = request.job
-        if request.kind is not RunKind.ACQUISITION or job.kind not in (JobKind.PRIME, JobKind.GRAB):
+        if request.kind is not RunKind.ACQUISITION or not job.grabs:
             continue
         if job.followed_id is not None and job.release is None:
             found.update((job.followed_id, one) for one in job.wanted_ids or (None,))
