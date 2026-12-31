@@ -13600,17 +13600,20 @@
             "description": "the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken"
           },
           "standing": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "held",
+                  "followed",
+                  "requested"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "enum": [
-              "held",
-              "followed",
-              "requested",
-              null
-            ],
-            "description": "for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does"
+            "description": "for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null when nothing does"
           }
         },
         "required": [
@@ -13620,6 +13623,7 @@
           "poster",
           "posterHighDefinition",
           "rating",
+          "standing",
           "title",
           "why",
           "year"

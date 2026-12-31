@@ -433,7 +433,7 @@ def resume_season(
     operation_id="readJoinedProfile",
     response_model=JoinedProfileModel,
     status_code=200,
-    responses=_FOLLOW_RESPONSES,
+    responses={code: said for code, said in PROBLEM_RESPONSES.items() if code != 409},
 )
 def read_joined_profile(
     followed_id: FollowedIdParam,

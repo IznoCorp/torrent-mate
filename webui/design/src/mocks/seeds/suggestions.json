@@ -18,7 +18,8 @@
       "imdb": "tt11079116"
     },
     "poster": "assets/posters/8c015ccd.webp",
-    "posterHighDefinition": "assets/posters-hd/62e12311.webp"
+    "posterHighDefinition": "assets/posters-hd/62e12311.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:399579",
@@ -39,7 +40,8 @@
       "imdb": "tt0437086"
     },
     "poster": "assets/posters/c1b27af1.webp",
-    "posterHighDefinition": "assets/posters-hd/b39c19c9.webp"
+    "posterHighDefinition": "assets/posters-hd/b39c19c9.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:46529",
@@ -60,7 +62,8 @@
       "imdb": "tt1464540"
     },
     "poster": "assets/posters/6384180c.webp",
-    "posterHighDefinition": "assets/posters-hd/0cb20ccb.webp"
+    "posterHighDefinition": "assets/posters-hd/0cb20ccb.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:299534",
@@ -81,7 +84,8 @@
       "imdb": "tt4154796"
     },
     "poster": "assets/posters/ae8ad9f9.webp",
-    "posterHighDefinition": "assets/posters-hd/46844527.webp"
+    "posterHighDefinition": "assets/posters-hd/46844527.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:1724",
@@ -102,7 +106,8 @@
       "imdb": "tt0800080"
     },
     "poster": "assets/posters/fe215451.webp",
-    "posterHighDefinition": "assets/posters-hd/97b46743.webp"
+    "posterHighDefinition": "assets/posters-hd/97b46743.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:49521",
@@ -123,7 +128,8 @@
       "imdb": "tt0770828"
     },
     "poster": "assets/posters/c7eac7b1.webp",
-    "posterHighDefinition": "assets/posters-hd/94def384.webp"
+    "posterHighDefinition": "assets/posters-hd/94def384.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:320288",
@@ -144,7 +150,8 @@
       "imdb": "tt6565702"
     },
     "poster": "assets/posters/dced7652.webp",
-    "posterHighDefinition": "assets/posters-hd/da5a5404.webp"
+    "posterHighDefinition": "assets/posters-hd/da5a5404.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:329865",
@@ -165,7 +172,8 @@
       "imdb": "tt2543164"
     },
     "poster": "assets/posters/c8706d9f.webp",
-    "posterHighDefinition": "assets/posters-hd/f2c6e872.webp"
+    "posterHighDefinition": "assets/posters-hd/f2c6e872.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:640146",
@@ -186,7 +194,8 @@
       "imdb": "tt10954600"
     },
     "poster": "assets/posters/7c6dcfa1.webp",
-    "posterHighDefinition": "assets/posters-hd/55232278.webp"
+    "posterHighDefinition": "assets/posters-hd/55232278.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:2418",
@@ -208,7 +217,8 @@
       "tvdb": 72306
     },
     "poster": "assets/posters/6ff244f0.webp",
-    "posterHighDefinition": "assets/posters-hd/890d8f76.webp"
+    "posterHighDefinition": "assets/posters-hd/890d8f76.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:945937",
@@ -229,7 +239,8 @@
       "imdb": "tt6722400"
     },
     "poster": "assets/posters/e4531baf.webp",
-    "posterHighDefinition": "assets/posters-hd/01829da1.webp"
+    "posterHighDefinition": "assets/posters-hd/01829da1.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:202224",
@@ -251,7 +262,8 @@
       "tvdb": 420069
     },
     "poster": "assets/posters/ad425699.webp",
-    "posterHighDefinition": "assets/posters-hd/db2a8861.webp"
+    "posterHighDefinition": "assets/posters-hd/db2a8861.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:348350",
@@ -272,7 +284,8 @@
       "imdb": "tt3778644"
     },
     "poster": "assets/posters/fe351baf.webp",
-    "posterHighDefinition": "assets/posters-hd/d33616f2.webp"
+    "posterHighDefinition": "assets/posters-hd/d33616f2.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:262352",
@@ -294,7 +307,8 @@
       "tvdb": 453648
     },
     "poster": "assets/posters/02b6cc3e.webp",
-    "posterHighDefinition": "assets/posters-hd/41922de1.webp"
+    "posterHighDefinition": "assets/posters-hd/41922de1.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:305470",
@@ -315,7 +329,8 @@
       "imdb": "tt3717490"
     },
     "poster": "assets/posters/7f43bb65.webp",
-    "posterHighDefinition": "assets/posters-hd/6bc13ec8.webp"
+    "posterHighDefinition": "assets/posters-hd/6bc13ec8.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:110126",
@@ -337,7 +352,8 @@
       "tvdb": 417944
     },
     "poster": "assets/posters/a70005a1.webp",
-    "posterHighDefinition": "assets/posters-hd/26da5927.webp"
+    "posterHighDefinition": "assets/posters-hd/26da5927.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:111312",
@@ -359,7 +375,8 @@
       "tvdb": 361834
     },
     "poster": "assets/posters/dedeaa2e.webp",
-    "posterHighDefinition": "assets/posters-hd/5a40a4a5.webp"
+    "posterHighDefinition": "assets/posters-hd/5a40a4a5.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:7288",
@@ -380,7 +397,8 @@
       "imdb": "tt0266489"
     },
     "poster": "assets/posters/e6223423.webp",
-    "posterHighDefinition": "assets/posters-hd/b4bb05a1.webp"
+    "posterHighDefinition": "assets/posters-hd/b4bb05a1.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:76489",
@@ -401,7 +419,8 @@
       "imdb": "tt0383010"
     },
     "poster": "assets/posters/143d81fe.webp",
-    "posterHighDefinition": "assets/posters-hd/9b1711ea.webp"
+    "posterHighDefinition": "assets/posters-hd/9b1711ea.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:11890",
@@ -422,7 +441,8 @@
       "imdb": "tt0102603"
     },
     "poster": "assets/posters/22916d60.webp",
-    "posterHighDefinition": "assets/posters-hd/e4bceec0.webp"
+    "posterHighDefinition": "assets/posters-hd/e4bceec0.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:4965",
@@ -443,7 +463,8 @@
       "imdb": "tt0160399"
     },
     "poster": "assets/posters/13857bdc.webp",
-    "posterHighDefinition": "assets/posters-hd/d62c7202.webp"
+    "posterHighDefinition": "assets/posters-hd/d62c7202.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:17445",
@@ -464,7 +485,8 @@
       "imdb": "tt1384590"
     },
     "poster": "assets/posters/8eb07471.webp",
-    "posterHighDefinition": "assets/posters-hd/c30fc907.webp"
+    "posterHighDefinition": "assets/posters-hd/c30fc907.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:887357",
@@ -485,7 +507,8 @@
       "imdb": "tt20192230"
     },
     "poster": "assets/posters/ae0cfb7c.webp",
-    "posterHighDefinition": "assets/posters-hd/fec17dad.webp"
+    "posterHighDefinition": "assets/posters-hd/fec17dad.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:10411",
@@ -506,7 +529,8 @@
       "imdb": "tt0104114"
     },
     "poster": "assets/posters/efcb4366.webp",
-    "posterHighDefinition": "assets/posters-hd/fe65e1aa.webp"
+    "posterHighDefinition": "assets/posters-hd/fe65e1aa.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:24109",
@@ -527,7 +551,8 @@
       "imdb": "tt0076059"
     },
     "poster": "assets/posters/c980f704.webp",
-    "posterHighDefinition": "assets/posters-hd/10abc7cf.webp"
+    "posterHighDefinition": "assets/posters-hd/10abc7cf.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:1477170",
@@ -548,7 +573,8 @@
       "imdb": "tt36841139"
     },
     "poster": "assets/posters/4446b96e.webp",
-    "posterHighDefinition": "assets/posters-hd/83dc400c.webp"
+    "posterHighDefinition": "assets/posters-hd/83dc400c.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:119738",
@@ -569,7 +595,8 @@
       "imdb": "tt2041488"
     },
     "poster": "assets/posters/385f0198.webp",
-    "posterHighDefinition": "assets/posters-hd/41c67e3d.webp"
+    "posterHighDefinition": "assets/posters-hd/41c67e3d.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:931461",
@@ -590,7 +617,8 @@
       "imdb": "tt13884444"
     },
     "poster": "assets/posters/d3a6ee9f.webp",
-    "posterHighDefinition": "assets/posters-hd/74c17774.webp"
+    "posterHighDefinition": "assets/posters-hd/74c17774.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:32450",
@@ -611,7 +639,8 @@
       "imdb": "tt0103872"
     },
     "poster": "assets/posters/93c35a04.webp",
-    "posterHighDefinition": "assets/posters-hd/6db670f4.webp"
+    "posterHighDefinition": "assets/posters-hd/6db670f4.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:108930",
@@ -632,7 +661,8 @@
       "imdb": "tt0815456"
     },
     "poster": "assets/posters/3c1db608.webp",
-    "posterHighDefinition": "assets/posters-hd/3c3354da.webp"
+    "posterHighDefinition": "assets/posters-hd/3c3354da.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:15251",
@@ -653,7 +683,8 @@
       "imdb": "tt0085474"
     },
     "poster": "assets/posters/2c335975.webp",
-    "posterHighDefinition": "assets/posters-hd/9c24447d.webp"
+    "posterHighDefinition": "assets/posters-hd/9c24447d.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:101449",
@@ -674,7 +705,8 @@
       "imdb": "tt2273321"
     },
     "poster": "assets/posters/2ebba739.webp",
-    "posterHighDefinition": "assets/posters-hd/608656ba.webp"
+    "posterHighDefinition": "assets/posters-hd/608656ba.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:969681",
@@ -694,7 +726,8 @@
       "imdb": "tt22084616"
     },
     "poster": "assets/posters/f369e6b2.webp",
-    "posterHighDefinition": "assets/posters-hd/8c3d11b6.webp"
+    "posterHighDefinition": "assets/posters-hd/8c3d11b6.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:4057",
@@ -715,7 +748,8 @@
       "tvdb": 75710
     },
     "poster": "assets/posters/401a8c4a.webp",
-    "posterHighDefinition": "assets/posters-hd/3f107d28.webp"
+    "posterHighDefinition": "assets/posters-hd/3f107d28.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:299536",
@@ -735,7 +769,8 @@
       "imdb": "tt4154756"
     },
     "poster": "assets/posters/09f67054.webp",
-    "posterHighDefinition": "assets/posters-hd/e1bc275f.webp"
+    "posterHighDefinition": "assets/posters-hd/e1bc275f.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:1412",
@@ -756,7 +791,8 @@
       "tvdb": 257655
     },
     "poster": "assets/posters/c46f5064.webp",
-    "posterHighDefinition": "assets/posters-hd/46781e16.webp"
+    "posterHighDefinition": "assets/posters-hd/46781e16.webp",
+    "standing": null
   },
   {
     "id": "movie:tmdb:83533",
@@ -776,7 +812,8 @@
       "imdb": "tt1757678"
     },
     "poster": "assets/posters/c6fe065e.webp",
-    "posterHighDefinition": "assets/posters-hd/4587e6f0.webp"
+    "posterHighDefinition": "assets/posters-hd/4587e6f0.webp",
+    "standing": null
   },
   {
     "id": "show:tmdb:155533",
@@ -797,6 +834,7 @@
       "tvdb": 414337
     },
     "poster": "assets/posters/8f47fa10.webp",
-    "posterHighDefinition": "assets/posters-hd/05565116.webp"
+    "posterHighDefinition": "assets/posters-hd/05565116.webp",
+    "standing": null
   }
 ]

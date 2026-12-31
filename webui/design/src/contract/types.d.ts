@@ -3166,11 +3166,8 @@ export interface components {
             poster: string | null;
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
-            /**
-             * @description for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does
-             * @enum {string|null}
-             */
-            standing?: "held" | "followed" | "requested" | null;
+            /** @description for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null when nothing does */
+            standing: ("held" | "followed" | "requested") | null;
         };
         /** @description how the suggestions deck is rebuilt */
         SuggestionsRefresh: {

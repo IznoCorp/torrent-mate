@@ -398,6 +398,8 @@ def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
     monkeypatch.setattr(LiveSchedules, "read", lambda _self: SchedulesConfig(enabled=True))
     client = v1_client()
     _follow(client)
+    # THE FOLLOW'S OWN SEARCH OVER: while it waits or runs, no next one is promised.
+    _settle_queued_primes(client)
     enqueued_at, last_search_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600)
 
     served = client.get("/acquisition/followed").json()[0]
