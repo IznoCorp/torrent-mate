@@ -16,6 +16,7 @@ let refusal: unknown = null;
 let answer: unknown;
 /** What the settled run counted; none for an account the run is not read by. */
 let counts: Record<string, number> | null = null;
+let grabbed: number | null = null;
 /** Whether its run has settled. */
 let settled = true;
 
@@ -27,7 +28,7 @@ vi.mock("../../lib/query-client", () => ({
     if (refusal !== null) throw refusal;
     return answer;
   },
-  read: async (path: string) => path.startsWith("/api/v1/pipeline/history/") ? { steps: [{ name: "acquire-search", counts }] }
+  read: async (path: string) => path.startsWith("/api/v1/pipeline/history/") ? { steps: [{ name: "acquire-search", counts }, ...(grabbed === null ? [] : [{ name: "acquire-grab", counts: { grabbed } }])] }
     : { cadence: "20 3,15 * * *", nextSearch: null, runState: settled ? "settled" : "running" },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
@@ -81,6 +82,7 @@ describe("« chercher maintenant »", () => {
     refusal = null;
     answer = undefined;
     counts = null;
+    grabbed = null;
   });
 
   it("says the search is queued, « en file », for that title", async () => {
@@ -105,9 +107,21 @@ describe("« chercher maintenant »", () => {
     counts = counted;
     await search();
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(said.at(-1)).toBe(i18next.t(`verbs.acquisition.${key}`, { title: "Lucky", ...facts }));
+    const taken = counted.available > 0 ? ` ${i18next.t("verbs.acquisition.searchNotTaken")}` : "";
+    expect(said.at(-1)).toBe(i18next.t(`verbs.acquisition.${key}`, { title: "Lucky", ...facts }) + taken);
     expect(said).toHaveLength(2);
   });
+
+  // IT TAKES WHAT IT FOUND in the same run (the operator, 2026-12-31): « à récupérer » was said of what downloads.
+  it.each([[2, "searchTaken"], [0, "searchNotTaken"], [null, "searchNotTaken"]] as const)(
+    "says whether what it found is downloading: %o taken", async (count, key) => {
+      answer = { queued: true, runUid: "run-1" };
+      counts = { available: 2, waiting: 0, unverified: 0 };
+      grabbed = count;
+      await search();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(said.at(-1)).toBe(`${i18next.t("verbs.acquisition.searchDone", { title: "Lucky", count: 2, found: 2 })} ${i18next.t(`verbs.acquisition.${key}`, { count: count ?? 0 })}`);
+    });
 
   it("says each cause in its own sentence, never one for another", async () => {
     answer = { queued: true, runUid: "run-1" };
@@ -147,7 +161,7 @@ describe("« chercher maintenant »", () => {
     settled = true;
     resumeAskedOutcomes({} as never);
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(said).toEqual([i18next.t("verbs.acquisition.searchDone", { title: "Lucky", count: 1, found: 1 })]);
+    expect(said).toEqual([`${i18next.t("verbs.acquisition.searchDone", { title: "Lucky", count: 1, found: 1 })} ${i18next.t("verbs.acquisition.searchNotTaken")}`]);
     resumeAskedOutcomes({} as never);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said).toHaveLength(1);

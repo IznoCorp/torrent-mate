@@ -5213,9 +5213,12 @@
     },
     "acquisition": {
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
-      "searchQueued": "« {{title}} » : recherche en file — si une version convient, elle est téléchargée aussitôt.",
-      "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
-      "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
+      "searchQueued": "« {{title}} » : recherche en file — si une version convient, elle est téléchargée aussitôt.",
+      "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une version qui convient.",
+      "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une version qui convient.",
+      "searchTaken_one": "Téléchargement lancé.",
+      "searchTaken_other": "{{count}} téléchargements lancés.",
+      "searchNotTaken": "Aucun téléchargement n'est lancé pour l'instant.",
       "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyRemoved_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
@@ -6343,6 +6346,14 @@
       "arrived": {
         "title": "Rangé dans la médiathèque",
         "body": "{{title}} est disponible.",
+        "better": {
+          "title": "Meilleure version rangée",
+          "body": "Une meilleure version de {{title}} est arrivée."
+        },
+        "better_quality": {
+          "title": "Meilleure version rangée",
+          "body": "{{title}} est maintenant en {{quality}}."
+        },
         "follows_ended": {
           "title": "Suivis terminés",
           "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}}."
