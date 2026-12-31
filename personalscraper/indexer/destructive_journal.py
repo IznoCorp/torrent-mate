@@ -177,10 +177,12 @@ def renamed_to(op: str, path: str, detail: str | None) -> str | None:
 
 #: What a correction's line did to a file of the folder corrected: kept apart as the folder became another medium's,
 #: put back as the correction did not end, given back by a person, exchanged for one given back, or deleted for good.
-KeptAct = Literal["kept-apart", "put-back", "given-back", "exchanged", "discarded"]
+#: « vertical-trailer » is ``trailers remove-vertical``'s: a vertical trailer kept apart, no folder corrected.
+KeptAct = Literal["kept-apart", "vertical-trailer", "put-back", "given-back", "exchanged", "discarded"]
 
 #: What opens the detail of each of those moves, before where the file went.
 KEPT_DETAIL: Final = "kept apart, the folder being corrected into another medium -> "
+VERTICAL_DETAIL: Final = "kept apart, a vertical trailer -> "
 PUT_BACK_DETAIL: Final = "put back -> "
 GIVEN_BACK_DETAIL: Final = "given back to its folder -> "
 EXCHANGED_DETAIL: Final = "kept apart, a file given back took its place -> "
@@ -189,6 +191,7 @@ EXCHANGED_DELETED_DETAIL: Final = "written for the folder's medium, a file given
 
 _KEPT_ACTS: Final[tuple[tuple[str, KeptAct], ...]] = (
     (KEPT_DETAIL, "kept-apart"),
+    (VERTICAL_DETAIL, "vertical-trailer"),
     (PUT_BACK_DETAIL, "put-back"),
     (GIVEN_BACK_DETAIL, "given-back"),
     (EXCHANGED_DETAIL, "exchanged"),

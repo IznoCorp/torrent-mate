@@ -210,7 +210,8 @@ a shape that cannot be read, a folder that cannot be listed, a video named `…-
 its film. A file the index reads as wide is not looked at, even one a rotation shows upright.
 
 It is not deleted: it moves to its disk's kept place (`.torrentmate-kept/`), one journal line each, where the
-maintenance page's quarantine gives it back or deletes it (the space is freed by that deletion only). The other
+maintenance page's quarantine gives it back or deletes it (the space is freed by that deletion only). The
+journal names the command line (`cli`) and « vertical trailer », never a correction. The other
 trailers stay, and so does every other file. The folder is held as by the hourly job: a writer of the library, a journey
 or another act on it leaves it (« folder in use »). The index is told at once.
 

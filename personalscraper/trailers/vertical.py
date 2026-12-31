@@ -266,7 +266,7 @@ def _remove(
                     written=written,
                     journal=journal,
                     decision=0,
-                    sheets=False,
+                    vertical_trailer=True,
                 )
                 try:
                     assert_all_within_sandbox(config, folder, aside.place)

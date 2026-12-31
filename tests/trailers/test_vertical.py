@@ -14,9 +14,14 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
+from personalscraper import former_files
+from personalscraper.app.tunnels.quarantine import Quarantine
+from personalscraper.app.tunnels.staging import LibraryJournal
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.former_files import kept_places
+from personalscraper.http_v1.models.staging import QuarantinedModel
+from personalscraper.indexer.destructive_journal import kept_of
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.trailers import vertical
 from personalscraper.trailers.vertical import Outcome, Shape, settle, shape_of
@@ -310,3 +315,51 @@ def test_what_left_can_be_given_back(films: Library) -> None:
     given = place.give_back(tall.parent, "movie", WrittenFiles(films.config.app_db_path), MagicMock())
     assert given.back == (tall.name,)
     assert tall.exists()
+
+
+def test_the_journal_says_who_and_why(films: Library) -> None:
+    """A command run by hand, for a vertical trailer: no scrape and no correction."""
+    _film, tall, _good = _a_film(films)
+    settle(films.config, apply=True)
+    with closing(sqlite3.connect(films.config.app_db_path)) as conn:
+        rows = conn.execute("SELECT op, actor, detail FROM destructive_op WHERE path = ?", (str(tall),)).fetchall()
+    assert {actor for _, actor, _ in rows} == {"cli"}
+    assert {kept_of(op, str(tall), detail) for op, _, detail in rows} == {("vertical-trailer", "Lone Lamp (2001)")}
+    (place,), _unread = kept_places([films.root], mounted=lambda _disk: True)
+    assert place.vertical_trailer is True
+
+
+def test_a_move_that_fails_is_put_back_by_the_command_too(films: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second file does not move: the first returns, under the command's name."""
+    _film, tall, good = _a_film(films)
+    second = _file(films, "films/Lone Lamp (2001)/Lone Lamp (2001) - three-trailer.mp4")
+    real = former_files._move
+
+    def refuse(source: Path, target: Path) -> None:
+        if source == tall:
+            raise OSError("refused")
+        real(source, target)
+
+    monkeypatch.setattr(former_files, "_move", refuse)
+    assert dict(settle(films.config, apply=True)) == {tall: Outcome.FAILED, second: Outcome.FAILED}
+    assert tall.exists() and second.exists() and good.exists()
+    with closing(sqlite3.connect(films.config.app_db_path)) as conn:
+        assert {actor for (actor,) in conn.execute("SELECT actor FROM destructive_op")} == {"cli"}
+
+
+def test_the_quarantine_lists_it_as_a_vertical_trailer(films: Library) -> None:
+    """The list the maintenance page reads says which of the two moved the files out."""
+    _a_film(films)
+    settle(films.config, apply=True)
+    quarantine = Quarantine(
+        config=films.config,
+        store=films.store,
+        journal=LibraryJournal(films.config.app_db_path),
+        torrents=None,
+        bus=films.bus,
+        mounted=lambda _disk: True,
+    )
+    (entry,) = quarantine._read_kept()
+    assert (entry.former, entry.vertical_trailer) == (True, True)
+    body = QuarantinedModel.from_entry(entry, deletion_queued=False, return_queued=False)
+    assert body.model_dump(by_alias=True)["verticalTrailer"] is True

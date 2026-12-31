@@ -172,6 +172,8 @@ class Quarantined:
     state: str
     kept: QuarantineKept | None
     former: bool = False
+    #: Whether what was moved out is a vertical trailer, taken out by hand: no identity was corrected.
+    vertical_trailer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +328,7 @@ class Quarantine:
                     state=_UNREAD if content is None else content.state,
                     kept=_kept(one.place, content, torrents),
                     former=True,
+                    vertical_trailer=one.vertical_trailer,
                 )
             )
         return listed
