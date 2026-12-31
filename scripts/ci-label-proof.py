@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Name the earlier CI run a label's run may rely on, if one stands.
 
-`.github/workflows/ci.yml` calls this on a label, added or removed, that does not change
-what the CI must do (any but `run-ci-on-draft`, `full-suite`, `coverage-rollback`), and
-whose head may already have passed. It writes `proof=<run url>` to the step output only
-when a run of that workflow at the same head ran every job to success and nothing since
-contradicts it. Anything else (no such run, one running beside this one, a later red one
+`.github/workflows/ci.yml` calls this when a pull request leaves draft, and on a label, added
+or removed, that does not change what the CI must do (any but `full-suite`,
+`coverage-rollback` and, on a draft, `run-ci-on-draft`): the head may already have passed.
+It writes `proof=<run url>` to the step output only when a run of that workflow at the same
+head was asked the same thing (its step « Asked … »), ran every job to success, and nothing
+since contradicts it. Anything else (no such run, one running beside this one, a later red one
 or one cancelled after a job of it had started, an answer it cannot read) writes nothing,
 and the CI runs: its checks are required, GitHub reads the latest check suite of the
 workflow at the head, and a skipped job counts as passed, so a doubt is never green.
@@ -83,7 +84,26 @@ def contradicts(get: Callable[[str], Any], repository: str, run: dict[str, Any],
     return bool(whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs"))
 
 
-def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
+def _asked_the_same(jobs: list[dict[str, Any]], asked: str) -> bool:
+    """Whether a run was asked what this event asks: the labels that change the CI, as it recorded them.
+
+    Args:
+        jobs: The run's jobs.
+        asked: The name of the step this event would record.
+
+    Returns:
+        True when its `changes` job recorded the same.
+    """
+    return any(
+        job["name"] == "changes"
+        and any(step["name"] == asked and step.get("conclusion") == "success" for step in job.get("steps") or [])
+        for job in jobs
+    )
+
+
+def standing_success(
+    get: Callable[[str], Any], repository: str, head: str, current: int, asked: str
+) -> dict[str, Any] | None:
     """The latest run at this head whose jobs all passed, unless something since contradicts it.
 
     Each run is read at its latest attempt. A label's run that relied on another run is
@@ -96,6 +116,7 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
         repository: `owner/name`.
         head: The pull request's head sha.
         current: This run's id, which is not its own proof.
+        asked: What this event asks, as a run records it.
 
     Returns:
         The run, or None when the CI must run.
@@ -120,7 +141,7 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
     for run in sorted(passed, key=lambda run: run["run_started_at"], reverse=True):
         jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
         # A draft's jobs are skipped.
-        if jobs and all(job["conclusion"] == "success" for job in jobs):
+        if jobs and all(job["conclusion"] == "success" for job in jobs) and _asked_the_same(jobs, asked):
             since = min(job["started_at"] for job in jobs)
             # A skipped run ran no job, so it saw nothing red: a draft's `opened` run ends
             # after the run `run-ci-on-draft` starts.
@@ -147,7 +168,11 @@ def main(get: Callable[[str], Any] = read_api) -> int:
         return 0
     try:
         run = standing_success(
-            get, os.environ["GITHUB_REPOSITORY"], os.environ["HEAD_SHA"], int(os.environ["GITHUB_RUN_ID"])
+            get,
+            os.environ["GITHUB_REPOSITORY"],
+            os.environ["HEAD_SHA"],
+            int(os.environ["GITHUB_RUN_ID"]),
+            os.environ["ASKED"],
         )
         url = run and run["html_url"]
     except Exception as error:  # whatever the API answered, a doubt replays

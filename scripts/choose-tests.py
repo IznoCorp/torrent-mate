@@ -69,8 +69,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DURATIONS = Path(__file__).with_name("test-durations.json")
-# The develop split (the auditor, 2026-12-23): the whole suite in four parallel shards.
-WHOLE_SHARDS = 4
+# The whole suite in eight parallel shards: the slowest of four took 13 minutes (2026-12-31).
+WHOLE_SHARDS = 8
 # `near`: a changed module imported by more test files than this keeps only its namesakes.
 NEAR_CAP = 6
 # A related run longer than this many measured seconds is split too, up to WHOLE_SHARDS.

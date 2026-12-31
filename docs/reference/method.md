@@ -126,15 +126,16 @@ squash-merged keeps its `rebase --onto`.
 | Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
 | Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, vitest, OpenAPI and contract-type drift) | ~2 min |
-| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after a merge whose tree no pull request run tested whole | 11–14 min |
+| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after a merge whose tree no pull request run tested whole | 8–10 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
 (`scripts/choose-tests.py`; the map: `docs/reference/testing.md` « CI: the related tests »); an
 unknown, deleted or file-destroying path runs the whole suite. The label `full-suite` forces the
 whole suite on a pull request; a pull request into `prod` (a hotfix) always runs it. Work gathers on
-a wave branch, drafts run no CI, the wave's one pull request carries `full-suite`, and `develop`
-does not run the same tree twice (`docs/reference/testing.md` « One run per tree »); any other merge
-runs the whole suite in four shards balanced on measured times. `promote.sh main`,
+a wave branch; a push to a draft runs no CI, the label `run-ci-on-draft` asks for one (once the wave
+is closed; removed and put back to ask again), leaving draft keeps the green of the same head, the
+wave's one pull request carries `full-suite`, and `develop` does not run the same tree twice (`docs/reference/testing.md` « One run per tree »); any other merge
+runs the whole suite in eight shards balanced on measured times. `promote.sh main`,
 `staging` and `prod` refuse a sha no run planned and passed the whole suite on
 (every shard, `test`, and the run itself, its coverage threshold included), and print the run they
 read: the first deployable commit is the squash of the pull request that brought the gate
