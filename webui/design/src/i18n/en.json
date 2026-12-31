@@ -1159,6 +1159,7 @@
       "unread": "not read",
       "unreadFeminine": "not read",
       "seasonWaitingOnPipeline": "Queued — pipeline running",
+      "seasonQueued": "queued",
       "seasonRequested": "Requested",
       "seasonOnItsWay": "On its way",
       "seasonStopped": "Stopped",
