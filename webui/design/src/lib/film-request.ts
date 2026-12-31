@@ -9,11 +9,13 @@
 import i18next from "i18next";
 import { awaitsRelease, isBlock, leftByTheTriage, liveCards } from "./arrival-slots";
 import { dateLabel } from "./clock";
+import { followsIt, type Shared } from "./co-followers";
 import { currentRung } from "./current-rung";
 import { nothingToTakeWord } from "./follow-outcome";
 import type { ChipTone } from "../ui/variants";
 import type { QueueCard } from "./engine-queue";
 import type { AcquisitionQueue } from "./queue";
+import type { Rights } from "./rights";
 
 /**
  * Whether a card is the medium's: by a provider id where one provider names both, else by its title.
@@ -51,6 +53,23 @@ export function liveCardOf(
   if (queue === undefined) return null;
   return liveCards(queue)
     .find((card) => card.kind !== "show" && card.season == null && ofMedium(card, title, ids)) ?? null;
+}
+
+/**
+ * Whether the account already asks the replacement of a film the library holds: a second ask would be refused.
+ *
+ * ANOTHER'S IS JOINED, never refused: the act stays offered to who does not ask it. One that only follows the film,
+ * with no quality of its own and no right to delete the copy, asked no replacement either.
+ *
+ * @param follow The film's follow, if there is one.
+ * @param rights What the account may do.
+ * @returns True when it asks it.
+ */
+export function asksReplacement(
+  follow: (Shared & { replacing?: boolean; ownQuality?: string | null }) | undefined, rights: Rights,
+): boolean {
+  return follow?.replacing === true && followsIt(follow, rights)
+    && (follow.ownQuality != null || rights.holds("library.delete"));
 }
 
 /** What a film's sheet says of its request, and whether something of it is really moving. */

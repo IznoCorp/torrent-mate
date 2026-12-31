@@ -27,8 +27,10 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.store import ConcreteAcquireStore
-    from personalscraper.app.acquisition.held_films import HeldFilms
+    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.acquisition.held_films import HeldFilm, HeldFilms
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.acquisition.owned_copy")
@@ -48,7 +50,7 @@ class OwnedCopy:
             cannot be read (the filing does not replace then).
         seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.
         disk_readable: Every folder of the copy answers on its disk.
-        replacing: A replacement of the film is already asked and not ended.
+        replacing: The reader already asks a replacement of the film that is not ended: another's is joined.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
     """
@@ -88,6 +90,7 @@ class OwnedCopyReader:
         held: HeldFilms,
         authority: Callable[[], AbstractContextManager[DeleteAuthority]],
         open_store: Callable[[], ConcreteAcquireStore],
+        asks: Callable[[Actor, FollowedSeries, HeldFilm], bool],
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -95,15 +98,18 @@ class OwnedCopyReader:
             held: What the library holds of a film.
             authority: Opens the filing's delete authority for one read (its store and client), closed after it.
             open_store: Opens ``acquire.db`` for one read of the follows' replacement flag.
+            asks: Whether an account is among those the replacement a follow carries is asked by.
         """
         self._held = held
         self._authority = authority
         self._open_store = open_store
+        self._asks = asks
 
-    def owned_copy(self, ref: MediaRef) -> OwnedCopy | None:
+    def owned_copy(self, reader: Actor, ref: MediaRef) -> OwnedCopy | None:
         """The held copy of the film under *ref*.
 
         Args:
+            reader: The account reading: it is told of its own ask, never of another's.
             ref: The film's provider ids.
 
         Returns:
@@ -120,7 +126,7 @@ class OwnedCopyReader:
             seed_duty=None if duty is None else duty.duty,
             seed_owed_until=None if duty is None else duty.owed_until,
             disk_readable=film.disk_readable,
-            replacing=self._replacing(ref),
+            replacing=self._replacing(reader, ref, film),
             folders=film.names,
             quality=film.quality,
         )
@@ -143,15 +149,17 @@ class OwnedCopyReader:
             log.warning("app.acquisition.owned_copy.unread", error=type(exc).__name__)
             return None
 
-    def _replacing(self, ref: MediaRef) -> bool:
-        """Whether a STANDING film follow under *ref* carries a replacement asked and not ended.
+    def _replacing(self, reader: Actor, ref: MediaRef, film: HeldFilm) -> bool:
+        """Whether a STANDING film follow under *ref* carries a replacement the reader asks, not ended.
 
-        The server's own test for refusing a second ask (``FollowService.ask_replacement``): a removed
-        follow keeps its flag while its torrent is in flight, and a new ask of it is accepted, so the
-        screen must not read « demandé » there.
+        The server's own test for refusing a second ask (``FollowService.ask_replacement``): another
+        account's replacement is joined, and a removed follow keeps its flag while its torrent is in
+        flight, a new ask of it accepted, so the screen must not read « demandé » there.
 
         Args:
+            reader: The account reading.
             ref: The film's provider ids.
+            film: The copy held.
 
         Returns:
             True when one does; an unreadable store reads ``False`` (logged).
@@ -159,10 +167,10 @@ class OwnedCopyReader:
         try:
             with closing(self._open_store()) as store:
                 rows = store.follow.find_all_by_refs([(ref, "movie")])[0]
+            return any(row.replace_owned and row.removed_at is None and self._asks(reader, row, film) for row in rows)
         except Exception as exc:  # noqa: BLE001 — the dialog then reads no replacement asked
             log.warning("app.acquisition.owned_copy.follows_unread", error=type(exc).__name__)
             return False
-        return any(row.replace_owned and row.removed_at is None for row in rows)
 
 
 @contextmanager

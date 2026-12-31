@@ -752,7 +752,7 @@ class TestFollowedAndOwned:
         """Row 1012: ``owned_copy`` is read for an owned film only, never for a film the library lacks."""
         asked: list[MediaRef] = []
 
-        def owned_copy(ref: MediaRef) -> OwnedCopy:
+        def owned_copy(_reader: Actor, ref: MediaRef) -> OwnedCopy:
             asked.append(ref)
             return OwnedCopy(seed_duty="none", seed_owed_until=None, disk_readable=True, replacing=False)
 

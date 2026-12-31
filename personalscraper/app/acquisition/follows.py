@@ -118,7 +118,14 @@ from personalscraper.app.acquisition.refusals import (
     refuse_show_only,
     refuse_still_arriving,
 )
-from personalscraper.app.acquisition.replacement import above_the_copy, lines_held, write_replacement
+from personalscraper.app.acquisition.replacement import (
+    above_the_copy,
+    already_asks,
+    join_replacement,
+    lines_held,
+    settle_quality,
+    write_replacement,
+)
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import (
     aired_when_over,
@@ -901,9 +908,11 @@ class FollowService:
         ``tried_hashes``, so the search never picks the copy in place, and the held copy's facts (resolution,
         source, size, as the library knows them) in its criteria, so the engine takes no release the ranking
         does not score strictly above it. A copy whose resolution the library never read sets no floor: the
-        confirmation said so. Asked while a replacement of the film stands, it is refused: one replacement at
-        a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
-        its staged medium abandoned), never at the enqueue. The prime runs after the commit.
+        confirmation said so. ONE REPLACEMENT AT A TIME, WHOEVER ASKS IT: asked while one stands, the actor joins
+        it as if it had opened it (``join_replacement``), the quality searched rising to its own when that is
+        higher; one that asks it already, and asks nothing higher, is refused. The quality asked is kept as the
+        actor's own floor. The flag lives until the replacement ends (the filing, the want abandoned, its torrent
+        removed, its staged medium abandoned), never at the enqueue. The prime runs after the commit.
 
         TWO RIGHTS OPEN IT (the operator, 2026-12-31). ``library.delete`` replaces the copy by whatever the ranking
         puts above it, known or not. ``acquisition.quality.own`` asks the film again in a quality STRICTLY ABOVE the
@@ -924,7 +933,8 @@ class FollowService:
             AppConflict: ``replacement.not_held`` when the library holds no live film under the key;
                 ``replacement.not_better`` for a quality that is not above the copy's;
                 ``replacement.quality_unknown`` for one asked over a copy whose quality nothing says;
-                ``replacement.already_asked`` when its replacement is asked and not ended;
+                ``replacement.already_asked`` when the actor asks its running replacement already, and nothing
+                higher;
                 ``follow.ambiguous`` when two rows hold it.
             AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether the film
                 is held.
@@ -947,9 +957,8 @@ class FollowService:
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, "movie")
-            standing = None if found is None else repository.row(found.id)
-            if standing is not None and standing.removed_at is None and standing.replace_owned:
-                raise refuse_already_asked(key)
+            holds_right = account_rights(self._app_store)
+            running = self._joinable(repository, found, actor, holds_right, held, asked)
             already_asked = found is not None and self._asks(found, actor.account_id, owner)
             if found is None:
                 row_id = store.follow.add(
@@ -961,11 +970,18 @@ class FollowService:
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
+            if asked is not None:
+                # Kept as its own quality, whoever else asks one: what is searched once another leaves is read of it.
+                kept = follow.ask_of(actor.account_id, owner=owner)
+                before = kept.floor if kept is not None and kept.floor is not None else asked
+                follow = follow.with_setting(actor.account_id, owner=owner, floor=max(asked, before))
             started = self._save(repository, follow)
-            in_force = follow.in_force(account_rights(self._app_store)).floor
+            in_force = follow.in_force(holds_right).floor
             if asked is not None and in_force is not None:
                 asked = max(asked, in_force)  # one search, at the highest quality its requesters ask
-            want, tried = write_replacement(store, key, int(follow.id), held, now, asked=asked)
+            want, tried = (join_replacement(store, int(follow.id), asked) if running else None), 0
+            if want is None:
+                want, tried = write_replacement(store, key, int(follow.id), held, now, asked=asked)
             row = repository.row(follow.id)
         log.info(
             "app.follows.replacement_asked",
@@ -985,6 +1001,40 @@ class FollowService:
                 else SeriesFollowed(media_ref=row.media_ref, title=row.shown_title)
             )
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active), until=until)
+
+    def _joinable(
+        self,
+        repository: FollowRepository,
+        found: Follow | None,
+        actor: Actor,
+        holds_right: RightCheck,
+        held: HeldFilm,
+        asked: QualityFloor | None,
+    ) -> bool:
+        """Whether a replacement of the film runs, which the actor joins or asks higher of.
+
+        Args:
+            repository: The follows, their transaction open.
+            found: The film's follow, if there is one.
+            actor: Who asks.
+            holds_right: Whether an account's role holds a right.
+            held: The copy in place.
+            asked: The quality asked, if any.
+
+        Returns:
+            False when none runs: the ask opens it.
+
+        Raises:
+            AppConflict: ``replacement.already_asked`` when the actor asks it already, and nothing higher.
+        """
+        standing = None if found is None else repository.row(found.id)
+        if found is None or standing is None or standing.removed_at is not None or not standing.replace_owned:
+            return False
+        own = found.ask_of(actor.account_id, owner=self._owner())
+        higher = asked is not None and (own is None or own.floor is None or asked > own.floor)
+        if not higher and already_asks(own, holds_right, lines_held(held)):
+            raise refuse_already_asked(found.key)
+        return True
 
     @staticmethod
     def _refuse_not_better(actor: Actor, key: AcquisitionKey, held: HeldFilm, asked: QualityFloor | None) -> None:
@@ -1297,6 +1347,7 @@ class FollowService:
             # hands back. Deleted with the requester row, the restore rebuilt a blank ask.
             in_force = left.in_force(account_rights(self._app_store))
             repository.save(left, in_force, left_ask=leaver if left.removed_at is not None else None)
+            settle_quality(store, left, account_rights(self._app_store))
             # In the removal's own transaction: a removed follow never stands with an ask no pass takes.
             closed = store.wanted.abandon_untaken(follow.id) if left.removed_at is not None else []
             if left.removed_at is not None and stranded:
@@ -1672,6 +1723,7 @@ class FollowService:
             if not isinstance(chosen.floor, Unset):
                 changed = follow.with_setting(actor.account_id, owner=owner, floor=chosen.floor)
                 started = self._save(repository, changed)
+                settle_quality(store, changed, account_rights(self._app_store))
                 moved = self._moved(repository, follow, changed, owner)
             if self._write_shared(store, follow.id, chosen) and before is not None:
                 moved = before.media_ref
@@ -1878,6 +1930,7 @@ class FollowService:
             except NotARequester as exc:
                 raise refuse_not_own(key, follow, actor, owner) from exc
             started = self._save(repository, moved)
+            settle_quality(store, moved, account_rights(self._app_store))
             changed = self._moved(repository, follow, moved, owner)
         self._announce_changed(changed)
         log.info("app.follows.requester_reassigned", followed_id=follow.id, source=source, target=target)
@@ -2081,7 +2134,9 @@ class FollowService:
             follow = repository.get_by_id(follow_id)
             if follow is None or follow.legacy is not None:
                 continue  # gone, or no requester: nothing but its own v0 settings is in force
-            if repository.save(follow, follow.in_force(holds)):
+            turned_on = repository.save(follow, follow.in_force(holds))
+            settle_quality(store, follow, holds)
+            if turned_on:
                 started.append(follow_id)
             count += 1
         return count, started

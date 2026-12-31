@@ -18,6 +18,10 @@ How it is read:
   in place, by the replacement (`askReplacement`). Who holds `library.delete` may ask any better copy, as before. The
   copy stays until the better one is filed. A copy whose quality is unknown is only replaced by the latter.
 - A higher quality asked while a lower one downloads waits for it to be filed, then is asked once.
+- One replacement of a film runs at a time, and several accounts may ask it: another account joins it, with no second
+  search, and is told when the copy arrives. Each keeps the quality it asked: the search runs at the highest, and comes
+  back down when who asked it leaves. Only an account that asks it already, and asks nothing higher, is refused, and it
+  is not offered the act.
 - An account without `acquisition.see.others` follows as if it were alone: no name, no count, its own quality and its
   own pause. What it asks joins what somebody it does not see already asked, with no second search, and is answered as
   if it had opened it.

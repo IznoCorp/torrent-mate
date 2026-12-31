@@ -93,7 +93,8 @@ export function replacementOffered(result: SearchResult): boolean {
 }
 
 /**
- * Whether a replacement of the film is asked and not ended: the server said so, or this session asked it.
+ * Whether the account asks a replacement of the film that is not ended: the server said so, or this session asked it.
+ * Another account's is joined, and the server says nothing of it.
  *
  * @param result A search result.
  * @returns True when a second ask would be refused.
@@ -236,7 +237,8 @@ registerVerb("replacefilm", (value) =>
       const result = answer.results.find((one) => one.kind === "movie");
       // SAID, NEVER SILENT: a film the library no longer holds has nothing to replace.
       if (result === undefined || !replacesHeld(result)) return void toast?.show({ message: i18next.t("refusals.replacement.not_held") });
-      if (replacementAsked(result)) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
+      // THE SERVER'S WORD ALONE, read now: what this session asked may have been given up since.
+      if (result.ownedCopy?.replacing === true) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
       // THE SHEET KNOWS NO QUALITY before this read: a copy nothing is above is said here, and nothing is asked.
       if (!mayReplace(result)) {
         const quality = result.ownedCopy?.quality;
