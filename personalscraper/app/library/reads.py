@@ -743,7 +743,7 @@ class LibraryReads:
             counted = completeness(listed, owned_pairs, today)
             held_aired[number] = counted.owned if counted is not None and aired[number] is not None else None
             missing[number] = tuple(sorted(episode for _, episode in missing_pairs(listed, owned_pairs, today)))
-        ids = [ref] if held_row is None else [ref, held_row.ids]
+        ids: list[Mapping[str, object] | MediaRef] = [ref] if held_row is None else [ref, held_row.ids]
         units = frozenset().union(*(coming.of(one) for one in ids))
         asked = frozenset().union(*(coming.only_asked(one) for one in ids))
         return SeasonsFacts(
