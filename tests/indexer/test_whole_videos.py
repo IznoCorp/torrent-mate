@@ -370,7 +370,8 @@ def test_a_sheet_in_an_unknown_encoding_says_nothing_and_stops_nothing(
         sheet = f'<?xml version="1.0" encoding="{encoding}"?><movie><runtime>119</runtime></movie>'
         (tmp_path / title / f"{title}.nfo").write_text(sheet, encoding="utf-8")
 
-    assert list(videos_not_whole(index).faults) == [tmp_path / "1917/1917.mkv"]
+    # UTF-7 IS READ, by the reader every step shares: only an encoding nobody knows says nothing.
+    assert set(videos_not_whole(index).faults) == {tmp_path / "1917/1917.mkv", tmp_path / "Wide/Wide.mkv"}
 
 
 def test_asked_to_read_them_all_the_check_says_each_video_once_with_what_is_wrong(

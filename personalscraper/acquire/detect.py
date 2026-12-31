@@ -24,7 +24,6 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -39,6 +38,7 @@ from personalscraper.acquire.film_release import film_release_of
 from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -411,7 +411,9 @@ class DetectService:
         Fail-soft: a library that cannot be read leaves the rows as they are.
         """
         try:
-            with closing(sqlite3.connect(f"file:{self._config.indexer.db_path}?mode=ro", uri=True)) as index:
+            index_db = self._config.indexer.db_path
+            assert index_db is not None  # resolved by the config loader
+            with closing(connect_read_only(index_db)) as index:
                 learn_library_ids(self._store.follow, index)
         except Exception as exc:  # noqa: BLE001 — the pass polls with the ids the rows hold
             log.warning("acquire.detect.library_ids_unread", error=str(exc))
