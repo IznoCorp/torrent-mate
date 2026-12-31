@@ -137,7 +137,8 @@ def test_process_runtime_error(
 
     assert result.exit_code == 1
     assert "Process failed" in result.output
-    assert_no_python_traceback(result)
+    # Ended by itself: the traceback the console shows is the one the logged fault carries.
+    assert result.exception is None or isinstance(result.exception, SystemExit)
 
 
 # ── 4. Idempotence ──

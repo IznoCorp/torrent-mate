@@ -86,7 +86,7 @@ describe("two taps on the pause", () => {
     await settled();
     expect(server.sent).toEqual([["PATCH", `/api/v1/acquisition/followed/tvdb%3A${number}`, { status: "disabled" }]]);
 
-    await new Promise((done) => setTimeout(done, 750));
+    await new Promise((done) => setTimeout(done, 950));
     tapPause();
     await settled();
     expect(server.sent.at(-1)).toEqual(["PATCH", `/api/v1/acquisition/followed/tvdb%3A${number}`, { status: "up_to_date" }]);
