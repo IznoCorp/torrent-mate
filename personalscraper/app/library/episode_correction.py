@@ -50,7 +50,10 @@ put-back that failed                                 before »                  
                            name, the former NFO      nothing changed, after a
                            read back                 failure
 -------------------------  ------------------------  -------------------------------  -------------------------------
-10. closed                 wherever the files are    no file moved                    correct, if off the catalogue
+10. closed                 wherever the files are;   no file moved                    correct, if off the catalogue
+                           a show folder the act
+                           made and left empty is
+                           removed
 =========================  ========================  ===============================  ===============================
 
 WHERE A FAILURE LANDS:
@@ -1115,7 +1118,9 @@ class EpisodeCorrections:
         return self._going(one.title, _ends_of(one.root, one.dest_root, one.moves[0]))
 
     def going_closed(self, correction_id: int, seen: str) -> GoingFile:
-        """What closing a correction is named by, for an act that waits its turn: it touches no file.
+        """What closing a correction is named by, for an act that waits its turn.
+
+        It renames no file; it removes a show folder the act made only when it holds nothing but what the act put.
 
         Args:
             correction_id: The correction.
