@@ -223,6 +223,13 @@ def test_a_cross_seeds_own_entry_is_no_origin(test_config: Config, stores: Store
     assert list(read) == [HASH_A]
 
 
+def test_a_ratio_torrent_is_no_origin(test_config: Config, stores: Stores) -> None:
+    """RWK's torrents are never searched on another tracker, so no pair of theirs waits for a search."""
+    kept = entry(HASH_B, name=_MOVIE, tags=["c411", "rwk-prod"])
+
+    assert list(_read(_config(test_config), stores, _origin(), kept)) == [HASH_A]
+
+
 def test_an_exclusion_marks_its_pair_and_the_titles_all(test_config: Config, stores: Stores) -> None:
     """``excluded`` is the pair's or its title's; ``title_excluded`` the title's alone."""
     pairs = stores.seeding.cross_seed_pairs

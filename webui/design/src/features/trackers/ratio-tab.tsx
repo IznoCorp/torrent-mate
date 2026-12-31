@@ -10,6 +10,7 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { sizeOf } from "../../lib/byte-size";
+import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 import { read } from "../../lib/query-client";
 import { RATIO_KEEPER_KEY, YIELDS_KEY } from "../../lib/query-keys";
@@ -33,15 +34,19 @@ type Say = (key: string, values?: Record<string, unknown>) => string;
 
 /**
  * The way to one of RWK's settings: its panel where a save can write it, the file's name where none can.
+ * NONE FOR AN ACCOUNT THAT MAY NOT CHANGE IT: it reads the figure, and is invited to nothing.
  *
  * @param key The setting's key.
  * @param settings The catalogue's settings, or undefined while unread.
+ * @param writable Whether the account may change a setting.
  * @param say The tab's words.
  * @returns The row's target and the words under it.
  */
-function wayTo(key: string, settings: readonly Setting[] | undefined, say: Say): { target?: Record<string, string>; words?: string } {
+function wayTo(
+  key: string, settings: readonly Setting[] | undefined, writable: boolean, say: Say,
+): { target?: Record<string, string>; words?: string } {
   const setting = settings?.find((one) => one.key === key);
-  if (setting === undefined) return {};
+  if (setting === undefined || !writable) return {};
   return savedFile(setting.file)
     ? { target: { bound: `${setting.file}:${setting.key}` }, words: say("edit") }
     : { words: say("byHand", { file: fileName(setting.file) }) };
@@ -52,15 +57,18 @@ function wayTo(key: string, settings: readonly Setting[] | undefined, say: Say):
  *
  * @param keeper RWK's answer.
  * @param settings The catalogue's settings, or undefined while unread.
+ * @param writable Whether the account may change a setting.
  * @param say The tab's words.
  * @returns The rows, in the order they are read.
  */
-export function roomRows(keeper: RatioKeeper, settings: readonly Setting[] | undefined, say: Say): FactRow[] {
+export function roomRows(
+  keeper: RatioKeeper, settings: readonly Setting[] | undefined, writable: boolean, say: Say,
+): FactRow[] {
   const used = keeper.usedBytes;
   const full = used !== null && used >= keeper.ceilingBytes;
   const short = keeper.freeSpaceBytes !== null && keeper.freeSpaceBytes < keeper.freeSpaceFloorBytes;
   const row = (fact: string, key: string, value: string, more: string[] = []): FactRow => {
-    const way = wayTo(key, settings, say);
+    const way = wayTo(key, settings, writable, say);
     return {
       fact, label: say(fact), value, target: way.target,
       secondaryLine: [...more, ...(way.words === undefined ? [] : [way.words])].join(" · ") || undefined,
@@ -131,6 +139,7 @@ export function RatioTab(): ReactElement {
   const obligationsRead = useObligations();
   const { data: trackers } = useTrackers();
   const { settings } = useSettingsCatalogue();
+  const writable = useRights().holds("configuration.write");
   const reads = [keeperRead, downloadsRead, obligationsRead];
   const failed = reads.find((one) => one.isError);
   if (failed !== undefined) {
@@ -148,7 +157,7 @@ export function RatioTab(): ReactElement {
   return (
     <>
       <p className={guidance()} data-part="rwk/state">{say("notDownloading")}</p>
-      <ol className={factList()} data-part="rwk/room"><FactRows rows={roomRows(keeper, settings, say)} /></ol>
+      <ol className={factList()} data-part="rwk/room"><FactRows rows={roomRows(keeper, settings, writable, say)} /></ol>
       {!downloads.clientAvailable ? <ClientAway off={downloads.clientOff} />
         : entries.length === 0 ? (
           <Markup className={emptyNote()} data-part="empty-state" html={emptyNoteMarkup(say("empty"), say("emptyBody"))} />

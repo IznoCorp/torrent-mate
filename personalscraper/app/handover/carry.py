@@ -1111,6 +1111,35 @@ def _found(client: TorrentClient, hashes: frozenset[str] | set[str]) -> dict[str
     return {one.hash.lower(): one for one in client.get_by_hashes_whole(set(hashes))} if hashes else {}
 
 
+def _downloading(found: dict[str, TorrentItem]) -> list[str]:
+    """Name the torrents whose end the handover waits for.
+
+    Args:
+        found: The selected torrents the client holds.
+
+    Returns:
+        Those still downloading, less the ratio's (RWK), which stay the preprod's.
+    """
+    return [one.name for one in found.values() if one.progress < 1.0 and not is_ratio(one)]
+
+
+def _where_it_goes(item: TorrentItem, old_root: Path, new_root: Path) -> str:
+    """Say what the handover would do of a torrent.
+
+    Args:
+        item: The torrent.
+        old_root: The preprod's download folder.
+        new_root: Production's.
+
+    Returns:
+        The words.
+    """
+    if is_ratio(item):
+        return "kept for the ratio (RWK); it stays the preprod's, with its debt"
+    target, why = move_refusal(item, old_root, new_root)
+    return f"moves to {target}" if target is not None else why or "already under production's folder"
+
+
 def preview_handover(
     preprod: Side, prod: Side, selection: Selection, *, client: TorrentClient, settings: Settings, report: Report
 ) -> None:
@@ -1161,10 +1190,8 @@ def preview_handover(
         if item is None:
             say(f"  {info_hash[:8]}: not in the client, its records carried")
             continue
-        target, why = move_refusal(item, old_root, new_root)
-        where = f"moves to {target}" if target is not None else why or "already under production's folder"
-        say(f"  {item.name}: {where}")
-    running = list(selection.running) + [one.name for one in found.values() if one.progress < 1.0]
+        say(f"  {item.name}: {_where_it_goes(item, old_root, new_root)}")
+    running = list(selection.running) + _downloading(found)
     for name in running:
         report.problem(f"still running, --apply would refuse: {name}")
 
@@ -1218,9 +1245,7 @@ def apply_handover(
     Raises:
         HandoverRefused: A journey still runs in the preprod, or a selected torrent is still downloading.
     """
-    running = list(selection.running) + [
-        one.name for one in _found(client, selection.hashes).values() if one.progress < 1.0
-    ]
+    running = list(selection.running) + _downloading(_found(client, selection.hashes))
     if running:
         raise HandoverRefused(f"a journey is still running in the preprod, wait for its end: {', '.join(running)}")
     journal = read_journal(prod)

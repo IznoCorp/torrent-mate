@@ -26,8 +26,8 @@ const ROOM: RatioKeeper = {
 const SETTINGS = [{ file: "watch_seed", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 }] as unknown as Setting[];
 
 const say = (key: string, values: Record<string, unknown> = {}): string => i18next.t(`screens.rwk.${key}`, values);
-const rowOf = (room: Partial<RatioKeeper>, fact: string) =>
-  roomRows({ ...ROOM, ...room }, SETTINGS, say).find((row) => row.fact === fact);
+const rowOf = (room: Partial<RatioKeeper>, fact: string, { settings = SETTINGS, writable = true } = {}) =>
+  roomRows({ ...ROOM, ...room }, settings, writable, say).find((row) => row.fact === fact);
 
 beforeAll(async () => { await i18next.changeLanguage("en"); });
 
@@ -73,6 +73,20 @@ describe("the room RWK takes", () => {
   it("leads to the setting it reads, and nowhere for a setting not served", () => {
     expect(rowOf({}, "ceiling")?.target).toEqual({ bound: "watch_seed:rwk.disk_ceiling_gb" });
     expect(rowOf({}, "folder")?.target).toBeUndefined();
+  });
+});
+
+describe("an account that may not change a setting", () => {
+  // THE FILE NO SAVE WRITES, whose row says « changed by hand » to whoever may write.
+  const BY_HAND = [{ file: "local", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 }] as unknown as Setting[];
+
+  it("reads the figure and is invited to nothing", () => {
+    expect(rowOf({}, "ceiling", { settings: BY_HAND })?.secondaryLine).toContain("changed by hand");
+    for (const settings of [SETTINGS, BY_HAND]) {
+      const row = rowOf({}, "ceiling", { settings, writable: false });
+      expect(row).toMatchObject({ value: sizeOf(100 * GIB), secondaryLine: say("ceilingScope") });
+      expect(row?.target).toBeUndefined();
+    }
   });
 });
 
