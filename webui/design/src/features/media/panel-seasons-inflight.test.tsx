@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { queueKey } from "../../lib/queue";
+import { seasonsQuery } from "../../lib/season-rows";
 import { rendererFor } from "../../ui/panel/contract";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
@@ -48,20 +49,52 @@ const TUNNEL = {
   ],
 };
 
+/**
+ * The follow panel's two seasons, while season 3's tunnel runs.
+ *
+ * @param status Where the follow stands.
+ * @param searching The seasons a search pass looks for.
+ * @returns The markup.
+ */
+async function panel(status?: "verifying", searching: number[] = []): Promise<string> {
+  await import("./panel-seasons");
+  const render = rendererFor("saisons");
+  expect(render).not.toBeNull();
+  const client = new QueryClient();
+  client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
+  client.setQueryData(seasonsQuery("tvdb", "350665", "show").queryKey,
+    { seasons: [], owned: {}, aired: {}, heldAired: {}, tally: null, offCatalogue: {}, missing: {}, onItsWay: {}, asked: [], searching });
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 }, status }, seasons: [[2, 20, 0], [3, 20, 0]] }),
+    ),
+  );
+}
+
 describe("The follow panel's seasons of a show whose season a tunnel carries", () => {
   it("offers no take for that season, and still offers the season nothing carries", async () => {
-    await import("./panel-seasons");
-    const render = rendererFor("saisons");
-    expect(render).not.toBeNull();
-    const client = new QueryClient();
-    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
-    const html = renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client },
-        render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
-      ),
-    );
+    const html = await panel();
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
+  });
+
+  // NO BLANK FOR HOURS: what brings the season says why it offers no act.
+  it("keeps no place under the season a tunnel carries", async () => {
+    expect(await panel()).not.toContain('data-part="season/grab-place"');
+  });
+
+  // THE VERIFICATION ENDS BY ITSELF, and the act coming back moved every row below it (« les écrans sautent »). // french-ok: operator's words
+  it("keeps the act's place, unseen, while the show is being verified, under the season that had the act", async () => {
+    const html = await panel("verifying");
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
+  });
+
+  // A SEARCH PASS HIDES THE ACT AND ITS END IN VAIN BRINGS IT BACK: both seasons are searched, season 3 is on its way too.
+  it("keeps the act's place, unseen, while a search alone withholds it, and none under the season on its way", async () => {
+    const html = await panel(undefined, [2, 3]);
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/data-part="season\/grab-place"/g)).toHaveLength(1);
   });
 });

@@ -37,18 +37,16 @@ there is a key without it, which still searches. C411 publishes no ratio field.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any, ClassVar
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from personalscraper.api._contracts import ApiError, ProviderName
-from personalscraper.api.tracker._base import TrackerAccountStats, wrap_parser_drift
+from personalscraper.api.tracker._base import TrackerAccountStats, points_figure, wrap_parser_drift
 from personalscraper.api.tracker._contracts import AccountStatsReadable
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker.torznab import TorznabClient, TorznabDescriptor
 from personalscraper.api.transport._policy import RateLimitPolicy
 from personalscraper.core.units import ByteSize
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 #: Path of the account statistics endpoint (the JSON surface, not the Torznab one).
 C411_ACCOUNT_PATH = "/api/user/profile"
@@ -92,8 +90,11 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
 
     Returns:
         The two totals (bytes, credit included) and the site's ratio over them, stamped now. The
-        profile publishes no hit-and-run count, and its Zen balance is not read as a bonus.
+        profile publishes no hit-and-run count. Its Zen balance and the Zen ever earned are the account's
+        points, absent when the answer gives none; it publishes no hourly rate.
     """
+    zen = body.get("zen")
+    zen = zen if isinstance(zen, Mapping) else {}
     uploaded = int(body["transfer"]["uploaded"]["total"])
     downloaded = int(body["transfer"]["downloaded"]["total"])
     return TrackerAccountStats(
@@ -101,9 +102,10 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         uploaded=ByteSize.parse(uploaded),
         downloaded=ByteSize.parse(downloaded),
         ratio=uploaded / downloaded if downloaded else None,
-        bonus=None,
+        bonus=points_figure(zen.get("balance")),
         observed_at=time.time(),
         infinite=downloaded == 0,
+        bonus_earned=points_figure(zen.get("totalEarned")),
     )
 
 

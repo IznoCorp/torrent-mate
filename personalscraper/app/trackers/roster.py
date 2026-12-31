@@ -24,8 +24,10 @@ from personalscraper.app.trackers.entries import ClientEntries, ClientSession, r
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.trackers.model import (
+    POINTS_SPAN_SECONDS,
     TREND_SPAN_SECONDS,
     AccountFigures,
+    AccountPoints,
     BrokenObligation,
     CrossSeedSummary,
     Disablement,
@@ -169,6 +171,9 @@ class TrackerRoster:
                 downloaded_bytes=latest.downloaded_bytes,
                 uploaded_bytes=latest.uploaded_bytes,
                 observed_at=latest.observed_at,
+                points=AccountPoints.of(
+                    store.tracker_observations.readings_from(name, latest.observed_at - POINTS_SPAN_SECONDS)
+                ),
             )
             older = store.tracker_observations.newest_before(name, latest.observed_at - TREND_SPAN_SECONDS)
             trend = Trend.of(latest, older)

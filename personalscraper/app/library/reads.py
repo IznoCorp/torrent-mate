@@ -518,7 +518,7 @@ class LibraryReads:
         """
         coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
-            rows = reader.live_items()
+            rows = reader.live_items(kind="show")
             measured = self._view.library_completeness(reader, rows, self._today())
         posters = self._language_posters()
         synopses = self._language_synopses(_named(rows))

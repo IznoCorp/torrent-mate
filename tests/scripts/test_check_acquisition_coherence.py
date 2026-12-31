@@ -19,7 +19,8 @@ AND a clean one — a rule that only ever fires proves nothing about the day it
 should stay quiet:
 
 - ACTIVE_A_JOUR_NO_CATALOG fires on the founding incident (active show, empty
-  aired catalog) and stays silent on a primed catalog, a paused follow, a film.
+  aired catalog, a derivation that reads « À jour » there) and stays silent while the
+  derivation says « Non vérifié », on a primed catalog, a paused follow, a film.
 - INCONCLUSIVE_WITH_FOUND fires when a non-concluding verdict stored a count,
   and stays silent on the contracted NULL and on closed (history) rows.
 - SEARCHED_WITHOUT_VERDICT fires on a search that recorded no outcome.
@@ -378,14 +379,12 @@ def test_follow_no_ref_and_show_no_catalog(tmp_path: Path) -> None:
     """Rule 6 counts; rule 7 is INFO-only (printed but counted=False)."""
     acquire = _acquire_db(tmp_path)
     indexer = _indexer_db(tmp_path)
-    # Active show follow with no provider ids and no aired cache → rules 6, 7
-    # and — because an empty catalog is exactly the founding incident — 12.
+    # Active show follow with no provider ids and no aired cache → rules 6 and 7.
     _insert_follow(acquire, 1, ref="{}", title="Ghost Follow")
     acquire.commit()
 
     anomalies = collect_anomalies(acquire, indexer, client_hashes=set())
     assert sorted(a.rule for a in anomalies) == [
-        "ACTIVE_A_JOUR_NO_CATALOG",
         "FOLLOW_NO_REF",
         "SHOW_NO_CATALOG",
     ]
@@ -430,25 +429,33 @@ def _other_ref(tvdb_id: int) -> str:
     return json.dumps({"tvdb_id": tvdb_id, "tmdb_id": None, "imdb_id": None})
 
 
-def test_active_up_to_date_no_catalog_fires_on_an_empty_catalog(tmp_path: Path) -> None:
-    """Rule 12 fires for the founding incident: an active show, no aired catalog.
-
-    The card derivation, asked about zero knowledge, answers « À jour » — so an
-    active show follow whose catalog priming never landed is an ERROR, not the
-    INFO note SHOW_NO_CATALOG was in phase 8.
-    """
+def test_active_up_to_date_no_catalog_fires_when_the_derivation_lies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 12 fires for the founding incident: an active show, no aired catalog, a card that says « À jour »."""
+    monkeypatch.setattr("personalscraper.app.acquisition.states.derive_follow_status", lambda **_facts: "up_to_date")
     acquire = _acquire_db(tmp_path)
     indexer = _indexer_db(tmp_path)
     _insert_follow(acquire, 1, title="Furious")
     acquire.commit()
 
-    anomalies = collect_anomalies(acquire, indexer, client_hashes=set())
-    fired = {a.rule: a for a in anomalies}
-    assert "ACTIVE_A_JOUR_NO_CATALOG" in fired
+    fired = {a.rule: a for a in collect_anomalies(acquire, indexer, client_hashes=set())}
     assert fired["ACTIVE_A_JOUR_NO_CATALOG"].severity == "error"
     assert fired["ACTIVE_A_JOUR_NO_CATALOG"].counted is True
     assert fired["ACTIVE_A_JOUR_NO_CATALOG"].followed_id == 1
     assert fired["ACTIVE_A_JOUR_NO_CATALOG"].title == "Furious"
+
+
+def test_a_follow_the_detection_has_not_read_is_a_note_not_an_error(tmp_path: Path) -> None:
+    """Its card says « Non vérifié », which is true: right after the switchover every carried show may be so."""
+    acquire = _acquire_db(tmp_path)
+    indexer = _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, title="Not Read Yet")
+    acquire.commit()
+
+    fired = {a.rule: a for a in collect_anomalies(acquire, indexer, client_hashes=set())}
+    assert "ACTIVE_A_JOUR_NO_CATALOG" not in fired
+    assert fired["SHOW_NO_CATALOG"].counted is False
 
 
 def test_active_up_to_date_no_catalog_silent_when_the_catalog_exists(tmp_path: Path) -> None:

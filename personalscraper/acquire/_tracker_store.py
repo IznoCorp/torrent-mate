@@ -1,4 +1,4 @@
-"""``tracker_observation`` (with ``tracker_day``) and ``tracker_health`` sub-stores (migrations 029 and 053).
+"""``tracker_observation`` (with ``tracker_day``) and ``tracker_health`` sub-stores (migrations 029, 053 and 065).
 
 The account's figures as each tracker published them, and the outcome of every real call into a
 tracker (DESIGN §§ 2.2, 2.4). This module only stores: the writers that decide WHAT to record (the
@@ -23,7 +23,10 @@ from personalscraper.acquire.domain import (
     TrackerObservation,
 )
 
-_OBSERVATION_COLUMNS = "tracker, observed_at, uploaded_bytes, downloaded_bytes, ratio, ratio_infinite, bonus, hnr_count"
+_OBSERVATION_COLUMNS = (
+    "tracker, observed_at, uploaded_bytes, downloaded_bytes, ratio, ratio_infinite, bonus, hnr_count, "
+    "bonus_per_hour, bonus_earned"
+)
 
 _DAY_COLUMNS = (
     "tracker, day, first_at, last_at, uploaded_bytes, downloaded_bytes, uploaded_delta, downloaded_delta, "
@@ -55,6 +58,8 @@ def _row_to_observation(row: sqlite3.Row | tuple[object, ...]) -> TrackerObserva
         ratio_infinite=bool(row[5]),
         bonus=cast("float | None", row[6]),
         hnr_count=cast("int | None", row[7]),
+        bonus_per_hour=cast("float | None", row[8]),
+        bonus_earned=cast("float | None", row[9]),
     )
 
 
@@ -134,7 +139,8 @@ class _TrackerObservationSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                f"INSERT OR REPLACE INTO tracker_observation ({_OBSERVATION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — constant column list
+                f"INSERT OR REPLACE INTO tracker_observation ({_OBSERVATION_COLUMNS}) "  # noqa: S608 — constant column list
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     observation.tracker,
                     observation.observed_at,
@@ -144,6 +150,8 @@ class _TrackerObservationSubStore:
                     1 if observation.ratio_infinite else 0,
                     observation.bonus,
                     observation.hnr_count,
+                    observation.bonus_per_hour,
+                    observation.bonus_earned,
                 ),
             )
 

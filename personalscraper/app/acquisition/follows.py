@@ -749,18 +749,19 @@ class FollowService:
             # A SEASON IS ASKED OF A SHOW: the key's film of the same number is no request. Two rows under one key
             # are a damaged store: nothing is picked for the reader, and every write refuses it (`follow.ambiguous`).
             named = None if request_of is None else store.follow.find_all_by_ref(request_of.ref(), kind="show")
-            for row in store.follow.list_all():
-                if row.id is None or row.scope != scope.value or row.removed_at is not None:
-                    continue
-                if named is not None and [one.id for one in named] != [row.id]:
-                    continue
-                follow = repository.get_by_id(FollowId(row.id))
-                whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
-                if follow is None or whole is None or not follow.readable_by(actor, owner):
-                    continue
-                views.append(
-                    self._view(store, ownership, follow, whole, actor, owner, holds, searches, book, coming=coming)
-                )
+            with store.wanted.reading_once():
+                for row in store.follow.list_all():
+                    if row.id is None or row.scope != scope.value or row.removed_at is not None:
+                        continue
+                    if named is not None and [one.id for one in named] != [row.id]:
+                        continue
+                    follow = repository.get_by_id(FollowId(row.id))
+                    whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
+                    if follow is None or whole is None or not follow.readable_by(actor, owner):
+                        continue
+                    views.append(
+                        self._view(store, ownership, follow, whole, actor, owner, holds, searches, book, coming=coming)
+                    )
         return views
 
     # ── writes ───────────────────────────────────────────────────────────

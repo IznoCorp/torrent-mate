@@ -884,11 +884,10 @@ def collect_anomalies(
     from personalscraper.app.acquisition.states import derive_follow_status  # noqa: PLC0415
 
     # Would the SHARED card derivation say « À jour » about a follow whose
-    # aired catalog is empty? The question is ASKED, never assumed: today the
-    # answer is yes, and only truth.py's all-None sentinel stands between an
-    # empty catalog and the founding lie. The day the derivation itself
-    # refuses ``aired_count == 0``, this guard falls silent on its own instead
-    # of drifting into a rule the product no longer has.
+    # aired catalog is empty? The question is ASKED, never assumed, with what
+    # the card passes for such a follow: no aired count at all (``None``), never
+    # a zero. Today the answer is « Non vérifié », which is true, and a follow
+    # the detection has not read yet is only a note (SHOW_NO_CATALOG).
     # The two facts that split « À jour » from « Terminé » are pinned to the
     # values that CANNOT produce « Terminé » (nothing announced, no provider
     # verdict): this probe asks about the empty-catalog fallthrough, and a
@@ -896,7 +895,7 @@ def collect_anomalies(
     empty_catalog_reads_up_to_date = (
         derive_follow_status(
             active=True,
-            aired_count=0,
+            aired_count=None,
             to_grab_count=0,
             acquiring_count=0,
             pending_count=0,
@@ -982,7 +981,7 @@ def collect_anomalies(
                         episode=None,
                         followed_id=fid,
                         explanation="active show follow with an empty aired catalog — the shared card "
-                        "derivation reads « À jour » on that zero knowledge (founding incident); "
+                        "derivation reads « À jour » on no knowledge at all (founding incident); "
                         "priming should have written the catalog at follow time",
                     )
                 )

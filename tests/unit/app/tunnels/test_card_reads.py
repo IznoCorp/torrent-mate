@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -106,6 +106,17 @@ class FakeAcquisitions:
             The acquisition, or ``None``.
         """
         return self.rows.get(wanted_id)
+
+    def acquisitions(self, wanted_ids: Collection[int]) -> Mapping[int, Acquisition]:
+        """Read several acquisitions by their wanted rows.
+
+        Args:
+            wanted_ids: The wanted rows.
+
+        Returns:
+            By wanted row, those held.
+        """
+        return {one: self.rows[one] for one in wanted_ids if one in self.rows}
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read every acquisition held.

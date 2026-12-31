@@ -207,11 +207,14 @@ class TrackerAccountStats:
         ratio: The tracker's own ratio figure; ``None`` when it publishes none — an
             absent figure stays absent, and nothing divides the volumes (C411 excepted,
             see above).
-        bonus: The tracker's bonus points / credits, when published.
+        bonus: The balance of the tracker's own points, in its own unit (C411's Zen, v3x's tokens,
+            draupnirr's credits), when published.
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
         infinite: ``True`` when the tracker's ratio is infinite (draupnirr's ``null``, C411's
             total download of 0): ``ratio`` is then ``None``, and it is not an unknown one.
         hnr_count: The account's hit-and-run count, when published.
+        bonus_per_hour: What the account earns of those points an hour, when published.
+        bonus_earned: What it ever earned of them, spent ones included, when published.
     """
 
     provider: str
@@ -222,6 +225,22 @@ class TrackerAccountStats:
     observed_at: float
     infinite: bool = False
     hnr_count: int | None = None
+    bonus_per_hour: float | None = None
+    bonus_earned: float | None = None
+
+
+def points_figure(raw: object) -> float | None:
+    """Read a figure of an account's points, which never costs the reading its ratio.
+
+    Args:
+        raw: The published value.
+
+    Returns:
+        The figure; ``None`` when the tracker gave none, or something that is no finite number.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or not math.isfinite(raw):
+        return None
+    return float(raw)
 
 
 # NOTE — provider-ids feature, sub-phase 11.1 :

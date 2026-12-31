@@ -243,7 +243,6 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaFiles",
             "readOffCatalogue",
             "readIndexHealth",
-            "readServices",
             "readSuggestions",
         ),
         "DiskFullWarning": ("readDisks",),

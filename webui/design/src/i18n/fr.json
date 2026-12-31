@@ -680,6 +680,17 @@
         "down": "en baisse"
       },
       "volumes": "Téléchargé {{downloaded}} · Envoyé {{uploaded}}",
+      "points": {
+        "names": {
+          "zen": "Zen",
+          "tokens": "Jetons"
+        },
+        "notGiven": "non communiqué",
+        "balance": "{{name}} : {{amount}}",
+        "earned": "{{name}} gagnés depuis le {{date}}",
+        "perHour": "{{name}} gagnés par heure",
+        "readAt": "Compte lu"
+      },
       "empty": "Aucun tracker configuré.",
       "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
       "minRatio": "Ratio plancher",

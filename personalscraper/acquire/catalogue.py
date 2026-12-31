@@ -769,6 +769,9 @@ def air_date_of(raw: str | None) -> date | None:
     if not raw:
         return None
     try:
+        # The stored shape first: ``strptime`` costs ten times as much, and every episode of every listed show comes by.
+        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-" and raw[5] != "W":
+            return date.fromisoformat(raw)
         return datetime.strptime(raw, "%Y-%m-%d").date()
     except (ValueError, TypeError):
         return None

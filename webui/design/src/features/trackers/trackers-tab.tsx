@@ -32,6 +32,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
+import { pointsLine } from "./points";
 import { activationOf, activationSetting, awaitingRestartWords, isOn, savedAwaitingRestart } from "./activation";
 import { fileName, savedFile } from "../../lib/setting-files";
 import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Setting, type Tracker } from "./queries";
@@ -192,6 +193,11 @@ function TrackerRow({ tracker, alert, settings }: {
               downloaded: volumeOf(figures.downloadedBytes),
               uploaded: volumeOf(figures.uploadedBytes),
             })}
+          </span>
+        ) : null}
+        {isOn(tracker) && figures !== null && figures.points !== null ? (
+          <span className={factDetail()} data-part="trackers/points" data-unit={figures.points.unit}>
+            {pointsLine(figures.points)}
           </span>
         ) : null}
         {failureSentence(tracker) === null ? null : (

@@ -386,7 +386,8 @@ def check_day(day: str | None, v0_data: Path) -> None:
     try:
         check_pipeline_stopped(v0_data, writes_source=True)
     except RepriseRefused as exc:
-        raise Refused(f"v0 is not stopped ({exc})") from exc
+        said = ", ".join([exc.code.value, *(str(value) for value in exc.params.values())])
+        raise Refused(f"v0 is not stopped: {said}") from exc
     done = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, check=False, timeout=30)
     try:
         apps = {app["name"]: app["pm2_env"]["status"] for app in json.loads(done.stdout)}

@@ -16,7 +16,7 @@ import pytest
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.cost_limits import AskLimits, CostLimits, cost_limits_of
 from personalscraper.acquire.cost_order import order_by_cost
-from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator, rank_candidates
 from personalscraper.api.tracker._base import TrackerResult
@@ -186,6 +186,23 @@ def test_off_a_bonus_still_crosses_pictures_as_before() -> None:
     better = _release("UHD", size_gb=12, name=_NAME.replace("1080p", "2160p"))
     free = _release("FREE", size_gb=2, factor=0)
     assert _groups(_picked([better, free], on=False, ranking=ranking)) == ["FREE", "UHD"]
+
+
+def test_off_a_free_release_goes_first_only_within_the_quality_profile() -> None:
+    """The operator, 2026-12-31: a free release a little less good goes first, only if the profile accepts it."""
+    ranking = RankingConfig(
+        criteria=[RankingCriterion(field="resolution", values={"1080p": 20, "720p": 12})],
+        bonuses=RankingBonuses(freeleech=100),
+    )
+    better = _release("COUNTED", size_gb=4)
+    free = _release("FREE", size_gb=1, factor=0, name=_NAME.replace("1080p", "720p"))
+
+    def picked(profile: QualityProfile) -> list[str]:
+        _, ranked = rank_candidates([better, free], profile, None, ranking, accepted_audio=frozenset({"VF"}))
+        return _groups([one for one, _score in ranked])
+
+    assert picked(QualityProfile()) == ["FREE", "COUNTED"]
+    assert picked(QualityProfile(min_resolution=Resolution.R1080P)) == ["COUNTED"]
 
 
 def test_the_ranking_s_freeleech_points_never_lift_a_quality() -> None:

@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 import { queueKey } from "../../lib/queue";
+import { FOLLOWS_KEY } from "../../lib/query-keys";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ askForSeason: vi.fn() }));
@@ -58,18 +59,23 @@ const TUNNEL = {
 /**
  * The list a followed show the library holds nothing of draws, while season 3's tunnel runs.
  *
+ * @param status Where the follow stands.
+ * @param searching The seasons a search pass looks for.
  * @returns The markup.
  */
-async function drawn(): Promise<string> {
+async function drawn(status?: "verifying", searching: number[] = []): Promise<string> {
   const { SeasonList } = await import("./season-list");
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
+  // THE SHEET READS WHERE THE FOLLOW STANDS from the follows list, as every list does.
+  client.setQueryData(FOLLOWS_KEY, [{ title: TITLE, kind: "show", ids: { tvdb: 350665 }, status, requesters: [] }]);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
       createElement(SeasonList, {
         followed: true,
+        asks: { searching },
         followTitle: TITLE,
         title: TITLE,
         sheet: { ids: { tvdb: 350665 }, seasons: [], episodes: {} },
@@ -92,11 +98,30 @@ describe("SeasonList on a followed show whose season a tunnel carries", () => {
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
   });
 
+  // NO BLANK FOR HOURS: what brings the season says why it offers no act.
+  it("keeps no place under the season a tunnel carries", async () => {
+    expect(await drawn()).not.toContain('data-part="season/grab-place"');
+  });
+
+  // THE VERIFICATION ENDS BY ITSELF, and the act coming back moved every row below it (« les écrans sautent »). // french-ok: operator's words
+  it("keeps the act's place, unseen, while the show is being verified, under the season that had the act", async () => {
+    const html = await drawn("verifying");
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
+  });
+
   it("says the season is on its way, at the rung its tunnel stands on", async () => {
     void i18next.changeLanguage("fr");
     const text = (await drawn()).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
     expect(text).toContain(`|${fr.screens.media.seasonOnItsWay}|`);
     expect(text).toContain(`|${fr.surfaces.ladder.rungsInProgress.shelved}|`);
     expect(text).not.toContain(`|${fr.screens.media.seasonRequested}|`);
+  });
+
+  // A SEARCH PASS HIDES THE ACT AND ITS END IN VAIN BRINGS IT BACK: both seasons are searched, season 3 is on its way too.
+  it("keeps the act's place, unseen, while a search alone withholds it, and none under the season on its way", async () => {
+    const html = await drawn(undefined, [2, 3]);
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/data-part="season\/grab-place"/g)).toHaveLength(1);
   });
 });

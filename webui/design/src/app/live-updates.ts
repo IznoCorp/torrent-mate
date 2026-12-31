@@ -183,6 +183,8 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     let claimed = false;
     let forgets = false;
     const unspaced = new Map<string, readonly unknown[]>();
+    // A KEY TWO RULES NAME IS ASKED ONCE: the sooner of the two says when.
+    const spaced = new Map<string, { key: readonly unknown[]; everyMs: number }>();
     for (const rule of matched ?? []) {
       // A RULE MAY BE ABOUT SOME OF ITS TYPE'S EVENTS AND NOT ALL OF THEM.
       if (rule.when !== undefined && !rule.when(event.data)) continue;
@@ -196,8 +198,16 @@ export function installLiveUpdates(queryClient: QueryClient): void {
       for (const key of rule.keys) {
         if (event.replay === true) replayed.set(hashKey(key), { key, everyMs });
         else if (everyMs === undefined) unspaced.set(hashKey(key), key);
-        else ask(key, everyMs);
+        else {
+          const hash = hashKey(key);
+          spaced.set(hash, { key, everyMs: Math.min(everyMs, spaced.get(hash)?.everyMs ?? everyMs) });
+        }
       }
+    }
+    for (const [hash, { key, everyMs }] of spaced) {
+      // What may not wait for the others' turn is asked here, the rest goes with the event's other reads.
+      if (everyMs === 0) unspaced.delete(hash);
+      if (!unspaced.has(hash)) ask(key, everyMs);
     }
     askTogether([...unspaced.values()]);
     if (forgets) {

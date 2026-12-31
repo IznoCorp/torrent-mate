@@ -224,6 +224,9 @@ export const seasonGrabSpacing = cva("mt-4 mb-1");
  */
 export const seasonGrabTaken = cva("aria-busy:opacity-50");
 
+/** A season act's room while it is held back for a moment: it takes its height and shows nothing. */
+export const seasonGrabPlace = cva("invisible");
+
 /**
  * What a season has ANNOUNCED and not yet aired: information, never a shortfall.
  *

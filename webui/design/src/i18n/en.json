@@ -680,6 +680,17 @@
         "down": "falling"
       },
       "volumes": "Downloaded {{downloaded}} · Uploaded {{uploaded}}",
+      "points": {
+        "names": {
+          "zen": "Zen",
+          "tokens": "Tokens"
+        },
+        "notGiven": "not given",
+        "balance": "{{name}}: {{amount}}",
+        "earned": "{{name}} earned since {{date}}",
+        "perHour": "{{name}} earned per hour",
+        "readAt": "Account read"
+      },
       "empty": "No tracker configured.",
       "emptyBody": "Trackers are declared in the configuration; each one will appear here with its ratio.",
       "minRatio": "Minimum ratio",

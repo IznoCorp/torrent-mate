@@ -161,8 +161,9 @@ moves to v1 on his word, once these are delivered:
    (the size ceilings, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
    forecast per tracker (torrent-mate#1559), the cost of each release and the yield of each torrent
    (torrent-mate#1560). The switchover does not wait for the cost-aware ranking: his ruling of
-   2026-12-26. The cost-aware ranking is built, off by default (`acquire.prefer_low_ratio_cost`); it is turned
-   on afterwards, on the figures of `scripts/replay_ratio_pick.py` over production's real grabs.
+   2026-12-26. The cost-aware ranking is built and stays off (`acquire.prefer_low_ratio_cost`): a free release goes
+   before a better counted one, within the quality profile
+   ([his ruling of 2026-12-31](docs/reference/rulings/free-within-the-profile-2026-12-31.md)).
 
 ### What is left before the switchover
 
@@ -294,8 +295,9 @@ plus propices au partage afin d'augmenter le ratio). Gestion tracker par tracker
 2026-12-25 on its form: « B avec pour objectif d'aller vers C quand on aura dimensionné honnêtement
 avec les mesures néccéssaires ».
 
-What exists: the hourly reading of each account (ratio, volumes, bonus, hit-and-run count), a
-standing per tracker (under the floor, under the target, comfortable), freeleech first between two
+What exists: the hourly reading of each account (ratio, volumes, points, hit-and-run count), its points on the
+Trackers page in the tracker's own unit (c411's Zen and what a week earned, v3x's tokens and their hourly
+rate; shown, never spent), a standing per tracker (under the floor, under the target, comfortable), freeleech first between two
 copies of one release, a ranking criterion on the tracker's standing that no configuration names.
 Two hard limits bound what a grab may cost: a size ceiling for an episode, a film and a season (3, 15 and 50 GB,
 [his ruling of 2026-12-30](docs/reference/rulings/size-ceilings-2026-12-30.md)) and the trackers taken in freeleech only

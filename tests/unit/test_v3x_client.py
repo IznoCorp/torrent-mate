@@ -450,6 +450,21 @@ class TestV3xAccountStats:
         assert stats.bonus == 1422.0
         assert before <= stats.observed_at <= time.time()
 
+    def test_account_stats_carry_the_published_points_per_hour(self) -> None:
+        """``pointsPerHour`` is reported as published."""
+        stats = _account_client(_account(pointsPerHour=4.25)).account_stats()
+
+        assert stats.bonus_per_hour == 4.25
+        assert stats.bonus_earned is None
+
+    @pytest.mark.parametrize("rate", [None, "?", True])
+    def test_account_stats_without_a_readable_rate_leaves_it_absent(self, rate: object) -> None:
+        """The capture holds no value for the rate: one that is no number is absent, and never costs the ratio."""
+        stats = _account_client(_account(pointsPerHour=rate)).account_stats()
+
+        assert stats.bonus_per_hour is None
+        assert stats.ratio == 24.453
+
     def test_account_stats_ratio_is_the_published_one_never_recomputed(self) -> None:
         """A ratio the volumes do not give is still the one reported."""
         assert _account_client(_account(ratio=3.5)).account_stats().ratio == 3.5

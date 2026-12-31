@@ -46,6 +46,7 @@ from enum import StrEnum
 from itertools import islice
 from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.cadence import (
@@ -430,6 +431,17 @@ class AcquisitionFacts(Protocol):
 
         Returns:
             The acquisition, or ``None`` when there is no such row.
+        """
+        ...
+
+    def acquisitions(self, wanted_ids: Collection[int]) -> Mapping[int, Acquisition]:
+        """Read several acquisitions by their wanted rows at once.
+
+        Args:
+            wanted_ids: The wanted rows.
+
+        Returns:
+            By wanted row, each one there is, whatever its status.
         """
         ...
 
@@ -1992,13 +2004,19 @@ class CardReads:
             for media_id, tunnel in ended_holds(tunnels, self._staging_root).items()
             if tunnel.set_aside and tunnel.folder_taken_by is None and media_id in staged
         }
+        # READ AT ONCE FOR EVERY CARD: a store opened per card checks the whole of its database each time.
+        read = self._read_acquisitions(
+            tunnel
+            for tunnel in tunnels
+            if tunnel.id not in seen and (tunnel.state is not TunnelState.DONE or tunnel.id in left_as_is)
+        )
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE and tunnel.id not in left_as_is:
                 continue
             if tunnel.id in seen:
                 past.append(tunnel)
                 continue
-            card = self._tunnel_card(tunnel, owners=owners, reader=actor)
+            card = self._tunnel_card(tunnel, owners=owners, reader=actor, read=read)
             if self._readable(actor, card):
                 arrivals.append(card)
                 stopped.update(_outage_of(tunnel))
@@ -2040,8 +2058,22 @@ class CardReads:
             Those the reader may see, at most :data:`_MOST_CLOSED`.
         """
         latest = sorted(past, key=lambda one: one.closed_at or 0, reverse=True)
-        cards = (self._tunnel_card(one, owners=owners, reader=actor, settled=True) for one in latest)
+        read = self._read_acquisitions(latest[:_MOST_CLOSED])
+        cards = (self._tunnel_card(one, owners=owners, reader=actor, settled=True, read=read) for one in latest)
         return _as_served(actor, islice((card for card in cards if self._readable(actor, card)), _MOST_CLOSED))
+
+    def _read_acquisitions(self, tunnels: Iterable[Tunnel]) -> Mapping[int, Acquisition | None]:
+        """Read the acquisitions of several tunnels at once.
+
+        Args:
+            tunnels: The tunnels.
+
+        Returns:
+            By wanted row each names, its acquisition; ``None`` when there is no such row.
+        """
+        wanted_ids = {tunnel.wanted_id for tunnel in tunnels if tunnel.wanted_id is not None}
+        found = self._acquisitions.acquisitions(wanted_ids)
+        return {wanted_id: found.get(wanted_id) for wanted_id in wanted_ids}
 
     def _sight_of(self, tunnel: Tunnel) -> ClosureSeen | None:
         """Who marked a closed tunnel seen.
@@ -2368,6 +2400,7 @@ class CardReads:
         owners: Mapping[str, str] | None = None,
         reader: Actor | None = None,
         settled: bool = False,
+        read: Mapping[int, Acquisition | None] = MappingProxyType({}),
     ) -> Card:
         """Build one tunnel's card.
 
@@ -2386,11 +2419,17 @@ class CardReads:
                 not see that journey; ``None`` names everything.
             settled: Its closure is marked seen, which every reading of the queue builds again: no library disk is
                 read for it, and it says what its journey and its folder's name do.
+            read: The acquisitions already read for this answer, by wanted row; another is read by itself.
 
         Returns:
             Its card.
         """
-        acquisition = self._acquisitions.acquisition(tunnel.wanted_id) if tunnel.wanted_id is not None else None
+        if tunnel.wanted_id is None:
+            acquisition = None
+        elif tunnel.wanted_id in read:
+            acquisition = read[tunnel.wanted_id]
+        else:
+            acquisition = self._acquisitions.acquisition(tunnel.wanted_id)
         media_id = self._media_id(tunnel.staging_path)
         owns = (
             media_id is not None

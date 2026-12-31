@@ -59,6 +59,8 @@ export type SeasonStanding = {
   searching: boolean;
   /** Whether « Récupérer la saison » has something to do: something missing, or asked with no search under way. */
   takeable: boolean;
+  /** Whether a search pass alone withholds the act, the season neither requested nor on its way: it comes back. */
+  searchedOnly: boolean;
 };
 
 /**
@@ -79,6 +81,7 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   const onItsWay = Math.min(season.onItsWay ?? 0, lacks);
   const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
   const coming = new Set(season.coming ?? []);
+  const takeable = !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0);
   return {
     onItsWay,
     onlyAsked,
@@ -88,7 +91,8 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     underWay,
     searching: season.searching === true,
     said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
-    takeable: !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0),
+    takeable,
+    searchedOnly: !takeable && !underWay && season.searching === true && onlyAsked === 0 && lacks > onItsWay,
   };
 }
 

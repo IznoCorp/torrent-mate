@@ -444,6 +444,10 @@ class WantedSubStore(Protocol):
         """Return every ``wanted`` row of one episode, any status, ordered by id."""
         ...
 
+    def reading_once(self) -> AbstractContextManager[None]:
+        """Read every follow's rows once, for an answer that asks them follow by follow and writes nothing."""
+        ...
+
     def list_for_followed(self, followed_id: int, *, kind: WantedKind) -> list[WantedItem]:
         """Return EVERY ``wanted`` row of one follow (any status), ordered by id.
 
