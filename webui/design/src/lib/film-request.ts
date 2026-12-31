@@ -63,13 +63,16 @@ export function liveCardOf(
  *
  * @param follow The film's follow, if there is one.
  * @param rights What the account may do.
+ * @param held The quality of the copy in place, where the surface knows it: one not above it asks nothing.
  * @returns True when it asks it.
  */
 export function asksReplacement(
   follow: (Shared & { replacing?: boolean; ownQuality?: string | null }) | undefined, rights: Rights,
+  held?: string | null,
 ): boolean {
-  return follow?.replacing === true && followsIt(follow, rights)
-    && (follow.ownQuality != null || rights.holds("library.delete"));
+  if (follow?.replacing !== true || !followsIt(follow, rights)) return false;
+  return rights.holds("library.delete")
+    || (follow.ownQuality != null && (held == null || parseInt(follow.ownQuality, 10) > parseInt(held, 10)));
 }
 
 /** What a film's sheet says of its request, and whether something of it is really moving. */

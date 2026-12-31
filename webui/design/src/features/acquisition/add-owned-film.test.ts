@@ -8,6 +8,7 @@
 // confirmation that sends nothing, one that names no folder, and a panel that offers the act to an account
 // that may not delete from the library all fail here.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import i18next from "../../lib/unit-words";
 import { producerFor, type PanelCache } from "../../ui/panel/contract";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
@@ -17,13 +18,16 @@ import type { SearchResult, SearchResults } from "./types";
 
 const held = vi.hoisted(() => ({
   results: [] as unknown[],
+  client: null as unknown,
+  answer: { replacing: true } as unknown,
   rights: null as string[] | null,
   sent: [] as { method: string; address: string; body: unknown }[],
   refusal: null as unknown,
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
 }));
 
-vi.mock("./search-queries", () => ({
+vi.mock("./search-queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./search-queries")>()),
   searchResults: () => ({ total: held.results.length, shown: held.results.length, results: held.results } as SearchResults),
 }));
 
@@ -40,7 +44,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   send: async (method: string, address: string, body: unknown) => {
     held.sent.push({ method, address, body });
     if (held.refusal !== null) throw held.refusal;
-    return {};
+    return held.answer;
+  },
+  get sharedQueryClient() {
+    return held.client;
   },
 }));
 
@@ -55,11 +62,21 @@ vi.mock("../../lib/verbs", () => ({
 }));
 
 import { fillDialogDoor, fillToastDoor } from "../../lib/shell-doors";
+import { searchKey } from "./search-queries";
 import "./panel-add";
 import "./add-verbs";
 import "./replace-film";
 
 await i18next.changeLanguage("fr");
+
+// THE RESULTS ARE THE CACHE'S, as on the screen: what an act writes there is what the panel then draws.
+const client = new QueryClient();
+const KEY = searchKey("dune", undefined);
+held.client = client;
+Object.defineProperty(held, "results", {
+  get: () => client.getQueryData<{ pages: SearchResults[] }>(KEY)?.pages[0]?.results ?? [],
+  set: (results: SearchResult[]) => void client.setQueryData(KEY, { pages: [{ total: results.length, results }], pageParams: [0] }),
+});
 
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
@@ -136,7 +153,6 @@ describe("a film the library already holds, on the « + » screen", () => {
     beforeEach(() => { held.rights = ["acquisition.request", "acquisition.quality.own"]; });
 
     it("offers each quality above the copy in place, and sends the one chosen", async () => {
-      // ITS OWN FILM: the one asked is marked so for the visit.
       held.results = [{ ...ownedFilm, ids: { tmdb: 9004 }, ownedCopy: { ...COPY, quality: "720p" } }];
       expect(actsOf(0).some((act) => "replace" in act.target)).toBe(true);
 
@@ -235,10 +251,22 @@ describe("a film the library already holds, on the « + » screen", () => {
     }]);
     expect(said).toEqual([i18next.t("verbs.replacement.asked", { title: "Dune" })]);
     expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ desactive: true });
+    // WRITTEN WHERE IT STANDS, and the search not asked again: the list would move under the finger.
+    expect(held.results.map((one) => (one as SearchResult).title)).toEqual(["Dune", "Silo"]);
+    expect(client.getQueryState(KEY)?.isInvalidated).toBe(false);
+  });
+
+  it("keeps no memory of what was asked: what the server says of the copy is what the act says", async () => {
+    press(0);
+    opened[0]!.actions[0]!.run!();
+    await settled();
+
+    held.results = [ownedFilm]; // given up since, and read again
+
+    expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ text: "Remplacer…", desactive: false }); // french-ok: the interface's own output, asserted
   });
 
   it("says the server's reason when the replacement is refused, and leaves the act offered", async () => {
-    // Another film than the one the leg above asked: what this session asked stays said « demandé ».
     held.results = [{ ...ownedFilm, title: "Heat", ids: { tmdb: 949 } }];
     held.refusal = { status: 409, code: "replacement.already_asked" };
     press(0);

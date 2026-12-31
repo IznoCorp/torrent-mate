@@ -22,7 +22,8 @@ import { addVerb, followedWords, resultLine } from "./add-label";
 import { isFollowed, othersFollow } from "./result-card";
 import { followedByOthersOnly } from "./followed-already";
 import { joinNote } from "./join-follow";
-import { followActions } from "./queries";
+import { followActions, followsQuery } from "./queries";
+import { currentQueueQuery } from "../../lib/queue";
 import { replacesHeld } from "./add-held";
 import { requestedAlready, requestUnread } from "./requested-already";
 import { requestWords } from "../../lib/film-request";
@@ -132,4 +133,6 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
 // that draws the results is mounted whenever this panel can be raised, and
 // `window.__searchResults()` is the one derivation of « which search is
 // current » — `installSearchLookup`'s own reason, applied to its second reader.
-registerProducer("add", { produce: addPanel, followsEvents: false, because: "it draws the results of a search just asked" });
+// THE FOLLOWS AND THE QUEUE SAY WHAT IS ASKED ALREADY: moved while it is open, it is drawn again on them. The list it
+// names a position of never moves by itself.
+registerProducer("add", { produce: addPanel, followsEvents: true, alsoReads: () => [followsQuery(), currentQueueQuery()] });

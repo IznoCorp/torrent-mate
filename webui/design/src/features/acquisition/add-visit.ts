@@ -12,16 +12,19 @@
 // previous answer's first row, and a check kept by position lands on a result
 // nobody acted on.
 import { isAddOut } from "../../lib/adds-out";
+import { followedAlready } from "./followed-already";
+import { followActions } from "./queries";
+import { requestedAlready } from "./requested-already";
 import type { SearchResult } from "./types";
 
 type Mode = "follow" | "identify";
 
 let mode: Mode = "follow";
-let added = new Set<string>();
+let added = new Map<string, SearchResult>();
 
 /** Starts a visit: nothing is added yet. Called once per opening of the screen. */
 export function beginVisit(): void {
-  added = new Set();
+  added = new Map();
 }
 
 /**
@@ -67,7 +70,22 @@ export function resultIdentity(result: SearchResult): string {
 }
 
 /**
- * Whether this visit has already acted on a result.
+ * Whether what this visit asked still stands, as the server says it: the follows, and the queue for a film taken, whose
+ * follow is gone. GIVEN UP SINCE, it is offered again: the check alone went on saying « added ». Unread, nothing says so.
+ *
+ * Args:
+ *     result: The search result.
+ *
+ * Returns:
+ *     True while it stands. An identification follows nothing: it stands as it was answered.
+ */
+function stillAsked(result: SearchResult): boolean {
+  if (identifying() || followActions === undefined || followActions.unread()) return true;
+  return followedAlready(followActions.all(), result) !== undefined || requestedAlready(result) !== null;
+}
+
+/**
+ * Whether this visit has already acted on a result, and what it asked still stands.
  *
  * Args:
  *     result: The search result.
@@ -76,7 +94,7 @@ export function resultIdentity(result: SearchResult): string {
  *     True once it was added, followed or associated during this visit.
  */
 export function isAdded(result: SearchResult): boolean {
-  return added.has(resultIdentity(result));
+  return added.has(resultIdentity(result)) && stillAsked(result);
 }
 
 /**
@@ -86,7 +104,7 @@ export function isAdded(result: SearchResult): boolean {
  *     result: The search result.
  */
 export function markAdded(result: SearchResult): void {
-  added.add(resultIdentity(result));
+  added.set(resultIdentity(result), result);
 }
 
 /**
@@ -102,7 +120,7 @@ export function isAsking(result: SearchResult): boolean {
   return !identifying() && isAddOut(result);
 }
 
-/** How many results this visit has acted on. */
+/** How many results this visit has acted on, of those that still stand. */
 export function addedCount(): number {
-  return added.size;
+  return [...added.values()].filter(stillAsked).length;
 }

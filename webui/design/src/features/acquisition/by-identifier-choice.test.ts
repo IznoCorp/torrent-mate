@@ -118,6 +118,12 @@ describe("« ou ajouter par identifiant »", () => {
     await act;
     expect(card()).toContain(i18next.t("screens.add.verb.added"));
     expect(addedCount()).toBe(1);
+
+    // GIVEN UP SINCE, here or elsewhere: the check held by the visit went on saying « added », and offered nothing.
+    follows = [];
+    expect(card()).not.toContain(i18next.t("screens.add.verb.added"));
+    expect(card()).toContain("data-add=");
+    expect(addedCount()).toBe(0);
   });
 
   // PLAYED: the screen left and opened again while the request was out read « already followed », then « added ».
