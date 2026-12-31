@@ -213,8 +213,9 @@ def ask_replacement(
     Raises:
         AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.
         AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;
-            ``replacement.already_asked`` when its replacement is asked and not ended; ``replacement.not_better``
-            and ``replacement.quality_unknown`` for a quality not above the copy's, or that nothing compares;
+            ``replacement.already_asked`` when the actor already asks its replacement and nothing higher;
+            ``replacement.not_better`` and ``replacement.quality_unknown`` for a quality not above the copy's, or
+            that nothing compares;
             ``follow.ambiguous`` when two rows hold the key.
         AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether it is held.
     """

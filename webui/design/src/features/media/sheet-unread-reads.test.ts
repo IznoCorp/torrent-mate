@@ -35,6 +35,11 @@ vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
   useRights: () => ({ known: true, id: "alice", holds: account.holds, holdsAny: (rights: string[]) => rights.some(account.holds) }),
 }));
+// THE FOLLOWS' OWN DOOR reads the client of the application, which no test starts.
+vi.mock("../acquisition/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../acquisition/queries")>()),
+  followActions: { all: () => read.follows },
+}));
 vi.mock("./media-hero", () => ({ MediaHero: () => null }));
 vi.mock("./media-cast", () => ({ MediaCast: () => null }));
 vi.mock("./queries", async (importOriginal) => ({
@@ -44,7 +49,7 @@ vi.mock("./queries", async (importOriginal) => ({
 }));
 
 /** What the medium's own read answers, held for the mock. */
-const read = { sheet: landed(null), seasons: landed(undefined) };
+const read = { sheet: landed(null), seasons: landed(undefined), follows: [] as unknown[] };
 const film = (owned: boolean) => landed({ kind: "movie", title: "The Quiet Tin Orchard", year: 2031, owned, ids: { tmdb: 424242 } });
 
 /** A show with one season: its second episode is not held, and its third not aired. */
@@ -86,7 +91,7 @@ async function sheet(unread: Beside | Beside[] | null, error: unknown = DOWN, wa
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false, staleTime: Infinity } } });
   client.setQueryData(DECISIONS, { pending: [], settled: [] });
   client.setQueryData(QUEUE, { takeable: [], inFlight: [], blocked: [], arrivals: [] });
-  client.setQueryData(KEYS.follows, []);
+  client.setQueryData(KEYS.follows, read.follows);
   client.setQueryData(KEYS.downloads, { downloads: [] });
   client.setQueryData(KEYS.acts, { acts: [] });
   for (const one of unread === null ? [] : [unread].flat()) failed(client, KEYS[one], error, way);
@@ -104,6 +109,7 @@ beforeEach(async () => {
   account.holds = () => true;
   read.sheet = film(true);
   read.seasons = landed(undefined);
+  read.follows = [];
 });
 
 describe("« Identification » when the decisions could not be read", () => {
@@ -176,6 +182,17 @@ describe("a film the library does not hold", () => {
 describe("a film the library holds", () => {
   it("is offered its replacement once the queue is read", async () => {
     expect(await sheet(null)).toContain("data-replacefilm=");
+  });
+
+  // ONE REPLACEMENT, JOINED BY WHO ASKS: refused only to who asks it already, and offered to no other who would be.
+  it.each([
+    ["to who already asks it, its card in its place", "alice", { ownQuality: "2160p" }, false],
+    ["to who deletes from the library and asks it", "alice", { ownQuality: null }, false],
+    ["though another asks it", "other", { ownQuality: null }, true],
+  ])("is offered its replacement, or not, %s", async (_whose, requester, own, offered) => {
+    read.follows = [{ title: "The Quiet Tin Orchard", kind: "movie", ids: { tmdb: 424242 }, status: "pending",
+      replacing: true, requesters: [{ id: requester, name: "Ada" }], ...own }];
+    expect((await sheet(null)).includes("data-replacefilm=")).toBe(offered);
   });
 
   it.each(WAYS)("is not offered another replacement when the queue could not be read (%s)", async (way) => {

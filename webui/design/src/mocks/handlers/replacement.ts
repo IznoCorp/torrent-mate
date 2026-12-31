@@ -6,12 +6,12 @@
 //
 // WHAT THE LIBRARY HOLDS is what the search results seed says it holds (`owned`), by identity: the
 // dialog opens on such a result. Anything but a film is refused, as the server refuses it, and so are
-// a film no seeded result holds and a film whose replacement is already asked.
+// a film no seeded result holds and a replacement the account already asks.
 import SEARCH_RESULTS from "../seeds/search-results.json";
 import { field, text } from "./shared";
 import { withAcquisitionFacts } from "./requesters";
 import { newFollow } from "./new-follow";
-import { claimRequest, signedInRights } from "../identity";
+import { claimRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { mockState } from "../state";
 import { refused, type MockRequest } from "../router";
 import type { components } from "../../contract/types";
@@ -68,8 +68,8 @@ export function askReplacement(request: MockRequest): unknown {
   const state = mockState();
   const title = text(request.body, "title") || held.title;
   const found = state.follows.find((follow) => follow.title === title);
-  // ONE REPLACEMENT AT A TIME: asked while one stands, it is refused and nothing moves.
-  if (found?.replacing === true) return refused(CONFLICT, ALREADY_ASKED, "replacement.already_asked");
+  // ONE REPLACEMENT AT A TIME: who asks it already is refused and nothing moves; another account joins it.
+  if (found?.replacing === true && requestersOf(title).some((one) => one.id === signedInId())) return refused(CONFLICT, ALREADY_ASKED, "replacement.already_asked");
   // A FILM ALREADY FOLLOWED: the follow it stands on, joined, still one.
   if (found !== undefined) {
     const replaced: Follow = { ...found, status: WAITING as Follow["status"], replacing: true };

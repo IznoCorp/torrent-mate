@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.acquisition.held_films import HeldFilm
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -1551,7 +1552,7 @@ def _build_acquisition_services(
     )
     from personalscraper.app.acquisition.follow_repository import FollowRepository  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.follow_rules import FollowRules  # noqa: PLC0415 — idem
-    from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import FollowService, account_rights  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_titles import held_titles  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
@@ -1564,6 +1565,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.releases import ReleaseOffers  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.removed_downloads import RemovedDownloads  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.replacement import already_asks, lines_held  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search import (  # noqa: PLC0415 — idem
         ProviderSearch,
         scoped_provider_clients,
@@ -1652,12 +1654,29 @@ def _build_acquisition_services(
             entry_tracker=EntryTracker(config),
         )
 
+    def asks_replacement(reader: Actor, row: FollowedSeries, film: HeldFilm) -> bool:
+        """Whether an account is among those a film's running replacement is asked by.
+
+        Args:
+            reader: The account.
+            row: The film's follow.
+            film: The copy held.
+
+        Returns:
+            Whether a second ask of the same would be refused.
+        """
+        with closing(open_store()) as store:
+            follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
+        own = None if follow is None else follow.ask_of(reader.account_id, owner=owner())
+        return already_asks(own, account_rights(app_store), lines_held(film))
+
     owned_copies = OwnedCopyReader(
         held=held_films,
         authority=partial(
             filing_authority, open_store, partial(shared_torrent_client, config.torrent), build_authority
         ),
         open_store=open_store,
+        asks=asks_replacement,
     )
 
     def read_show(ref: MediaRef, title: str, today: date) -> SeriesCatalog | None:

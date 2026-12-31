@@ -28,6 +28,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.acquisition_reads import OwnedCopyModel
 from tests.fixtures.acquire_rows import remove_follow_row
+from tests.unit.app.acquisition.follow_world import BOB, actor
 
 FILM = MediaRef(tmdb_id=603)
 ONE = Path("/library/disk1/Film (1999)")
@@ -100,7 +101,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _reader(
-    store: ConcreteAcquireStore, held: _Held, duties: dict[Path, ReplacementSeedDuty | None]
+    store: ConcreteAcquireStore, held: _Held, duties: dict[Path, ReplacementSeedDuty | None], *, asks: bool = True
 ) -> OwnedCopyReader:
     """The reader over the fakes and the store.
 
@@ -108,6 +109,7 @@ def _reader(
         store: The acquire store (its follows).
         held: The library.
         duties: The authority's answers.
+        asks: Whether the account reading is among those the replacement is asked by.
 
     Returns:
         The reader.
@@ -121,6 +123,7 @@ def _reader(
         held=held,
         authority=authority,  # type: ignore[arg-type]
         open_store=lambda: build_acquire_store(AcquireConfig(db_path=store.db_path)),
+        asks=lambda *_: asks,
     )
 
 
@@ -170,7 +173,7 @@ class TestTheReader:
             {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None), TWO: ReplacementSeedDuty(SEED_DUTY_WAITS, 9)},
         )
 
-        assert reader.owned_copy(FILM) == OwnedCopy(
+        assert reader.owned_copy(actor(BOB), FILM) == OwnedCopy(
             seed_duty=SEED_DUTY_WAITS, seed_owed_until=9, disk_readable=False, replacing=False
         )
 
@@ -180,9 +183,19 @@ class TestTheReader:
         store.follow.set_replace_owned(followed)
         reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
 
-        copy = reader.owned_copy(FILM)
+        copy = reader.owned_copy(actor(BOB), FILM)
 
         assert copy is not None and copy.replacing is True
+
+    def test_a_replacement_another_asked_reads_no_replacing(self, store: ConcreteAcquireStore) -> None:
+        """It would be joined, not refused: the act is offered, and nothing says somebody asked it."""
+        followed = store.follow.add(FollowedSeries(media_ref=FILM, title="Film", added_at=1, kind="movie"))
+        store.follow.set_replace_owned(followed)
+        reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)}, asks=False)
+
+        copy = reader.owned_copy(actor(BOB), FILM)
+
+        assert copy is not None and copy.replacing is False
 
     def test_a_removed_follow_carrying_the_flag_reads_no_replacement(self, store: ConcreteAcquireStore) -> None:
         """``replacing`` is the standing follow's alone.
@@ -195,7 +208,7 @@ class TestTheReader:
         remove_follow_row(store, followed, now=5)
         reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
 
-        copy = reader.owned_copy(FILM)
+        copy = reader.owned_copy(actor(BOB), FILM)
 
         assert copy is not None and copy.replacing is False
 
@@ -208,13 +221,13 @@ class TestTheReader:
         reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
         reader._open_store = unopenable  # type: ignore[method-assign]
 
-        copy = reader.owned_copy(FILM)
+        copy = reader.owned_copy(actor(BOB), FILM)
 
         assert copy is not None and copy.replacing is False and copy.seed_duty == SEED_DUTY_NONE
 
     def test_a_film_not_held_reads_none(self, store: ConcreteAcquireStore) -> None:
         """No live file: no copy."""
-        assert _reader(store, _Held(), {}).owned_copy(FILM) is None
+        assert _reader(store, _Held(), {}).owned_copy(actor(BOB), FILM) is None
 
     def test_an_authority_that_cannot_be_opened_reads_null(self, store: ConcreteAcquireStore) -> None:
         """The authority does not open: the obligations are unread, the field is null — never ``none``."""
@@ -224,9 +237,9 @@ class TestTheReader:
             raise OSError("acquire.db does not open")
             yield  # pragma: no cover
 
-        reader = OwnedCopyReader(held=_Held(ONE), authority=broken, open_store=lambda: store)  # type: ignore[arg-type]
+        reader = OwnedCopyReader(held=_Held(ONE), authority=broken, open_store=lambda: store, asks=lambda *_: True)  # type: ignore[arg-type]
 
-        copy = reader.owned_copy(FILM)
+        copy = reader.owned_copy(actor(BOB), FILM)
 
         assert copy is not None and copy.seed_duty is None and copy.seed_owed_until is None
 
