@@ -26,7 +26,7 @@ export type LiveRule = {
   /** The event types, spelled as the backend's own class names. */
   types: readonly string[];
   /** What to invalidate, each a prefix. */
-  keys: readonly unknown[][];
+  readonly keys: readonly (readonly unknown[])[];
   /**
    * Which of those events this rule is about, when the type is not enough.
    *
@@ -69,14 +69,6 @@ export type LiveRule = {
  */
 export const LIBRARY_EVERY_MS = 10_000;
 
-/** The event types a feature sees and deliberately ignores, and why. */
-export type LiveExemptions = {
-  types: readonly string[];
-  /** Addresses this feature reads that no event refreshes. */
-  keys: readonly string[];
-  because: string;
-};
-
 /**
  * The least time between two reads of a show's figures: several media filed at once say it several times a second. The
  * first event is read at once, and the last one always.
@@ -88,3 +80,42 @@ export const FIGURES_EVERY_MS = 2_000;
  * queue, the follows and the dependencies again. The first event is read at once, and the last one always.
  */
 export const LIVE_EVERY_MS = 1_000;
+
+/**
+ * WHAT MOVES A SHOW'S FIGURES, held, on its way, missing (`lib/season-standing.ts`), said once: the follows,
+ * « Incomplets » and the seasons read of a sheet each say them, and three lists of events written apart had them say
+ * two counts of one season.
+ *
+ * Not `ItemDispatched`, which comes 0.3 to 0.6 s BEFORE the index holds the episodes: the list was read then, and kept
+ * the former count (preprod, 2026-12-30). Nor `ItemProgressed`, one per item and step.
+ *
+ * @param key The read that says the figures, a prefix.
+ * @returns Its rules.
+ */
+export function showFiguresRules(key: readonly unknown[]): readonly LiveRule[] {
+  return [
+    {
+      types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved",
+              "TunnelQueued", "TunnelProgressed", "TunnelClosed", "TunnelDone",
+              "WantedEnqueued", "WantedAbandoned", "SeasonAbsorbedEpisodes",
+              "SeasonEscalatedAfterEpisodeFailures", "SeasonFellBackToEpisodes",
+              "AcquisitionChanged", "SeriesFollowed", "SeriesUnfollowed", "FilmAcquired",
+              "LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted", "LibraryItemsDeleted"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      because:
+        "a season asked, a release taken or a journey opened puts episodes on their way, its sort says which, its end, "
+        + "an ask given up or a torrent removed takes them off, and the index told is the moment the library counts them",
+    },
+    {
+      types: ["RunSettled"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      when: (data) => data.kind === "acquisition" || data.kind === "rescrape" || data.kind === "maintenance",
+      sample: { kind: "acquisition" },
+      because:
+        "a search that found nothing gives the season back as missing, a detection says what is wanted, and a rescrape "
+        + "or a maintenance command wrote the index: the run that ends says it, and nothing else does",
+    },
+  ];
+}

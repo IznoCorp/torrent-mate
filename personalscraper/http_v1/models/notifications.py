@@ -34,6 +34,7 @@ class NoticeModel(ContractModel):
         "system.supervisor.boot_refused",
         "system.run_failed",
         "system.run_failed.job",
+        "system.run_failed.client_down",
         "system.disk_full",
         "system.disk_full.followed",
         "system.disk_full.unreadable",

@@ -79,7 +79,7 @@ _FALLBACKS: dict[str, tuple[re.Pattern[str], ...]] = {
 }
 
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
-_FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
+_FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,4})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
 
 #: The channels a name states: a layout (``5.1``, ``DDP5.1``, ``AAC 2 0``) or a count (``6CH``). Only the layouts
 #: that exist: ``DV.8.1`` is a profile of Dolby Vision, ``v2.0`` a version. The point is left out after a DDP alone.

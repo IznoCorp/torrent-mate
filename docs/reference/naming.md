@@ -98,10 +98,10 @@ Show Name (Year)/
   had given it the wrong show's (an id and that very title); otherwise it keeps its words.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
 - Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
-  season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three
-  digits (`S01E148`, `S01E024`), a range `-Ezz` or a bare `-zz` whose end is above its start (a bare
-  span no wider than dispatch's `_MAX_BARE_SPAN`), an optional title. Four episode digits are
-  refused: dispatch would read `E1000` as `E100`.
+  season of two digits or four (a year-numbered season, `S1946E14`), an episode of two to
+  four digits (`S01E148`, `S01E1015`, `S01E024`), a range `-Ezz` or a bare `-zz` whose end is above its start (a bare
+  span no wider than dispatch's `MAX_BARE_SPAN`), an optional title. A number is read whole by
+  every reader or not at all: `E1015` is never episode 101, and five digits name no episode.
 - TV folder creation: sorter creates `Show Name/` (no year), scraper renames to `Show Name (Year)/` after API matching (idempotent).
 - **Two works of one title never share a staging folder** (`personalscraper/namesakes.py`). Names contradict when they
   state another provider id, another part's number (`Kill Bill Volume 1` and `Volume 2`) or years more than one apart;

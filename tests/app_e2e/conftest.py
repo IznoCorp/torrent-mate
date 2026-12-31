@@ -17,6 +17,7 @@ builds both in its own job.
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -52,6 +53,7 @@ DIST: Final = _REPOSITORY / "webui" / "design" / "dist"
 
 #: The ports this lane may take: above 9000, never a port the machine's hosts own.
 _PORTS: Final = range(9100, 9400)
+_PORTS_PER_WORKER: Final = 30
 
 #: How long the server may take to come up or go down.
 _SERVER_TIMEOUT_S: Final = 10.0
@@ -189,7 +191,9 @@ def _free_port() -> int:
     Raises:
         RuntimeError: When every port of the range is taken.
     """
-    for port in _PORTS:
+    # Each xdist worker takes its own slice: two probing at once would be given the same port.
+    worker = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+    for port in _PORTS[worker * _PORTS_PER_WORKER : (worker + 1) * _PORTS_PER_WORKER]:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
                 probe.bind(("127.0.0.1", port))

@@ -67,6 +67,7 @@ from personalscraper.nfo_utils import (
     is_nfo_complete,
     parse_title_year,
     read_episode_nfo_roots,
+    read_nfo_root,
 )
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 from personalscraper.text_utils import names_one_title
@@ -572,7 +573,7 @@ def _upsert_seasons_and_episodes(
                 [(season_id, ep_num, title) for ep_num, title in sorted(episode_titles.items())],
             )
         # Self-heal: purge phantom episode rows — numbers no on-disk file
-        # evidences AND no release references (as span start or end). Legacy
+        # evidences AND no release covers (the middle of a span included). Legacy
         # scans inserted range(1, file_count+1) rows, so duplicate-inflated
         # seasons accumulated dozens of fabricated numbers (7435 rows library-
         # wide on 2026-07-15); the upsert alone never removes them.
@@ -585,7 +586,10 @@ def _upsert_seasons_and_episodes(
             WHERE season_id = ?{not_in_clause}
               AND NOT EXISTS (
                   SELECT 1 FROM media_release mr
-                  WHERE mr.episode_id = episode.id OR mr.episode_end_id = episode.id
+                  JOIN episode first ON first.id = mr.episode_id
+                  LEFT JOIN episode last ON last.id = mr.episode_end_id
+                  WHERE first.season_id = episode.season_id
+                    AND episode.number BETWEEN first.number AND COALESCE(last.number, first.number)
               )
             """,  # noqa: S608 — placeholders only, values bound below
             (season_id, *seen_numbers),
@@ -751,7 +755,7 @@ def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
     """
     facts: dict[str, Any] = {"overview": None, "poster_url": None, "date_provider_read": None}
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we wrote
         # Read after the parse: an unreadable NFO carries no provider-read date.
         mtime = nfo_path.stat().st_mtime
     except (ET.ParseError, OSError) as exc:
@@ -823,7 +827,7 @@ def _nfo_identity(
         candidates = _movie_nfo_candidates(media_dir, folder_title)
         nfo_path = next((path for path in candidates if is_nfo_complete(path)), candidates[0])
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we wrote
     except (ET.ParseError, OSError) as exc:
         log.debug("indexer.item_stage.nfo_title_unreadable", nfo=str(nfo_path), error=str(exc))
         return added

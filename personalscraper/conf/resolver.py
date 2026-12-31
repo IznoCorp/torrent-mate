@@ -12,6 +12,7 @@ Caller responsibilities:
 """
 
 from pathlib import Path
+from typing import Final
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -40,6 +41,25 @@ def folder_for(config: Config, disk: DiskConfig, category_id: str) -> Path:
     return disk.path / config.category(category_id).folder_name
 
 
+#: The room a filing keeps beyond its own size, for what the copy writes beside it.
+_FILING_MARGIN: Final = 1.5
+
+
+def room_needed_gb(min_free_gb: float, item_size_gb: float) -> float:
+    """The free space a library disk must have for a medium to be filed onto it.
+
+    The one rule: the filing, the wait of a filing that found no room and the lift of that wait all ask it.
+
+    Args:
+        min_free_gb: The floor of a library disk (``thresholds.min_free_space_disk_gb``).
+        item_size_gb: The medium's size in GB.
+
+    Returns:
+        It, in GB. What an interrupted attempt copied already counts as room the medium has.
+    """
+    return max(float(min_free_gb), item_size_gb * _FILING_MARGIN)
+
+
 def pick_disk_for(
     config: Config,
     category_id: str,
@@ -49,14 +69,8 @@ def pick_disk_for(
 ) -> DiskConfig | None:
     """Pick the best disk to dispatch a media item of a given category.
 
-    Threshold formula:
-        threshold = max(min_free_gb, item_size_gb * 1.5)
-
-    The 1.5× multiplier leaves headroom for rsync temp files and partial
-    writes. ``min_free_gb`` acts as an absolute floor regardless of item size.
-
     Eligibility filter:
-        A disk is eligible if ``free_space_by_id.get(disk.id, 0.0) >= threshold``.
+        A disk is eligible if ``free_space_by_id.get(disk.id, 0.0)`` is what :func:`room_needed_gb` asks, or more.
 
     Selection criterion:
         Among eligible disks, return the one with the **most** free space
@@ -85,9 +99,7 @@ def pick_disk_for(
         >>> pick_disk_for(cfg, "movies", {"drive_a": 200.0, "drive_b": 50.0}, 100.0, 4.0)
         DiskConfig(id='drive_a', ...)
     """
-    # Threshold: item_size_gb * 1.5 ensures write headroom for rsync temp files;
-    # min_free_gb is a policy floor independent of item size.
-    threshold = max(min_free_gb, item_size_gb * 1.5)
+    threshold = room_needed_gb(min_free_gb, item_size_gb)
 
     candidates = config.disks_accepting(category_id)
     eligible = [d for d in candidates if free_space_by_id.get(d.id, 0.0) >= threshold]

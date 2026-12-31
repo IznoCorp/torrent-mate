@@ -62,6 +62,19 @@ describe("a title others follow and the account does not", () => {
     }
   });
 
+  it("is not followed too when it is a film the library holds: said held, no act", () => {
+    const film = { kind: "movie", status: "up_to_date", ids: { tmdb: 9002 } } as Partial<Follow>;
+    for (const more of [film, { ...film, status: "acquiring", replacing: true } as Partial<Follow>]) {
+      expect(joinAct(heldBy([LEA], [], more))).toBeNull();
+      expect(joinNote(heldBy([LEA], [], more), "Léa")).toContain(say("panels.add.ownedFilm"));
+    }
+    expect(joinAct(heldBy([LEA], [], { ...film, status: "acquiring" }))).not.toBeNull();
+    const result = { ...RESULT, kind: "movie", owned: true, ids: { tmdb: 9002 } } as SearchResult;
+    const card = resultCard(result, "0", [heldBy([LEA], [], film)], true);
+    expect(card).toContain(say("screens.add.alreadyInLibrary"));
+    expect(card).not.toContain(say("panels.follow.followToo"));
+  });
+
   it("carries the medium's own identity and kind in the act", () => {
     expect(joinAct(heldBy([LEA]))?.target).toEqual({
       follow: "The Invented Kitchen", fkind: "show", "follow-ids": JSON.stringify({ tvdb: 9001 }),

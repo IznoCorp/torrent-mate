@@ -22,12 +22,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final
 
+from personalscraper.core.letters import SPELT
 from personalscraper.core.visible_text import visible
 
-#: What Unicode's decomposition does not split, spelt as it is typed.
-_SPELT: Final[Mapping[int, str]] = str.maketrans(
-    {"œ": "oe", "æ": "ae", "ø": "o", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ς": "σ"}
-)
+#: What is folded for a search: the letters every comparison spells out, and the Greek sigma that ends a word.
+_SPELT: Final[Mapping[int, str]] = {**SPELT, ord("ς"): "σ"}
 
 _WORD: Final[re.Pattern[str]] = re.compile(r"[^\W_]+")
 

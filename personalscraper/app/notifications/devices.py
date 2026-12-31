@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.errors import (
     AppBadRequest,
@@ -26,6 +27,7 @@ from personalscraper.app.errors import (
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, OFFERED_TYPES, NotificationType
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.api_config import FcmWebConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.push.store import DeadTokenError, PushPlatform
 
 __all__ = ["NotificationSwitch", "PushDevices", "WebPushConfiguration"]
@@ -88,6 +90,7 @@ class PushDevices:
         web: FcmWebConfig | None,
         sessions: SessionService,
         *,
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the service; nothing is opened until the first call.
@@ -96,9 +99,11 @@ class PushDevices:
             store: The environment's ``app.db``, opened on first use.
             web: The deployment's ``push.fcm.web`` block, ``None`` while it holds none.
             sessions: The session service, which names the session a cookie value holds.
+            bus: Where a switch moved is published (``OwnAccountMoved``).
             clock: The epoch clock.
         """
         self._store = store
+        self._bus = bus
         self._web = web
         self._sessions = sessions
         self._clock = clock
@@ -210,6 +215,7 @@ class PushDevices:
         self._store.preferences.set_enabled(
             actor.account_id, notification_type.value, enabled=enabled, now=self._clock()
         )
+        self._bus.emit(OwnAccountMoved(account_ids=(actor.account_id,)))
         return NotificationSwitch(type=notification_type, enabled=enabled)
 
     @requires("readPushConfiguration")

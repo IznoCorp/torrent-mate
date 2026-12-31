@@ -9,6 +9,7 @@ import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
 import { followKeyOfTitle, followSegment } from "./follow-key";
 import type { components } from "../contract/types";
+import { FOLLOWS_KEY, SEASONS_KEY } from "./query-keys";
 
 /** What the completeness read answers for one follow. */
 export type FollowCompleteness = components["schemas"]["FollowCompleteness"];
@@ -64,14 +65,16 @@ export function heldOverTotal(held: number, total: number | null | undefined): s
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
  * @param kind What the address says the medium is, when it says: a film and a show can share one number.
+ * @param init How the browser asks, for a read nobody waits for.
  * @returns The query's key and function.
  */
-export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null) {
+export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null, init?: RequestInit) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null, "seasons"] as const,
+    // ITS OWN ADDRESS, never a child of the sheet's: a figure that moves asks it alone (`features/media/live.ts`).
+    queryKey: [...SEASONS_KEY, provider, identifier, kind ?? null] as const,
     queryFn: async (): Promise<SeasonsAnswer> => {
       const answered = await read<Record<string, unknown>>(
-        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"));
+        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"), undefined, init);
       // The catalogue is the sheet's own, so it wears the sheet's names — the
       // contract's.
       return {
@@ -264,7 +267,7 @@ export function offCatalogueBySeason(held: SeasonsAnswer | undefined): Record<st
  */
 export function completenessQuery(title: string, followKey: string | null = null) {
   return {
-    queryKey: ["/api/v1/acquisition/followed", title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
+    queryKey: [...FOLLOWS_KEY, title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
     queryFn: async (): Promise<FollowCompleteness> => {
       const key = followKey ?? await followKeyOfTitle(title);
       if (key === null) throw new Error(`no provider identity names ${title}`);

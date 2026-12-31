@@ -50,8 +50,9 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks } from "./search-again-foot";
+import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
+import { JOURNEYS_KEY } from "../../lib/query-keys";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -303,7 +304,7 @@ function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard 
  */
 function journeyQuery(ladderId: string): PanelNeed {
   return {
-    queryKey: ["/api/v1/acquisition/journeys", ladderId],
+    queryKey: [...JOURNEYS_KEY, ladderId],
     queryFn: async () => {
       const card = await servedCardWhere(ofLadder(ladderId));
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
@@ -642,6 +643,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
               target: { journey: episodeLadder },
             }];
           }),
+          // ITS TORRENT WAS REMOVED: the search it waits for, asked now.
+          removedSearchAction(own),
           // THE TUNNEL'S OWN VERBS (B-302, §20: it « reprend là où il s'est
           // arrêté, par l'opérateur »). Their `data-*` names are answered by
           // `lib/verbs`: a verb that never existed in the engine had no branch

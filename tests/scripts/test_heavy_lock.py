@@ -902,3 +902,56 @@ def test_the_command_is_given_a_utf_8_locale_its_caller_s_first(
     )
 
     assert result.stdout.strip() == f"[{given}]", result.stderr
+
+
+@pytest.mark.parametrize(
+    ("refused_by", "age", "passes"),
+    [
+        pytest.param("idle", 10, True, id="refused-for-idle-cores"),
+        pytest.param("load", 10, True, id="refused-for-load"),
+        pytest.param("budget", 10, False, id="refused-for-the-budget"),
+        pytest.param("idle", 4000, False, id="waited-past-the-bound"),
+    ],
+)
+def test_a_smaller_run_passes_an_older_one_the_machine_cannot_start(
+    tmp_path: Path, refused_by: str, age: int, passes: bool
+) -> None:
+    """Five test runs waited 3 to 10 minutes behind one build refused for idle cores (2026-12-31).
+
+    The pass is bounded: an older run that has waited PASS_SECONDS is passed no more.
+    """
+    home = tmp_path / "home"
+    (home / "queue").mkdir(parents=True)
+    older = subprocess.Popen(["sleep", "60"])
+    asked = int(time.time()) - age
+    ticket = home / "queue" / f"{asked:012d}.{older.pid:08d}"
+    ticket.write_text(f"older\n{refused_by}\n3\n", encoding="utf-8")
+    newer = subprocess.Popen(
+        ["sh", str(SCRIPT), "--class", "test", "newer", "true"],
+        env=environment(home),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert wait_for(lambda: newer.poll() is not None, 8 if passes else 5) is passes
+    finally:
+        newer.kill()
+        older.kill()
+        newer.communicate()
+        older.wait()
+
+
+@pytest.mark.parametrize("run_class", ["test", "build"])
+def test_the_load_ceiling_is_one_below_the_capacity_for_every_class(tmp_path: Path, run_class: str) -> None:
+    """The idle cores measure the room; the load only keeps a margin under the machine guard's threshold."""
+    result = subprocess.run(
+        ["sh", str(SCRIPT), "--class", run_class, "tester", "true"],
+        env=environment(tmp_path / "home", capacity="8", HEAVY_LOAD="6.9"),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr

@@ -1,7 +1,6 @@
 {
   // PROVIDER_CREDS hardcoded in api/_activation.py:
   //   qbittorrent  → ["QBIT_USERNAME", "QBIT_PASSWORD"]
-  //   transmission → ["TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"]
   //
   // scope (per client, optional, default null = the whole client): the part of a
   // client shared with another instance that this instance owns. instance_tags name
@@ -36,7 +35,6 @@
     active: "qbittorrent",
     clients: {
       qbittorrent: { enabled: true, host: "localhost", port: 8080 },
-      transmission: { enabled: false, host: "localhost", port: 9091 },
     },
   },
 }

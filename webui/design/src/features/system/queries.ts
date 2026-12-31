@@ -15,6 +15,7 @@ import type { CodeErrors } from "./types";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../contract/types";
 import { fileName, savedFile } from "../../lib/setting-files";
+import { HISTORY_KEY, PIPELINE_KEY, SETTINGS_KEY } from "../../lib/query-keys";
 
 type RunHistory = components["schemas"]["RunHistory"];
 type RunDetail = components["schemas"]["RunDetail"];
@@ -75,7 +76,7 @@ export const useSystemErrors = () =>
  */
 export const usePipelineHistory = () =>
   useQuery({
-    queryKey: ["/api/v1/pipeline/history"],
+    queryKey: HISTORY_KEY,
     queryFn: async () => (await read("/api/v1/pipeline/history")) as RunHistory,
   });
 
@@ -91,7 +92,7 @@ export const usePipelineHistory = () =>
  */
 export const useRun = (runUid: string) =>
   useQuery({
-    queryKey: ["/api/v1/pipeline/history", runUid],
+    queryKey: [...HISTORY_KEY, runUid],
     queryFn: async () => (await read(`/api/v1/pipeline/history/${runUid}`)) as RunDetail,
   });
 
@@ -107,7 +108,7 @@ export const useRun = (runUid: string) =>
  */
 export const usePipelineState = () =>
   useQuery({
-    queryKey: ["/api/v1/pipeline/status"],
+    queryKey: PIPELINE_KEY,
     queryFn: async () =>
       read<PipelineStatus>("/api/v1/pipeline/status"),
   });
@@ -126,7 +127,7 @@ export const usePipelineState = () =>
 export function useBoundSetting(): { identity?: string; byHand?: string; said: string } | undefined {
   const { t } = useTranslation();
   const { data: topics } = useQuery({
-    queryKey: ["/api/v1/config/schema"],
+    queryKey: SETTINGS_KEY,
     queryFn: async () =>
       read<SettingsTopic[]>("/api/v1/config/schema"),
   });

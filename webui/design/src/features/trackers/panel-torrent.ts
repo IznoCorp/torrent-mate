@@ -20,7 +20,7 @@ import { identityTarget, providerAddress } from "../../lib/held-identity";
 import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
-import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
+import { entryKey, type Download, type Obligation } from "./queries";
 import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, notAskedOf, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { withheldSentences } from "../../lib/replacement-withheld";
@@ -35,6 +35,7 @@ import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
 import "./panel-obligation-outcome";
 import { trackerName } from "../../lib/tracker-name";
+import { DOWNLOADS_KEY, OBLIGATIONS_KEY } from "../../lib/query-keys";
 
 /**
  * A sentence of the panel, in the interface's language.
@@ -282,9 +283,9 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
  */
 function pairOf(subject: string, cache: PanelCache): { entry: Download | undefined; owed: Obligation | undefined } {
   const [infoHash, tracker] = subject.split(":");
-  const downloads = cache.held<Schemas["Downloads"]>(downloadsKey)?.downloads;
+  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
   const entry = downloads?.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
-  const obligations = cache.held<Schemas["Obligations"]>(obligationsKey)?.items ?? [];
+  const obligations = cache.held<Schemas["Obligations"]>(OBLIGATIONS_KEY)?.items ?? [];
   const owed = entry !== undefined
     ? owedBy(entry, obligations)
     : obligations.find((one) => one.infoHash === infoHash && one.sourceTracker === tracker);
@@ -369,8 +370,8 @@ registerProducer("torrent", {
   // boot.
   needs: () => [
     accountQuery,
-    { queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) },
-    { queryKey: obligationsKey, queryFn: async () => read<Schemas["Obligations"]>(obligationsKey[0]) },
+    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) },
+    { queryKey: OBLIGATIONS_KEY, queryFn: async () => read<Schemas["Obligations"]>(OBLIGATIONS_KEY[0]) },
   ],
   // HELD while the client holds the entry OR the engine holds the pair's obligation.
   holds: (subject, cache) => {

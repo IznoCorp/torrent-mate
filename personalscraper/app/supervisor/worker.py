@@ -484,6 +484,20 @@ def _follow_left(store: AcquireStore, followed_id: int) -> bool:
     return follow is not None and not follow.active
 
 
+def _row_taken(store: AcquireStore, wanted_id: int) -> bool:
+    """Whether a release was taken for a wanted row: its torrent is on its way, or its medium filed.
+
+    Args:
+        store: The open acquire store.
+        wanted_id: The row.
+
+    Returns:
+        ``True`` for a row taken, by itself or with the season that covers it.
+    """
+    row = store.wanted.get(wanted_id)
+    return row is not None and row.status in ("grabbed", "absorbed", "done")
+
+
 def _announce_progress(bus: EventBus, uid: RunUid) -> None:
     """Announce that a running check's figures moved.
 
@@ -636,6 +650,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 follows_of=partial(_follows_of, acquire.store),
                 progressed=partial(_announce_progress, context.event_bus),
                 follow_left=partial(_follow_left, acquire.store),
+                row_taken=partial(_row_taken, acquire.store),
                 follows_ended=partial(push_follows_ended, config, settings),
             )
 
@@ -1119,8 +1134,8 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
         :data:`KILLED_EXIT`.
     """
     from personalscraper.app.tunnels.model import (  # noqa: PLC0415 — the tunnels load only for a tunnel
+        MOVING_STATES,
         TunnelId,
-        TunnelState,
     )
     from personalscraper.app.tunnels.steps import block_failed_execution  # noqa: PLC0415
 
@@ -1132,7 +1147,7 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
     if not blocked and release_tunnel_locks_of(os.getpid(), tunnel_locks_dir_for(context.data_dir)):
         blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop, reason=reason)
     tunnel = context.tunnels.get(tunnel_id)
-    if not blocked and tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
+    if not blocked and tunnel is not None and tunnel.state in MOVING_STATES:
         log.error("worker.tunnel_kill_unblocked", uid=request.uid, tunnel_id=job.tunnel_id, state=tunnel.state)
     else:
         log.warning("worker.tunnel_killed", uid=request.uid, tunnel_id=job.tunnel_id, blocked=blocked)
@@ -1549,8 +1564,8 @@ def _tell_scheduled_outcome(config: Config, settings: Settings, request: RunRequ
 
         if code == 0:
             rearm_job_failed(config, job)
-        elif _stored_error_code(config, request.uid) != RunErrorCode.HEALTH_ANOMALIES.value:
-            push_job_failed(config, settings, job)
+        elif (cause := _stored_error_code(config, request.uid)) != RunErrorCode.HEALTH_ANOMALIES.value:
+            push_job_failed(config, settings, job, client_down=cause == RunErrorCode.TORRENT_CLIENT_UNREAD.value)
     except Exception:
         log.warning("worker.scheduled_outcome_not_told", uid=request.uid, job=job, exc_info=True)
 

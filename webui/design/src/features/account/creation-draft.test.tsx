@@ -10,10 +10,8 @@ import i18next from "../../i18n";
 import { accountsQuery } from "../../lib/account";
 import { draftSteppedOff, forgetDrafts, keepDraft, sayDrawn } from "../../lib/screen-draft";
 
-const held = vi.hoisted(() => ({ manage: true }));
 vi.mock("./queries", () => ({
   useAccount: () => ({ data: { id: "a1", role: "admin" } }),
-  useRights: () => ({ forbidden: [], holds: () => held.manage }),
 }));
 vi.mock("./roster-panels", () => ({ withinReach: () => true }));
 
@@ -32,7 +30,6 @@ function drawn(screen: () => ReactElement): string {
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
   forgetDrafts();
-  held.manage = true;
 });
 
 describe("a creation half filled, come back to", () => {
@@ -60,11 +57,6 @@ describe("a creation half filled, come back to", () => {
     const type = SOURCE.slice(SOURCE.indexOf("type Draft = {"), SOURCE.indexOf("const EMPTY"));
     expect(type).toContain("passwordTyped: boolean");
     expect(type).not.toMatch(/\bpassword\b/);
-  });
-
-  it("draws no form once the account is no longer read: what held the password is unmounted", () => {
-    held.manage = false;
-    expect(drawn(AccountCreateScreen)).not.toContain("creation/form");
   });
 
   it("is gone with a sign-out", () => {

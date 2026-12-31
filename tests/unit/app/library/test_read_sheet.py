@@ -16,6 +16,8 @@ from personalscraper.api.metadata._base import ArtworkItem, CastMember, MediaDet
 from personalscraper.app.composition import LazyProviders, build_app_services
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import CastFact, GenreId, MediaStatus
+from personalscraper.app.library.folder_look import FolderLook
+from personalscraper.app.library.reread import SheetReread
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.app.owed.model import Cause
 from personalscraper.app.owed.reads import OwedThing
@@ -773,6 +775,21 @@ def test_a_sheet_does_not_wait_for_a_long_folder(world: World, tmp_path: Path) -
     assert judges == [1]
 
 
+def test_a_sheet_read_ahead_opens_no_folder(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A list read ahead asks for dozens of sheets: none looks at a disk, and each says its folder is still unread."""
+    looked: list[object] = []
+    monkeypatch.setattr(FolderLook, "look", lambda _self, mounted, _kind: looked.append(mounted))
+    movie = world.index.item("Heat", tmdb="949", year=1995)
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = _movie_details()
+
+    ahead = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), ahead=True)
+
+    assert (looked, ahead.owned, ahead.folder_being_read, ahead.lacks) == ([], True, True, ())
+    world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+    assert len(looked) == 1
+
+
 def _held_show(world: World, tmp_path: Path) -> Path:
     """Hold a show on a mounted disk.
 
@@ -856,3 +873,29 @@ def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: 
 
     assert sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "Un synopsis."
     assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "An English synopsis."
+
+
+@pytest.mark.parametrize(("age_days", "reread"), [(31, True), (29, False)])
+def test_opening_a_sheet_reads_an_old_catalogue_again_without_waiting(
+    world: World, age_days: int, reread: bool
+) -> None:
+    """A reading older than a month is asked again behind the sheet, which answers from what is held."""
+    catalogued(world.store, "tvdb", "391101", {1: [date(2022, 4, 15)]})
+    world.tvdb.shows["391101"] = _show_details()
+    read_at = world.view.read_at(("tvdb", "391101"))
+    assert read_at is not None
+    asked: list[tuple[str, str]] = []
+    reread_of = SheetReread(
+        db_path=world.data_dir / "acquire.db",
+        providers=world.sheets._providers,
+        clock=lambda: read_at + age_days * 86400,
+        spawn=lambda work: asked.append(("tvdb", "391101")),
+    )
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path), view=world.view, providers=world.sheets._providers, reread=reread_of.ask
+    )
+
+    sheet = sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert sheet.episodes is not None
+    assert asked == ([("tvdb", "391101")] if reread else [])

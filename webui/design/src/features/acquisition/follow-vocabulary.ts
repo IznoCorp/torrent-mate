@@ -10,7 +10,7 @@ import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
-import { onItsWaySaid } from "../../lib/season-standing";
+import { onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 import type { Follow, FollowSubject } from "./types";
 
 // The status of a follow its requesters paused, as the contract names it.
@@ -218,7 +218,8 @@ export function fractionMeta(fraction: string | null): string {
  *
  * THE NUMBER IS THE ASKS THE SERVER COUNTS (row 895): the card beside it says « 1 demande », and a tile saying « 10 »
  * for the same follow (ten aired episodes not held, one of them asked) contradicts it. The catalogue's difference is
- * only the fallback where the server counts no ask.
+ * only the fallback where the server counts no ask, less what is on its way (`seasonStanding`), which the line
+ * beside it counts apart: « 36/46 · 5 en cours » is a tile of 5. With all of it on its way, the tile is a dot.
  *
  * @param subject The follow.
  * @returns The badge's text and tone, or null.
@@ -229,10 +230,11 @@ export function gridBadge(subject: FollowSubject): { txt: string; tone: string }
     if (follow.kind === "movie") return { txt: "•", tone: follow.status };
     const counts = follow.askCounts;
     const asks = counts ? counts.foundNothing + counts.allFiltered + counts.inconclusive + counts.notSearched : 0;
-    return {
-      txt: String(asks > 0 ? asks : Math.max(1, (follow.aired ?? 0) - (follow.owned ?? 0))),
-      tone: follow.status,
-    };
+    if (asks > 0) return { txt: String(asks), tone: follow.status };
+    const { missing, onItsWay } = seasonStanding({
+      aired: follow.aired ?? null, held: follow.owned ?? 0, onItsWay: follow.onItsWay,
+    });
+    return { txt: missing === 0 && onItsWay > 0 ? "•" : String(Math.max(1, missing)), tone: follow.status };
   }
   if (follow.status === "unverified" || follow.status === "verifying") return { txt: "?", tone: "neutral" };
   return null;

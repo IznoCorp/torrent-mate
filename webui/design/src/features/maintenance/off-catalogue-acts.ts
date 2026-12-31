@@ -2,7 +2,7 @@
 //
 // NOTHING IS JUDGED (B-475): a file whose number the catalogue lacks is right, or misnumbered, and only a person can
 // tell. « C'est juste » takes it out of the queue for good and touches no file. « C'est un autre épisode » renames the
-// file and its companions within its show, after every new name was shown.
+// file and its companions, within its show or into another the library holds, after every new name was shown.
 //
 // WHAT WAS SHOWN IS WHAT IS DONE: every file is sent as the list gave it, a correction gives back the state its
 // preview read (`seen`), an undo or a closing the one its line bore, and a file that changed since is refused by the server.
@@ -13,9 +13,12 @@ import { flightOf, fly, watchFlights } from "../../lib/acts-in-flight";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sayQueued } from "../../lib/queued-acts";
 import { HELD, read, send } from "../../lib/query-client";
+import { mediaRefOf } from "../../lib/membership";
 import type { Rights } from "../../lib/rights";
+import { seasonsQuery } from "../../lib/season-rows";
 import { dialog, toast } from "../../lib/shell-doors";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
+import { LIBRARY_ITEMS_KEY } from "../../lib/query-keys";
 
 export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
@@ -28,8 +31,11 @@ type Queue = {
   shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; compared: number; uncompared: number; unplaced: UnplacedShow[]; corrections: EpisodeCorrection[];
 };
 
-/** What a person says a file is, within its show. */
-export type Target = { season: number; episode: number; lastEpisode: number };
+/** Another show of the library a file may be said to belong to. */
+export type OtherShow = { ref: Schemas["MediaRef"]; title: string };
+
+/** What a person says a file is: its episode, and its show when it is another. */
+export type Target = { season: number; episode: number; lastEpisode: number; to?: Schemas["MediaRef"] };
 
 const ADDRESS = "/api/v1/library/off-catalogue";
 
@@ -61,6 +67,7 @@ const previewOf = (file: number): string => `${ADDRESS}/${file}/correction`;
 export function useCorrectionPreview(file: number, target: Target | null) {
   const asked = new URLSearchParams(target === null ? {} : {
     season: String(target.season), episode: String(target.episode), lastEpisode: String(target.lastEpisode),
+    ...(target.to === undefined ? {} : { toProvider: target.to.provider, toProviderId: target.to.providerId }),
   });
   const address = previewOf(file);
   return useQuery({
@@ -71,6 +78,54 @@ export function useCorrectionPreview(file: number, target: Target | null) {
     gcTime: 0,
     retry: false,
   });
+}
+
+/**
+ * The shows whose title answers what is typed: the library's own search, then the providers' for one it does not hold.
+ *
+ * @param typed What is typed; under two letters nothing is asked.
+ * @param own The show the file is filed under, left out.
+ * @param mayAsk Whether the account may search the providers: one that may not is offered the library's shows alone.
+ * @returns The shows, the library's first; undefined until the library has answered.
+ */
+export function useOtherShows(typed: string, own: Schemas["MediaRef"], mayAsk: boolean): OtherShow[] | undefined {
+  const query = typed.trim();
+  const offered = (ids: Schemas["ProviderIds"] | null, kind: string): Schemas["MediaRef"] | null => {
+    const ref = kind === "show" && ids !== null ? mediaRefOf(ids, "show") : null;
+    return ref === null || (ref.provider === own.provider && ref.providerId === own.providerId) ? null : ref;
+  };
+  const named = (title: string, year: number | null) => (year === null ? title : `${title} (${year})`);
+  const library = useQuery({
+    queryKey: [...LIBRARY_ITEMS_KEY, "other-show", query],
+    queryFn: async () => (await read<{ items: Schemas["LibraryItem"][] }>("/api/v1/library/items", new URLSearchParams({ query }))).items,
+    enabled: query.length >= 2,
+  });
+  const providers = useQuery({
+    queryKey: ["/api/v1/acquisition/search", "other-show", query],
+    queryFn: async () => (await read<Schemas["SearchResults"]>("/api/v1/acquisition/search", new URLSearchParams({ query, kind: "show" }))).results,
+    enabled: mayAsk && query.length >= 2,
+    retry: false,
+  });
+  if (library.data === undefined) return undefined;
+  const held = library.data.flatMap((one) => {
+    const ref = offered(one.ids, one.kind);
+    return ref === null ? [] : [{ ref, title: named(one.title, one.year) }];
+  });
+  const others = (providers.data ?? []).flatMap((one) => {
+    const ref = one.owned ? null : offered(one.ids, one.kind);
+    return ref === null ? [] : [{ ref, title: say("form.notHeld", { title: named(one.title, one.year) }) }];
+  });
+  return [...held, ...others];
+}
+
+/**
+ * The seasons of the other show, as its sheet reads them.
+ *
+ * @param other The show chosen; null for the file's own.
+ */
+export function useOtherSeasons(other: OtherShow | null) {
+  const asked = seasonsQuery(other?.ref.provider ?? "", other?.ref.providerId ?? "", "show");
+  return useQuery({ ...asked, enabled: other !== null });
 }
 
 /** Every act of this subject under one name: while one is out, no other leaves. */
@@ -126,7 +181,7 @@ function sayFailed(failure: unknown): void {
 /** Reads again what an answer moves. */
 async function readAgain(client: QueryClient): Promise<void> {
   const moved = [
-    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/maintenance/destructive-log",
+    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/media/seasons", "/api/v1/maintenance/destructive-log",
   ];
   await client.invalidateQueries({ predicate: ({ queryKey }) => moved.includes(String(queryKey[0])) });
 }

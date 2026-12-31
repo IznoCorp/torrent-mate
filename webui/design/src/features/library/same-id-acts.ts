@@ -21,13 +21,14 @@ import { deletionFailureWords, neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { anotherStays, sayAnotherStays } from "./delete-dialog";
+import { DECISIONS_KEY, SAME_ID_KEY } from "../../lib/query-keys";
 
 export type SameIdMedium = Schemas["SameIdMedium"];
 export type SameIdFolder = Schemas["SameIdFolder"];
 
 /** The identifiers several folders hold. */
 export const sameIdQuery = {
-  queryKey: ["/api/v1/library/duplicates"],
+  queryKey: SAME_ID_KEY,
   queryFn: async () => read<SameIdMedium[]>("/api/v1/library/duplicates"),
 };
 
@@ -213,7 +214,7 @@ async function another(client: QueryClient, medium: SameIdMedium, folder: SameId
       "POST", "/api/v1/library/duplicates/reidentify", { ...asked(medium), folder: folder.id });
     if (answer === HELD || answer === undefined) return;
     // THE DECISION IS IN THE CACHE BEFORE ITS SCREEN READS IT (as « Corriger » does).
-    await client.refetchQueries({ queryKey: ["/api/v1/decisions/"] });
+    await client.refetchQueries({ queryKey: DECISIONS_KEY });
     screens.resolution(answer.folder);
   } catch (failure) {
     void client.invalidateQueries({ queryKey: sameIdQuery.queryKey });

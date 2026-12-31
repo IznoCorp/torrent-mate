@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
+from personalscraper.nfo_utils import provider_ids, read_nfo_roots
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -154,7 +154,7 @@ class NfoValid:
             nfo_path = _movie_nfo_path(ctx)
             if not nfo_path.exists():
                 return []
-            nfo_root = _parse_nfo(nfo_path)
+            nfo_root = nfo_root_of(nfo_path)
             has_title = nfo_root is not None and nfo_root.findtext("title")
             has_year = nfo_root is not None and nfo_root.findtext("year")
             nfo_valid = has_title and has_year
@@ -172,7 +172,7 @@ class NfoValid:
             nfo_path = _tvshow_nfo_path(ctx)
             if not nfo_path.exists():
                 return []
-            nfo_root = _parse_nfo(nfo_path)
+            nfo_root = nfo_root_of(nfo_path)
             tv_has_title = nfo_root is not None and nfo_root.findtext("title")
             tv_valid = bool(tv_has_title)
             return [
@@ -229,10 +229,10 @@ class NfoIds:
         """
         if ctx.media_type == "movie":
             nfo_path = _movie_nfo_path(ctx)
-            nfo_root = _parse_nfo(nfo_path) if nfo_path.exists() else None
+            nfo_root = nfo_root_of(nfo_path) if nfo_path.exists() else None
             if nfo_root is None:
                 return []
-            ids = _extract_ids(nfo_root)
+            ids = provider_ids(nfo_root)
             has_tmdb = bool(ids.get("tmdb"))
             has_imdb = bool(ids.get("imdb"))
             has_both = has_tmdb and has_imdb
@@ -249,10 +249,10 @@ class NfoIds:
             ]
         else:
             nfo_path = _tvshow_nfo_path(ctx)
-            nfo_root = _parse_nfo(nfo_path) if nfo_path.exists() else None
+            nfo_root = nfo_root_of(nfo_path) if nfo_path.exists() else None
             if nfo_root is None:
                 return []
-            ids = _extract_ids(nfo_root)
+            ids = provider_ids(nfo_root)
             has_tvdb = bool(ids.get("tvdb")) or bool(ids.get("tmdb"))
             return [
                 CheckResult(
@@ -267,41 +267,32 @@ class NfoIds:
 # --- module-level NFO helpers ---
 
 
-def _parse_nfo(nfo_path: Path) -> ET.Element | None:
-    """Parse an NFO XML file.
+def nfo_roots_of(nfo_path: Path) -> list[ET.Element]:
+    """Read a sheet for a check, by the one reader (:func:`personalscraper.nfo_utils.read_nfo_roots`).
 
     Args:
-        nfo_path: Path to the NFO file.
+        nfo_path: The sheet.
 
     Returns:
-        Root Element, or None if parse fails.
+        What it describes, several episodes included; empty when it cannot be read, which is logged.
     """
     try:
-        tree = ET.parse(nfo_path)
-        return tree.getroot()
+        return read_nfo_roots(nfo_path)
     except (ET.ParseError, OSError) as exc:
         log.warning("verify_nfo_parse_failed", nfo=nfo_path.name, exc_info=True, error=str(exc))
-        return None
+        return []
 
 
-def _extract_ids(root: ET.Element) -> dict[str, str]:
-    """Extract uniqueid values by type from NFO root, a provider miss (``0``, ``None``) being no id.
-
-    The scrape searches such a medium again: one it finds nothing for must not be filed on that placeholder.
+def nfo_root_of(nfo_path: Path) -> ET.Element | None:
+    """Read the sheet of one medium for a check.
 
     Args:
-        root: Parsed NFO root element.
+        nfo_path: The sheet.
 
     Returns:
-        Dict mapping type to id value (e.g. ``{"tmdb": "550"}``).
+        Its root; ``None`` when it cannot be read or holds nothing.
     """
-    ids: dict[str, str] = {}
-    for uid in root.findall("uniqueid"):
-        uid_type = uid.get("type", "")
-        uid_text = uid.text or ""
-        if uid_type and uid_text and uid_text.strip().lower() not in INVALID_UNIQUEID_VALUES:
-            ids[uid_type] = uid_text
-    return ids
+    return next(iter(nfo_roots_of(nfo_path)), None)
 
 
 def _extract_title_from_dir(dir_name: str) -> str:

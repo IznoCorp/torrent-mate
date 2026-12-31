@@ -2,7 +2,7 @@
 
 Lives in its own module (not in ``store.py``) to keep the concrete store under
 the module-size ceiling — same pattern as ``_wanted_store.py`` /
-``_watch_store.py`` / ``_aired_store.py``. Reads are lock-free (WAL); writes use
+``_watch_store.py`` / ``_set_aside_store.py``. Reads are lock-free (WAL); writes use
 ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager injected by
 :mod:`personalscraper.acquire.store`.
 """

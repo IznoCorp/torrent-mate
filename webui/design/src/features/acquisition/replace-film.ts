@@ -27,8 +27,13 @@ import type { SearchResult, SearchResults } from "./types";
 
 /** The provider a film's replacement is asked by: a film's identity is TMDB's. */
 const FILM_PROVIDER = "tmdb";
-/** The right the server asks for: the filing replaces the copy the library holds. */
-const RIGHT = "library.delete";
+/** The right that replaces the copy by whatever the ranking scores above it: the filing deletes what the library holds. */
+const ANY_COPY = "library.delete";
+/** The right that asks the film again above the copy in place, and only so (operator, 2026-12-31). */
+const OWN_QUALITY = "acquisition.quality.own";
+/** The qualities a film is asked in, lowest first. */
+const QUALITIES = ["720p", "1080p", "2160p"] as const;
+type Quality = (typeof QUALITIES)[number];
 /** The addresses whose answers a replacement asked changes: the follows, the queue, the search. */
 const ACQUISITION = "/api/v1/acquisition";
 
@@ -52,17 +57,39 @@ function filmId(result: SearchResult): number | undefined {
 }
 
 /**
+ * The qualities strictly above the copy in place.
+ *
+ * @param result The held film.
+ * @returns Them, lowest first; none for a copy whose quality nothing says.
+ */
+function above(result: SearchResult): Quality[] {
+  const held = result.ownedCopy?.quality;
+  return held == null ? [] : QUALITIES.filter((one) => parseInt(one, 10) > parseInt(held, 10));
+}
+
+/**
+ * Whether the account may ask for some other copy of a held film.
+ *
+ * @param result The held film.
+ * @returns True for who may delete from the library, and for who chooses its own quality where one is above the copy.
+ */
+function mayReplace(result: SearchResult): boolean {
+  const rights = heldRights();
+  return rights.holds(ANY_COPY) || (rights.holds(OWN_QUALITY) && rights.holds("acquisition.request") && above(result).length > 0);
+}
+
+/**
  * Whether the account is offered the replacement of a result.
  *
- * ABSENT, NEVER GREYED, for an account that may not delete from the library (§ 17), for anything but a
- * film the library holds, in the identify mode (the result is attached to a folder, nothing is replaced),
+ * ABSENT, NEVER GREYED, for an account that may neither delete from the library nor ask for a better copy than
+ * the one in place (§ 17), for anything but a film the library holds, in the identify mode (the result is attached to a folder, nothing is replaced),
  * and for a film with no identity to send.
  *
  * @param result A search result.
  * @returns True when « Remplacer » is offered.
  */
 export function replacementOffered(result: SearchResult): boolean {
-  return !identifying() && replacesHeld(result) && filmId(result) !== undefined && heldRights().holds(RIGHT);
+  return !identifying() && replacesHeld(result) && filmId(result) !== undefined && mayReplace(result);
 }
 
 /**
@@ -103,6 +130,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
   const folders = copy?.folders ?? [];
   const seeding = seedingWords(result);
   const compared = copy?.quality != null;
+  const anyCopy = heldRights().holds(ANY_COPY);
   return [
     {
       type: "facts",
@@ -117,7 +145,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
     // takes none that is not scored above it. A copy whose quality it could not read is compared with nothing:
     // said here, so the person confirms knowing the new version may be lower (no silent replacement).
     compared
-      ? { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] }
+      ? { type: "paragraph" as const, runs: [{ text: say(anyCopy ? "onlyBetter" : "onlyAbove") }] }
       : { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") },
     ...(seeding === undefined ? [] : [{ type: "warning" as const, strong: say("seed.heading"), text: seeding }]),
     ...(copy !== undefined && !copy.diskReadable
@@ -136,8 +164,9 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
  * reads itself.
  *
  * @param result The held film.
+ * @param resolution The quality asked, above the copy's; left out by who may take any better copy.
  */
-async function askReplacement(result: SearchResult): Promise<void> {
+async function askReplacement(result: SearchResult, resolution?: Quality): Promise<void> {
   const id = filmId(result);
   if (id === undefined) return;
   try {
@@ -146,6 +175,7 @@ async function askReplacement(result: SearchResult): Promise<void> {
       kind: "movie",
       provider: FILM_PROVIDER,
       providerId: id,
+      ...(resolution === undefined ? {} : { resolution }),
     });
     if (answer === HELD) return;
   } catch (failure) {
@@ -168,18 +198,20 @@ async function askReplacement(result: SearchResult): Promise<void> {
  * @param result The held film, as the provider search answered it.
  */
 export function askBeforeReplace(result: SearchResult): void {
+  // WHO MAY NOT DELETE FROM THE LIBRARY says which quality: one act for each above the copy in place.
+  const qualities: (Quality | undefined)[] = heldRights().holds(ANY_COPY) ? [undefined] : above(result);
   dialog?.open({
     heading: say("heading", { title: result.title }),
     body: confirmationBody(result),
     actions: [
-      {
-        text: say("replace"),
-        tone: "danger",
+      ...qualities.map((quality) => ({
+        text: quality === undefined ? say("replace") : say("askIn", { quality }),
+        tone: "danger" as const,
         run: () => {
           dialog?.close();
-          return askReplacement(result);
+          return askReplacement(result, quality);
         },
-      },
+      })),
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
@@ -205,6 +237,12 @@ registerVerb("replacefilm", (value) =>
       // SAID, NEVER SILENT: a film the library no longer holds has nothing to replace.
       if (result === undefined || !replacesHeld(result)) return void toast?.show({ message: i18next.t("refusals.replacement.not_held") });
       if (replacementAsked(result)) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
+      // THE SHEET KNOWS NO QUALITY before this read: a copy nothing is above is said here, and nothing is asked.
+      if (!mayReplace(result)) {
+        const quality = result.ownedCopy?.quality;
+        return void toast?.show({ message: quality == null
+          ? i18next.t("refusals.replacement.quality_unknown") : say("nothingAbove", { title: result.title, quality }) });
+      }
       askBeforeReplace(result);
     })
     .catch(() => void toast?.show({ message: say("unread") })));

@@ -11,9 +11,9 @@ from pathlib import Path
 
 from personalscraper.core.image_file import ImageState
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.episode_names import episode_span
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
-from personalscraper.scraper.episode_manager import episode_name_span
 from personalscraper.scraper.held_images import best_of, episode_sheets, held_state, images_of_season, season_posters
 
 __all__ = ["CODES", "images_to_repair", "lacks_of_folder"]
@@ -111,7 +111,7 @@ def _episode_lacks(
         video = Path(name)
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS or is_trailer_filename(name):
             continue
-        span = episode_name_span(name)
+        span = episode_span(name)
         if span is None:
             continue
         state = best_of(images.get(span, []), judge=judge)[1]

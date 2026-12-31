@@ -54,6 +54,8 @@ export function identityQuery(target: IdentityTarget | null) {
       return read<FolderIdentity>(IDENTITY_ADDRESS, new URLSearchParams({ ...asked, search: "1" }));
     },
     enabled: target !== null,
+    // READ AGAIN AT EACH OPENING, never under the choice: `seen` is the state it was shown.
+    staleTime: 0,
     retry: false,
   };
 }

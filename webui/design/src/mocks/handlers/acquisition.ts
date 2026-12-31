@@ -21,10 +21,11 @@ import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
 import { servedLostSeeds } from "../trackers-state";
 import { newFollow } from "./new-follow";
+import { heldFilm } from "./replacement";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
-import { dropOneOffRequest } from "./one-off-drop";
+import { dropOneOffRequest, oneOffRequest } from "./one-off-drop";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -174,6 +175,7 @@ const NOT_FOUND = 404;
 const NOW_FOLLOWED = "the medium is followed now";
 const CONFLICT = 409;
 const FORBIDDEN = 403;
+const HELD_ALREADY = "The library already holds it.";
 
 // The statuses `updateFollow` accepts — the contract's own enum.
 const WRITABLE_STATUSES = new Set(["disabled", "pending", "up_to_date"]);
@@ -248,6 +250,11 @@ export function acquisitionRoutes(): MockRoute[] {
     // is: a recovery the dense world holds runs nowhere in the real one.
     route("readFollows", GET, "/acquisition/followed", (request) => {
       const dense = request.query.get("scenario") === LOADED;
+      const requestOf = request.query.get("requestOf");
+      if (requestOf !== null) {
+        const once = oneOffRequest(requestOf);
+        return withAcquisitionFacts(once === undefined ? [] : [once]);
+      }
       return withAcquisitionFacts(mockState().follows
         .filter((follow) => follow.kind !== FILM_KIND || !isVerifiedInPlex(follow.title))
         .map((follow) => (WAITING_ON_A_GRAB.has(follow.status) && recoveringSeason(follow.title, dense)
@@ -286,6 +293,9 @@ export function acquisitionRoutes(): MockRoute[] {
         if (chosen !== undefined) chooseProfile(followed.title, chosen, joins);
         return withAcquisitionFacts([followed])[0];
       }
+      // A FILM THE LIBRARY HOLDS is not downloaded again: it is only asked above its copy (`askReplacement`).
+      if (field(request.body, "kind") === "movie" && heldFilm(provider, providerId) !== undefined)
+        return refused(CONFLICT, HELD_ALREADY, "acquisition.held", { title });
       // THE MEDIUM'S IDENTITY: the request's own AND the joined identity of the
       // entry it was followed from, MERGED. A create naming neither is REFUSED
       // (B-366): a follow with no identity has no sheet to open, and a follow
@@ -522,6 +532,8 @@ export function acquisitionRoutes(): MockRoute[] {
       cadence: SEARCH_CADENCE,
       nextSearch: null,
       runState: searchRunState(request.query.get("runUid")),
+      // THE LAYER HOLDS NO RUNNER: no run of its own ever fails.
+      runError: null,
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
     // run once it has ended — an answer carrying them at once would be a lie

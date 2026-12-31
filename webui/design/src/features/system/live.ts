@@ -4,28 +4,13 @@
 // page keeps them apart: one « everything about the system » invalidation would
 // make every event refetch seven resources, which is a reload under another
 // name.
-import type { LiveRule } from "../../lib/live-rule";
+import { LIBRARY_EVERY_MS, type LiveRule } from "../../lib/live-rule";
+import { DEPENDENCIES_KEY, DISKS_KEY, HISTORY_KEY, INDEX_HEALTH_KEY, LOCKS_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SERVICES_KEY } from "../../lib/query-keys";
 
-/** The schedulers, and when each next runs. */
-const SCHEDULERS_KEY = ["/api/v1/maintenance/schedulers"];
-/** The disks, and what is left on them. */
-const DISKS_KEY = ["/api/v1/maintenance/disks"];
-/** The index's health. */
-const INDEX_HEALTH_KEY = ["/api/v1/maintenance/index-health"];
-/** Whether each external provider answers. */
-const DEPENDENCIES_KEY = ["/api/v1/system/dependencies"];
-/** The services, and whether each answers. */
-const SERVICES_KEY = ["/api/v1/system/services"];
 /** What the code has been complaining about. */
 const ERRORS_KEY = ["/api/v1/system/errors"];
-/** The runs, and how each ended. */
-const HISTORY_KEY = ["/api/v1/pipeline/history"];
-/** What holds the pipeline, and what a crash left behind. */
-const LOCKS_KEY = ["/api/v1/maintenance/locks"];
 /** The acts asked by hand that wait their turn, and what became of them. */
 const ACTS_KEY = ["/api/v1/acts"];
-/** The pipeline's own state, which the levers draw. */
-const PIPELINE_KEY = ["/api/v1/pipeline/status"];
 
 /** How the last suggestions refresh's ask of each source ended. */
 const SOURCES_KEY = ["/api/v1/acquisition/recommendation-sources"];
@@ -97,6 +82,7 @@ export const systemLiveRules: readonly LiveRule[] = [
       "PipelinePaused",
       "PipelineResumed",
       "PipelineStateChanged",
+      "RunQueued",
       "RunAdmitted",
       "RunSettled",
       "StepStarted",
@@ -152,6 +138,28 @@ export const systemLiveRules: readonly LiveRule[] = [
       "a warning is the disks read arriving as news, a dispatched item is the "
       + "one routine act that consumes the space it reports, and a library "
       + "deletion gives space back",
+  },
+  {
+    types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted", "TorrentRemoved", "StagingChanged"],
+    keys: [DISKS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because: "a download takes its room as it comes, and a torrent, a staged folder or a quarantined one removed gives it back",
+  },
+  {
+    types: ["LibraryEpisodesCorrected", "LibraryItemsDeleted"],
+    keys: [INDEX_HEALTH_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    because:
+      "a medium filed, identified, given its sheet or deleted moves the index's counts with no scan to say so: the badge "
+      + "went on counting « Sans identité » a folder just identified",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [INDEX_HEALTH_KEY, DISKS_KEY],
+    everyMs: LIBRARY_EVERY_MS,
+    when: (data) => data.kind === "rescrape" || data.kind === "maintenance",
+    sample: { kind: "maintenance" },
+    because: "a rescrape or a maintenance command writes the index, and may free room, and its end is all it says",
   },
   {
     types: ["WatcherRunTriggered", "PipelineStarted", "PipelineEnded",

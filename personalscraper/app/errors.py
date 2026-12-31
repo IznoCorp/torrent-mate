@@ -16,6 +16,7 @@ from typing import ClassVar
 # was set aside, ``acquisition.store_unreadable`` when the file was read malformed where it lies or its
 # folder cannot be listed.
 from personalscraper.acquire.errors import AcquireCorruptError
+from personalscraper.core import refuses_key
 
 AcquireStoreQuarantined = AcquireCorruptError
 
@@ -104,6 +105,8 @@ class RefusalCode(StrEnum):
     ACQUISITION_NOT_REQUESTER = "acquisition.not_requester"
     ACQUISITION_FOLLOW_SHARED = "acquisition.follow_shared"
     ACQUISITION_RELEASE_UNAVAILABLE = "acquisition.release_unavailable"
+    ACQUISITION_RELEASE_CHOSEN = "acquisition.release_chosen"
+    ACQUISITION_HELD = "acquisition.held"
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
     ACQUISITION_CLIENT_SILENT = "acquisition.client_silent"
@@ -119,6 +122,8 @@ class RefusalCode(StrEnum):
     REPLACEMENT_FILM_ONLY = "replacement.film_only"
     REPLACEMENT_NOT_HELD = "replacement.not_held"
     REPLACEMENT_ALREADY_ASKED = "replacement.already_asked"
+    REPLACEMENT_NOT_BETTER = "replacement.not_better"
+    REPLACEMENT_QUALITY_UNKNOWN = "replacement.quality_unknown"
     REPLACEMENT_OWNERSHIP_UNKNOWN = "replacement.ownership_unknown"
     SUGGESTION_NOT_FOUND = "suggestion.not_found"
     RULE_NOT_FOUND = "rule.not_found"
@@ -278,10 +283,6 @@ class AppUnavailable(AppRefusal):
     status = 503
 
 
-#: The statuses by which a provider says it refuses the key, as opposed to not answering.
-_KEY_REFUSED_STATUSES = frozenset({401, 403})
-
-
 def provider_refusal(provider: str, *failures: BaseException) -> AppUnavailable:
     """Build the refusal for a metadata provider that gave no answer, telling a refused key from an outage.
 
@@ -307,21 +308,3 @@ def provider_refusal(provider: str, *failures: BaseException) -> AppUnavailable:
     return AppUnavailable(
         "A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE, params={"provider": provider}
     )
-
-
-def refuses_key(failure: BaseException | None) -> bool:
-    """Tell whether a failure, or one of its causes, is a provider refusing the key.
-
-    Args:
-        failure: What a call raised.
-
-    Returns:
-        ``True`` when the failure or a cause carries an ``http_status`` of 401 or 403.
-    """
-    seen: set[int] = set()
-    while failure is not None and id(failure) not in seen:
-        seen.add(id(failure))
-        if getattr(failure, "http_status", None) in _KEY_REFUSED_STATUSES:
-            return True
-        failure = failure.__cause__ or failure.__context__
-    return False

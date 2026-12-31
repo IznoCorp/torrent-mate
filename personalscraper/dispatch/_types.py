@@ -100,6 +100,7 @@ class DispatchResult:
             for every other result. A tunnel blocks ``library_full`` on it (K4b P9).
         needed_disk: The one disk that must have that room: the disk of the copy in place a
             supersede files over; ``None`` when any disk of the category may take the item.
+        copied_gb: What an interrupted attempt copied already on ``disk``, room the item has there; ``0.0`` for none.
         step_reason: Why the item was not filed, for the step report; ``None`` when it was.
         specials_kept: Each special filed beside others of its number, whose words are not its own, with their names:
             nothing of theirs was replaced.
@@ -115,6 +116,7 @@ class DispatchResult:
     item_size_gb: float | None = None
     needed_gb: float | None = None
     needed_disk: str | None = None
+    copied_gb: float = 0.0
     winner: str | None = None
     episodes_filed: tuple[EpisodeKey, ...] = ()
     kept_newer: tuple[EpisodeKey, ...] = ()

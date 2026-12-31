@@ -11,22 +11,24 @@ import unicodedata
 from collections.abc import Collection
 from typing import Final
 
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 
 __all__ = ["after_episode", "episodes_of_name", "same_episodes", "said_episodes", "seasons_allowed"]
 
 #: An episode said without its season: « E04 », « Ep 4 », « Episode 4 ».
 _EPISODE_ALONE: Final = re.compile(
-    r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,3})(?![^\W_])",  # french-ok: a release's own word
+    r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,4})(?![^\W_])",  # french-ok: a release's own word
     re.IGNORECASE,
 )
 #: Each run of digits is taken whole, and never given back: a name of two hundred is read as fast as any other.
 _SEASON_AND_EPISODE: Final = re.compile(
     r"s\d{1,4}[ ._-]?e\d++(?:(?:-e?|e)\d++)*+(?![^\W_])|(?<!\d)\d{1,2}x\d{1,3}(?!\d)", re.IGNORECASE
 )
-#: What says that a further episode follows the one read, its number alone.
-_AND_ANOTHER: Final = re.compile(r"\s*(?:[&+,]|and|et|und)\s*(?:e|ep)?\d{1,3}(?![^\W_])", re.IGNORECASE)
-_TO_ANOTHER: Final = re.compile(r"\s*[-–~]\s*(?:e|ep)?\d{1,3}(?![^\W_])", re.IGNORECASE)
+#: What says that a further episode follows the one read, its number alone: a year after it is none.
+_NUMBER: Final = r"(?!(?:19|20)\d\d(?!\d))\d{1,4}(?![^\W_])"
+_AND_ANOTHER: Final = re.compile(r"\s*(?:[&+,]|and|et|und)\s*(?:e|ep)?" + _NUMBER, re.IGNORECASE)
+_TO_ANOTHER: Final = re.compile(r"\s*[-–~]\s*(?:e|ep)?" + _NUMBER, re.IGNORECASE)
 #: A season said in a name, or several (« S01-S03 »); its word alone (« Season Two ») says one that is not read.
 _SEASONS: Final = re.compile(
     r"(?<![^\W_])(?:s|(?:saison|season|staffel|temporada|stagione)[ ._-]*)(\d{1,4})"
@@ -48,8 +50,6 @@ def episodes_of_name(name: str) -> _Said | None:
     Returns:
         Them, none when it says none; ``None`` when it says more than can be read.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
-
     name = unicodedata.normalize("NFC", name)
     marked = _SEASON_AND_EPISODE.search(name)
     if marked is not None and _AND_ANOTHER.match(name, marked.end()):

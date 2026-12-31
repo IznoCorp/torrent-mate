@@ -17,17 +17,37 @@ import type { Follow } from "./types";
  * @param names Their names.
  * @returns The two sentences.
  */
-export function joinNote(follow: { status?: string }, names: string): string {
+export function joinNote(follow: Filing, names: string): string {
+  if (filmHeld(follow)) return `${i18next.t("panels.follow.followedBy", { names })} ${i18next.t("panels.add.ownedFilm")}`;
   return `${i18next.t("panels.follow.followedBy", { names })} ${i18next.t(follow.status === PAUSED ? "panels.follow.joinWakes" : "panels.follow.joinNote")}`;
+}
+
+/** What a follow says of whether the library holds its film. */
+type Filing = { kind?: string; status?: string; replacing?: boolean; filedSinceAsked?: boolean };
+
+/** What a film's follow reads once the library holds it: filed, it only awaits Plex. */
+const FILED = "up_to_date";
+
+/**
+ * Whether the library holds the film a follow asked for: following it too would download it again, and is refused.
+ *
+ * @param follow The follow.
+ * @returns True for a film filed, or whose copy is being replaced; never for a show, followed for what it lacks.
+ */
+export function filmHeld(follow: Filing): boolean {
+  return follow.kind === "movie" && (follow.status === FILED || follow.replacing === true || follow.filedSinceAsked === true);
 }
 
 /**
  * The act that follows it too, by the medium's identity.
  *
  * @param follow The follow others hold.
- * @returns The act, or null where no identity names the medium.
+ * @returns The act, or null where no identity names the medium, and for a film the library holds.
  */
-export function joinAct(follow: Pick<Follow, "title" | "kind" | "ids">): Action | null {
+export function joinAct(
+  follow: Pick<Follow, "title" | "kind" | "ids" | "status" | "replacing" | "filedSinceAsked">,
+): Action | null {
+  if (filmHeld(follow)) return null;
   if (follow.ids == null || Object.keys(follow.ids).length === 0) return null;
   return {
     text: i18next.t("panels.follow.followToo"), icone: icons.plus,

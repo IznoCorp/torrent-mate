@@ -44,9 +44,11 @@ describe("the acts of a film the library holds", () => {
     expect(html).toContain(fr.screens.media.replace);
   });
 
-  it("offers it to no account that may not delete from the library", () => {
-    held.rights = ["library.rescrape"];
+  it("offers it to no account that may neither delete from the library nor choose its own quality", () => {
+    held.rights = ["library.rescrape", "acquisition.request"];
     expect(markup(OWNED)).not.toContain("data-replacefilm");
+    held.rights = ["acquisition.request", "acquisition.quality.own"];
+    expect(markup(OWNED)).toContain('data-replacefilm="438631"');
   });
 
   it("offers it to no account that may not read the provider search its act asks first", () => {

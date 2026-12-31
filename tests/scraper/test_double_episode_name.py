@@ -22,17 +22,12 @@ import pytest
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes, episode_span
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper import existing_validator_repair as repair
 from personalscraper.scraper._shared import ScrapeResult
-from personalscraper.scraper.episode_manager import (
-    episode_file_stem,
-    episode_name_span,
-    match_episode_files,
-    rename_episodes,
-)
+from personalscraper.scraper.episode_manager import episode_file_stem, match_episode_files, rename_episodes
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.run import _build_scrape_report
 from tests._destruction_journal import RecordingJournal
@@ -172,7 +167,7 @@ def test_a_single_episode_whose_title_starts_with_a_number_stays_single(scraper:
     _scrape(scraper, show)
 
     assert _videos(show) == {"Saison 1946/S1946E14 - Invented Year Part 14.mkv": b"SINGLE"}
-    assert _covered_episodes("S1946E14 - 15 Invented Words.mkv") == ((1946, 14),)
+    assert covered_episodes("S1946E14 - 15 Invented Words.mkv") == ((1946, 14),)
 
 
 @pytest.mark.parametrize("raw", ["Show.S01E03.1920x1080.mkv", "Show.S01E03.1280x720.mkv"])
@@ -366,20 +361,26 @@ def test_an_unknown_name_alone_is_said_under_its_own_reason(scraper: Scraper, tm
     ]
 
 
-@pytest.mark.parametrize("raw", ["Show.S01E02E01.mkv", "Show.S01E03E02.mkv"])
-def test_a_reversed_double_is_kept_under_its_name_and_said(scraper: Scraper, tmp_path: Path, raw: str) -> None:
-    """A double written in reverse order: its first marker is not its first episode, so it is kept and said.
+@pytest.mark.parametrize(
+    ("raw", "filed"),
+    [
+        ("Show.S01E02E01.mkv", "S01E01-E02 - Invented Pilot.mkv"),
+        ("Show.S01E03E02.mkv", "S01E02-E03 - Invented Second.mkv"),
+    ],
+)
+def test_a_double_written_in_reverse_is_filed_under_both_its_episodes(
+    scraper: Scraper, tmp_path: Path, raw: str, filed: str
+) -> None:
+    """Every reader says the same two episodes, whatever their order in the name.
 
-    Before: renamed after its first marker alone (``S01E02 - …``), the other episode gone from its name.
+    Before, the first one read was the second episode for one reader and the first for another, so it was never filed.
     """
     show = _show(tmp_path, {raw: b"REVERSED"})
 
     result = _scrape(scraper, show)
 
-    assert _videos(show) == {raw: b"REVERSED"}
-    assert _warning_reasons(result) == [
-        StepReason(StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN, {"name": show.name, "files": [raw]})
-    ]
+    assert _videos(show) == {f"Saison 01/{filed}": b"REVERSED"}
+    assert StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN not in {one.code for one in _warning_reasons(result)}
 
 
 def test_the_repair_leaves_a_root_file_of_unknown_coverage(tmp_path: Path) -> None:
@@ -409,10 +410,10 @@ def test_the_repair_leaves_a_root_file_of_unknown_coverage(tmp_path: Path) -> No
     [(1, 1, 2), (1946, 14, 15), (1946, 1, 20), (1, 101, 102)],
 )
 def test_the_range_the_scraper_writes_reads_back_whole(season: int, start: int, end: int) -> None:
-    """``episode_file_stem`` with a range, read by ``_covered_episodes``: every episode of it."""
+    """``episode_file_stem`` with a range, read by ``covered_episodes``: every episode of it."""
     stem = episode_file_stem(NamingPatterns(), season, start, "Invented Title", episode_end=end)
 
-    assert _covered_episodes(f"{stem}.mkv") == tuple((season, number) for number in range(start, end + 1))
+    assert covered_episodes(f"{stem}.mkv") == tuple((season, number) for number in range(start, end + 1))
 
 
 def test_a_single_episode_name_is_written_byte_for_byte_as_before() -> None:
@@ -442,7 +443,7 @@ def test_a_single_episode_name_is_written_byte_for_byte_as_before() -> None:
 )
 def test_the_span_a_name_covers(name: str, span: tuple[int, int, int] | None) -> None:
     """One span, or ``None``: no episode, an unknown coverage, episodes no range spells (E01 and E03)."""
-    assert episode_name_span(name) == span
+    assert episode_span(name) == span
 
 
 def _renamed(tmp_path: Path, raw: str, **match_args: Any) -> dict[str, bytes]:
@@ -478,19 +479,19 @@ def test_a_synthetic_double_keeps_its_range(tmp_path: Path) -> None:
 
 
 def test_the_repair_leaves_a_name_whose_episode_reads_otherwise(tmp_path: Path) -> None:
-    """``S01E1234``: the repair's key reads E1234, dispatch E123; the file is neither filed nor mapped."""
+    """``S01E12345``: the repair's key reads E12345, dispatch no episode; the file is neither filed nor mapped."""
     show = _show(tmp_path, {})
-    odd = _root_video(show / "Show.S01E1234.mkv", b"ODD", 1_000_000)
-    episodes = {(1, 1234): {"title": "Invented Title"}}
+    odd = _root_video(show / "Show.S01E12345.mkv", b"ODD", 1_000_000)
+    episodes = {(1, 12345): {"title": "Invented Title"}}
 
-    assert repair._build_root_moved_map({(1, 1234): [odd]}, episodes, show, NamingPatterns()) == {}
+    assert repair._build_root_moved_map({(1, 12345): [odd]}, episodes, show, NamingPatterns()) == {}
     assert (
         repair._dedup_and_move_root_episode(
-            show, 1, 1234, [odd], episodes, NamingPatterns(), False, journal=RecordingJournal()
+            show, 1, 12345, [odd], episodes, NamingPatterns(), False, journal=RecordingJournal()
         )
         is False
     )
-    assert _videos(show) == {"Show.S01E1234.mkv": b"ODD"}
+    assert _videos(show) == {"Show.S01E12345.mkv": b"ODD"}
 
 
 def test_the_root_repair_writes_the_double_episodes_sheet_under_its_range(tmp_path: Path) -> None:

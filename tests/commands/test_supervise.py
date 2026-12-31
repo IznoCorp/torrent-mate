@@ -1425,7 +1425,10 @@ class TestLiftWatch:
         seed = AppStore(config.app_db_path)
         try:
             role = Role(
-                id=RoleId("r"), name="r", kind=RoleKind.ORDINARY, rights=frozenset({Right.ACQUISITION_TODO_VIEW})
+                id=RoleId("r"),
+                name="r",
+                kind=RoleKind.ORDINARY,
+                rights=frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_PILOT_OWN}),
             )
             seed.roles.insert_role(role, now=1.0)
             seed.accounts.insert_account(_account("asker", "r"))
@@ -1445,7 +1448,7 @@ class TestLiftWatch:
             now = time.time()
             monkeypatch.setattr(supervisor, "_clock", lambda: now)
             supervisor.tick_to_handle()
-            waiting.append(WaitingItem("j1", "Orbit", "j1", now, frozenset({"asker"})))
+            waiting.append(WaitingItem("j1", "Orbit", "j1", now, frozenset({"asker"}), frozenset({"requeueJourney"})))
             now += SETTLE_S
             supervisor.tick_to_handle()
 

@@ -26,9 +26,7 @@ import { episodeInSeason, onItsWaySaid, seasonStanding } from "../../lib/season-
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 import { notAiredState, type ServedEpisodeStates } from "./episode-states";
-
-// The follows' cache key — the one read the season's take asks who requested.
-const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
+import { FOLLOWS_KEY } from "../../lib/query-keys";
 
 export function SeasonList({
   followed,

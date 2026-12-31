@@ -72,6 +72,12 @@ describe("followFraction and gridBadge", () => {
     expect(gridBadge(series("up_to_date"))).toBeNull();
   });
 
+  // TEN MISSING IN THE GRID while five of them were being filed, and the card's own line said « 5 en cours ».
+  it("counts what is missing without what is on its way, and is a dot once all of it is", () => {
+    expect(gridBadge(series("acquiring", { aired: 46, owned: 36, onItsWay: 5 }))).toEqual({ txt: "5", tone: "acquiring" });
+    expect(gridBadge(series("acquiring", { aired: 46, owned: 36, onItsWay: 10 }))).toEqual({ txt: "•", tone: "acquiring" });
+  });
+
   it("counts the asks the server counts, not the episodes the catalogue lacks (row 895)", () => {
     // Ten episodes unheld, ONE ask outstanding: the tile says « 1 », the number the card's « 1 demande » says.
     const oneAsk = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };

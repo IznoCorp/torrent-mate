@@ -9,25 +9,27 @@ from pathlib import Path
 
 from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_sample_path
+from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.nfo_utils import canonical_family, provider_ids, read_nfo_root, read_nfo_roots
 from personalscraper.scraper.classifier import _parse_folder_name
-from personalscraper.scraper.episode_manager import _extract_season_episode
 from personalscraper.text_utils import media_processor
 
 log = get_logger("scraper")
 
 # Local regex copies — kept here to avoid a circular re-import from
 # ``existing_validator`` (which re-exports the helpers below).
-_EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
-_EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
+# The numbers verify accepts: a year-numbered season, an episode past 99.
+_EPISODE_STRICT_RE = re.compile(r"^S(?:\d{2}|\d{4})E\d{2,4}(?:-E\d{2,4})? - .+\.\w+$")
+_EPISODE_FALLBACK_RE = re.compile(r"^S(?:\d{2}|\d{4})E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
 
 # Folders the scrape never sweeps for episodes (the write path skips them too): a trailer or an
 # actor image named like an episode must not add a season.
 _ACTORS = ".actors"
 
 # A frame size in a release name (``1920x1080``, ``1280x720``, ``3840x2160``, ``720x480``). The
-# ``NxM`` episode marker of ``_extract_season_episode`` would read its tail as a season and an
+# ``NxM`` episode marker of ``first_episode`` would read its tail as a season and an
 # episode (``20x108``); real ``NxM`` markers have one or two digits before the ``x``.
 _RESOLUTION_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}x\d{3,4}(?!\d)", re.IGNORECASE)
 
@@ -59,7 +61,7 @@ def _local_show_seasons(show_dir: Path) -> set[int]:
         aside = is_sample_path(show_dir, f) or in_trailers_folder(show_dir, f)
         if aside or _ACTORS in f.relative_to(show_dir).parts:
             continue
-        season, _ = _extract_season_episode(_RESOLUTION_TOKEN_RE.sub(" ", f.name))
+        season, _ = first_episode(_RESOLUTION_TOKEN_RE.sub(" ", f.name))
         if season is not None:
             seasons.add(season)
     return seasons
@@ -119,62 +121,25 @@ def _infer_year_from_child_names(show_dir: Path, title: str) -> int | None:
     return None
 
 
-def _read_canonical_provider(tvshow_nfo_root: ET.Element) -> str | None:
-    """Return the canonical provider family declared on a parsed ``tvshow.nfo``.
-
-    The canonical family is the ``type`` attribute of the
-    ``<uniqueid default="true">`` element. When no default is set,
-    falls back to the first ``<uniqueid>`` element's ``type`` (legacy
-    NFOs from before the ``provider-ids`` feature did not always mark
-    a default).
-
-    Args:
-        tvshow_nfo_root: Parsed root element of ``tvshow.nfo``.
-
-    Returns:
-        Provider name (``"tvdb"`` / ``"tmdb"`` / …) or ``None`` when
-        the NFO has no ``<uniqueid>`` at all.
-    """
-    default_unique = next(
-        (u for u in tvshow_nfo_root.findall("uniqueid") if u.get("default") == "true"),
-        None,
-    )
-    if default_unique is not None:
-        kind = (default_unique.get("type") or "").strip()
-        return kind or None
-    first = tvshow_nfo_root.find("uniqueid")
-    if first is not None:
-        kind = (first.get("type") or "").strip()
-        return kind or None
-    return None
-
-
-def _episode_nfo_has_canonical_uniqueid(nfo_path: Path, canonical_family: str) -> bool:
+def _episode_nfo_has_canonical_uniqueid(nfo_path: Path, family: str) -> bool:
     """Check whether an episode NFO carries a non-empty canonical ``<uniqueid>``.
 
-    Returns ``True`` only when the NFO parses, contains at least one
-    ``<uniqueid type=canonical_family>`` tag (case-insensitive match),
-    and the tag's text is non-empty after stripping.
+    Every episode of a sheet that describes several must carry one: a
+    ``<uniqueid type=family>`` that names an episode, not a provider miss.
 
     Args:
         nfo_path: Path to the sibling ``.nfo`` file.
-        canonical_family: Family that the show's ``tvshow.nfo``
+        family: Family that the show's ``tvshow.nfo``
             declared canonical (``"tvdb"`` / ``"tmdb"``).
 
     Returns:
         ``True`` iff the canonical uniqueid is present and populated.
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we just wrote
+        roots = read_nfo_roots(nfo_path)
     except (ET.ParseError, OSError):
         return False
-    expected = canonical_family.lower()
-    for unique in root.findall("uniqueid"):
-        kind = (unique.get("type") or "").strip().lower()
-        text = (unique.text or "").strip()
-        if kind == expected and text:
-            return True
-    return False
+    return bool(roots) and all(family.lower() in provider_ids(root) for root in roots)
 
 
 def verify_tvshow_scrape_drift(
@@ -197,7 +162,7 @@ def verify_tvshow_scrape_drift(
        from the current policy (e.g. "Top Chef (France) (2010)" vs the
        TVDB canonical "Top Chef (2010)").
     3. Every video file under ``Saison XX/`` matches
-       ``S\d{2}E\d{2} - .+\.ext`` — a title segment is required. A bare
+       ``S\d{2}E\d{2,4} - .+\.ext`` (a year-numbered season has four digits) — a title segment is required. A bare
        ``SxxExx.ext`` indicates a legacy title-less fallback that must be
        upgraded to the synthetic-title form.
     4. Every episode video has a sibling ``.nfo`` with the same stem, the specials apart: one kept under its own
@@ -218,7 +183,7 @@ def verify_tvshow_scrape_drift(
         for a log field; ``"ok"`` on success.
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we just wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we just wrote
     except (ET.ParseError, OSError) as exc:
         return False, f"nfo_parse_failed:{exc}"
 
@@ -238,7 +203,7 @@ def verify_tvshow_scrape_drift(
     # uniqueid without the default attribute (or without a type) trip
     # this branch and get re-scraped, which is intentional under the
     # provider-ids feature (no retro-compat before 1.x).
-    # ``_read_canonical_provider`` keeps its tolerant first-uniqueid
+    # ``canonical_family`` keeps its tolerant first-uniqueid
     # fallback for downstream consumers that have already passed
     # this gate.
     has_default_uniqueid = any(
@@ -247,8 +212,8 @@ def verify_tvshow_scrape_drift(
     )
     if not has_default_uniqueid:
         return False, "nfo_missing_canonical_uniqueid"
-    canonical_family = _read_canonical_provider(root)
-    if canonical_family is None:
+    family = canonical_family(root)
+    if family is None:
         # Defensive: with the strict ``type`` requirement above the
         # tolerant reader cannot return None on the happy path. Kept
         # as a safety net should the reader be hardened later.
@@ -313,7 +278,7 @@ def verify_tvshow_scrape_drift(
             # the show's ``tvshow.nfo`` default. Without this, layer-5
             # drift (NFOs without ``<uniqueid>``) would slip through and
             # ``scrape_fast_skip`` would perpetuate the broken state.
-            if not _episode_nfo_has_canonical_uniqueid(sibling_nfo, canonical_family):
+            if not _episode_nfo_has_canonical_uniqueid(sibling_nfo, family):
                 return False, f"episode_nfo_missing_canonical_uniqueid:{sibling_nfo.name}"
 
     return True, "ok"

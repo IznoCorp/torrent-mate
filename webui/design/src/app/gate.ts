@@ -58,6 +58,7 @@ import { icons } from "./icons";
 import { markSignedIn } from "./install-state";
 import { forgetOutbox } from "./outbox";
 import { svgIcon } from "../lib/markup-text";
+import { ACCOUNT_KEY } from "../lib/query-keys";
 
 // The statuses the two doors answer with.
 const PENDING = 202;
@@ -519,7 +520,7 @@ async function land(): Promise<void> {
   let account: Schemas["Account"];
   try {
     account = await client.fetchQuery({
-      queryKey: ["/api/v1/auth/me"],
+      queryKey: ACCOUNT_KEY,
       queryFn: async () =>
         (await fetch("/api/v1/auth/me")).json() as Promise<Schemas["Account"]>,
     });

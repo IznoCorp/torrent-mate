@@ -26,13 +26,14 @@ import { idOn } from "../../lib/act-ids";
 import {
   absentWords, heldForOthers, leftThere, listed, readStagedFolder, removalAsk, type StagedFolder,
 } from "../../lib/staged-removal";
+import { QUEUE_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
 const UNKNOWN_WORDS = "caseUnknown";
 
 /** The two reads a deleted folder leaves: the queue, and the staging area. */
-const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
+const LEFT = [QUEUE_KEY, STAGING_KEY];
 
 /** Reads again what a folder that left the staging moves. */
 async function readAgain(): Promise<void> {

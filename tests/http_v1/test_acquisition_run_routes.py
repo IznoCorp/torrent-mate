@@ -46,6 +46,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.config import Settings
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_show
 
 ClientFactory = Callable[..., TestClient]
 
@@ -160,17 +161,19 @@ def _offer(client: TestClient, title: str, status: str = "available") -> tuple[i
 
 
 @pytest.fixture
-def owned_show(monkeypatch: pytest.MonkeyPatch) -> None:
+def owned_show(monkeypatch: pytest.MonkeyPatch, test_config: Config) -> None:
     """The library owns :data:`OWNED_KEY` (season 1 aired 1–3, episode 1 held), nobody follows it.
 
     Args:
         monkeypatch: pytest's patcher.
+        test_config: The served configuration.
     """
+    assert test_config.acquire.db_path is not None
+    seed_show(test_config.acquire.db_path, 4242, [(1, 1), (1, 2), (1, 3)])
     held = HeldShow(
         title="Owned Show",
         year=2020,
         ref=MediaRef(tvdb_id=4242),
-        aired=frozenset({(1, 1), (1, 2), (1, 3)}),
         owned=frozenset({(1, 1)}),
     )
     monkeypatch.setattr(IndexedShows, "held_show", lambda self, ref: held if ref.tvdb_id == 4242 else None)
@@ -388,7 +391,7 @@ def test_a_one_off_season_of_a_show_the_catalogue_ignores_is_a_409(
     v1_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Held, unfollowed, never catalogued: 409 ``acquisition.season_unknown``, no request opened, no prime."""
-    held = HeldShow(title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), aired=None, owned=frozenset())
+    held = HeldShow(title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset())
     monkeypatch.setattr(IndexedShows, "held_show", lambda self, ref: held)
     client = v1_client()
 
@@ -427,12 +430,12 @@ def test_a_season_that_is_not_one_is_a_400(v1_client: ClientFactory, season: str
 
 
 def test_the_status_answers_the_cadence_and_the_next_search(v1_client: ClientFactory) -> None:
-    """``readAcquisitionStatus``: 200 ``{cadence, nextSearch, runState}``, for any signed-in account."""
+    """``readAcquisitionStatus``: 200 ``{cadence, nextSearch, runState, runError}``, for any signed-in account."""
     response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/status")
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"cadence", "nextSearch", "runState"}
+    assert set(body) == {"cadence", "nextSearch", "runState", "runError"}
     assert len(body["cadence"].split()) == 5
 
 
@@ -481,6 +484,7 @@ def test_the_status_sends_the_schedule_it_is_given(v1_client: ClientFactory, mon
         "cadence": "10 3,15 * * *",
         "nextSearch": datetime(2026, 11, 27, 15, 10).astimezone().isoformat(),
         "runState": None,
+        "runError": None,
     }
 
 
@@ -583,9 +587,9 @@ def test_the_read_only_instance_refuses_every_ask_even_to_an_admin(
 
 @pytest.mark.parametrize("path", [call[1] for call in _WRITES[1:]])
 def test_an_ask_on_a_follow_the_caller_did_not_ask_for_is_refused(v1_client: ClientFactory, path: str) -> None:
-    """Own-scoped: 403 ``acquisition.not_requester`` naming the follow, and nothing queued beyond its prime."""
+    """Own-scoped, on a follow it sees: 403 ``acquisition.not_requester``, and nothing queued beyond its prime."""
     owner = v1_client()
-    stranger = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN}))
+    stranger = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
     _follow(owner)
     before = _queued(owner)
 

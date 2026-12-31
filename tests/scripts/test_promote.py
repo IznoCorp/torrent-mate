@@ -1039,3 +1039,103 @@ def test_tag_and_backport_read_no_run(flow: Flow) -> None:
     assert flow.promote("tag").returncode == 0
     assert flow.promote("backport", "urgent").returncode == 0
     assert not any("actions/" in arg for call in flow.gh_calls() for arg in call)
+
+
+# ── the short develop run: the pull request's run already tested the same tree ──
+
+
+def _short(flow: Flow, sha: str) -> None:
+    """Make develop's run at `sha` the short one: `changes` alone ran, every other job stood down.
+
+    Args:
+        flow: The flow under test.
+        sha: The merge commit.
+    """
+    run = flow.suite(sha)
+    names = ["lint", "test-plan", "test-shard", "test", "app-e2e", "coverage-merge"]
+    flow.answers[f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"] = {
+        "total_count": len(names) + 1,
+        "jobs": [{"name": "changes", "conclusion": "success"}]
+        + [{"name": name, "conclusion": "skipped"} for name in names],
+    }
+
+
+def _proven(flow: Flow, sha: str, tree: str | None = None) -> None:
+    """Answers the whole run of the pull request that merged `sha`, which tested `tree`.
+
+    Args:
+        flow: The flow under test.
+        sha: The merge commit.
+        tree: The tree the run recorded; the commit's own by default.
+    """
+    own = _git(flow.seed, "rev-parse", f"{sha}^{{tree}}")
+    head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
+    flow.answers[f"repos/{{owner}}/{{repo}}/git/commits/{head}"] = {"tree": {"sha": own}}
+    flow.answers[f"repos/{{owner}}/{{repo}}/actions/workflows/ci.yml/runs?head_sha={head}&per_page=100"] = {
+        "total_count": 1,
+        "workflow_runs": [
+            {
+                "id": 77,
+                "head_sha": head,
+                "event": "pull_request",
+                "status": "completed",
+                "conclusion": "success",
+                "run_started_at": "2026-12-30T10:00:00Z",
+                "updated_at": "2026-12-30T10:30:00Z",
+                "html_url": "https://github.test/actions/runs/77",
+            }
+        ],
+    }
+    steps = {
+        "changes": ["Scopes whole"],
+        "test-plan": [f"Tested tree {tree or own}", "Plan mode whole"],
+        "coverage-merge": ["Check coverage against pyproject threshold"],
+    }
+    jobs = [
+        {
+            "name": name,
+            "conclusion": "success",
+            "started_at": "2026-12-30T10:00:00Z",
+            "steps": [{"name": step, "conclusion": "success"} for step in steps.get(name, [])],
+        }
+        for name in ("changes", "test-plan", "test-shard (1)", "test", "coverage-merge")
+    ]
+    flow.answers["repos/{owner}/{repo}/actions/runs/77/jobs?filter=latest&per_page=100"] = {
+        "total_count": len(jobs),
+        "jobs": jobs,
+    }
+
+
+def test_a_short_develop_run_is_accepted_on_the_pull_requests_run_of_the_same_tree(flow: Flow) -> None:
+    """Develop did not run it twice: the run of the pull request is read, and named."""
+    sha = flow.merged_pr("0.1.1")
+    _short(flow, sha)
+    _proven(flow, sha)
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+    assert flow.tip("main") == sha
+    assert "CI run 77 (https://github.test/actions/runs/77) of #101, same tree" in done.stdout
+
+
+@pytest.mark.parametrize("case", ["no-proof", "another-tree"])
+def test_a_short_develop_run_is_not_trusted_by_its_green(flow: Flow, case: str) -> None:
+    """The short run is green; with no run that tested this tree, nothing moves."""
+    sha = flow.merged_pr("0.1.1")
+    _short(flow, sha)
+    if case == "another-tree":
+        _proven(flow, sha, tree="9" * 40)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert ("tested another tree" if case == "another-tree" else "could not be read") in done.stderr
+    assert flow.tip("main") == flow.base
+
+
+def test_a_red_develop_run_is_never_replaced_by_the_pull_requests(flow: Flow) -> None:
+    """Develop ran its own suite and it failed: the pull request's green does not stand for it."""
+    sha = flow.merged_pr("0.1.1")
+    flow.suite(sha, "success", "failure", "success", "success", test="failure", conclusion="failure")
+    _proven(flow, sha)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "test-shard (2): failure" in done.stderr
+    assert flow.tip("main") == flow.base

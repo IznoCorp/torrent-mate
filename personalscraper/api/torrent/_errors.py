@@ -3,13 +3,13 @@
 Centralised here so consumers (``personalscraper/ingest/ingest.py``,
 ``personalscraper/commands/pipeline.py``, ``…/watch.py``) can catch
 torrent-client failures without importing ``qbittorrentapi`` /
-``transmission_rpc`` / ``requests`` directly — keeping the third-party
+``requests`` directly — keeping the third-party
 transport dependencies behind the ``api/torrent/`` boundary.
 
 Two families of symbols live here:
 
 - **Family-neutral error hierarchy** (:class:`TorrentClientError` and its
-  subclasses). The client layer (``qbittorrent.py`` / ``transmission.py``)
+  subclasses). The client layer (``qbittorrent.py``)
   translates its library exceptions into these at the protocol boundary so
   ingest catches ``TorrentAuthError`` / ``TorrentUnreachableError`` /
   ``TorrentLockoutError`` — never ``qbittorrentapi.LoginFailed`` and friends.
@@ -58,8 +58,7 @@ class QBitAuthLockoutError(Exception):
 class UnsupportedCapabilityError(Exception):
     """Raised when a capability unsupported by the client is requested (D8).
 
-    Raised e.g. by ``TransmissionClient.add()`` when ``limits`` is not None —
-    Transmission has no ratio/bandwidth/seedtime limit fields. Gate via
+    Raised e.g. by an ``add()`` given ``limits`` on a client that has none. Gate via
     ``isinstance(client, TorrentLimiter)`` before passing limits.
 
     Intentionally not an :class:`ApiError` — this is a caller-contract
@@ -72,7 +71,7 @@ class TorrentClientError(ApiError):
     """Family-neutral base for torrent-client transport/auth failures.
 
     Raised at the client→consumer boundary in place of provider library
-    exceptions (``qbittorrentapi.*`` / ``transmission_rpc.*``) so consumers
+    exceptions (``qbittorrentapi.*``) so consumers
     (ingest, watch, pipeline) never import those libraries. An
     :class:`ApiError` subclass so the ``TORRENT_LISTING_ERRORS`` tuple and the
     ``except ApiError`` consumers catch it unchanged and its ``http_status``

@@ -96,7 +96,9 @@ composes what is shown, from the catalogue of the recipient's language, `fr.json
 - `tag` is `tag_of(code, object)`: the code and what the push is about (a torrent and its tracker, a tracker, a
   service, a disk, a step, a disk and the followed download that waits on it; `system.supervisor_down` has no object and carries the code alone). A repeat about the
   same object replaces the notification on screen, another object's stays, and the worker's `showNotification`
-  passes `renotify: true` (valid only with a tag) so the repeat still rings.
+  passes `renotify: true` (valid only with a tag) so the repeat still rings;
+- `resent` (`"true"`, else absent) says that the push may have reached the device already, its process having died as it
+  was sent: the worker passes `renotify: false`, so it takes the former's place in silence, and rings if there was none.
 
 ## Error handling
 

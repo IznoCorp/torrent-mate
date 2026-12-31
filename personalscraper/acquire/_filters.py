@@ -45,7 +45,6 @@ Never imports sorter, cleaner, or indexer.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -68,13 +67,14 @@ from personalscraper.api.tracker._language import (
     tier_of,
 )
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
+from personalscraper.core.letters import SPELT, without_accents
 from personalscraper.core.whole_work import EXTRAS_WORDS, MAKING_OF_WORDS, WITH_EXTRAS_RE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from personalscraper.acquire.domain import AiredEpisodeRow
+    from personalscraper.acquire.catalogue import CatalogueEpisode
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.filters")
@@ -211,7 +211,7 @@ _ENCODED_RE: Final = re.compile(r"\b(?:[xh][-. ]?26[45]|AV1|REMUX|\w*RIP)\b", re
 #: A release of the medium's extras, not of the medium: a bonus disc, a sample. The filing reads the same words.
 _EXTRAS_RE: Final = re.compile(rf"\b(?:{EXTRAS_WORDS})\b", re.IGNORECASE)
 #: A season or an episode, as release names write them.
-_SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,3})?\b", re.IGNORECASE)
+_SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,4})?\b", re.IGNORECASE)
 _MAKING_OF_RE: Final = re.compile(rf"\b{MAKING_OF_WORDS}\b", re.IGNORECASE)
 
 
@@ -1386,10 +1386,6 @@ def _is_the_film(
     return year is None or parsed_year is None or abs(parsed_year - year) <= 1
 
 
-#: Letters NFKD does not decompose, spelled out as release names write them
-#: (« Le Cœur des hommes » is released as ``Le.Coeur.Des.Hommes``).
-_LIGATURES = str.maketrans({"\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss"})
-
 _ROMAN_NUMERALS = "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()
 # The number words cover the same range as the Roman numerals, one to twenty
 # (« Ocean's Eleven » is released as ``Oceans.11``).
@@ -1550,7 +1546,7 @@ def _title_words(title: str) -> list[str]:
     ``$`` inside a word reads as ``s`` (« L'amour n'a pa$ de prix » is released as
     ``L.Amour.N.A.Pas.De.Prix``), and beside an amount is a sign like any other
     (« $5 a Day » is released as ``5.A.Day``); ligatures are spelled out
-    (:data:`_LIGATURES`) and accents folded (« Tombé du ciel » is released as
+    (:data:`~personalscraper.core.letters.SPELT`) and accents folded (« Tombé du ciel » is released as
     ``Tombe.Du.Ciel``); every other non-alphanumeric character separates
     words, as rapidfuzz's ``default_process`` does. A number written as a word,
     a Roman numeral or a digit ordinal becomes its digits
@@ -1567,8 +1563,7 @@ def _title_words(title: str) -> list[str]:
     # A title of signs alone keeps its « $ » as a word: with no word left it would match every release.
     has_words = any(letter.isalnum() for letter in title)
     spelled = DOLLAR_AS_S.sub("s", title) if has_words else title.replace("$", "s")
-    folded = unicodedata.normalize("NFKD", spelled.translate(_LIGATURES))
-    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    folded = without_accents(spelled.translate(SPELT))
     words = _FRENCH_TEENS.sub(r"dix\1", str(utils.default_process(folded))).split()
     return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]
 
@@ -2240,7 +2235,7 @@ def title_words(title: str) -> list[str]:
     return _title_words(title)
 
 
-def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[int, int] | None:
+def season_year_window(aired: Iterable[CatalogueEpisode], season: int) -> tuple[int, int] | None:
     """Return the years a release of *season* may carry, from the aired catalog.
 
     The low bound is the show's FIRST air year, not the season's: release names
@@ -2259,12 +2254,11 @@ def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[i
     show_years: list[int] = []
     season_years: list[int] = []
     for row in aired:
-        year_text = (row.air_date or "")[:4]
-        if not year_text.isdigit():
+        if row.air_date is None:
             continue
-        show_years.append(int(year_text))
+        show_years.append(row.air_date.year)
         if row.season == season:
-            season_years.append(int(year_text))
+            season_years.append(row.air_date.year)
     if not season_years:
         return None
     return min(show_years), max(season_years)

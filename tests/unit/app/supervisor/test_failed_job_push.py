@@ -25,6 +25,7 @@ from personalscraper.app.notifications import wiring
 from personalscraper.app.schedulers.scheduler import LiveSchedules, Scheduler
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor import worker
+from personalscraper.app.supervisor.acquisition_execution import PassRefused
 from personalscraper.app.supervisor.model import RequestState
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
@@ -33,6 +34,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -228,3 +230,20 @@ def test_a_job_failing_at_every_cadence_is_pushed_once(schedule: _Schedule, tran
     schedule.hour(1)
     schedule.hour(1)
     assert (schedule.passes, transport.sent) == (9, [pushed, pushed])
+
+
+def test_a_job_the_torrent_client_did_not_answer_names_it(
+    schedule: _Schedule, transport: _Transport, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare failure sent the person to the system page to learn that the torrent client was down."""
+
+    def refused(*_args: object, **_kwargs: object) -> JobResult:
+        raise PassRefused("the torrent client does not answer", RunErrorCode.TORRENT_CLIENT_UNREAD)
+
+    monkeypatch.setattr(seed_sweep, "run", refused)
+    monkeypatch.setattr(test_config.torrent, "active", "qbittorrent")
+
+    schedule.hour(1)
+    schedule.hour(1)
+
+    assert transport.sent == [("system.run_failed.client_down", {"job": "seed-sweep", "service": "qbittorrent"})]

@@ -25,6 +25,7 @@ from personalscraper.conf.models.categories import CategoryRule
 from personalscraper.conf.models.config import Config
 from personalscraper.core._contracts import MediaType
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import read_nfo_root
 
 log = get_logger("personalscraper.conf.classifier")
 
@@ -234,7 +235,7 @@ def classify_from_nfo(
             )
 
     try:
-        root = ET.parse(nfo_path).getroot()
+        root = read_nfo_root(nfo_path)
     except (ET.ParseError, OSError) as exc:
         log.warning("nfo_parse_failed", nfo_file=nfo_path.name, error=str(exc))
         return None, "nfo_parse_error"
@@ -278,7 +279,7 @@ def _read_nfo_category(nfo_path: Path) -> str | None:
         The stripped text content of the found element, or ``None``.
     """
     try:
-        root = ET.parse(nfo_path).getroot()
+        root = read_nfo_root(nfo_path)
     except (ET.ParseError, OSError):
         return None
 

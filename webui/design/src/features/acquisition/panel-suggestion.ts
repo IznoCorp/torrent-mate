@@ -45,6 +45,10 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
+  // A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
+  // brings the episodes that are missing, as on the « + » screen.
+  const heldShow = !isFilm && suggestion.standing === "held";
+  const askable = !suggestion.standing || heldShow;
   // OTHERS FOLLOW IT: it is followed too, and nothing already asked for is asked again (operator, 2026-12-30).
   const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
   return {
@@ -58,7 +62,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
       {
         type: "actions",
         actions: [
-          {
+          !askable ? null : {
             // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is
             // FOLLOWED, which is §5 read from the interface's side — the one
             // has an end and the other does not.
@@ -69,7 +73,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
             ton: "primary",
             target: { follow: suggestion.title, sugid: suggestion.id },
           },
-          theirs !== null ? null : profileDoor(suggestion, heldRights()),
+          !askable || theirs !== null ? null : profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
           providerAddress(suggestion.ids, suggestion.kind) === null ? null : {
             text: translate("panels.suggestion.seeSheet"),
@@ -90,9 +94,9 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
           },
         ],
       },
-      theirs !== null ? { type: "note", text: joinNote(theirs.follow, theirs.names) } : isFilm
+      !askable ? null : theirs !== null ? { type: "note", text: joinNote(theirs.follow, theirs.names) } : isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
-        : { type: "note", text: translate("panels.add.unownedShow") },
+        : { type: "note", text: translate(heldShow ? "panels.add.ownedShow" : "panels.add.unownedShow") },
     ],
   };
 }

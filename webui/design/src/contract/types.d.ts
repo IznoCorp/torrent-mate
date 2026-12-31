@@ -578,7 +578,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a film the library holds
-         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).
+         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). TWO RIGHTS OPEN IT (2026-12-31): `library.delete` replaces the copy by whatever the ranking scores above it; `acquisition.quality.own`, with `acquisition.request`, asks the film again in a `resolution` strictly above the copy's, and only so. The highest quality its requesters ask is the one searched, and the engine takes nothing below it.
          */
         post: operations["askReplacement"];
         delete?: never;
@@ -657,7 +657,7 @@ export interface paths {
         put?: never;
         /**
          * Search now for one follow
-         * @description Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run.
+         * @description Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run. A request whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched with the others. Refused 503 `acquisition.client_silent` when nothing else waits and the client does not answer.
          */
         post: operations["searchForFollow"];
         delete?: never;
@@ -701,7 +701,7 @@ export interface paths {
         put?: never;
         /**
          * Take one season of a medium, as a one-off request when it is not followed
-         * @description Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays.
+         * @description Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season the library holds more than half of is asked for the episodes it lacks, one by one, never whole. One that others follow and the account may not see is JOINED, with no second search, and answered as an ask it opened (`queued` true, `reused` false): it learns nothing of them. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check.
          */
         post: operations["grabSeasonForFollow"];
         delete?: never;
@@ -1635,12 +1635,12 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. Refused (`staging.in_tunnel`) while a journey is at work on it; while a run is, 202: the act waits its turn. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. Refused (`staging.in_tunnel`) while a journey is at work on it; while a run is, 202: the act waits its turn. While several journeys use the folder, the files of the one named go alone and the others go on as they were. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**
          * Put a reclassified folder back in the staging area
-         * @description Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. While a run is at work, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).
+         * @description Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. The files of one journey come back into the folder it shares one by one, never over a file that came since (`left`); refused `staging.place_taken` when none of its videos can. While a run is at work, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).
          */
         delete: operations["restoreReclassifiedMedia"];
         options?: never;
@@ -2101,7 +2101,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What an add with a profile would join: the choices in force for the medium, nothing of who asked */
+        get: operations["readJoinedProfile"];
         /** Write what one acquisition changes in the quality profile, never the profile itself, in one write */
         put: operations["setAcquisitionProfile"];
         post?: never;
@@ -2768,7 +2769,7 @@ export interface components {
             plexCheck?: components["schemas"]["PlexCheck"];
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */
             droppedByHand?: boolean;
-            /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. */
+            /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31). */
             requesters?: components["schemas"]["CardAccount"][];
             /** @description the season this acquisition is of, 1-based — read off the engine's wanted row, never off the line; null for a film. The engine holds it on the wanted row and does not serve it on the card yet: demand SR1. */
             season?: number | null;
@@ -3032,15 +3033,15 @@ export interface components {
             ids: components["schemas"]["ProviderIds"];
             /** @description the poster's address, or null when none is known */
             poster: string | null;
-            /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. */
+            /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31). */
             requesters?: components["schemas"]["AccountRef"][];
             /** @description the quality profile THE CALLER set on this acquisition, or null — offered under `acquisition.quality.own` (demand K) */
             ownQuality?: string | null;
-            /** @description the profile in force: the HIGHEST of the settings of the requesters whose role holds `acquisition.quality.own` (round 10 Q6), null when none set one — the default profile applies */
+            /** @description the profile in force: the HIGHEST of the settings of the requesters whose role holds `acquisition.quality.own` (round 10 Q6), null when none set one — the default profile applies; for a requester without `acquisition.see.others`, its own setting */
             quality?: string | null;
             /** @description whether THE CALLER asked for a pause of this acquisition (demand P) */
             ownPaused?: boolean;
-            /** @description whether the acquisition IS paused: every requester whose role holds `acquisition.pause.own` asked for it, and at least one did (round 10 Q6) */
+            /** @description whether the acquisition IS paused: every requester whose role holds `acquisition.pause.own` asked for it, and at least one did (round 10 Q6); for a requester without `acquisition.see.others`, its own pause */
             paused?: boolean;
             /** @description a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise. */
             replacing?: boolean;
@@ -3067,7 +3068,7 @@ export interface components {
             profileOverride?: components["schemas"]["ProfileOverride"];
             /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
             refusedByProfile?: number;
-            /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody */
+            /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody, and for a caller without `acquisition.see.others` */
             keptGoingBy?: components["schemas"]["AccountRef"][];
             /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none */
             onItsWay?: number;
@@ -3138,7 +3139,7 @@ export interface components {
              * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
@@ -3161,6 +3162,11 @@ export interface components {
             poster: string | null;
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
+            /**
+             * @description for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does
+             * @enum {string|null}
+             */
+            standing?: "held" | "followed" | "requested" | null;
         };
         /** @description how the suggestions deck is rebuilt */
         SuggestionsRefresh: {
@@ -3824,10 +3830,10 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "incomplete" | "warned" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `question_unwritten` (no fact: the identity needs a person's choice and the question could not be written, so nobody would be asked; a relaunch asks it), `folder_lost` (`folder`: a step was cut short and the staged folder is no longer at its name, nothing proving where it is), `not_a_medium` (`name`, `directory`, `movies`, `shows`: neither a film nor a show, left where it is), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a pass that grabs with no torrent client is `no_torrent_client`. A pass refused before it ran names its obstacle: `torrent_category_missing`, the torrent client has no category for this instance (`category`); `torrent_category_misplaced`, that category files outside the instance's download folder (`category`); `torrent_client_unread`, the client did not answer when asked for its categories; `library_unread`, the library could not be read, so what it owns already is not known. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `question_unwritten` (no fact: the identity needs a person's choice and the question could not be written, so nobody would be asked; a relaunch asks it), `folder_lost` (`folder`: a step was cut short and the staged folder is no longer at its name, nothing proving where it is), `not_a_medium` (`name`, `directory`, `movies`, `shows`: neither a film nor a show, left where it is), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; `release_already_chosen`, another release was taken for the same request since the person picked; a pass that grabs with no torrent client is `no_torrent_client`. A pass refused before it ran names its obstacle: `torrent_category_missing`, the torrent client has no category for this instance (`category`); `torrent_category_misplaced`, that category files outside the instance's download folder (`category`); `torrent_client_unread`, the client did not answer when asked for its categories; `library_unread`, the library could not be read, so what it owns already is not known. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
          * @enum {string}
          */
-        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "provider_key_refused" | "library_folder_taken" | "question_unwritten" | "folder_lost" | "not_a_medium" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies" | "search_inconclusive" | "follow_not_active" | "release_gone" | "release_not_taken" | "torrent_category_missing" | "torrent_category_misplaced" | "torrent_client_unread" | "library_unread";
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "provider_key_refused" | "library_folder_taken" | "question_unwritten" | "folder_lost" | "not_a_medium" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies" | "search_inconclusive" | "follow_not_active" | "release_gone" | "release_not_taken" | "release_already_chosen" | "torrent_category_missing" | "torrent_category_misplaced" | "torrent_client_unread" | "library_unread";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
@@ -4648,10 +4654,10 @@ export interface components {
             kind: string;
             seasons: components["schemas"]["SeasonCompleteness"][];
             /**
-             * @description which table answered: `cache` the follow's aired cache, `catalogue` the library catalogue while that cache is empty; `unknown` when neither holds the show: the seasons are then empty, never a fabricated all-missing grid
+             * @description `catalogue` when the aired catalogue holds the show's episodes; `unknown` when it does not: the seasons are then empty, never a fabricated all-missing grid
              * @enum {string}
              */
-            source: "cache" | "catalogue" | "unknown";
+            source: "catalogue" | "unknown";
             providerCatalogEmpty: boolean;
             /** @description epoch seconds */
             catalogRefreshedAt?: number | null;
@@ -4718,6 +4724,12 @@ export interface components {
              * @enum {string}
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
+        };
+        JoinedProfile: {
+            /** @description others' standing follow or request is joined: the add sets its own floor alone */
+            joins: boolean;
+            subtitlesAccepted: boolean;
+            override: components["schemas"]["ProfileOverride"];
         };
         /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
@@ -5085,7 +5097,7 @@ export interface components {
          * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass.
          * @enum {string}
          */
-        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.supervisor_down";
+        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused" | "system.run_failed" | "system.run_failed.job" | "system.run_failed.client_down" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.supervisor_down";
         /** @description ONE IN-APP NOTICE OF THE SIGNED-IN ACCOUNT. */
         Notice: {
             /** @description its key */
@@ -5101,15 +5113,15 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); `job` and `service` (the torrent client's id) for `system.run_failed.client_down`, the same failure when the torrent client did not answer the job; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.arrived.episode" | "acquisition.arrived.episodes" | "acquisition.arrived.episode_count" | "acquisition.arrived.follows_ended" | "acquisition.arrived.follows_ended_more" | "acquisition.to_handle" | "acquisition.to_handle.several" | "acquisition.to_handle.refused_language" | "acquisition.to_handle.refused_resolution" | "acquisition.to_handle.refused_source" | "acquisition.to_handle.refused_codec" | "acquisition.to_handle.refused_track" | "acquisition.to_handle.refused_stereo_3d" | "acquisition.to_handle.refused_over_size" | "acquisition.to_handle.refused_not_freeleech" | "acquisition.to_handle.refused_several" | "acquisition.to_handle.refused_pick" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.arrived.episode" | "acquisition.arrived.episodes" | "acquisition.arrived.episode_count" | "acquisition.arrived.follows_ended" | "acquisition.arrived.follows_ended_more" | "acquisition.to_handle" | "acquisition.to_handle.several" | "acquisition.to_handle.refused_language" | "acquisition.to_handle.refused_resolution" | "acquisition.to_handle.refused_source" | "acquisition.to_handle.refused_codec" | "acquisition.to_handle.refused_track" | "acquisition.to_handle.refused_stereo_3d" | "acquisition.to_handle.refused_over_size" | "acquisition.to_handle.refused_not_freeleech" | "acquisition.to_handle.refused_several" | "acquisition.to_handle.refused_pick" | "system.run_failed" | "system.run_failed.job" | "system.run_failed.client_down" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5246,10 +5258,10 @@ export interface components {
             /** @description whether the reader asked it */
             mine: boolean;
             /**
-             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
+             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -5416,7 +5428,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -5887,10 +5899,10 @@ export interface components {
             /** @description its name before */
             before: string;
             /**
-             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the old names; null when it is not known */
             takenBy: string | null;
             /** @description whether `dismissEpisodeCorrection` takes it: its undo will not go by itself (the video replaced or gone, an old name or number taken) */
@@ -5918,10 +5930,10 @@ export interface components {
         /** @description what a correction would do */
         EpisodeCorrectionPreview: {
             /**
-             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the names; null when it is not known */
             takenBy: string | null;
             /** @description the NFO an earlier correction wrote under the new name, as the journal proves, which this one's replaces; null when there is none */
@@ -5943,6 +5955,14 @@ export interface components {
             seen: string;
             /** @description the show */
             title: string;
+            /** @description on `episode_held`, the files that stand at that episode already */
+            holds: string[];
+            /** @description the disk the files are copied to when it is not theirs, null otherwise */
+            copiesTo: string | null;
+            /** @description the folder made for a show the library does not hold, null when the folder is there */
+            newFolder: string | null;
+            /** @description the disk that folder is made on, null when none is made */
+            newFolderDisk: string | null;
         };
         /** @description what became of a correction, or of its undo */
         EpisodeCorrected: {
@@ -6794,6 +6814,8 @@ export interface operations {
             query?: {
                 /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
                 kind?: "movie" | "show";
+                /** @description whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened. Absent: false. */
+                ahead?: boolean;
             };
             header?: never;
             path: {
@@ -7049,6 +7071,11 @@ export interface operations {
                     year?: number;
                     provider: string;
                     providerId: number;
+                    /**
+                     * @description the quality asked, strictly above the copy's (`OwnedCopy.quality`). Left out: whatever the ranking scores above the copy, which asks `library.delete`
+                     * @enum {string}
+                     */
+                    resolution?: "720p" | "1080p" | "2160p";
                 };
             };
         };
@@ -7073,7 +7100,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; or `follow.ambiguous` */
+            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; `replacement.not_better` (`held`, the copy's quality) for a quality that is not above the copy's; `replacement.quality_unknown` for a quality asked over a copy whose own nothing says; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7099,6 +7126,8 @@ export interface operations {
             query?: {
                 /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with — the same dial `readAcquisitionQueue` takes. A follow's status reads what is on its way IN THAT WORLD: a whole season's recovery seeded in the dense one serves its follow `acquiring` there, never in the real one, where nothing of it runs. */
                 scenario?: "real" | "loaded";
+                /** @description A show's key (`<provider>:<providerId>`): answers its standing one-off request (a season asked once, never listed among the follows) in place of the follows, for its quality page; empty when none stands or the reader may not read it. */
+                requestOf?: string;
             };
             header?: never;
             path?: never;
@@ -7158,7 +7187,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
+            /** @description refused: `follow.complete` for a show that is over and held whole; `acquisition.held` (`title`) for a film the library holds, which is only asked again above its copy (`askReplacement`); or `follow.ambiguous` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -7350,7 +7387,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `follow.ambiguous` when two rows hold the key */
+            /** @description refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `acquisition.still_arriving` when its only ask is one whose torrent was read as removed from the client and is there again; `follow.ambiguous` when two rows hold the key */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7488,7 +7525,7 @@ export interface operations {
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
-                        /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
+                        /** @description true when that season is on its way, or its search is queued or running, and this ask queued nothing more: answered with a 200. False when this ask started its search (201), a season already asked whose last search ended with nothing included. */
                         reused: boolean;
                     };
                 };
@@ -7508,7 +7545,7 @@ export interface operations {
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
-                        /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
+                        /** @description true when that season is on its way, or its search is queued or running, and this ask queued nothing more: answered with a 200. False when this ask started its search (201), a season already asked whose last search ended with nothing included. */
                         reused: boolean;
                     };
                 };
@@ -7517,7 +7554,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous` */
+            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — the aired catalogue has never read it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7576,7 +7613,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped — nothing is queued; or `follow.ambiguous` */
+            /** @description refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped; `acquisition.release_chosen` (`title`) when a release was picked for that same item an instant before, by whoever it was, and is on its way: nothing is queued; `acquisition.held` (`title`) when the library holds what the release would bring; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7824,6 +7861,8 @@ export interface operations {
                          * @enum {string|null}
                          */
                         runState: "queued" | "running" | "settled" | null;
+                        /** @description why the acquisition run named by `runUid`, once `settled`, did not do what it was asked, for the page that asked it: an account that may not read the runs learns there that the release it picked was not taken; null while it is not over, and when it did what it was asked */
+                        runError: components["schemas"]["RunErrorCode"] | null;
                     };
                 };
             };
@@ -9435,6 +9474,10 @@ export interface operations {
                 "application/json": {
                     /** @description the name of a destination `readStagingDestinations` lists */
                     destination: string;
+                    /** @description the journey said to be no medium: while other journeys use the folder, its own files go alone, under its release's name, and it ends alone. Left out or null, the whole folder goes; refused `library.folders_changed` while several journeys use the folder, when the one named uses it no more, or when no file is surely its own */
+                    journeyId?: string | null;
+                    /** @description every journey of the folder, as `readStagedMediaCopies` names them: the folder is said whole to be no medium, and goes whole; refused `library.folders_changed` when they are not exactly those that use it */
+                    journeys?: string[] | null;
                 };
             };
         };
@@ -9503,6 +9546,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         ok: boolean;
+                        /** @description the files that stay where they were filed, by path below the folder: another file has their place in the folder they shared, and the undo asked again brings them once it is free; empty when everything is back */
+                        left: string[];
                     };
                 };
             };
@@ -10382,7 +10427,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. */
+                        /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31). */
                         requesters: components["schemas"]["AccountRef"][];
                     };
                 };
@@ -10400,6 +10445,37 @@ export interface operations {
                 };
             };
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readJoinedProfile: {
+        parameters: {
+            query: {
+                /** @description the medium's kind */
+                kind: "show" | "movie";
+            };
+            header?: never;
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` */
+                followedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description whether the add joins a standing follow or request, and its shared choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedProfile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -11489,6 +11565,10 @@ export interface operations {
                 episode: number;
                 /** @description its last one, `episode` itself for a single one */
                 lastEpisode: number;
+                /** @description the other show's provider, with `toProviderId` */
+                toProvider?: "tvdb" | "tmdb" | "imdb";
+                /** @description its id there; absent, the file stays in its show */
+                toProviderId?: string;
             };
             header?: never;
             path: {
@@ -11541,6 +11621,8 @@ export interface operations {
                     season: number;
                     /** @description the preview confirmed */
                     seen: string;
+                    /** @description the show the file belongs to, when it is not the one it is filed under */
+                    to?: components["schemas"]["MediaRef"];
                 };
             };
         };

@@ -17,9 +17,8 @@ import pytest
 from personalscraper.app.tunnels.model import FilingUnit
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
-from personalscraper.dispatch._item import _covered_episodes
 from personalscraper.dispatch._tv import purge_episode_conflicts
-from personalscraper.scraper.episode_manager import _extract_season_episode
+from personalscraper.episode_names import covered_episodes, first_episode
 from tests.dispatch.test_filing_precedence import (  # noqa: F401 — fixtures
     _SHOW,
     _dispatch,
@@ -49,13 +48,13 @@ _EPISODE = "S1946E14 - Invented Title"
 )
 def test_dispatch_reads_the_episodes_verify_accepts(name: str, covered: tuple[tuple[int, int], ...]) -> None:
     """Before: a year season read no episode at all, ``()``; the three-digit shapes are the control."""
-    assert _covered_episodes(name) == covered
+    assert covered_episodes(name) == covered
 
 
 def test_the_scrapers_reading_takes_a_year_season() -> None:
-    """``_extract_season_episode`` (the merge purge's key) reads ``S1946E14``; before: ``(None, None)``."""
-    assert _extract_season_episode(f"{_EPISODE}.mkv") == (1946, 14)
-    assert _extract_season_episode("S01E05 - Invented Title.mkv") == (1, 5)
+    """``first_episode`` (the merge purge's key) reads ``S1946E14``; before: ``(None, None)``."""
+    assert first_episode(f"{_EPISODE}.mkv") == (1946, 14)
+    assert first_episode("S01E05 - Invented Title.mkv") == (1, 5)
 
 
 def test_the_merge_purge_reads_a_year_season_episode(tmp_path: Path) -> None:

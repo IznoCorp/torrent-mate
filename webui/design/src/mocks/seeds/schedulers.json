@@ -132,6 +132,18 @@
     "offBy": null
   },
   {
+    "id": "plex-watchlist-refresh",
+    "enabled": true,
+    "cron": "5 * * * *",
+    "lastAt": 1786343700,
+    "lastOutcome": "success",
+    "lastRunUid": "a-plex-watchlist-refresh",
+    "nextAt": 1786347300,
+    "state": "on_time",
+    "command": "plex-watchlist-refresh",
+    "offBy": null
+  },
+  {
     "id": "library-catalogue-refresh",
     "enabled": true,
     "cron": "0 6 * * *",

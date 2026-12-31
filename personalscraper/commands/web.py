@@ -104,7 +104,12 @@ def web(
         # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
         # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
         redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
-        record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
+        record_configuration_boot(
+            config,
+            BootProcess.WEB,
+            config_dir=resolve_config_path(ctx.obj.config_override),
+            event_bus=app_context.event_bus,
+        )
         uvicorn.run(
             build_standalone_v1_app(
                 config,

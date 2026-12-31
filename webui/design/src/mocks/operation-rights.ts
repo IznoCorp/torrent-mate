@@ -146,7 +146,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
   createFollow: "acquisition.request",
-  askReplacement: "library.delete",
+  // ANY COPY OF ONE'S CHOICE replaces what the library holds; a strictly better one is choosing one's own quality.
+  askReplacement: ["library.delete", "acquisition.quality.own"],
   updateFollow: "acquisition.follow",
   deleteFollow: "acquisition.follow",
   restoreFollow: "acquisition.follow",
@@ -162,6 +163,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // the server does — the mark settles it for everybody.
   dismissClosure: null,
   rescrapeJourney: PILOT,
+  readJoinedProfile: "acquisition.request",
   setAcquisitionProfile: "acquisition.quality.own",
   setAcquisitionPause: "acquisition.pause.own",
   reassignRequester: "acquisition.reassign",

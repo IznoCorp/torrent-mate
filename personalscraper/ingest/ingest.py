@@ -51,7 +51,6 @@ if TYPE_CHECKING:
     # import: the torrent client modules transitively reach back into config.
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.api_config import ClientScope
 
 log = get_logger("ingest")
@@ -770,7 +769,7 @@ class IngestContext:
     """
 
     config: Config
-    client: QBitClient | TransmissionClient
+    client: QBitClient
     tracker: IngestTracker
     event_bus: EventBus
     scope: ClientScope | None
@@ -1642,7 +1641,7 @@ def run_ingest(
     staging_dir: Path | None = None,
     config: Config,
     event_bus: EventBus,
-    torrent_client: QBitClient | TransmissionClient | None = None,
+    torrent_client: QBitClient | None = None,
     seed_checker: SeedObligationChecker | None = None,
     provenance: StagingProvenanceWriter | None = None,
     recover_orphans: bool = True,

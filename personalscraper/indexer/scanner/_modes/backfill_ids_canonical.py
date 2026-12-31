@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES, provider_ids, read_nfo_root
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,10 +46,6 @@ log = get_logger("indexer.backfill_ids")
 # canonical anchor — init_canonical_from_nfo must skip them rather than UPDATE
 # with a value that violates the CHECK and crashes mid-walk.
 _VALID_CANONICAL_PROVIDERS = frozenset({"tvdb", "tmdb"})
-
-# Sentinel "null" tokens used in BOTH <uniqueid> text ("0", "none", "") and
-# type attribute (e.g. <uniqueid type="none">) — treat as missing in either position.
-_INVALID_CANONICAL_VALUES = frozenset({"0", "none", ""})
 
 
 def _resolve_nfo_path(dispatch_path: str, kind: str) -> Path | None:
@@ -136,8 +133,7 @@ def _parse_canonical_from_nfo(nfo_path: Path) -> tuple[str | None, str, dict[str
     import xml.etree.ElementTree as ET  # noqa: PLC0415
 
     try:
-        tree = ET.parse(nfo_path)
-        root = tree.getroot()
+        root = read_nfo_root(nfo_path)
     except ET.ParseError:
         log.debug("init_canonical_nfo_parse_error", path=str(nfo_path))
         return None, "parse_error", {}
@@ -149,14 +145,9 @@ def _parse_canonical_from_nfo(nfo_path: Path) -> tuple[str | None, str, dict[str
     # (tvdb, tmdb, imdb — the 3 families per multi-provider memory).
     # Independent of the default attribute; the caller uses this to seed
     # external_ids_json alongside canonical_provider (Phase 8.10.c).
-    extracted_ids: dict[str, str] = {}
-    for uid in root.findall("uniqueid"):
-        type_attr = uid.get("type", "").strip().lower()
-        if type_attr not in {"tvdb", "tmdb", "imdb"}:
-            continue
-        value = (uid.text or "").strip()
-        if value and value not in _INVALID_CANONICAL_VALUES:
-            extracted_ids[type_attr] = value
+    extracted_ids = {
+        family: value for family, value in provider_ids(root).items() if family in {"tvdb", "tmdb", "imdb"}
+    }
 
     default_unsupported = False
     for uid in root.findall("uniqueid"):
@@ -164,7 +155,7 @@ def _parse_canonical_from_nfo(nfo_path: Path) -> tuple[str | None, str, dict[str
         if default_attr != "true":
             continue
         type_attr = uid.get("type", "").strip().lower()
-        if not type_attr or type_attr in _INVALID_CANONICAL_VALUES:
+        if not type_attr or type_attr in INVALID_UNIQUEID_VALUES:
             continue
         if type_attr in _VALID_CANONICAL_PROVIDERS:
             return type_attr, "ok_default", extracted_ids
@@ -186,7 +177,7 @@ def _parse_canonical_from_nfo(nfo_path: Path) -> tuple[str | None, str, dict[str
             type_attr = uid.get("type", "").strip().lower()
             if type_attr in _VALID_CANONICAL_PROVIDERS:
                 value = (uid.text or "").strip()
-                if value and value not in _INVALID_CANONICAL_VALUES:
+                if value and value not in INVALID_UNIQUEID_VALUES:
                     return type_attr, "ok_fallback", extracted_ids
         return None, "unsupported_no_fallback", extracted_ids
 
@@ -489,7 +480,7 @@ def init_canonical_from_nfo(conn: sqlite3.Connection, dry_run: bool = False) -> 
 
 __all__ = [
     "InitCanonicalStats",
-    "_INVALID_CANONICAL_VALUES",
+    "INVALID_UNIQUEID_VALUES",
     "_VALID_CANONICAL_PROVIDERS",
     "_parse_canonical_from_nfo",
     "_resolve_nfo_path",

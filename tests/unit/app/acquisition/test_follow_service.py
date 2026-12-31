@@ -72,6 +72,7 @@ from tests.unit.app.acquisition.follow_world import (
     NOW,
     OWNER,
     READ_ONLY,
+    SEER,
     SYSTEM,
     TODAY,
     FollowWorld,
@@ -231,7 +232,7 @@ class TestRequesters:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.remove(actor(BOB), SHOW)
+            world.follows.remove(actor(BOB, role=SEER), SHOW)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}
@@ -284,7 +285,7 @@ class TestSettings:
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
+            world.follows.set_profile(actor(BOB, role=SEER), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.profile_floor(row) is None
@@ -759,13 +760,6 @@ class TestInconclusiveSearch:
 
         assert view.search_inconclusive is False
 
-    def test_the_verdicts_that_concluded_are_the_queues(self) -> None:
-        """The follow and the queue card name the same conclusions, so a verdict never reads two ways."""
-        from personalscraper.app.acquisition.follows import _CONCLUDED_OUTCOMES
-        from personalscraper.app.tunnels.read_model import _FILTERED_OUTCOME, _NOT_FOUND_OUTCOMES
-
-        assert _CONCLUDED_OUTCOMES == _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME}
-
 
 class TestAskCounts:
     """A follow's ``ask_counts``: its waiting wanted rows counted per outcome, a fact about the asks (row 633)."""
@@ -962,20 +956,20 @@ class TestPrime:
 
     def test_a_follow_names_who_keeps_it_going_beside_the_reader(self, world: FollowWorld) -> None:
         """The pause of one says who still follows; once the other pauses too, nobody does (operator, 2026-12-30)."""
-        _create(world, ALICE)
+        _create(world, DAVE)
         _create(world, CAROL)
 
-        assert [one.id for one in world.follows.read_follows(actor(ALICE))[0].kept_going_by] == [CAROL]
-        first = world.follows.set_pause(actor(ALICE), SHOW, True)
+        assert [one.id for one in world.follows.read_follows(actor(DAVE))[0].kept_going_by] == [CAROL]
+        first = world.follows.set_pause(actor(DAVE), SHOW, True)
         assert (first.paused, [one.id for one in first.kept_going_by]) == (False, [CAROL])
         last = world.follows.set_pause(actor(CAROL), SHOW, True)
         assert (last.paused, last.kept_going_by) == (True, ())
         # ONE RESUMES: it goes on again, and the other reads who keeps it going.
         world.follows.set_pause(actor(CAROL), SHOW, False)
-        again = world.follows.read_follows(actor(ALICE))[0]
+        again = world.follows.read_follows(actor(DAVE))[0]
         assert (again.paused, [one.id for one in again.kept_going_by]) == (False, [CAROL])
         world.follows.remove(actor(CAROL), SHOW)
-        left = world.follows.read_follows(actor(ALICE))[0]
+        left = world.follows.read_follows(actor(DAVE))[0]
         assert (left.paused, left.kept_going_by) == (True, ())
 
     def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
@@ -1091,7 +1085,7 @@ class TestGenericPauseRefusals:
         _create(world, DAVE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_status(actor(BOB), SHOW, "disabled")
+            world.follows.set_status(actor(BOB, role=SEER), SHOW, "disabled")
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.row(row).active is True
@@ -1131,11 +1125,13 @@ class TestReassign:
         assert world.requesters(row) == {BOB: ("request", None, False)}
 
     def test_a_source_that_did_not_ask_is_not_requester(self, world: FollowWorld) -> None:
-        """Bob asked nothing: moving his ask is ``acquisition.not_requester``."""
+        """Bob asked nothing: moving his ask is ``acquisition.not_requester``, said to who sees the follow."""
+        erin = actor(ERIN)
+        seeing = dataclasses.replace(erin, role_rights=erin.role_rights | {Right.ACQUISITION_SEE_OTHERS})
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.reassign(actor(ERIN), "follow", SHOW, BOB, DAVE)
+            world.follows.reassign(seeing, "follow", SHOW, BOB, DAVE)
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert set(world.requesters(row)) == {ALICE}
@@ -2013,16 +2009,16 @@ class TestADeletedAccount:
     def test_its_follow_stands_and_names_it_as_removed(self, world: FollowWorld) -> None:
         """The follow is still there, its requester named as it was and said removed; the others are not."""
         _create(world, ALICE)
-        _create(world, BOB)
+        _create(world, DAVE)
         name = world.app_store.accounts.account(ALICE)
         assert name is not None
 
         world.delete_account(ALICE)
 
-        (view,) = world.follows.read_follows(actor(BOB))
+        (view,) = world.follows.read_follows(actor(DAVE))
         assert [(one.id, one.name, one.removed) for one in view.requesters] == [
             (ALICE, name.name, True),
-            (BOB, world.app_store.accounts.account(BOB).name, False),  # type: ignore[union-attr]
+            (DAVE, world.app_store.accounts.account(DAVE).name, False),  # type: ignore[union-attr]
         ]
 
     def test_what_it_had_set_stays_in_force(self, world: FollowWorld) -> None:

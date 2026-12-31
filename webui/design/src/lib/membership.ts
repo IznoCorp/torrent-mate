@@ -17,6 +17,7 @@ import { read, sharedQueryClient } from "./query-client";
 import { differentMedia, heldIdentity } from "./held-identity";
 import { baseTitle } from "./titles";
 import type { components } from "../contract/types";
+import { MEMBERSHIP_KEY } from "./query-keys";
 
 /** What the layer answers about one medium. */
 export type Membership = components["schemas"]["LibraryMembership"];
@@ -139,7 +140,7 @@ export async function identityOfTitle(title: string): Promise<MediaRef | null> {
  */
 export function membershipQuery(title: string) {
   return {
-    queryKey: ["/api/v1/library/membership", title] as const,
+    queryKey: [...MEMBERSHIP_KEY, title] as const,
     queryFn: async (): Promise<Membership> => {
       const ref = await identityOfTitle(title);
       if (ref === null) return NOT_HELD;

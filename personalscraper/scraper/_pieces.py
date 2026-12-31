@@ -31,6 +31,7 @@ from personalscraper.core.whole_work import (
     said_by,
     same_parts,
 )
+from personalscraper.episode_names import episode_span
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._root_videos import rename_video, root_feature_videos
@@ -247,17 +248,14 @@ def episode_pieces(
     Returns:
         The pieces.
     """
-    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — it asks this module in turn
-        episode_name_span,
-        title_after_episode,
-    )
+    from personalscraper.scraper.episode_manager import title_after_episode
 
     found = EpisodePieces()
     placed: dict[tuple[tuple[int, int, int], Path], list[Path]] = {}
     said: dict[tuple[int, int, int], dict[Path, Said]] = {}
     arrived: dict[tuple[int, int, int], list[Path]] = {}
     for video in videos:
-        span = episode_name_span(video.name)
+        span = episode_span(video.name)
         if span is None:
             continue
         if _PLACED_RE.match(video.name):
@@ -299,9 +297,7 @@ def _covered(video: Path) -> frozenset[tuple[int, int]]:
     Returns:
         Them; none when its name does not say.
     """
-    from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — as above
-
-    span = episode_name_span(video.name)
+    span = episode_span(video.name)
     return frozenset() if span is None else frozenset((span[0], one) for one in range(span[1], span[2] + 1))
 
 

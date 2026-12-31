@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.dispatch._item import _MAX_BARE_SPAN, _covered_episodes
+from personalscraper.episode_names import covered_episodes
+from personalscraper.naming_patterns import MAX_BARE_SPAN
 from personalscraper.verify.episode_names import episode_nfo_paths, is_episode_file_name
 
 
@@ -27,6 +28,8 @@ from personalscraper.verify.episode_names import episode_nfo_paths, is_episode_f
         "S01E024.mkv",
         "S1946E14 - Invented Title.mkv",
         "S01E01-02 - Invented Title.mp4",
+        "S01E1015 - Invented Title.mkv",
+        "S01E1015-E1016 - Invented Title.mkv",
     ],
 )
 def test_the_shapes_dispatch_reads_are_accepted(name: str) -> None:
@@ -37,8 +40,8 @@ def test_the_shapes_dispatch_reads_are_accepted(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        # Dispatch reads three episode digits at most: E1000 would be read as E100.
-        "S01E1000 - Invented Title.mkv",
+        # Dispatch reads four episode digits at most.
+        "S01E10000 - Invented Title.mkv",
         "S194E14 - Invented Title.mkv",
         "S01E1 - Invented Title.mkv",
         "S01E05x.mkv",
@@ -57,20 +60,20 @@ def test_the_shapes_dispatch_cannot_read_are_refused(name: str) -> None:
 
 def test_a_bare_range_within_dispatchs_bound_is_accepted() -> None:
     """A bare range whose span is exactly dispatch's bound is read whole by dispatch, and accepted."""
-    end = 10 + _MAX_BARE_SPAN
+    end = 10 + MAX_BARE_SPAN
     name = f"S01E10-{end} - Invented Title.mkv"
 
     assert is_episode_file_name(name)
-    assert _covered_episodes(name) == tuple((1, episode) for episode in range(10, end + 1))
+    assert covered_episodes(name) == tuple((1, episode) for episode in range(10, end + 1))
 
 
 def test_a_bare_range_beyond_dispatchs_bound_is_refused() -> None:
     """One episode past dispatch's bound, dispatch reads the first episode alone: verify refuses it."""
-    end = 10 + _MAX_BARE_SPAN + 1
+    end = 10 + MAX_BARE_SPAN + 1
     name = f"S01E10-{end} - Invented Title.mkv"
 
     assert not is_episode_file_name(name)
-    assert _covered_episodes(name) == ((1, 10),)
+    assert covered_episodes(name) == ((1, 10),)
 
 
 def test_a_bare_range_ending_below_its_start_is_refused() -> None:

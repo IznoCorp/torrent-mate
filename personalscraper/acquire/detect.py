@@ -24,13 +24,15 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+import sqlite3
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.arriving import ArrivingRead, read_arriving
+from personalscraper.acquire.catalogue import CatalogueEpisode, follow_keys, learn_library_ids
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind, seasons_on_a_break
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.film_release import film_release_of
@@ -106,9 +108,6 @@ _DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
 )
 MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
-#: How long a reading shorter than the aired cache is refused: past it, the provider's shorter catalogue
-#: is a correction and not a truncated answer.
-_SHORTER_READING_GRACE_S = 7 * 86_400
 #: The dedup statuses an episode row holds on its own account (``absorbed`` speaks for its season row).
 _EPISODE_OWN_DEDUP_STATUSES = _DEDUP_STATUSES - {"absorbed"}
 #: The closed statuses in which a row carried from v0 still stands (``WantedItem.carried``): « ``done`` is
@@ -406,6 +405,17 @@ class DetectService:
         self._config = config
         self._season_recovery = SeasonRecovery(store)
 
+    def _learn_library_ids(self) -> None:
+        """Complete the follows with the ids the library knows their shows by, before any of them is polled.
+
+        Fail-soft: a library that cannot be read leaves the rows as they are.
+        """
+        try:
+            with closing(sqlite3.connect(f"file:{self._config.indexer.db_path}?mode=ro", uri=True)) as index:
+                learn_library_ids(self._store.follow, index)
+        except Exception as exc:  # noqa: BLE001 — the pass polls with the ids the rows hold
+            log.warning("acquire.detect.library_ids_unread", error=str(exc))
+
     def run(
         self,
         *,
@@ -430,6 +440,8 @@ class DetectService:
             A :class:`DetectResult` — ``NO_ACTIVE`` / ``NO_MATCH`` (empty
             actions) or ``OK`` with the per-item actions and counts.
         """
+        if not dry_run:
+            self._learn_library_ids()
         active = self._store.follow.list_active()
         # A one-off request (DESIGN O-2 A) is polled for its aired cache and series status and
         # never enqueued: it is no follow, and its season wanted row is its whole work.
@@ -468,8 +480,7 @@ class DetectService:
         # A show whose poll lost a season is read whole or not at all: it feeds neither the cache, nor
         # the enqueue, nor the season mint this pass, and is read again at the next.
         partial = {c.media_ref: c for c in catalogs if not c.complete}
-        # The seasons a provider lists an undated episode of, and those it leaves unfinished (row 706).
-        undated = {c.media_ref: c.undated_seasons for c in catalogs if c.undated_seasons}
+        # The seasons a provider leaves unfinished (row 706).
         on_a_break = {c.media_ref: seasons_on_a_break(c.undated_seasons, c.series_status) for c in catalogs}
         known = [
             ep
@@ -477,18 +488,9 @@ class DetectService:
             for ep in catalog.episodes
             if ep.media_ref not in request_by_ref and ep.media_ref not in partial
         ]
-        request_known = [
-            ep
-            for catalog in catalogs
-            for ep in catalog.episodes
-            if ep.media_ref in request_by_ref and ep.media_ref not in partial
-        ]
         if not dry_run:
-            # The cache stores EVERY known episode — the future ones are what the
-            # completeness matrix reads as ``announced``.
-            self._persist_aired_cache(known, by_ref, now=now, today=today, undated=undated)
-            self._persist_aired_cache(request_known, request_by_ref, now=now, today=today, undated=undated)
-            self._persist_series_status(catalogs)
+            # EVERY episode read, the future ones and those with no date included: it is the one catalogue.
+            self._persist_catalogue(catalogs, now=now, today=today)
 
         closed_owned = 0
         if not dry_run:
@@ -690,27 +692,39 @@ class DetectService:
             log.warning("acquire.detect.poll_failed", error=str(exc))
             return []
 
-    def _persist_series_status(self, catalogs: list[SeriesCatalog]) -> None:
-        """Record each polled series' production status (best-effort).
+    def _persist_catalogue(self, catalogs: list[SeriesCatalog], *, now: int, today: date) -> None:
+        """Write what the poll read of each show into the one catalogue (best-effort).
 
-        Only a NAMED status is written. A provider that returns none leaves the
-        stored value alone rather than overwriting it with ``NULL``: the card
-        reads ``NULL`` as « not known to have ended », so blanking a known
-        « Ended » on one silent poll would silently demote « Terminé » back to
-        « À jour ». A series the poll never reached is simply absent from
-        ``catalogs`` and is not touched either.
+        A show read in part, or with no episode listed, gives its status alone: its stored episodes stay.
+        The catalogue itself keeps them against a shortened answer.
+
+        Args:
+            catalogs: One per show the poll reached.
+            now: Unix epoch seconds.
+            today: The pass's day (what « aired » is judged against).
         """
         for catalog in catalogs:
-            if catalog.followed_id is None or catalog.series_status is None:
+            keys = follow_keys(catalog.media_ref)
+            if not keys:
                 continue
             try:
-                self._store.follow.set_series_status(catalog.followed_id, catalog.series_status)
-            except Exception as exc:  # noqa: BLE001 — a status is never worth aborting detect
-                log.warning(
-                    "acquire.detect.series_status_write_failed",
-                    followed_id=catalog.followed_id,
-                    error=str(exc),
+                if not catalog.complete or not catalog.listed:
+                    self._store.catalogue.note_status(*keys[0], catalog.series_status)
+                    continue
+                episodes = [
+                    CatalogueEpisode(one.season, one.episode, one.air_date, one.title or None) for one in catalog.listed
+                ]
+                self._store.catalogue.record_reading(
+                    *keys[0],
+                    catalog.series_status,
+                    episodes,
+                    now,
+                    undated_seasons=catalog.undated_seasons,
+                    specials_read=False,
+                    today=today,
                 )
+            except Exception as exc:  # noqa: BLE001 — a catalogue write is never worth aborting detect
+                log.warning("acquire.detect.catalogue_write_failed", followed_id=catalog.followed_id, error=str(exc))
 
     def _year_owed(self, followed_id: int, details: object) -> int | None:
         """Read from a provider's answer the year a follow lacks.
@@ -741,7 +755,7 @@ class DetectService:
         whose parser maps ``original_name`` — for a show) — a follow with no
         ``tmdb_id`` is left alone.
 
-        Best-effort, ``_persist_series_status`` pattern: a provider outage, a
+        Best-effort, ``_persist_catalogue`` pattern: a provider outage, a
         malformed payload, or a write failure logs a WARNING and never aborts
         detect. Any SUCCESSFUL provider answer persists a non-NULL value — the
         display title itself when the record carries no usable original title —
@@ -996,89 +1010,6 @@ class DetectService:
                 title=mf.shown_title,
                 error=str(exc),
             )
-
-    def _persist_aired_cache(
-        self,
-        aired: list[AiredEpisode],
-        by_ref: dict[MediaRef, FollowedSeries],
-        *,
-        now: int,
-        today: date,
-        undated: Mapping[MediaRef, tuple[int, ...]] | None = None,
-    ) -> None:
-        """P0-B.1 — persist the polled aired catalog per followed series (best-effort).
-
-        Skipped for a series whose poll came back empty: an outage or an empty
-        catalog must never wipe a previously good cache.
-
-        Args:
-            aired: Every episode the poll returned, futures included.
-            by_ref: The polled series by media reference.
-            now: Unix epoch seconds.
-            today: The pass's day (what « aired » is judged against).
-            undated: The seasons of each show with an undated episode, written with its catalogue.
-        """
-        aired_by_id: dict[int, list[tuple[int, int, str | None, str]]] = {}
-        undated_by_id: dict[int, tuple[int, ...]] = {}
-        for ep in aired:
-            fs = by_ref.get(ep.media_ref)
-            if fs is not None and fs.id is not None:
-                aired_by_id.setdefault(fs.id, []).append((ep.season, ep.episode, ep.title or None, ep.said_date or ""))
-                undated_by_id[fs.id] = (undated or {}).get(ep.media_ref, ())
-        for fid, episodes in aired_by_id.items():
-            try:
-                if self._shorter_reading_kept(fid, episodes, now=now, today=today):
-                    continue
-                self._store.aired.replace_for_followed(fid, episodes, now=now, undated_seasons=undated_by_id[fid])
-            except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
-                log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
-
-    def _shorter_reading_kept(
-        self, followed_id: int, episodes: list[tuple[int, int, str | None, str]], *, now: int, today: date
-    ) -> bool:
-        """Say whether a reading holds fewer aired episodes than the cache, which then stays as it is.
-
-        Only episodes aired by ``today`` are counted: an announced episode a provider withdraws or
-        un-dates is a correction, not a truncation, and must not hold back the rest of the reading.
-
-        Every season answered, yet with fewer aired episodes than the last reading: a provider that
-        truncates an answer raises nothing, and replacing the cache whole by it makes the season
-        fallback and the completeness read a season that lost its episodes. The cache is kept and
-        the reading logged. A real correction is believed in the end: a cache that no reading has
-        matched for :data:`_SHORTER_READING_GRACE_S` gives way (every replacement re-stamps it).
-
-        Args:
-            followed_id: The follow's rowid.
-            episodes: The reading, ``(season, episode, title, air_date)`` tuples.
-            now: Unix epoch seconds.
-            today: The pass's day.
-
-        Returns:
-            ``True`` when the cache is kept and nothing must be written this pass.
-        """
-        day = today.isoformat()  # ISO dates order as text
-        # A SHOW THAT RUNS AGAIN loses the undated episodes it was given while it was over: that is no truncation.
-        undated = any(not air_date for *_, air_date in episodes)
-        cached = [
-            row
-            for row in self._store.aired.list_for_followed(followed_id)
-            if row.air_date <= day and (undated or row.air_date)
-        ]
-        read = len({(season, episode) for season, episode, _title, air_date in episodes if air_date <= day})
-        if read >= len(cached):
-            return False
-        if now - max(row.updated_at for row in cached) >= _SHORTER_READING_GRACE_S:
-            log.warning(
-                "acquire.detect.aired_cache_shorter_reading_taken",
-                followed_id=followed_id,
-                cached=len(cached),
-                read=read,
-            )
-            return False
-        log.warning(
-            "acquire.detect.aired_cache_shorter_reading_kept", followed_id=followed_id, cached=len(cached), read=read
-        )
-        return True
 
     def _standing_episode_row(self, followed_id: int, season: int, episode: int) -> WantedItem | None:
         """Return the wanted row that still speaks for an episode the library does not hold, or ``None``.

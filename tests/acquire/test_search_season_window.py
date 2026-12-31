@@ -38,6 +38,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 
 _PINNED_NOW = 1_800_000_000
 # One hour before the pass: no cadence cutoff (R6) touches a row this young.
@@ -91,7 +92,7 @@ def _seed(store: ConcreteAcquireStore, *, title: str, original_title: str | None
     rows = [(1, 1, "S01E01", "2022-03-01")]
     rows += [(_SEASON, ep, f"E{ep:02d}", "2023-10-01") for ep in range(1, _EPISODES)]
     rows.append((_SEASON, _EPISODES, f"E{_EPISODES:02d}", "2024-01-15"))
-    store.aired.replace_for_followed(_FOLLOWED_ID, rows, now=1_700_000_000)
+    seed_aired(store, _FOLLOWED_ID, rows, now=1_700_000_000)
 
 
 def _episode(episode: int, *, attempts: int = 0) -> WantedItem:

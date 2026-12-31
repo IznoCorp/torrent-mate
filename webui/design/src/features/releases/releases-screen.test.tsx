@@ -27,15 +27,19 @@ const reads = vi.hoisted(() => ({
   queue: undefined as { inFlight: unknown[]; arrivals: unknown[]; blocked: unknown[] } | undefined,
   followsRead: true,
   title: "Dune",
+  // The key the screen's address carries, and the season asked once the server holds under it.
+  key: undefined as string | undefined,
+  requests: undefined as unknown[] | undefined,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ title: reads.title }),
-  useSearch: () => ({}),
+  useSearch: () => (reads.key === undefined ? {} : { key: reads.key }),
 }));
 vi.mock("../../lib/own-quality", () => ({
   useFollowOf: (title: string) =>
     (reads.follows as { title: string }[]).find((one) => one.title === title),
   useFollowsRead: () => reads.followsRead,
+  useRequestOf: (key: string | null) => ({ data: key === null ? undefined : reads.requests }),
 }));
 vi.mock("./queries", () => ({
   useReleases: () => ({ data: reads.releases, isError: reads.failed }),
@@ -71,13 +75,15 @@ const SOUGHT = { title: "Dune", kind: "movie", status: "pending" };
 
 beforeEach(() => {
   reads.title = "Dune";
+  reads.key = undefined;
+  reads.requests = undefined;
   reads.follows = [SOUGHT];
   reads.queue = undefined;
   reads.followsRead = true;
 });
 
 describe("the way out when nothing passes", () => {
-  it("opens the profile of a standing follow, and offers none for a season asked once", async () => {
+  it("opens the profile of a standing follow, and of a season asked once, never of a title nothing asks for", async () => {
     const { ReleasesScreen } = await import("./releases-screen");
     reads.releases = [];
     reads.follows = [{ ...SOUGHT, ids: { tmdb: 438631 }, searchCount: 1 }];
@@ -85,6 +91,10 @@ describe("the way out when nothing passes", () => {
     reads.follows = [];
     reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", kind: "show", season: 1, acquisitionId: "a-1" }] };
     expect(renderToStaticMarkup(createElement(ReleasesScreen))).not.toContain("data-profile=");
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", kind: "show", ids: { tvdb: 4242 }, season: 1, acquisitionId: "a-1" }] };
+    reads.key = "tvdb:4242";
+    reads.requests = [{ ...SOUGHT, ids: { tvdb: 4242 } }];
+    expect(renderToStaticMarkup(createElement(ReleasesScreen))).toContain('data-follow-key="tvdb:4242"');
   });
 });
 

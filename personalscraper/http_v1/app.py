@@ -292,9 +292,8 @@ async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
     services: AppServices = v1_app.state.services
     lease_watch = LeaseWatch(services.app_store, ComponentWatch(services.app_store, services.event_bus))
     lease_watch.start()
-    # THE SUPERVISOR MAY BE DOWN: a web process that died while it deleted settles it as it starts again.
-    look = (services.deletion, services.app_store, services.credentials.system_actor)
-    threading.Thread(target=settle_what_is_due, args=look, name="cut-deletions", daemon=True).start()
+    # THE SUPERVISOR MAY BE DOWN: a web process that died while it deleted or filed settles it as it starts again.
+    threading.Thread(target=settle_what_is_due, args=(services,), name="cut-deletions", daemon=True).start()
     try:
         # Left before the services close: the relay reads sessions in their store.
         async with _relaying(v1_app):

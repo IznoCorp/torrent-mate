@@ -129,6 +129,7 @@ _BIG = SAMPLE_MAX_BYTES
         ("Show (2020)", {"Show.S02E02.mkv": _BIG}, "Show.S02E03.The.Sample.mkv", _SHORT, Kind.MEDIUM),
         ("Show (2020)", {"S02E03 - The Sample.mkv": _BIG}, "show.s02e03-sample.mkv", _SHORT, Kind.CLIP),
         ("Show (2020)", {"S02E01-E04 - Pack.mkv": _BIG}, "show.s02e03-sample.mkv", _SHORT, Kind.CLIP),
+        ("Show (2020)", {"S02E01-04.mkv": _BIG}, "show.s02e03-sample.mkv", _SHORT, Kind.CLIP),
         ("Show (2020)", {"S02E02.mkv": _BIG}, "S02E03 - The Long-trailer.mkv", _SHORT, Kind.MEDIUM),
         ("Show (2020)", {"S02E02.mkv": _BIG}, "Sample/show.s02e03.mkv", _SHORT, Kind.CLIP),
     ],

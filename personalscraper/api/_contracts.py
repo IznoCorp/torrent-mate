@@ -45,7 +45,6 @@ class ProviderName(str, Enum):
     OMDB = "omdb"
     TRAKT = "trakt"
     QBITTORRENT = "qbittorrent"
-    TRANSMISSION = "transmission"
     C411 = "c411"
     DRAUPNIRR = "draupnirr"
     V3X = "v3x"

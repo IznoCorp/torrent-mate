@@ -3,10 +3,11 @@
 // page avec formulaire et validation aussi »).
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { gatedScreen } from "../app/screen-gate";
 import { AccountCreateScreen } from "../features/account/account-create-screen";
 
 export const accountCreateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts/new",
-  component: AccountCreateScreen,
+  component: gatedScreen(() => "accounts", AccountCreateScreen),
 });

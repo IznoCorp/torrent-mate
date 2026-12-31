@@ -93,6 +93,7 @@ function restorePage(patch: Record<string, unknown>): void {
     libMode: patch.libMode,
     libCat: patch.libCat,
     maintTopic: patch.maintTopic,
+    sysSection: patch.sysSection,
     trackersTab: patch.trackersTab,
     trackersFilter: patch.trackersFilter,
     trackersObligation: patch.trackersObligation,

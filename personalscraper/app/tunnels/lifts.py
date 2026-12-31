@@ -54,6 +54,7 @@ from personalscraper.app.tunnels.blocks import waits_for_its_size
 from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
 from personalscraper.app.tunnels.disk_waits import names_library_disks
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
+from personalscraper.conf.resolver import room_needed_gb
 from personalscraper.core import ApiError
 from personalscraper.core.outages import OUTAGES
 from personalscraper.logger import get_logger
@@ -67,9 +68,6 @@ log = get_logger("app.tunnels.lifts")
 ABSENT_READS: Final = 2
 
 _GIB: Final = 1024**3
-
-#: The room a filing keeps beyond its own size, as dispatch computes it (``max(floor, size × margin)``).
-_FILING_MARGIN: Final = 1.5
 
 #: The services a block may wait on, and the detail that names which one (``None``: there is one).
 _SERVICES: Final[Mapping[BlockReason, str | None]] = {
@@ -601,8 +599,10 @@ def _library_disk(details: Mapping[str, object], reading: SpaceReading, disks_le
     else:
         category = details.get("category")
         candidates = reading.category_disks.get(category, ()) if isinstance(category, str) else ()
-    best = max(candidates, key=lambda d: disks_left.get(d, 0.0), default=None)
-    if best is None or disks_left.get(best, 0.0) < needed:
+    copied = {details.get("copied_disk"): _number(details.get("copied_gb")) or 0.0}
+    room = {one: disks_left.get(one, 0.0) + copied.get(one, 0.0) for one in candidates}
+    best = max(candidates, key=lambda one: room[one], default=None)
+    if best is None or room[best] < needed:
         return None
     return best
 
@@ -619,14 +619,14 @@ def _library_need(details: Mapping[str, object], reading: SpaceReading) -> float
         reading: The space reading (the floor now in force).
 
     Returns:
-        ``max(floor, size × margin)``; the recorded need when the reading names no floor or the
-        block no size; ``None`` when there is none either.
+        What :func:`~personalscraper.conf.resolver.room_needed_gb` asks; the recorded need when the
+        reading names no floor or the block no size; ``None`` when there is none either.
     """
     floor = reading.min_free_disk_gb
     size = _number(details.get("size_gb"))
     if floor is None or size is None:
         return _number(details.get("needed_gb"))
-    return max(floor, size * _FILING_MARGIN)
+    return room_needed_gb(floor, size)
 
 
 def _number(value: object) -> float | None:

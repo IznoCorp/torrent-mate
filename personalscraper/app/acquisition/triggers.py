@@ -28,24 +28,28 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
+from personalscraper.acquire.reconcile import owned_for
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
+    refuse_held,
     refuse_not_found,
+    refuse_not_own,
     refuse_not_released,
-    refuse_not_requester,
     refuse_nothing_sought,
     refuse_paused,
+    refuse_release_chosen,
     refuse_release_unavailable,
 )
 from personalscraper.app.acquisition.releases import release_handle
+from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.acquisition.search_schedule import search_crons
-from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunKind
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, ReleaseChosen, RequestState, RunKind
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.logger import get_logger
@@ -56,8 +60,10 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.acquisition.model import AcquisitionKey, Follow
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.core.run_history_port import RunErrorCode
 
 log = get_logger("app.acquisition.triggers")
 
@@ -90,11 +96,23 @@ class AcquisitionSchedule:
             instance that schedules none.
         run_state: Where the acquisition run asked about stands; ``None`` when none was asked about,
             or no acquisition request answers to that uid.
+        run_error: Why that run did not do what it was asked, once it is settled; ``None`` when it did, or when it
+            is not over.
     """
 
     cadence: str
     next_search: str | None
     run_state: RequestState | None = None
+    run_error: RunErrorCode | None = None
+
+
+def _failure_unread(uid: RunUid) -> RunErrorCode | None:
+    """Say that no failure is known: the default where no history is read.
+
+    Args:
+        uid: The run.
+    """
+    return None
 
 
 class AcquisitionRuns:
@@ -109,6 +127,9 @@ class AcquisitionRuns:
         environment: Callable[[], Environment] = current_environment,
         clock: Callable[[], float] = time.time,
         schedules: Callable[[], SchedulesConfig] = SchedulesConfig,
+        failure_of: Callable[[RunUid], RunErrorCode | None] = _failure_unread,
+        open_ownership: Callable[[], OwnershipReader] | None = None,
+        removed: RemovedDownloads | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -119,13 +140,20 @@ class AcquisitionRuns:
             environment: The environment whose schedule is read.
             clock: The epoch clock.
             schedules: Reads the ``schedules`` configuration; the scheduler off by default.
+            failure_of: Reads the code a settled run's history closed under.
+            open_ownership: Opens the library's ownership reader for one call (closed after it): a release is not
+                picked for what the library holds. ``None`` looks at nothing.
+            removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
         """
+        self._open_ownership = open_ownership
+        self._failure_of = failure_of
         self._open_store = open_store
         self._runs = runs
         self._owner = owner
         self._environment = environment
         self._clock = clock
         self._schedules = schedules
+        self._removed = removed
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
@@ -154,7 +182,7 @@ class AcquisitionRuns:
 
     @requires("searchForFollow")
     def search(self, actor: Actor, key: AcquisitionKey) -> str:
-        """Ask a search of one acquisition.
+        """Ask a search of one acquisition, its requests whose torrent was removed from the client included.
 
         Args:
             actor: Who asks; a requester of it, or ``acquisition.pilot.any``.
@@ -164,17 +192,39 @@ class AcquisitionRuns:
             The uid of the request answering the ask.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow or request holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow or request the actor may see holds
+                the key.
             AppForbidden: ``acquisition.not_requester`` on an acquisition that is not the actor's, or
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the
                 follow is paused in force; ``acquisition.nothing_sought`` when none of its asks waits
-                on a search; ``follow.not_released`` for a film no release can exist of yet.
+                on a search; ``follow.not_released`` for a film no release can exist of yet;
+                ``acquisition.still_arriving`` when the removed torrent of its only ask is in the client again.
+            AppUnavailable: ``acquisition.client_silent`` when that torrent was removed and the client does not
+                answer now.
         """
         with closing(self._open_store()) as store:
-            follow = self._own(store, actor, key)
-            _refuse_idle_search(store, int(follow.id), key, date.fromtimestamp(self._clock()))
-        job = AcquisitionJob(JobKind.SEARCH, followed_id=int(follow.id))
+            follow_id = int(self._own(store, actor, key).id)
+        gone: frozenset[str] = frozenset()
+        unconfirmed: AppRefusal | None = None
+        if self._removed is not None:
+            try:
+                gone = self._removed.absent(key, follow_id)
+            except AppRefusal as exc:  # what else waits is searched all the same
+                unconfirmed = exc
+        freed = Freed()
+        with closing(self._open_store()) as store, store.transaction():
+            if self._removed is not None:
+                freed = self._removed.requeue(store, follow_id, gone)
+            try:
+                _refuse_idle_search(store, follow_id, key, date.fromtimestamp(self._clock()))
+            except AppRefusal as idle:
+                if unconfirmed is not None and idle.code is RefusalCode.ACQUISITION_NOTHING_SOUGHT:
+                    raise unconfirmed from idle
+                raise
+        if self._removed is not None:
+            self._removed.tell(freed)
+        job = AcquisitionJob(JobKind.SEARCH, followed_id=follow_id)
         return str(self._runs.ask_acquisition(actor, job).uid)
 
     @requires("searchForFollow")
@@ -213,18 +263,23 @@ class AcquisitionRuns:
         Raises:
             AppBadRequest: ``request.invalid`` naming ``releaseId`` when the handle names no stored
                 release of the acquisition.
-            AppNotFound: ``acquisition.not_found`` when no standing follow or request holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow or request the actor may see holds
+                the key.
             AppForbidden: ``acquisition.not_requester`` on an acquisition that is not the actor's, or
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
-                ``acquisition.release_unavailable`` when the picked release's row takes no pick.
+                ``acquisition.release_unavailable`` when the picked release's row takes no pick;
+                ``acquisition.release_chosen`` when a release was picked for it an instant before;
+                ``acquisition.held`` when the library holds what the release would bring.
         """
         release: str | None = None
         wanted_id: int | None = None
         with closing(self._open_store()) as store:
             follow = self._own(store, actor, key)
+            row = store.follow.get(int(follow.id))
             if release_id is not None:
                 wanted_id, release = _picked(store, int(follow.id), key, release_id)
+                self._refuse_held(store, wanted_id, key, "" if row is None else row.shown_title)
         job = AcquisitionJob(
             JobKind.GRAB,
             followed_id=int(follow.id),
@@ -232,7 +287,39 @@ class AcquisitionRuns:
             wanted_id=wanted_id,
             release_id=None if wanted_id is None else release_id,
         )
-        return str(self._runs.ask_acquisition(actor, job).uid)
+        try:
+            return str(self._runs.ask_acquisition(actor, job).uid)
+        except ReleaseChosen as exc:
+            log.info("app.acquisition.release_chosen", followed_id=job.followed_id, wanted_id=wanted_id)
+            raise refuse_release_chosen(key, "" if row is None else row.shown_title) from exc
+
+    def _refuse_held(self, store: AcquireStore, wanted_id: int, key: AcquisitionKey, title: str) -> None:
+        """Refuse a pick for what the library holds already: it would be downloaded a second time.
+
+        A replacement's row reads as not held (:func:`~personalscraper.acquire.reconcile.owned_for`): its pick goes
+        on, above the copy in place. A library that gives no answer refuses nothing: the pass closes what it owns
+        before it takes anything.
+
+        Args:
+            store: The open acquire store.
+            wanted_id: The row the release is picked for.
+            key: The medium's key.
+            title: Its title.
+
+        Raises:
+            AppConflict: ``acquisition.held``.
+        """
+        item = store.wanted.get(wanted_id)
+        if self._open_ownership is None or item is None:
+            return
+        try:
+            with closing(self._open_ownership()) as ownership:
+                held = owned_for(store, ownership, item)
+        except Exception:
+            log.warning("app.acquisition.pick_ownership_unread", wanted_id=wanted_id, exc_info=True)
+            return
+        if held:
+            raise refuse_held(key, title)
 
     @requires("readAcquisitionStatus")
     def status(self, actor: Actor, run_uid: str | None = None) -> AcquisitionSchedule:
@@ -247,13 +334,16 @@ class AcquisitionRuns:
             is off.
         """
         run_state = None if run_uid is None else self._run_state(RunUid(run_uid))
+        run_error = self._failure_of(RunUid(run_uid)) if run_uid and run_state is RequestState.SETTLED else None
         cron, search = search_crons(self._environment(), self._schedules())
         if search is None:
-            return AcquisitionSchedule(cadence=cron, next_search=None, run_state=run_state)
+            return AcquisitionSchedule(cadence=cron, next_search=None, run_state=run_state, run_error=run_error)
         # The scheduler reads a cron in the machine's local time; the offset is read at the fire time,
         # so a fire past a daylight-saving change carries the new one.
         fire = next_fire(search, datetime.fromtimestamp(self._clock()))
-        return AcquisitionSchedule(cadence=cron, next_search=fire.astimezone().isoformat(), run_state=run_state)
+        return AcquisitionSchedule(
+            cadence=cron, next_search=fire.astimezone().isoformat(), run_state=run_state, run_error=run_error
+        )
 
     def _run_state(self, uid: RunUid) -> RequestState | None:
         """Where an acquisition run stands.
@@ -281,7 +371,7 @@ class AcquisitionRuns:
             The follow.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when none stands under the key.
+            AppNotFound: ``acquisition.not_found`` when none the actor may see stands under the key.
             AppForbidden: ``acquisition.not_requester`` when it is not the actor's.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
@@ -291,8 +381,9 @@ class AcquisitionRuns:
             raise refuse_ambiguous(key) from exc
         if follow is None or follow.removed_at is not None:
             raise refuse_not_found(key)
-        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())]):
-            raise refuse_not_requester(key)
+        owner = self._owner()
+        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(owner)]):
+            raise refuse_not_own(key, follow, actor, owner)
         return follow
 
 

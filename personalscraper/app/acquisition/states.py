@@ -36,7 +36,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Literal
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, series_has_ended
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, has_aired, series_has_ended
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 
 #: The three ``wanted`` facts :func:`derive_episode_state` consumes:
@@ -123,7 +123,7 @@ def aired_when_over(
         Its aired episodes; ``None`` for a show that is not over, or of which no episode is known.
     """
     episodes = list(listed)
-    ahead = any(aired is not None and aired > today for _, _, aired in episodes)
+    ahead = any(aired is not None and not has_aired(aired, today) for _, _, aired in episodes)
     if not episodes or not series_has_ended(series_status) or ahead:
         return None
     if season_ahead(undated_seasons, (season for season, _, _ in episodes)):
@@ -413,7 +413,7 @@ def derive_episode_state(
     Returns:
         The episode's :data:`EpisodeState`.
     """
-    if air_date is not None and today is not None and air_date > today:
+    if air_date is not None and today is not None and not has_aired(air_date, today):
         return "announced"
     if owned:
         return "in_library"

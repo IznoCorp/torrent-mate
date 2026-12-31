@@ -6,9 +6,10 @@ import { read, sharedQueryClient } from "./query-client";
 import { panel } from "./shell-doors";
 import { baseTitle } from "./titles";
 import { runSettled } from "./run-settled";
+import { FOLLOWS_KEY, RELEASES_KEY } from "./query-keys";
 
 /** What a search leaves behind, read afterwards: the follow's card and the release picker. */
-const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/acquisition/releases"]];
+const SEARCH_RESULTS_READ_FROM = [FOLLOWS_KEY, RELEASES_KEY];
 
 /** What stopped a search that did not conclude, by the count its run keeps, and the sentence each one is said with. */
 const UNREAD = [

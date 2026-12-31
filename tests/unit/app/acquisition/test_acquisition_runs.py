@@ -27,7 +27,8 @@ from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, 
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, OWNER, SYSTEM, FollowWorld, actor
+from tests._aired import seed_show
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, DAVE, OWNER, SEER, SYSTEM, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 
@@ -225,7 +226,7 @@ def test_a_search_of_a_follow_named_by_its_row_is_the_same_search(world: FollowW
     assert _triggers(world).search_follow(actor(ALICE), row) == _triggers(world).search(actor(ALICE), SHOW)
     assert _queued(world) == [(_queued(world)[0][0], AcquisitionJob(JobKind.SEARCH, followed_id=row))]
     with pytest.raises(AppForbidden) as other:
-        _triggers(world).search_follow(actor(BOB), row)
+        _triggers(world).search_follow(actor(BOB, role=SEER), row)
     with pytest.raises(AppNotFound):
         _triggers(world).search_follow(actor(ALICE), row + 1)
     assert other.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
@@ -313,16 +314,17 @@ def test_a_grab_of_a_chosen_release_names_it_and_binds_its_row(world: FollowWorl
     ]
 
 
-def test_two_same_named_releases_are_two_asks_each_bound_to_its_own(world: FollowWorld) -> None:
-    """One name, two releases: the two picks are never joined, and each job names its own (review-949 2)."""
+def test_a_second_pick_of_a_row_is_no_repeat_of_the_first_even_under_one_name(world: FollowWorld) -> None:
+    """One name, two releases: the second is told one was just chosen, never answered with the first's run."""
     row = _followed(world)
     _, handles = _offered(world, row, 1, "Show S01E01 1080p-AAA", "Show S01E01 1080p-AAA")
 
-    first = _triggers(world).grab(actor(ALICE), SHOW, handles[0])
-    second = _triggers(world).grab(actor(ALICE), SHOW, handles[1])
+    _triggers(world).grab(actor(ALICE), SHOW, handles[0])
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).grab(actor(ALICE), SHOW, handles[1])
 
-    assert first != second
-    assert [job.release_id for _, job in _queued(world)] == handles
+    assert refused.value.code is RefusalCode.ACQUISITION_RELEASE_CHOSEN
+    assert [job.release_id for _, job in _queued(world)] == handles[:1]
 
 
 @pytest.mark.parametrize(
@@ -392,11 +394,11 @@ def test_a_removed_follow_is_not_found(world: FollowWorld, act: str) -> None:
 
 @pytest.mark.parametrize("act", ["search", "grab"])
 def test_another_accounts_acquisition_is_refused_not_requester(world: FollowWorld, act: str) -> None:
-    """``pilot.own`` on a follow the caller did not ask for: ``403 acquisition.not_requester``."""
+    """``pilot.own`` on a follow the caller did not ask for: ``403 acquisition.not_requester`` to who sees it."""
     _followed(world)
 
     with pytest.raises(AppForbidden) as refused:
-        _ask(_triggers(world), act, BOB, SHOW)
+        _ask(_triggers(world), act, DAVE, SHOW)
 
     assert refused.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
     assert _queued(world) == []
@@ -415,9 +417,8 @@ def test_pilot_any_acts_on_another_accounts_acquisition(world: FollowWorld, act:
 def test_a_one_off_request_is_searched_by_its_requester(world: FollowWorld) -> None:
     """A season asked of an unfollowed show is its asker's to pilot too."""
     owned = AcquisitionKey.parse("tvdb:4242")
-    world.shows.shows["tvdb:4242"] = HeldShow(
-        title="Owned", year=2020, ref=MediaRef(tvdb_id=4242), aired=frozenset({(1, 1)}), owned=frozenset()
-    )
+    seed_show(world.acquire_db, 4242, [(1, 1)])
+    world.shows.shows["tvdb:4242"] = HeldShow(title="Owned", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset())
     world.seasons.ask(actor(ALICE), owned, 1)
     world.settle_all()
 

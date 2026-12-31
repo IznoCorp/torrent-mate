@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Final
 
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes
 
 __all__ = ["BROKEN", "UNKNOWN", "fake_ffprobe", "video"]
 
@@ -44,7 +44,7 @@ def fake_ffprobe(path: Path, *question: str) -> str | None:
     """
     with path.open("rb") as file:
         said = _SAID_RE.match(file.read(32))
-    minutes = int(said[1]) if said else _ANY_LENGTH * max(1, len(_covered_episodes(path.name) or ()))
+    minutes = int(said[1]) if said else _ANY_LENGTH * max(1, len(covered_episodes(path.name) or ()))
     if minutes <= 0:
         return "" if minutes == BROKEN else None
     if "json" in question:

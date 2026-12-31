@@ -30,6 +30,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 
 _ENQUEUED_AT = 1_700_000_000
 _PINNED_NOW = _ENQUEUED_AT + 3600
@@ -154,9 +155,7 @@ def _seed_aired(store: ConcreteAcquireStore, season: int, count: int) -> None:
         count: How many episodes aired.
     """
     fid = _follow(store)
-    store.aired.replace_for_followed(
-        fid, [(season, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, count + 1)], now=_ENQUEUED_AT
-    )
+    seed_aired(store, fid, [(season, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, count + 1)], now=_ENQUEUED_AT)
 
 
 def _run_pass(store: ConcreteAcquireStore, orch: MagicMock) -> None:

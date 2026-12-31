@@ -19,8 +19,9 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only, is_mounted, volume_name
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.logger import get_logger
@@ -38,9 +39,6 @@ __all__ = ["disk_name", "filed_title", "medium_title", "path_title", "shown_titl
 
 log = get_logger("app.notifications.titles")
 
-#: The video extensions a file's name loses to read as a title.
-_VIDEO_SUFFIXES: Final = (".mkv", ".mp4", ".avi")
-
 
 def path_title(path: str | None) -> str | None:
     """Name a dispatched folder or file.
@@ -54,7 +52,7 @@ def path_title(path: str | None) -> str | None:
     if not path:
         return None
     name = PurePosixPath(path.rstrip("/")).name
-    if name.lower().endswith(_VIDEO_SUFFIXES):
+    if PurePosixPath(name).suffix.lower().lstrip(".") in VIDEO_EXTENSIONS:
         name = PurePosixPath(name).stem
     return name or None
 

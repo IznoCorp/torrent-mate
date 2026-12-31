@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.episode_names import first_episode
 from personalscraper.naming_patterns import SEASON_DIR_RE
 
 if TYPE_CHECKING:
@@ -383,10 +384,8 @@ def of_another_show(
     Yields:
         Those that are not this show's.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — it imports this module
-
     if year is None:
         return
     for file in files:
-        if _is_of_another(show_dir, file, _extract_season_episode(file.name)[0], year, aired, doubts):
+        if _is_of_another(show_dir, file, first_episode(file.name)[0], year, aired, doubts):
             yield file

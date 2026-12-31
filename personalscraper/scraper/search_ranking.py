@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from personalscraper.api.metadata._base import SearchResult
+from personalscraper.core.letters import ROMAN_SEQUELS
 from personalscraper.logger import get_logger
 from personalscraper.scraper._match_tv import _exact_title_hits, _restore_french_elisions
 from personalscraper.text_utils import media_processor
@@ -117,8 +118,6 @@ EXACT_BUT_FOR = 0.10
 _DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
 #: An article a title opens with, which is often left out when it is typed.
 _ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")  # french-ok: the articles of the titles typed
-#: The roman numbers of sequels, « 3 » being typed for « III ». Those of one letter are letters too often.
-_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
 #: The numbers of a title, in figures or in words: « le problème à trois corps » is « Le Problème à 3 corps ». « un »
 #: and « one » are left out, an article and a pronoun first. The French word is first: the one searched for a figure.
 _NUMBER_WORDS = {  # french-ok: the numbers of the titles typed
@@ -190,8 +189,8 @@ def _words(title: str) -> list[str]:
     Returns:
         Its words, in order.
     """
-    words = media_processor(title.replace("&", " et ").replace("œ", "oe").replace("Œ", "oe")).split()
-    words = [_ROMAN.get(word, word) if place else word for place, word in enumerate(words)]
+    words = media_processor(title.replace("&", " et ")).split()
+    words = [ROMAN_SEQUELS.get(word, word) if place else word for place, word in enumerate(words)]
     # « quatre cents » is « 400 », as « Les Quatre Cents Coups » is typed.
     for place in range(len(words) - 2, -1, -1):
         if words[place] in _FIGURES and words[place + 1] in _HUNDREDS:

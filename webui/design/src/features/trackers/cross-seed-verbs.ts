@@ -19,12 +19,12 @@ import { pendingEdits } from "../../lib/pending-edits-door";
 import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
-import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-gesture";
+import { gesture, originOf, refresh, say } from "./cross-seed-gesture";
 import { watchCrossSeed } from "./cross-seed-end";
 import { isPublished } from "./publication-verbs";
 import { standsOpen, stateOf } from "./obligation-state";
-import { downloadsKey, obligationsKey, trackersKey } from "./queries";
 import { actIsTaken, whileTaken } from "../../lib/act-taken";
+import { DOWNLOADS_KEY, OBLIGATIONS_KEY, SETTINGS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 // The file the trackers' settings are kept in.
 const TRACKER_FILE = "tracker";
@@ -54,9 +54,9 @@ const SWITCH_DONE: Readonly<Record<SwitchWrite, string>> = {
  */
 async function held(): Promise<[Schemas["Downloads"], Schemas["Obligations"]]> {
   const client = sharedQueryClient;
-  const ask = <Result>(key: string[]) =>
+  const ask = <Result>(key: readonly string[]) =>
     client?.ensureQueryData({ queryKey: key, queryFn: async () => read<Result>(key[0]) }) as Promise<Result>;
-  return Promise.all([ask<Schemas["Downloads"]>(downloadsKey), ask<Schemas["Obligations"]>(obligationsKey)]);
+  return Promise.all([ask<Schemas["Downloads"]>(DOWNLOADS_KEY), ask<Schemas["Obligations"]>(OBLIGATIONS_KEY)]);
 }
 
 /**
@@ -111,8 +111,8 @@ export function obligationParagraphs(obligations: Schemas["Obligation"][]): Dial
 async function writeTrackerSetting(key: string, value: boolean, query = ""): Promise<SaveAnswer | null> {
   try {
     const topics = await sharedQueryClient?.fetchQuery({
-      queryKey: CATALOGUE_KEY,
-      queryFn: async () => read<Schemas["SettingsTopic"][]>(CATALOGUE_KEY[0]),
+      queryKey: SETTINGS_KEY,
+      queryFn: async () => read<Schemas["SettingsTopic"][]>(SETTINGS_KEY[0]),
       staleTime: Number.POSITIVE_INFINITY,
     });
     const digest = topics?.flatMap((topic) => topic.files).find((file) => file.name === TRACKER_FILE)?.digest ?? "";
@@ -250,7 +250,7 @@ export function openSwitchConfirm(tracker: string): void {
 
 /* THE SWITCH ON A TRACKER'S PANEL: off asks first, on writes at once. */
 registerVerb("cross-seed-switch", (tracker, element) => {
-  const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
+  const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(TRACKERS_KEY)?.find((one) => one.name === tracker);
   if (summary === undefined) return undefined;
   // A WRITE OF THIS SWITCH IN PROGRESS: the read still says the value before it, and a tap now would ask the reverse.
   if (actIsTaken(`cross-seed-switch:${tracker}`)) return undefined;
@@ -379,7 +379,7 @@ registerVerb("cross-seed-include", (value) => {
   return infoHash && tracker ? include(infoHash, tracker, say("includeDone", { tracker })) : undefined;
 });
 registerVerb("cross-seed-include-title", (infoHash) => {
-  const title = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(downloadsKey)?.downloads
+  const title = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads
     .find((entry) => entry.infoHash === infoHash)?.title ?? "";
   return include(infoHash, null, say("includeTitleDone", { title }));
 });
@@ -438,6 +438,6 @@ async function writeUploads(tracker: string, on: boolean, control?: Element | nu
 
 /* « ACCEPTE LES UPLOADS » ON A TRACKER'S PANEL: written at once, both ways. */
 registerVerb("uploads-switch", (tracker, element) => {
-  const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
+  const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(TRACKERS_KEY)?.find((one) => one.name === tracker);
   return summary === undefined ? undefined : writeUploads(tracker, !summary.crossSeed.acceptsUploads, element);
 });

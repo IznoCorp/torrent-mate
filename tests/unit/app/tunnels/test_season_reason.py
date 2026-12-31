@@ -25,6 +25,7 @@ from personalscraper.app.tunnels.read_model import WholeSeason
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired
 
 _REF = MediaRef(tvdb_id=99)
 _NOW = 1_700_003_600
@@ -55,7 +56,7 @@ def _world(tmp_path: Path, aired: int) -> AcquireConfig:
     config = AcquireConfig(db_path=tmp_path / "acquire.db")
     store = build_acquire_store(config)
     store.follow.add(FollowedSeries(media_ref=_REF, title="Show", added_at=1))
-    store.aired.replace_for_followed(1, [(3, n, f"E{n}", "2023-01-01") for n in range(1, aired + 1)], now=1)
+    seed_aired(store, 1, [(3, n, f"E{n}", "2023-01-01") for n in range(1, aired + 1)], now=1)
     store.close()
     return config
 

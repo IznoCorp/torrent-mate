@@ -26,10 +26,10 @@ import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
 import { Switch } from "../../ui/switch";
 import {
-  emptyNote, factList, factName, factRow, factRowBody, factDetail, formControl, sectionHeading, surfaceError,
+  factList, factName, factRow, factRowBody, factDetail, formControl, sectionHeading, surfaceError,
 } from "../../ui/variants";
 import { leaveCreated, leaveForm } from "./created";
-import { useAccount, useRights } from "./queries";
+import { useAccount } from "./queries";
 import { withinReach } from "./roster-panels";
 
 /** The screen's key: its `data-key`, and its body's region. */
@@ -68,21 +68,15 @@ export function nameTaken(typed: string, roles: readonly Pick<Schemas["Role"], "
 /**
  * « Nouveau rôle »' screen: a role's creation form, its name empty, no right chosen.
  *
- * @returns The form, or the reserved note when the viewer lacks `accounts.manage`.
+ * @returns The form. Its route draws it to whoever holds `accounts.manage`, and unmounts it with
+ * the right: what was typed, a password included, goes with it.
  */
 export function RoleCreateScreen(): ReactElement {
   const { t } = useTranslation();
-  const rights = useRights();
   return (
     <CreationScreen screenKey={KEY} title={t("screens.accounts.roleCreate.title")} back={t("screens.accounts.back")}
       lead={t("screens.accounts.roleCreate.lead")}>
-      {/* A VIEWER WITHOUT THE RIGHT IS TOLD SO here, as « Comptes » tells it — never
-          a form it could not send. */}
-      {rights.holds("accounts.manage") ? <RoleForm /> : (
-        <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
-          {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
-        </p>
-      )}
+      <RoleForm />
     </CreationScreen>
   );
 }

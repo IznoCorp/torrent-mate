@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.model import BlockReason
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf import ids as CID
@@ -194,6 +195,20 @@ def test_what_is_copied_is_room_the_disk_has(
 
     assert run("a") is TunnelRunOutcome.DONE
     assert _filed(disk) == [1000]
+
+
+def test_a_cut_filing_that_waits_for_room_waits_for_the_rest_alone(
+    cut: Path, disk: Path, store: AppStore, free: dict[str, float], run: Callable[..., TunnelRunOutcome]
+) -> None:
+    """No disk has the room: the wait says what is copied and where: its lift counts it. Before, all of it was asked."""
+    free.clear()
+    free.update(disk1=900 / 1024**3, disk2=1300 / 1024**3)
+
+    assert run("a") is TunnelRunOutcome.BLOCKED
+
+    blocked = _read(store, "a")
+    assert blocked.block_reason is BlockReason.LIBRARY_FULL and blocked.block_details is not None
+    assert (blocked.block_details["copied_gb"], blocked.block_details["copied_disk"]) == (500 / 1024**3, "disk1")
 
 
 @pytest.mark.parametrize("known", ["by-the-journey", "by-its-staged-files"])

@@ -32,12 +32,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.api_config import TorrentConfig
 
     # The factory returns the union of the two concrete implementations
     # (the monolithic TorrentClient protocol was dropped in 0.16.0).
-    TorrentClient = QBitClient | TransmissionClient
+    TorrentClient = QBitClient
 
 log = get_logger(__name__)
 

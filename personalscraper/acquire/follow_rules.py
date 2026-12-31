@@ -18,7 +18,6 @@ refused key, a rate limit or an open circuit ends the read: every other record w
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -36,7 +35,9 @@ from personalscraper.api.metadata._tmdb_catalogue import (
     NamedSubject,
     ShowFacts,
 )
+from personalscraper.core._contracts import refuses_key
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.letters import without_accents
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.follow_rules")
@@ -75,9 +76,6 @@ FILM_ONLY: Final[frozenset[Criterion]] = frozenset({"director", "collection"})
 
 #: What a call raises when the provider or the way to it fails; anything else is a defect of ours.
 TRANSPORT_FAILURES: Final = (ApiError, CircuitOpenError, requests.RequestException)
-
-#: What the provider answers to a key it refuses.
-_KEY_REFUSED: Final[frozenset[int]] = frozenset({401, 403})
 
 #: Pages (20 titles, one call each) read of a studio's released titles, per kind.
 _POPULAR_PAGES: Final[Mapping[FollowKind, int]] = {"movie": 5, "show": 2}
@@ -333,7 +331,7 @@ def holds_off(failure: BaseException) -> bool:
     return isinstance(failure, CircuitOpenError) or getattr(failure, "http_status", None) == 429
 
 
-def _stops_every_ask(failure: BaseException) -> bool:
+def stops_every_ask(failure: BaseException) -> bool:
     """Whether what one show's record ran into would stop the others' too.
 
     Args:
@@ -342,7 +340,7 @@ def _stops_every_ask(failure: BaseException) -> bool:
     Returns:
         ``True`` for a refused key, a rate limit or an open circuit.
     """
-    return holds_off(failure) or getattr(failure, "http_status", None) in _KEY_REFUSED
+    return holds_off(failure) or refuses_key(failure)
 
 
 def title_words(text: str) -> tuple[str, ...]:
@@ -354,8 +352,7 @@ def title_words(text: str) -> tuple[str, ...]:
     Returns:
         Its words.
     """
-    plain = "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
-    return tuple(_WORD.findall(plain.casefold()))
+    return tuple(_WORD.findall(without_accents(text).casefold()))
 
 
 def _holds_words(title: str, words: Collection[str]) -> bool:
@@ -562,7 +559,7 @@ def _with_show_facts(
         try:
             return catalogue.show_facts(title.tmdb_id)
         except TRANSPORT_FAILURES as exc:
-            if _stops_every_ask(exc):
+            if stops_every_ask(exc):
                 raise
             log.warning("acquire.follow_rules.show_unread", tmdb_id=title.tmdb_id, error=str(exc))
             return stored

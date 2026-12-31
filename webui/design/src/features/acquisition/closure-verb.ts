@@ -14,10 +14,9 @@ import { sayWriteHeld } from "../../lib/say-write-failure";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { journeyAddress } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
+import { onEachList } from "../../lib/card-lists";
 import type { Schemas } from "../../lib/contract-schemas";
-
-/** The queue's reads, in every world the cache holds one for. */
-const QUEUE = ["/api/v1/acquisition/to-handle"];
+import { QUEUE_KEY } from "../../lib/query-keys";
 
 type Queue = Partial<Record<string, Schemas["QueueCard"][]>>;
 
@@ -31,18 +30,17 @@ type Queue = Partial<Record<string, Schemas["QueueCard"][]>>;
  * @returns What the cache held before, to put back on a refusal.
  */
 function takeOut(journeyId: string): [readonly unknown[], Queue | undefined][] {
-  const held = sharedQueryClient?.getQueriesData<Queue>({ queryKey: QUEUE }) ?? [];
+  const held = sharedQueryClient?.getQueriesData<Queue>({ queryKey: QUEUE_KEY }) ?? [];
   for (const [key, queue] of held) {
     if (queue === undefined) continue;
     const isIt = (card: Schemas["QueueCard"]) => card.closure != null && card.journeyId === journeyId;
-    const settled = Object.values(queue).flatMap((cards) => (Array.isArray(cards) ? cards.filter(isIt) : [])).slice(0, 1);
-    sharedQueryClient?.setQueryData<Queue>(key, {
-      ...Object.fromEntries(Object.entries(queue).map(([name, cards]) => [
-        name,
-        Array.isArray(cards) ? cards.filter((card) => !isIt(card)) : cards,
-      ])),
-      closed: [...settled, ...(queue.closed ?? []).filter((card) => !isIt(card))],
+    const settled: Schemas["QueueCard"][] = [];
+    const left = onEachList<Schemas["QueueCard"], Queue>(queue, (cards) => {
+      settled.push(...cards.filter(isIt));
+      return cards.filter((card) => !isIt(card));
     });
+    // SETTLED, IT IS FOUND AGAIN among the closed ones, once.
+    sharedQueryClient?.setQueryData<Queue>(key, { ...left, closed: [...settled.slice(0, 1), ...(left.closed ?? [])] });
   }
   return held;
 }
@@ -63,7 +61,7 @@ async function markSeen(subject: string, journeyId: string | null): Promise<void
     if (outcome === HELD) return sayWriteHeld();
     // THE MARK IS CONFIRMED ONCE THE SERVER HAS TAKEN IT (row 869, § 8): the card left at once, and a card that
     // vanishes with no word read as lost. A held mark is not said done — the outbox says it has not left.
-    await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });
+    await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE_KEY });
     toast?.show({ message: i18next.t("verbs.acquisition.closureSeen", { title: subject }) });
   } catch {
     for (const [key, queue] of before) sharedQueryClient?.setQueryData(key, queue);

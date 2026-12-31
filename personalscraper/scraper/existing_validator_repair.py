@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.core._contracts import ApiError
+from personalscraper.episode_names import covered_episodes, episode_span
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import (
     _episode_facts,
     episode_file_stem,
-    episode_name_span,
     is_untitled_special,
     may_be_another_special,
     own_special_title,
@@ -253,7 +253,7 @@ def _dedup_and_move_root_episode(
 
     # The keeper is filed under a name holding every episode it covers (a double keeps its range); one
     # whose coverage is unknown stays at the root, as named: filed, it would name its first episode alone.
-    span = episode_name_span(keeper.name)
+    span = episode_span(keeper.name)
     if span is None or span[:2] != (s_num, e_num):
         log.warning("repair_episode_coverage_unknown", filename=keeper.name, season=s_num, episode=e_num)
         return False
@@ -283,17 +283,16 @@ def _dedup_and_move_root_episode(
         dest=dest.name,
     )
 
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the dispatch's own reading
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
     # The removal reads the name the keeper is filed under, the one every later reader sees: a name that
     # did not hold an episode would never let a copy holding it go.
-    kept_covered = _covered_episodes(dest.name)
+    kept_covered = covered_episodes(dest.name)
     for old_f in older:
         if may_be_another_special(keeper.name, old_f.name):
             log.warning("special_kept_beside_another", kept=old_f.name, filed=dest.name)
             continue
-        old_covered = _covered_episodes(old_f.name)
+        old_covered = covered_episodes(old_f.name)
         # An empty coverage is a name no reader parses: what it holds is unknown, so it is kept, never
         # taken as covered by the keeper (an empty set is a subset of any).
         if kept_covered is None or not old_covered or not set(old_covered) <= set(kept_covered):
@@ -352,7 +351,7 @@ def _build_root_moved_map(
         if ordered is None:
             continue
         keeper = ordered[0]
-        span = episode_name_span(keeper.name)
+        span = episode_span(keeper.name)
         if span is None or span[:2] != (s_num, e_num):
             continue
         ep_title = ep_info["title"]

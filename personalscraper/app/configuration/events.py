@@ -14,10 +14,13 @@ from personalscraper.core.event_bus import Event
 
 @dataclass(frozen=True, kw_only=True)
 class ConfigurationChanged(Event):
-    """A save was written and committed: the settings and the restart status are read again.
+    """What the configuration says, or what a service runs of it, moved: whoever draws either reads it again.
+
+    A file saved, a secret set, or a service that started on what is on disk: the restart it was owed is made.
 
     Attributes:
-        file: The configuration file saved, without its extension.
+        file: The configuration file saved, without its extension; ``None`` for a secret, which nothing names here,
+            and for a service that started.
     """
 
-    file: str
+    file: str | None = None

@@ -27,6 +27,7 @@ from personalscraper.core.media_types import (
     is_archive_filename,
     is_extras_path,
 )
+from personalscraper.episode_names import first_episode
 
 APP_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -176,18 +177,12 @@ def _looks_like_video_release(name: str) -> bool:
 #: unlike ``_TVSHOW_PATTERN`` whose bare ``s<digits>`` arm also reads ``DTS5.1`` as a season.
 _SEASON_DIR_NAME_PATTERN: re.Pattern[str] = re.compile(r"(?i)^(?:(?:saison|season)[\s._-]*\d{1,2}|s\d{1,2})$")
 
-#: A real episode marker on a file name (``S01E04``, ``1x04``), bounded so an audio or
-#: resolution token (``DTS5.1``, ``1920x1080``) never matches.
-_EPISODE_MARKER_PATTERN: re.Pattern[str] = re.compile(
-    r"(?i)(?<![a-z0-9])s\d{1,2}e\d{1,3}(?!\d)|(?<![a-z0-9])\d{1,2}x\d{2,3}(?![a-z0-9])"
-)
-
 
 def _has_season_subdir_with_episodes(path: Path) -> bool:
     """Whether *path* has a season-named subfolder that holds episode video files.
 
     Only one level down, and both signals are real: the subfolder's whole name is a
-    season folder name AND a video file in it carries an episode marker. A collection
+    season folder name AND a video file in it carries an episode's number, as the scrape reads it. A collection
     with an ``Extras/`` folder, or a movie collection whose release names carry
     ``DTS5.1``, is therefore not mistaken for a show.
 
@@ -200,7 +195,7 @@ def _has_season_subdir_with_episodes(path: Path) -> bool:
     for child in path.iterdir():
         if child.is_dir() and _SEASON_DIR_NAME_PATTERN.match(child.name):
             if any(
-                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and _EPISODE_MARKER_PATTERN.search(f.name)
+                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and first_episode(f.name)[1] is not None
                 for f in child.iterdir()
             ):
                 return True

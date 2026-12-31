@@ -39,6 +39,15 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.arriving import ArrivingRead
+from personalscraper.acquire.cadence import (
+    ALL_FILTERED,
+    CONCLUDED_OUTCOMES,
+    KEPT_OUTCOMES,
+    KEY_REFUSED_OUTCOME,
+    NOT_FOUND_OUTCOMES,
+    REFUSAL_OUTCOMES,
+)
+from personalscraper.acquire.catalogue import joined_identity
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
@@ -69,7 +78,7 @@ from personalscraper.acquire.film_release import (
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
-from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for, release_landed
+from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.season import without_covered
 from personalscraper.app.accounts.authorise import authorise, requires
@@ -77,7 +86,7 @@ from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import RemovedAccount
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.rights import Right, holds
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_poster_asks import PERSON_WAIT_S, FollowPosterAsks, answer_by
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -101,16 +110,21 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_client_silent,
     refuse_complete,
+    refuse_held,
+    refuse_not_better,
     refuse_not_found,
     refuse_not_held,
+    refuse_not_own,
     refuse_not_requester,
     refuse_not_restorable,
     refuse_now_followed,
     refuse_ownership_unknown,
+    refuse_quality_unknown,
     refuse_shared,
     refuse_show_only,
     refuse_still_arriving,
 )
+from personalscraper.app.acquisition.replacement import above_the_copy, lines_held, write_replacement
 from personalscraper.app.acquisition.states import (
     aired_when_over,
     derive_follow_status,
@@ -121,8 +135,9 @@ from personalscraper.app.acquisition.states import (
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
-from personalscraper.app.tunnels.facts import is_searched_now, next_search_of, searches_under_way
+from personalscraper.app.tunnels.facts import next_search_of, searched_since, searches_under_way
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
+from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -130,12 +145,12 @@ if TYPE_CHECKING:
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.domain import FollowCard, WantedKind
     from personalscraper.app.accounts.actor import Actor
-    from personalscraper.app.acquisition.held_films import HeldFilms
+    from personalscraper.app.acquisition.held_films import HeldFilm, HeldFilms
+    from personalscraper.app.acquisition.seasons import HeldShows
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
-    from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.follows")
 
@@ -145,6 +160,7 @@ __all__ = [
     "AccountRef",
     "AskCounts",
     "ChosenProfile",
+    "JoinedProfile",
     "FollowGuard",
     "FollowService",
     "FollowView",
@@ -176,17 +192,6 @@ _WAITING_ON_SEARCH = "pending"
 #: The status of a row while a pass searches it.
 _BEING_SEARCHED = "searching"
 
-#: The verdict of a search that found releases and whose quality profile rejected every one of them.
-_ALL_FILTERED = "all_filtered"
-
-#: The verdict of a search every tracker refused for the identifier it gave: the trackers' settings repair it.
-_KEY_REFUSED = "tracker_auth"
-
-#: The verdicts of a search that CONCLUDED: nothing found, or releases found and all rejected. Any other verdict
-#: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
-#: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
-_CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
-
 #: Those said of releases that came back, none of the season or the episode asked.
 _MET_OTHERS = frozenset({"no_matching_episode", "no_matching_season"})
 
@@ -205,13 +210,8 @@ _UNVERIFIED_STATUS = "unverified"
 #: The card status of a film that is not out yet (row 813), as of a show whose first episode is ahead.
 _ANNOUNCED_STATUS = "announced"
 
-#: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
-#: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
-_REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
-
-#: The verdict of a search that kept a release, and the statuses of a row whose release is offered or taken and
-#: not yet filed: what such a search refused beside its release is said while the release is on its way.
-_KEPT_OUTCOMES = frozenset({"available", "grabbed"})
+#: The statuses of a row whose release is offered or taken and not yet filed: what its search refused beside that
+#: release is said while the release is on its way.
 _RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
@@ -232,6 +232,21 @@ class AccountRef:
     id: AccountId
     name: str
     removed: bool = False
+
+
+@dataclass(frozen=True)
+class JoinedProfile:
+    """The choices an add would join (:meth:`FollowService.read_joined_profile`).
+
+    Attributes:
+        joins: Whether others' standing follow or request is joined.
+        subtitles_accepted: Its VOSTFR exception.
+        override: What it changes in the quality profile.
+    """
+
+    joins: bool
+    subtitles_accepted: bool = False
+    override: ProfileOverride = field(default_factory=ProfileOverride)
 
 
 @dataclass(frozen=True)
@@ -626,6 +641,7 @@ class FollowService:
         on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
         poster_of: PosterChoice | None = None,
+        shows: HeldShows | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -656,9 +672,12 @@ class FollowService:
             on_its_way: Reads what is on its way to the library; nothing is without it.
             read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
                 no ask is refused for that.
+            shows: What the library holds of a show, whose ids a new or returning follow is written under; without
+                it, the ids its key names.
             poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
         """
         self._read_show = read_show
+        self._shows = shows
         self._titles = titles
         self._journeys = journeys
         self._on_its_way = on_its_way
@@ -692,16 +711,18 @@ class FollowService:
     # ── reads ────────────────────────────────────────────────────────────
 
     @requires("readFollows")
-    def read_follows(self, actor: Actor) -> list[FollowView]:
-        """The standing follows the actor may read, oldest first.
+    def read_follows(self, actor: Actor, request_of: AcquisitionKey | None = None) -> list[FollowView]:
+        """The standing follows the actor may read, oldest first, or the one-off request of one medium.
 
-        A one-off request and a removed follow are not follows: neither is listed.
+        A one-off request and a removed follow are not follows: neither is listed. A request is read by its key
+        alone (*request_of*), for its quality page, which a follow and a request share.
 
         Args:
             actor: Who reads; every follow with ``acquisition.see.others``, else those it asked for.
+            request_of: The show whose standing one-off request is read in place of the follows.
 
         Returns:
-            The follows, each as the actor reads it.
+            The follows, or the request, each as the actor reads it; empty when nothing the actor reads answers.
         """
         owner = self._owner()
         holds = account_rights(self._app_store)
@@ -711,8 +732,14 @@ class FollowService:
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
+            scope = Scope.FOLLOW if request_of is None else Scope.REQUEST
+            # A SEASON IS ASKED OF A SHOW: the key's film of the same number is no request. Two rows under one key
+            # are a damaged store: nothing is picked for the reader, and every write refuses it (`follow.ambiguous`).
+            named = None if request_of is None else store.follow.find_all_by_ref(request_of.ref(), kind="show")
             for row in store.follow.list_all():
-                if row.id is None or row.scope != Scope.FOLLOW.value or row.removed_at is not None:
+                if row.id is None or row.scope != scope.value or row.removed_at is not None:
+                    continue
+                if named is not None and [one.id for one in named] != [row.id]:
                     continue
                 follow = repository.get_by_id(FollowId(row.id))
                 whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
@@ -763,7 +790,9 @@ class FollowService:
         Raises:
             AppForbidden: A *profile* given by an actor who may not set one (``acquisition.quality.own``).
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show its
-                provider announces ended and the library holds whole: its follow would leave by itself at once.
+                provider announces ended and the library holds whole: its follow would leave by itself at once;
+                ``acquisition.held`` for a film the library holds, which is only asked again in a better quality
+                (:meth:`ask_replacement`).
         """
         if profile is not None:
             authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
@@ -772,26 +801,30 @@ class FollowService:
         # A person waits for the providers this long, all of them together; what did not come is read later.
         until = time.monotonic() + PERSON_WAIT_S
         self._refuse_whole(key, kind, title, until)
+        self._refuse_held(actor, key, kind, title)
         if year is None:
             year = answer_by(until, lambda: self._year_of(key, kind, title))
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
+        ref = self._identity(key, kind)
         with self._guarded(key) as store:
             if guard is not None:
                 guard.before(store)
             repository = FollowRepository(store)
-            found = repository.get(key, kind)
+            found = self._standing_row(store, repository, key, ref, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
             # A request's row already takes work, but only its own season was ever looked at: becoming a
             # follow starts the show's first look, as a new follow does.
             only_asked = found is not None and found.removed_at is None and found.scope is Scope.REQUEST
-            joins = found is not None and found.removed_at is None and not self._requests(found, actor, owner)
+            joins = self._joins(found, actor, owner)
             if found is None:
                 row_id = store.follow.add(
-                    FollowedSeries(media_ref=key.ref(), title=title, added_at=now, active=False, kind=kind, year=year)
+                    FollowedSeries(media_ref=ref, title=title, added_at=now, active=False, kind=kind, year=year)
                 )
-                follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
+                follow = Follow.first_ask(
+                    FollowId(row_id), AcquisitionKey.of(ref, kind), Scope.FOLLOW, actor.account_id, now
+                )
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
@@ -833,6 +866,58 @@ class FollowService:
             return follow, False
         return follow.asked_again(now), True
 
+    @staticmethod
+    def _standing_row(
+        store: AcquireStore,
+        repository: FollowRepository,
+        key: AcquisitionKey,
+        ref: MediaRef,
+        kind: FollowKind,
+    ) -> Follow | None:
+        """The row of a medium about to be followed; a removed one learns the ids it comes back under.
+
+        Args:
+            store: The open acquire store.
+            repository: The follows over it.
+            key: The key asked.
+            ref: The medium's ids (:meth:`_identity`).
+            kind: Its kind.
+
+        Returns:
+            The follow, or ``None`` when no row holds it.
+
+        Raises:
+            FollowAmbiguous: Two or more rows hold it.
+        """
+        found = repository.get(key, kind)
+        if found is None and ref != key.ref():
+            # The library may know the show by an id the key does not name, which a row holds.
+            found = repository.get(AcquisitionKey.of(ref, kind), kind)
+        if found is not None and found.removed_at is not None:
+            store.follow.learn_ids(int(found.id), ref)
+        return found
+
+    def _identity(self, key: AcquisitionKey, kind: FollowKind) -> MediaRef:
+        """The ids a follow is written under: the key's, and those the library holds the show by.
+
+        Args:
+            key: The medium's key.
+            kind: Its kind.
+
+        Returns:
+            :func:`~personalscraper.acquire.catalogue.joined_identity` over the library's show; the key's ref
+            when the library cannot say.
+        """
+        ref = key.ref()
+        if kind != "show" or self._shows is None:
+            return ref
+        try:
+            held = self._shows.held_show(ref)
+        except AppUnavailable:
+            log.warning("app.follows.library_identity_unread", media_ref=str(ref), exc_info=True)
+            return ref
+        return ref if held is None else joined_identity(ref, [(held.canonical_provider, held.ref)])
+
     def _refuse_whole(self, key: AcquisitionKey, kind: FollowKind, title: str, until: float) -> None:
         """Refuse the follow of a show that would leave by itself at once, instead of making it vanish.
 
@@ -847,6 +932,37 @@ class FollowService:
         """
         if kind == "show" and self._already_whole(key, title, until):
             raise refuse_complete(key)
+
+    def _refuse_held(self, actor: Actor, key: AcquisitionKey, kind: FollowKind, title: str) -> None:
+        """Refuse the follow of a film the library holds: it would be downloaded a second time, or end at once.
+
+        An account that already asks for it (filed a moment ago, awaited in Plex) reads its follow back, as any
+        follow asked twice. A library that cannot be read refuses nothing: the detection ends the follow of a film
+        it holds.
+
+        Args:
+            actor: Who follows.
+            key: The film's key.
+            kind: The medium's kind; a show is followed for what it lacks.
+            title: Its title.
+
+        Raises:
+            AppConflict: ``acquisition.held``.
+        """
+        if kind != "movie" or self._held is None:
+            return
+        try:
+            if self._held.held(key.ref()) is None:
+                return
+        except AppUnavailable:
+            return
+        with closing(self._open_store()) as store:
+            try:
+                found = FollowRepository(store).get(key, kind)
+            except FollowAmbiguous:
+                return  # refused as such by the write
+        if found is None or found.removed_at is not None or not self._requests(found, actor, self._owner()):
+            raise refuse_held(key, title)
 
     def _already_whole(self, key: AcquisitionKey, title: str, until: float) -> bool:
         """Whether a show nobody follows yet is over and held whole: there is nothing to follow.
@@ -893,7 +1009,15 @@ class FollowService:
         return episodes is not None and episodes <= held
 
     @requires("askReplacement")
-    def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
+    def ask_replacement(
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        *,
+        title: str,
+        year: int | None,
+        asked: QualityFloor | None = None,
+    ) -> FollowView:
         """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
 
         ONE acquire transaction writes the whole ask: the follow created, joined or revived (``createFollow``'s
@@ -906,17 +1030,25 @@ class FollowService:
         a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
         its staged medium abandoned), never at the enqueue. The prime runs after the commit.
 
+        TWO RIGHTS OPEN IT (the operator, 2026-12-31). ``library.delete`` replaces the copy by whatever the ranking
+        puts above it, known or not. ``acquisition.quality.own`` asks the film again in a quality STRICTLY ABOVE the
+        copy's, and only so: never the same nor a lower one, and never of a copy whose quality nothing says.
+
         Args:
-            actor: Who asks; needs ``library.delete`` (the held copy is what the filing replaces).
+            actor: Who asks; needs ``library.delete``, or ``acquisition.quality.own`` and the follow's own right.
             key: The film's key.
             title: Its title, for a new follow.
             year: Its year, for a new follow; read from the provider when the client sends none.
+            asked: The quality asked, strictly above the copy's; ``None`` for whatever the ranking puts above it.
 
         Returns:
             The follow as the actor reads it, ``replacing`` true.
 
         Raises:
+            AppForbidden: ``right.missing`` when an actor that may not delete from the library asks no quality.
             AppConflict: ``replacement.not_held`` when the library holds no live film under the key;
+                ``replacement.not_better`` for a quality that is not above the copy's;
+                ``replacement.quality_unknown`` for one asked over a copy whose quality nothing says;
                 ``replacement.already_asked`` when its replacement is asked and not ended;
                 ``follow.ambiguous`` when two rows hold it.
             AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether the film
@@ -931,6 +1063,7 @@ class FollowService:
             raise refuse_ownership_unknown(key) from exc
         if held is None:
             raise refuse_not_held(key)
+        self._refuse_not_better(actor, key, held, asked)
         now = int(self._clock())
         owner = self._owner()
         until = time.monotonic() + PERSON_WAIT_S
@@ -954,24 +1087,18 @@ class FollowService:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
                 self._forget_exception(store, found)
             started = self._save(repository, follow)
-            store.follow.set_replace_owned(int(follow.id))
-            tried = sorted({one for folder in held.folders for one in store.seed.hashes_filed_under(folder)})
-            want = self._replacement_want(store, key, int(follow.id), now, held_hashes=frozenset(tried))
-            # THE REQUEST CARRIES THE COPY IN PLACE, as the library knows it now: the engine takes no release
-            # the ranking does not score strictly above it (``acquire/held_copy.py``). On the want kept or
-            # reopened as on a new one, its other criteria left as they are.
-            current = store.wanted.get(want)
-            criteria = source_criteria_from_json(None if current is None else current.criteria_json)
-            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=held.facts())))
-            for info_hash in tried:
-                store.wanted.append_tried_hash(want, info_hash)
+            in_force = follow.in_force(account_rights(self._app_store)).floor
+            if asked is not None and in_force is not None:
+                asked = max(asked, in_force)  # one search, at the highest quality its requesters ask
+            want, tried = write_replacement(store, key, int(follow.id), held, now, asked=asked)
             row = repository.row(follow.id)
         log.info(
             "app.follows.replacement_asked",
             followed_id=follow.id,
             account_id=actor.account_id,
             wanted_id=want,
-            tried=len(tried),
+            tried=tried,
+            asked=None if asked is None else int(asked),
             disk_readable=held.disk_readable,
         )
         if row is not None:
@@ -985,55 +1112,103 @@ class FollowService:
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active), until=until)
 
     @staticmethod
-    def _replacement_want(
-        store: AcquireStore, key: AcquisitionKey, followed_id: int, now: int, *, held_hashes: frozenset[str]
-    ) -> int:
-        """The film follow's want a replacement runs on, inside the caller's transaction (row 1012).
-
-        An open want whose own release IS the copy in place (the film was just filed by this follow, the
-        sweep has not closed its want yet) is closed ``done`` here, and the replacement runs on another:
-        kept, the ownership predicate would read the replacement landed at the next sweep, with nothing
-        searched and nothing replaced.
+    def _refuse_not_better(actor: Actor, key: AcquisitionKey, held: HeldFilm, asked: QualityFloor | None) -> None:
+        """Refuse a replacement whose quality is not above the copy's, or that the actor may not ask without one.
 
         Args:
-            store: The open store, its transaction open.
+            actor: Who asks.
             key: The film's key.
-            followed_id: The follow's row.
-            now: Epoch seconds of the ask.
-            held_hashes: The lower-case hashes the library holds filed under the copy's folders.
+            held: The copy in place.
+            asked: The quality asked, if any.
+
+        Raises:
+            AppForbidden: ``right.missing`` when no quality is asked by an actor that may not delete from the library,
+                or one is by an actor that may not ask for a medium; ``instance.forbidden_write`` where the instance
+                forbids the deletion.
+            AppConflict: ``replacement.quality_unknown`` or ``replacement.not_better``.
+        """
+        if asked is None or Right.LIBRARY_DELETE in actor.ceiling.forbidden:
+            # Any copy of one's choice; or an instance where nobody replaces what the library holds.
+            authorise(actor, holds(Right.LIBRARY_DELETE))
+        if asked is None:
+            return
+        if not actor.holds(Right.LIBRARY_DELETE):
+            authorise(actor, OPERATION_RIGHTS["createFollow"])
+        copy = lines_held(held)
+        if copy is None:
+            raise refuse_quality_unknown(key)
+        if asked <= copy:
+            raise refuse_not_better(key, held.quality or "")
+
+    def ask_higher_after(self) -> int:
+        """Ask again, once, the films filed below a floor that came in force while they were downloading.
+
+        The download under way when a higher quality was asked went on to its end and was filed
+        (:meth:`~personalscraper.app.acquisition.follow_repository.FollowRepository.save` marks its want). Once its
+        follow has ended, the film is asked again for the accounts whose floor is above the copy filed, by the
+        replacement's own path; the others' asks are answered. Nobody left who asks more, or a copy good enough,
+        asks nothing. The mark goes with the look that settles it: a film is never asked twice for one wish. A
+        library that does not answer, or does not know the copy's quality yet, is asked again at the next look.
+
+        It never raises: the supervisor's next cycle looks again.
 
         Returns:
-            The open want kept as it is; else the abandoned one reopened with a fresh clock; else a new
-            pending row a person asked (``manual``).
+            How many films were asked again.
         """
-        open_want = store.wanted.find(
-            followed_id=followed_id,
-            kind="movie",
-            season=None,
-            episode=None,
-            statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
-        )
-        if open_want is not None and open_want.id is not None:
-            held_release = (open_want.grabbed_hash or "").lower()
-            if not (held_release in held_hashes or release_landed(store, held_release)):
-                return open_want.id
-            store.wanted.mark_done(open_want.id)
-            log.info("app.follows.replacement_closed_landed_want", followed_id=followed_id, wanted_id=open_want.id)
-        abandoned = store.wanted.find(
-            followed_id=followed_id, kind="movie", season=None, episode=None, statuses=("abandoned",)
-        )
-        if abandoned is not None and abandoned.id is not None and store.wanted.resurrect(abandoned.id, now):
-            return abandoned.id
-        return store.wanted.add(
-            WantedItem(
-                media_ref=key.ref(),
-                kind="movie",
-                status="pending",
-                enqueued_at=now,
-                followed_id=followed_id,
-                trigger="manual",
+        if self._held is None or not self._system().holds(Right.LIBRARY_DELETE):
+            return 0
+        asked: list[FollowId] = []
+        try:
+            with closing(self._open_store()) as store:
+                waiting = store.wanted.list_higher_after()
+            for item in waiting:
+                follow_id = self._asked_higher(item, self._held)
+                if follow_id is not None:
+                    asked.append(follow_id)
+        except Exception:  # a housekeeping look never stops the supervisor's loop
+            log.exception("app.follows.higher_after_failed")
+        self._prime_started(asked)
+        return len(asked)
+
+    def _asked_higher(self, item: WantedItem, films: HeldFilms) -> FollowId | None:
+        """Settle one film filed below a floor that came in force while it was downloading.
+
+        Args:
+            item: Its closed want, marked.
+            films: What the library holds.
+
+        Returns:
+            Its follow when the film was asked again.
+        """
+        try:
+            held = films.held(item.media_ref)
+        except AppUnavailable:
+            return None
+        lines = None if held is None else lines_held(held)
+        if item.id is None or (held is not None and lines is None):
+            return None
+        now = int(self._clock())
+        with closing(self._open_store()) as store, store.transaction():
+            repository = FollowRepository(store)
+            follow = repository.get_by_id(FollowId(item.followed_id))
+            if follow is not None and follow.removed_at is None:
+                return None  # filed, and awaited in Plex: its follow has not ended yet
+            store.wanted.set_criteria(
+                item.id,
+                source_criteria_to_json(replace(source_criteria_from_json(item.criteria_json), higher_after=False)),
             )
-        )
+            if follow is None or held is None or lines is None:
+                return None
+            askers = above_the_copy(follow, account_rights(self._app_store), lines)
+            if not askers:
+                return None
+            again = replace(follow, requesters=askers, removed_at=None, scope=Scope.FOLLOW).asked_again(now)
+            self._save(repository, again)
+            floor = max(one.floor for one in askers if one.floor is not None)
+            write_replacement(store, follow.key, int(follow.id), held, now, asked=floor)
+        log.info("app.follows.asked_higher", followed_id=follow.id, held=int(lines), asked=int(floor))
+        self._bus.emit(AcquisitionChanged(media_ref=item.media_ref))
+        return follow.id
 
     @requires("updateFollow")
     def set_status(self, actor: Actor, key: AcquisitionKey, status: str) -> FollowView:
@@ -1054,7 +1229,7 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.follow_shared`` on a shared follow, ``acquisition.not_requester``
                 on a follow the actor did not ask for.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
@@ -1066,8 +1241,8 @@ class FollowService:
             follow = self._standing(repository, key)
             if actor.holds(Right.ACQUISITION_PILOT_ANY):
                 changed = follow.paused_for_all(paused, owner=owner)
-            elif not any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner)):
-                raise refuse_not_requester(key)
+            elif not self._requests(follow, actor, owner):
+                raise refuse_not_own(key, follow, actor, owner)
             elif follow.shared_beyond(actor.account_id, owner=owner):
                 raise refuse_shared(key)
             else:
@@ -1103,7 +1278,7 @@ class FollowService:
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` for a film (its request ends by « Abandonner la
                 demande »).
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
@@ -1145,7 +1320,7 @@ class FollowService:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` for a film.
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
@@ -1177,7 +1352,7 @@ class FollowService:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``kind`` when the follow is a film's.
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every
                 acquisition.
         """
@@ -1186,10 +1361,12 @@ class FollowService:
         row = repository.row(follow.id)
         if row is None:
             raise refuse_not_found(key)
+        owner = self._owner()
+        # Before its kind: « only a show » told an account that may not see a film's follow that one stands.
+        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(owner)]):
+            raise refuse_not_own(key, follow, actor, owner)
         if row.kind != "show":
             raise refuse_show_only()
-        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())]):
-            raise refuse_not_requester(key)
         return follow, row
 
     @requires("deleteFollow")
@@ -1236,7 +1413,7 @@ class FollowService:
         stranded = read.never_taken
         with self._guarded(key) as store:
             repository = FollowRepository(store)
-            follow = self._standing(repository, key)
+            follow = self._own_ask(repository, key, actor)
             if request_only and follow.scope is Scope.FOLLOW:
                 raise refuse_now_followed(key)
             leaver = follow.ask_of(actor.account_id, owner=self._owner())
@@ -1602,7 +1779,7 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one,
                 or sends a floor for an acquisition it did not ask for.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
@@ -1611,8 +1788,10 @@ class FollowService:
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._requests(follow, actor, owner):
-                raise refuse_not_requester(key)
+            # The floor is a requester's own: no right writes one for an account that asks for nothing.
+            every = actor.holds(Right.ACQUISITION_PILOT_ANY) and isinstance(chosen.floor, Unset)
+            if not every and not self._requests(follow, actor, owner):
+                raise refuse_not_own(key, follow, actor, owner)
             before = repository.row(follow.id)
             moved, started = None, False
             if not isinstance(chosen.floor, Unset):
@@ -1658,6 +1837,49 @@ class FollowService:
             ``True`` when it asked for it.
         """
         return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner))
+
+    def _joins(self, found: Follow | None, actor: Actor, owner: AccountId) -> bool:
+        """Whether an ask of this account would join an acquisition others made, its shared choices in force.
+
+        Args:
+            found: The follow or request standing under the medium, if any.
+            actor: The account.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            ``True`` when one stands that the account did not ask for.
+        """
+        return found is not None and found.removed_at is None and not self._requests(found, actor, owner)
+
+    @requires("readJoinedProfile")
+    def read_joined_profile(self, actor: Actor, key: AcquisitionKey, kind: FollowKind) -> JoinedProfile:
+        """What an add with a profile would join: the choices already in force for the medium, and nothing of who asked.
+
+        WHOEVER ADDS IS TOLD THEM, whether or not they see the others' acquisitions: an actor who joins sets its own
+        floor alone (:meth:`create`), so its form offers nothing else and shows the rest as it is.
+
+        Args:
+            actor: Who would add it; needs ``acquisition.request``.
+            key: The medium's key.
+            kind: ``"show"`` or ``"movie"``.
+
+        Returns:
+            Whether the add joins what stands, and then its VOSTFR exception and override.
+        """
+        owner = self._owner()
+        with closing(self._open_store()) as store:
+            try:
+                found = FollowRepository(store).get(key, kind)
+            except FollowAmbiguous:
+                return JoinedProfile(joins=False)  # the add itself is refused `follow.ambiguous`
+            row = store.follow.get(int(found.id)) if found is not None and self._joins(found, actor, owner) else None
+        if row is None:
+            return JoinedProfile(joins=False)
+        return JoinedProfile(
+            joins=True,
+            subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            override=override_of(row.quality_profile_json),
+        )
 
     def _own_picks(self, store: AcquireStore, actor: Actor, follow: Follow, owner: AccountId) -> set[int]:
         """The rows held because the profile refuses a release THIS account picked: a change of its lets them go.
@@ -1768,14 +1990,14 @@ class FollowService:
             The follow as the actor reads it.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
-            follow = self._standing(repository, key)
+            follow = self._own_ask(repository, key, actor)
             changed = follow.with_setting(actor.account_id, owner=owner, paused=paused)
             started = self._save(repository, changed)
             moved = self._moved(repository, follow, changed, owner)
@@ -1822,7 +2044,7 @@ class FollowService:
             try:
                 moved = follow.reassigned(source, target, now, owner=owner)
             except NotARequester as exc:
-                raise refuse_not_requester(key) from exc
+                raise refuse_not_own(key, follow, actor, owner) from exc
             started = self._save(repository, moved)
             changed = self._moved(repository, follow, moved, owner)
         self._announce_changed(changed)
@@ -1947,6 +2169,26 @@ class FollowService:
         follow = repository.get(key)
         if follow is None or follow.removed_at is not None:
             raise refuse_not_found(key)
+        return follow
+
+    def _own_ask(self, repository: FollowRepository, key: AcquisitionKey, actor: Actor) -> Follow:
+        """The standing follow or request the key names, the actor among its requesters: no right stands for that.
+
+        Args:
+            repository: The repository.
+            key: The key.
+            actor: Who acts on its own ask.
+
+        Returns:
+            The follow.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when none stands under the key, or none the actor may see.
+            AppForbidden: ``acquisition.not_requester`` when the actor sees it and did not ask for it.
+        """
+        follow, owner = self._standing(repository, key), self._owner()
+        if not self._requests(follow, actor, owner):
+            raise refuse_not_own(key, follow, actor, owner)
         return follow
 
     @staticmethod
@@ -2127,7 +2369,7 @@ class FollowService:
         rows = [
             item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status in OPEN_WANTED_STATUSES
         ]
-        return any(is_searched_now(item, since) for item in rows) if rows else since > 0
+        return any(searched_since(item, since) for item in rows) if rows else since > 0
 
     def _ref(self, account: AccountId) -> AccountRef:
         """Name a requester.
@@ -2176,6 +2418,12 @@ class FollowService:
         requesters = follow.requesters_or_owner(owner)
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
+        if own is not None and not actor.holds(Right.ACQUISITION_SEE_OTHERS):
+            # AN ACCOUNT THAT READS ITS OWN FOLLOWS ALONE FOLLOWS AS IF IT WERE ALONE (the operator, 2026-12-31): no
+            # name, no count, its own quality, and its own pause is the follow's, though the searches go on for others.
+            requesters = (own,)
+            in_force = replace(follow, requesters=requesters).in_force(holds)
+            row = replace(row, active=row.active and not in_force.paused)
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
         status, aired, owned, on_its_way, next_air = self._status(store, ownership, row, card, awaited, coming)
@@ -2496,7 +2744,7 @@ class FollowService:
             True when one waiting row's last search concluded ``all_filtered``.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _ALL_FILTERED
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == ALL_FILTERED
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2505,7 +2753,7 @@ class FollowService:
         """Whether a row waiting on a search was searched and the search concluded nothing.
 
         Only a row still waiting counts, and only one the pass already visited: a row never searched is « not
-        searched yet », and a verdict outside :data:`_CONCLUDED_OUTCOMES` (or none recorded) is no statement
+        searched yet », and a verdict outside :data:`CONCLUDED_OUTCOMES` (or none recorded) is no statement
         about what the trackers hold.
 
         Args:
@@ -2516,7 +2764,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is not a conclusion.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in _CONCLUDED_OUTCOMES
+            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in CONCLUDED_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2532,7 +2780,7 @@ class FollowService:
             True when one waiting, searched row's last verdict is ``tracker_auth``.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _KEY_REFUSED
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == KEY_REFUSED_OUTCOME
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2559,7 +2807,7 @@ class FollowService:
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH
             and item.last_search_refusals is not None
-            and (item.last_search_outcome in _REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
+            and (item.last_search_outcome in REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
         if latest is None or latest.last_search_refusals is None:
@@ -2590,7 +2838,7 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status in _RELEASE_KEPT
-            and item.last_search_outcome in _KEPT_OUTCOMES
+            and item.last_search_outcome in KEPT_OUTCOMES
             and item.last_search_refusals is not None
             and (item.last_search_refusals.causes or item.last_search_refusals.unanswered_trackers)
         ]
@@ -2610,7 +2858,7 @@ class FollowService:
         Read from the rows themselves, never from the catalogue: a follow whose catalogue is unknown still says
         what its asks found. A row waiting on a search, or being searched, is counted once, under the outcome of
         its last search; a row no search ended is « not searched », and a verdict outside
-        :data:`_CONCLUDED_OUTCOMES` is « inconclusive » (the same reading as :meth:`_search_inconclusive`).
+        :data:`CONCLUDED_OUTCOMES` is « inconclusive » (the same reading as :meth:`_search_inconclusive`).
 
         Args:
             store: The open acquire store.
@@ -2636,8 +2884,8 @@ class FollowService:
             if not item.searched or (item.status == _BEING_SEARCHED and item.last_search_outcome is None)
         ]
         searched = [item for item in waiting if item not in never]
-        filtered = [item for item in searched if item.last_search_outcome == _ALL_FILTERED]
-        nothing = [item for item in searched if item.last_search_outcome in _CONCLUDED_OUTCOMES - {_ALL_FILTERED}]
+        filtered = [item for item in searched if item.last_search_outcome == ALL_FILTERED]
+        nothing = [item for item in searched if item.last_search_outcome in NOT_FOUND_OUTCOMES]
         return AskCounts(
             found_nothing=len(nothing),
             all_filtered=len(filtered),
@@ -2730,7 +2978,7 @@ class FollowService:
                 0,
                 None,
             )
-        episodes, _, _ = episode_states(store, ownership, row, today, coming=coming)
+        episodes, _ = episode_states(store, ownership, row, today, coming=coming)
         states = [one.state for one in episodes if one.state != "announced"]
         # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
         # vérifié ». One still in motion (its download in flight) counts until it lands.
@@ -2753,7 +3001,8 @@ class FollowService:
             series_status=card.series_status if card is not None else None,
             new_season=row.id is not None
             and season_ahead(
-                store.aired.undated_seasons(row.id), (one.season for one in episodes if one.state != "announced")
+                store.catalogue.followed(row.id, borrow=True).undated_seasons,
+                (one.season for one in episodes if one.state != "announced"),
             ),
         )
         return (

@@ -36,6 +36,7 @@ import re
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.episode_names import covered_episodes
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import of_another_show, stated_show_year
 
@@ -45,11 +46,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedItem
 
 logger = get_logger(__name__)
-
-#: ``SxxEyy`` episode marker(s) — the scene standard. Captures a run of episodes
-#: (``S01E06``, ``S01E06E07``) so a multi-episode file contributes each episode.
-_SXXEYY_RE: re.Pattern[str] = re.compile(r"(?i)\bS(\d{1,2})((?:E\d{1,3})+)\b")
-_EP_RE: re.Pattern[str] = re.compile(r"(?i)E(\d{1,3})")
 
 #: Trailing ``(YYYY)`` or bare ``YYYY`` year in a folder name (1900-2099).
 _YEAR_RE: re.Pattern[str] = re.compile(r"\b(19|20)\d{2}\b")
@@ -63,7 +59,8 @@ def _folder_episodes(show_dir: Path) -> set[tuple[int, int]]:
     """Return the ``(season, episode)`` set parsed from a folder's file tree.
 
     Recursive (one level of ``Saison NN/`` nesting is common on a re-scrape) and
-    multi-episode aware (``S01E06E07`` yields both ``(1,6)`` and ``(1,7)``).
+    multi-episode aware (``S01E06E07`` and ``S01E06-E07`` yield both ``(1,6)`` and
+    ``(1,7)``), each name read as the dispatch reads it.
     """
     found: set[tuple[int, int]] = set()
     try:
@@ -71,12 +68,7 @@ def _folder_episodes(show_dir: Path) -> set[tuple[int, int]]:
     except OSError:
         return found
     for child in walk:
-        match = _SXXEYY_RE.search(child.name)
-        if match is None:
-            continue
-        season = int(match.group(1))
-        for ep in _EP_RE.findall(match.group(2)):
-            found.add((season, int(ep)))
+        found.update(covered_episodes(child.name, marked_only=True))
     return found
 
 

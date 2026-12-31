@@ -44,6 +44,7 @@ from personalscraper.http_v1.models.staging import (
     ReclassifiedModel,
     ReclassifyAsk,
     RemovalAsk,
+    RestoredModel,
     ReturnQuarantinedResult,
     StagingBucketsModel,
     StagingDestinationModel,
@@ -393,10 +394,11 @@ def reclassify_staged_media(
     """File a staged medium into a non-medium directory (« Ce n'est pas un média »).
 
     The journey waiting on it ends, its request searched again without that release, and its decision is dismissed.
+    While several journeys use the folder, the files of the one named go alone.
 
     Args:
         media_id: The staged medium.
-        ask: The destination.
+        ask: The destination, and the journey said to be no medium.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -407,10 +409,13 @@ def reclassify_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
-        AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.
+        AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or
+            ``library.folders_changed`` when several journeys use the folder and neither one nor all of them are named.
         AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
     """
-    reclassified = app_services.acts.reclassify_staged(signed_in, media_id, ask.destination)
+    reclassified = app_services.acts.reclassify_staged(
+        signed_in, media_id, ask.destination, ask.journey_id, ask.journeys
+    )
     if isinstance(reclassified, QueuedAct):
         return _waits(reclassified)
     return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)
@@ -419,7 +424,7 @@ def reclassify_staged_media(
 @router.delete(
     "/staging/media/{mediaId}/reclassify",
     operation_id="restoreReclassifiedMedia",
-    response_model=Acknowledged,
+    response_model=RestoredModel,
     status_code=200,
     responses=_QUEUED_RESPONSES,
 )
@@ -427,7 +432,7 @@ def restore_reclassified_media(
     media_id: MediaIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> Acknowledged | JSONResponse:
+) -> RestoredModel | JSONResponse:
     """Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.
 
     Args:
@@ -436,7 +441,8 @@ def restore_reclassified_media(
         app_services: The application services.
 
     Returns:
-        The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.
+        The files that stay where they were filed, another having their place in the folder; 202 while a run or another
+        writer is at work: the act waits its turn.
 
     Raises:
         AppNotFound: ``media.not_found``.
@@ -447,7 +453,7 @@ def restore_reclassified_media(
     restored = app_services.acts.restore_reclassified(signed_in, media_id)
     if isinstance(restored, QueuedAct):
         return _waits(restored)
-    return Acknowledged(ok=True)
+    return RestoredModel(ok=True, left=list(restored.left))
 
 
 @router.get(

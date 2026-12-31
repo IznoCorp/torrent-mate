@@ -29,6 +29,8 @@
 const HELLO_TYPE = "ws.hello";
 /** What the server pushes after thirty seconds of client silence. */
 const PING_TYPE = "ws.ping";
+/** What the server puts on the stream when it dropped events it could not publish. */
+const GAP_TYPE = "ws.gap";
 /** The path the stream is served at: beside the operations, under their base. */
 const RELAY_PATH = `${SERVER_BASE}/events`;
 /** What the client answers a ping with. Any text frame is a pong. */
@@ -50,8 +52,10 @@ import {
 import {
   adoptCursor,
   announce,
+  announceGap,
   beginReplay,
   readCursor,
+  resetCursor,
   unblockCursor,
 } from "./relay-events";
 import {
@@ -174,6 +178,10 @@ function receive(raw: string): void {
     // A FRESH CONNECTION IS ABOUT TO REPLAY from wherever the cursor stopped,
     // so a freeze from the previous one is spent.
     unblockCursor();
+    // A CURSOR OLDER THAN THE STREAM KEEPS, after a night asleep or a Redis that lost it: what is replayed is not
+    // what was missed. The head is adopted, so the next reconnection does not ask from the lost cursor again.
+    const gap = data.gap === true;
+    if (gap && typeof data.last_id === "string") resetCursor();
     if (typeof data.last_id === "string") {
       // WHAT FOLLOWS UP TO THE HEAD IS A REPLAY when a cursor is held and the
       // head is past it; listeners are told, so they answer a burst once.
@@ -186,6 +194,7 @@ function receive(raw: string): void {
       attempts: 0,
       ...(typeof commit === "string" ? { buildCommit: commit } : {}),
     });
+    if (gap) announceGap();
     return;
   }
   if (message.type === PING_TYPE) {
@@ -209,6 +218,7 @@ function receive(raw: string): void {
     ? (message.data as Record<string, unknown>)
     : {};
   announce({ id: message.id, type: message.type, data });
+  if (message.type === GAP_TYPE) announceGap();
 }
 
 /**

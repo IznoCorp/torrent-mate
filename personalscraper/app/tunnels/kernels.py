@@ -52,7 +52,7 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
-from personalscraper.app.tunnels.disk_waits import library_away, library_wait
+from personalscraper.app.tunnels.disk_waits import copied_on, library_away, library_wait
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
 from personalscraper.app.tunnels.first_folder import sheet_awaited
@@ -64,6 +64,7 @@ from personalscraper.app.tunnels.folder_mark import (
     interrupted_marks,
 )
 from personalscraper.app.tunnels.model import (
+    ENDED_STATES,
     BlockDetails,
     BlockReason,
     ClosureReason,
@@ -77,7 +78,6 @@ from personalscraper.app.tunnels.model import (
     Tunnel,
     TunnelId,
     TunnelKind,
-    TunnelState,
     UnjudgedRelease,
 )
 from personalscraper.app.tunnels.remarks import add_remarks, keep_remarks, keep_trailer_remark
@@ -105,10 +105,12 @@ from personalscraper.app.tunnels.typed_year import (
 )
 from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
+from personalscraper.core import AUTH_HTTP_STATUSES
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.episode_names import covered_episodes
 from personalscraper.former_files import FormerAside, FormerOrder
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
@@ -120,7 +122,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import AttemptOutcome, ProviderExhaustedEvent, ProviderRegistry
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.tunnels.decisions import DecisionRecords, OperatorChoice
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
     from personalscraper.conf.models.config import Config
@@ -151,8 +152,6 @@ log = get_logger("app.tunnels.kernels")
 #: How long a correction waits for an act that holds the folder or what is kept apart of it, before it stands back.
 CORRECTION_WAIT_S: Final = 30.0
 
-#: The states of a tunnel that has ended: it shares no folder any more.
-_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
@@ -343,7 +342,7 @@ class EngineKernels:
     settings: Settings
     event_bus: EventBus
     registry: ProviderRegistry
-    torrent_client: QBitClient | TransmissionClient | None
+    torrent_client: QBitClient | None
     acquire: AcquireContext | None
     filings: FilingRecords | None = None
     mounted: Callable[[str], bool] = field(default=is_mounted)
@@ -715,7 +714,7 @@ class EngineKernels:
             step_reason=_ingest_step_reason(outcome, context.tally.report.reasons),
         )
 
-    def _not_completed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> NoReturn:
+    def _not_completed(self, client: QBitClient, tunnel: Tunnel) -> NoReturn:
         """End or refuse an ingest whose torrent the client does not list as completed.
 
         Args:
@@ -754,7 +753,7 @@ class EngineKernels:
             details["client_refusal"] = "banned" if error.http_status == _ADDRESS_BANNED else "login"
         return RungBlocked(BlockReason.CLIENT_UNREACHABLE, details, f"client unreachable: {error}")
 
-    def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
+    def _raise_removed(self, client: QBitClient, tunnel: Tunnel) -> None:
         """Close on a torrent the client holds nowhere, whatever its category: it was removed.
 
         A medium the library owns by its provider ids ends the tunnel ``done`` instead, with no
@@ -2335,17 +2334,15 @@ class EngineKernels:
             Each episode a name covers with its owner, and the owner of every other episode; the
             filing tunnel's own when the records cannot say who shares the folder.
         """
-        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
         assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
         own = EpisodeOwner(tunnel, tunnel.chosen_at)
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
             return {}, own
         open_here = self.filings.on_staging_path(tunnel.staging_path)
         there = Path(tunnel.staging_path).is_dir()  # gone once a filing that was cut had begun to remove it
-        sharing = {other.id: other for other in open_here if other.state not in _ENDED or other.holds_set_aside} | {
-            tunnel.id: tunnel
-        }
+        sharing = {
+            other.id: other for other in open_here if other.state not in ENDED_STATES or other.holds_set_aside
+        } | {tunnel.id: tunnel}
         brought: dict[tuple[int, int], EpisodeOwner] = {}
         candidates = [own]
         for other in sharing.values():
@@ -2512,8 +2509,6 @@ def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
     Returns:
         The ``(season, episode)`` pairs, sorted; none for a film, or a medium that cannot be read.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
     try:
         names = [medium.name] if medium.is_file() else [path.name for path in medium.rglob("*") if path.is_file()]
     except OSError:
@@ -2592,6 +2587,7 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
             "needed_gb": result.needed_gb,
             "disk": result.needed_disk,
             "category": category,
+            **copied_on(result.disk, result.copied_gb),
         },
         f"dispatch {result.action}: {result.reason}",
     )
@@ -2611,9 +2607,6 @@ _ERROR_ANSWERS: Final = "error_answers"
 
 #: The status by which qBittorrent answers an address it has banned, whatever it is asked.
 _ADDRESS_BANNED: Final = 403
-
-#: The statuses by which a provider refuses the key it is given.
-_KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
 
 
 def _unanswered(outcome: AttemptOutcome) -> bool:
@@ -2675,7 +2668,7 @@ def _key_refused(outcome: AttemptOutcome) -> bool:
     Returns:
         Whether the provider answered 401 or 403.
     """
-    return outcome.reason == "network" and outcome.http_status in _KEY_REFUSED_STATUSES
+    return outcome.reason == "network" and outcome.http_status in AUTH_HTTP_STATUSES
 
 
 @cache

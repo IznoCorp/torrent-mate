@@ -6,7 +6,7 @@ import { registerVerb } from "../../lib/verbs";
 import { fillLandingDoor, panel, recordAddress, redraw, replaceAddress } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
-import { heldCatalogue, trackersKey, type Tracker } from "./queries";
+import { heldCatalogue, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { activationOf, activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
@@ -21,6 +21,7 @@ import "./panel-torrent";
 import "./panel-selector";
 import "./panel-tracker";
 import "./cross-seed-verbs";
+import { TRACKERS_KEY } from "../../lib/query-keys";
 
 // « TORRENTS » THE FIRST TIME, THEN THE TAB OPENED LAST on this device — the
 // rule every tabbed page follows, through the memory they share.
@@ -65,7 +66,7 @@ fillLandingDoor((page, dial) => {
  */
 async function openTrackerWhenRead(tracker: string): Promise<void> {
   try {
-    await sharedQueryClient?.ensureQueryData({ queryKey: trackersKey, queryFn: async () => read<Tracker[]>(trackersKey[0]) });
+    await sharedQueryClient?.ensureQueryData({ queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]) });
   } catch (failure) {
     quietWhenCancelled(failure);
     return;
@@ -86,7 +87,7 @@ registerVerb("tracker-switch", (tracker) => {
   // the row then draws no switch, and a tap that still reached here files nothing.
   const identity = activationSetting(tracker, heldCatalogue());
   if (identity === null) return;
-  const served = sharedQueryClient?.getQueryData<Tracker[]>(trackersKey)?.find((one) => one.name === tracker);
+  const served = sharedQueryClient?.getQueryData<Tracker[]>(TRACKERS_KEY)?.find((one) => one.name === tracker);
   const edit = switchEdit(served, door.pending(identity), activationOf(tracker, heldCatalogue()));
   door.file(identity, edit.value, edit.kept);
 });
@@ -94,7 +95,7 @@ registerVerb("tracker-switch", (tracker) => {
 /* A SETTING SAVED, from Réglages or from this page: the trackers' summary carries
    each tracker's alert threshold, so it is asked again — the chip and the bar's
    badge move in the render that follows, never at the next ratio measured. */
-onEditsWritten(() => sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }));
+onEditsWritten(() => sharedQueryClient?.invalidateQueries({ queryKey: TRACKERS_KEY }));
 
 /**
  * Lands on the « Torrents » tab filtered to one tracker, or to none: both dials
@@ -157,7 +158,7 @@ registerVerb("obligation-seen", (value, element) => {
   ).then(async (answer) => {
     // KEPT BY THE OUTBOX (row 850): the obligation is not seen yet, and the row stays as it is.
     if (answer === HELD) return sayWriteHeld();
-    await sharedQueryClient?.invalidateQueries({ queryKey: trackersKey });
+    await sharedQueryClient?.invalidateQueries({ queryKey: TRACKERS_KEY });
     // THE PANEL IT WAS TAPPED IN is drawn again from the answer: the row says « vue ».
     panel.redraw();
   }).catch(sayWriteFailure));

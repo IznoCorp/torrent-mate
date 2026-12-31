@@ -32,9 +32,9 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.errors import refuses_key
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.core import refuses_key
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.plex import PlexClient
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.config import Config
 
 __all__ = ["EngineLiftProbes", "ProviderLook"]
@@ -69,7 +68,7 @@ class EngineLiftProbes:
         self,
         config: Config,
         *,
-        torrent_client: QBitClient | TransmissionClient | None,
+        torrent_client: QBitClient | None,
         registry: ProviderRegistry | None,
         plex: Callable[[], PlexClient] | None = None,
         mounted: Callable[[str], bool] = is_mounted,

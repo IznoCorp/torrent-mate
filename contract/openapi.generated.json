@@ -290,7 +290,7 @@
       },
       "AcquisitionStatusModel": {
         "additionalProperties": false,
-        "description": "The contract's ``readAcquisitionStatus`` answer.\n\nAttributes:\n    cadence: The cron the search pass runs on.\n    next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that\n        schedules none.\n    run_state: Where the acquisition run asked about stands; ``None`` when none is.",
+        "description": "The contract's ``readAcquisitionStatus`` answer.\n\nAttributes:\n    cadence: The cron the search pass runs on.\n    next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that\n        schedules none.\n    run_state: Where the acquisition run asked about stands; ``None`` when none is.\n    run_error: Why that run, once settled, did not do what it was asked; ``None`` when it did.",
         "properties": {
           "cadence": {
             "description": "the cron expression the scheduler runs on",
@@ -308,6 +308,17 @@
             ],
             "description": "when the next search runs",
             "title": "Nextsearch"
+          },
+          "runError": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the settled run named by `runUid` did not do what it was asked; null otherwise"
           },
           "runState": {
             "description": "where the acquisition run named by `runUid` stands; null with no `runUid`, or when it names none",
@@ -327,7 +338,8 @@
         "required": [
           "cadence",
           "nextSearch",
-          "runState"
+          "runState",
+          "runError"
         ],
         "title": "AcquisitionStatusModel",
         "type": "object"
@@ -452,7 +464,7 @@
       },
       "AskReplacementBody": {
         "additionalProperties": false,
-        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
+        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    resolution: The quality asked, strictly above the copy's; left out, whatever the ranking puts above it,\n        which asks the right to delete from the library.",
         "properties": {
           "kind": {
             "title": "Kind",
@@ -465,6 +477,22 @@
           "providerId": {
             "title": "Providerid",
             "type": "integer"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "720p",
+                  "1080p",
+                  "2160p"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
           },
           "title": {
             "title": "Title",
@@ -1099,7 +1127,7 @@
       },
       "CorrectEpisodeBody": {
         "additionalProperties": false,
-        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.",
+        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.\n    to: The show the file belongs to, when it is not the one it is filed under.",
         "properties": {
           "episode": {
             "maximum": 9999.0,
@@ -1122,6 +1150,16 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1242,6 +1280,9 @@
           "number_unreadable",
           "other_span",
           "unknown_episode",
+          "unknown_show",
+          "no_folder",
+          "no_space",
           "episode_held",
           "name_taken",
           "shared_name",
@@ -3499,6 +3540,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3600,7 +3644,7 @@
       },
       "EpisodeCorrectionPreview": {
         "additionalProperties": false,
-        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.\n    holds: On ``episode_held``, the files that stand at that episode already.\n    copies_to: The disk the files are copied to when it is not theirs; ``None`` otherwise.\n    new_folder: The folder made for a show the library does not hold; ``None`` when the folder is there.\n    new_folder_disk: The disk it is made on.",
         "properties": {
           "block": {
             "enum": [
@@ -3614,6 +3658,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3627,6 +3674,17 @@
               "string",
               "null"
             ]
+          },
+          "copiesTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copiesto"
           },
           "episodes": {
             "items": {
@@ -3646,12 +3704,41 @@
             "title": "Folder",
             "type": "string"
           },
+          "holds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
           "left": {
             "items": {
               "type": "string"
             },
             "title": "Left",
             "type": "array"
+          },
+          "newFolder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolder"
+          },
+          "newFolderDisk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolderdisk"
           },
           "renames": {
             "items": {
@@ -3705,7 +3792,11 @@
           "block",
           "takenBy",
           "replacesNfo",
-          "seen"
+          "seen",
+          "holds",
+          "copiesTo",
+          "newFolder",
+          "newFolderDisk"
         ],
         "title": "EpisodeCorrectionPreview",
         "type": "object"
@@ -4014,7 +4105,7 @@
       },
       "FollowCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or\n        ``unknown`` when neither holds the show.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.",
+        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``catalogue`` when the aired catalogue holds the show's episodes, else ``unknown``.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds the show was last read at its provider, ``None`` without a reading.",
         "properties": {
           "catalogRefreshedAt": {
             "anyOf": [
@@ -4049,7 +4140,6 @@
           },
           "source": {
             "enum": [
-              "cache",
               "catalogue",
               "unknown"
             ],
@@ -5066,6 +5156,30 @@
         ],
         "title": "IndexState",
         "type": "string"
+      },
+      "JoinedProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``JoinedProfile``: what an add with a profile would join.\n\nAttributes:\n    joins: Whether others' standing follow or request is joined: the add then sets its own floor alone.\n    subtitles_accepted: The VOSTFR exception in force for the medium.\n    override: What the medium's acquisition changes in the quality profile.",
+        "properties": {
+          "joins": {
+            "title": "Joins",
+            "type": "boolean"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joins",
+          "subtitlesAccepted",
+          "override"
+        ],
+        "title": "JoinedProfileModel",
+        "type": "object"
       },
       "JournalRow": {
         "additionalProperties": false,
@@ -7234,6 +7348,7 @@
               "system.supervisor.boot_refused",
               "system.run_failed",
               "system.run_failed.job",
+              "system.run_failed.client_down",
               "system.disk_full",
               "system.disk_full.followed",
               "system.disk_full.unreadable",
@@ -10064,6 +10179,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -10790,11 +10908,36 @@
       },
       "ReclassifyAsk": {
         "additionalProperties": false,
-        "description": "``reclassifyStagedMedia``'s ask.\n\nAttributes:\n    destination: The label of a destination ``readStagingDestinations`` lists.",
+        "description": "``reclassifyStagedMedia``'s ask.\n\nAttributes:\n    destination: The label of a destination ``readStagingDestinations`` lists.\n    journey_id: The journey said to be no medium: while others use the folder, its own files go alone. Left out,\n        the folder goes whole, and is refused while several journeys use it unless they are all named.\n    journeys: Every journey of the folder, as ``readStagedMediaCopies`` named them: it goes whole.",
         "properties": {
           "destination": {
             "title": "Destination",
             "type": "string"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
+          },
+          "journeys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeys"
           }
         },
         "required": [
@@ -10964,6 +11107,8 @@
           "acquisition.not_requester",
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
+          "acquisition.release_chosen",
+          "acquisition.held",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
           "acquisition.client_silent",
@@ -10979,6 +11124,8 @@
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",
+          "replacement.not_better",
+          "replacement.quality_unknown",
           "replacement.ownership_unknown",
           "suggestion.not_found",
           "rule.not_found",
@@ -11613,6 +11760,29 @@
         ],
         "title": "RestartFate",
         "type": "string"
+      },
+      "RestoredModel": {
+        "additionalProperties": false,
+        "description": "``restoreReclassifiedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    left: The files that stay where they were filed, by path: another file has their place.",
+        "properties": {
+          "left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "left"
+        ],
+        "title": "RestoredModel",
+        "type": "object"
       },
       "ReturnQuarantinedResult": {
         "additionalProperties": false,
@@ -12387,7 +12557,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``NOT_A_MEDIUM`` (``name``,\n``directory``, ``movies``, ``shows``: neither a film nor a show, left where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed``, ``plex_gone`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.\n\nA pass refused before it ran names its obstacle: ``TORRENT_CATEGORY_MISSING``, the torrent client has no\ncategory for this instance (``category``); ``TORRENT_CATEGORY_MISPLACED``, the category files outside the\ninstance's download folder (``category``); ``TORRENT_CLIENT_UNREAD``, the client did not answer when asked for its\ncategories; ``LIBRARY_UNREAD``, the library could not be read, so what it owns already is not known.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``NOT_A_MEDIUM`` (``name``,\n``directory``, ``movies``, ``shows``: neither a film nor a show, left where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed``, ``plex_gone`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason, ``RELEASE_ALREADY_CHOSEN`` when another release was taken for the same\nrequest since the person picked; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.\n\nA pass refused before it ran names its obstacle: ``TORRENT_CATEGORY_MISSING``, the torrent client has no\ncategory for this instance (``category``); ``TORRENT_CATEGORY_MISPLACED``, the category files outside the\ninstance's download folder (``category``); ``TORRENT_CLIENT_UNREAD``, the client did not answer when asked for its\ncategories; ``LIBRARY_UNREAD``, the library could not be read, so what it owns already is not known.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -12418,6 +12588,7 @@
           "follow_not_active",
           "release_gone",
           "release_not_taken",
+          "release_already_chosen",
           "torrent_category_missing",
           "torrent_category_misplaced",
           "torrent_client_unread",
@@ -12907,7 +13078,8 @@
               "seed-purge",
               "library-catalogue-refresh",
               "cross-seed-sweep",
-              "owed-retry"
+              "owed-retry",
+              "plex-watchlist-refresh"
             ],
             "title": "Id",
             "type": "string"
@@ -13415,7 +13587,7 @@
       },
       "SeasonGrabbed": {
         "additionalProperties": false,
-        "description": "The contract's ``grabSeasonForFollow`` answer, on its 201 and its 200.\n\nAttributes:\n    season: The season asked.\n    absorbed_count: Its aired episodes the library does not hold.\n    queued: The ask is WAITING on the pipeline. Never here: a prime runs in the supervisor's\n        acquisition lane, which takes no pipeline lock.\n    run_uid: That request's uid; ``None`` when none was asked (a season already being recovered\n        that the ask did not turn on, one the library holds whole, or an ask the supervisor refused).\n    reused: Whether the season was already being recovered, its Plex check included (a 200); false on a 201.",
+        "description": "The contract's ``grabSeasonForFollow`` answer, on its 201 and its 200.\n\nAttributes:\n    season: The season asked.\n    absorbed_count: Its aired episodes the library does not hold.\n    queued: The ask is WAITING on the pipeline. Never here: a prime runs in the supervisor's\n        acquisition lane, which takes no pipeline lock.\n    run_uid: That request's uid; ``None`` when none was asked (a season already being recovered\n        that the ask did not turn on, one the library holds whole, or an ask the supervisor refused).\n    reused: Whether the season was already on its way, its Plex check included, or its search queued or running\n        (a 200); false on a 201, a season asked before whose search ended with nothing included.",
         "properties": {
           "absorbedCount": {
             "title": "Absorbedcount",
@@ -14801,7 +14973,7 @@
       },
       "SuggestionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
+        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.\n    standing: What already stands of a title of the reader's watchlist: ``held`` by the library,\n        ``followed``, or ``requested`` (a film asked for); ``None`` when nothing does.",
         "properties": {
           "id": {
             "title": "Id",
@@ -14869,6 +15041,22 @@
             ],
             "title": "Rating"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "held",
+                  "followed",
+                  "requested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standing"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -14897,7 +15085,8 @@
           "why",
           "ids",
           "poster",
-          "posterHighDefinition"
+          "posterHighDefinition",
+          "standing"
         ],
         "title": "SuggestionModel",
         "type": "object"
@@ -14981,7 +15170,8 @@
           "code": {
             "enum": [
               "similar_to_owned",
-              "similar_to_followed"
+              "similar_to_followed",
+              "on_plex_watchlist"
             ],
             "title": "Code",
             "type": "string"
@@ -17420,7 +17610,7 @@
     },
     "/acquisition/followed": {
       "get": {
-        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``.",
+        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n    request_of: The show whose one-off request is read in place of the follows.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``; with\n    ``requestOf``, that show's standing one-off request alone.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.",
         "operationId": "readFollows",
         "parameters": [
           {
@@ -17443,6 +17633,24 @@
               ],
               "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
               "title": "Scenario"
+            }
+          },
+          {
+            "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+            "in": "query",
+            "name": "requestOf",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+              "title": "Requestof"
             }
           }
         ],
@@ -17525,7 +17733,7 @@
         "summary": "Read Follows"
       },
       "post": {
-        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair, and the profile chosen for it, if any.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show that is over\n        and held whole, with nothing to follow of it.",
+        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair, and the profile chosen for it, if any.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show that is over\n        and held whole, with nothing to follow of it; ``acquisition.held`` for a film the library holds.",
         "operationId": "createFollow",
         "parameters": [
           {
@@ -17637,7 +17845,7 @@
     },
     "/acquisition/followed/{followedId}": {
       "delete": {
-        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
+        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
         "operationId": "deleteFollow",
         "parameters": [
           {
@@ -17777,7 +17985,7 @@
         "summary": "Delete Follow"
       },
       "patch": {
-        "description": "Pause or resume a follow.\n\nArgs:\n    followed_id: The medium's key.\n    body: The status: ``disabled`` pauses, any other resumes.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.follow_shared`` on a follow others asked for too,\n        ``acquisition.not_requester`` on one the caller did not ask for.",
+        "description": "Pause or resume a follow.\n\nArgs:\n    followed_id: The medium's key.\n    body: The status: ``disabled`` pauses, any other resumes.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.follow_shared`` on a follow others asked for too,\n        ``acquisition.not_requester`` on one the caller did not ask for.",
         "operationId": "updateFollow",
         "parameters": [
           {
@@ -18012,7 +18220,7 @@
     },
     "/acquisition/followed/{followedId}/grab": {
       "post": {
-        "description": "Ask a grab of one acquisition, of a chosen release or of what the last search marked takeable.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The chosen release's handle, or nothing.\n\nReturns:\n    The queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``releaseId``.\n    AppNotFound: ``acquisition.not_found`` when nothing stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it.",
+        "description": "Ask a grab of one acquisition, of a chosen release or of what the last search marked takeable.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The chosen release's handle, or nothing.\n\nReturns:\n    The queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``releaseId``.\n    AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.release_unavailable`` when the picked release's row cannot take it;\n        ``acquisition.release_chosen`` when a release was picked for it an instant before.",
         "operationId": "grabForFollow",
         "parameters": [
           {
@@ -18152,7 +18360,7 @@
     },
     "/acquisition/followed/{followedId}/pause": {
       "put": {
-        "description": "Set the caller's pause on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether the caller pauses its own ask.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its pause recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Set the caller's pause on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether the caller pauses its own ask.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its pause recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
         "operationId": "setAcquisitionPause",
         "parameters": [
           {
@@ -18284,8 +18492,123 @@
       }
     },
     "/acquisition/followed/{followedId}/profile": {
+      "get": {
+        "description": "What an add with a profile would join: the choices in force for the medium, and nothing of who asked.\n\nArgs:\n    followed_id: The medium's key.\n    kind: Its kind.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the add joins a standing follow or request, and then its VOSTFR exception and override.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.",
+        "operationId": "readJoinedProfile",
+        "parameters": [
+          {
+            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+            "in": "path",
+            "name": "followedId",
+            "required": true,
+            "schema": {
+              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+              "title": "Followedid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the medium's kind",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "the medium's kind",
+              "enum": [
+                "show",
+                "movie"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinedProfileModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Joined Profile"
+      },
       "put": {
-        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
+        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
         "operationId": "setAcquisitionProfile",
         "parameters": [
           {
@@ -18541,7 +18864,7 @@
     },
     "/acquisition/followed/{followedId}/search": {
       "post": {
-        "description": "Ask a search of one acquisition, queued like a grab.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    \u00ab En file \u00bb, with the queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when nothing stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Ask a search of one acquisition, queued like a grab.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    \u00ab En file \u00bb, with the queued request's uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
         "operationId": "searchForFollow",
         "parameters": [
           {
@@ -18664,7 +18987,7 @@
     },
     "/acquisition/followed/{followedId}/seasons/{season}/set-aside": {
       "delete": {
-        "description": "Wait again for everything set aside in one season of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
+        "description": "Wait again for everything set aside in one season of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds\n        the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
         "operationId": "resumeSeason",
         "parameters": [
           {
@@ -18797,7 +19120,7 @@
         "summary": "Resume Season"
       },
       "post": {
-        "description": "Stop waiting for one episode, or one whole season, of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The episode; absent, or its ``episode`` ``null``, sets the whole season aside.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
+        "description": "Stop waiting for one episode, or one whole season, of a followed show.\n\nArgs:\n    followed_id: The show's key.\n    season: The season's number.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    body: The episode; absent, or its ``episode`` ``null``, sets the whole season aside.\n\nReturns:\n    The follow as the actor reads it.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds\n        the key.\n    AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.",
         "operationId": "setEpisodeAside",
         "parameters": [
           {
@@ -18949,7 +19272,7 @@
     },
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
       "post": {
-        "description": "Take one season of a medium: of its follow, or as a one-off request when nobody follows it.\n\nArgs:\n    followed_id: The medium's key.\n    season: The season, from 1.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    response: The response, whose status says whether the season was already being recovered.\n\nReturns:\n    201 the season taken, or 200 ``reused``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.\n    AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key.\n    AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.season_unknown``\n        on a one-off request of a show whose episode list is not known yet.",
+        "description": "Take one season of a medium: of its follow, or as a one-off request when nobody follows it.\n\nArgs:\n    followed_id: The medium's key.\n    season: The season, from 1.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    response: The response, whose status says whether the season was already being recovered.\n\nReturns:\n    201 the season taken, or 200 ``reused``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see, request or owned show answers\n        the key.\n    AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.season_unknown``\n        on a one-off request of a show whose episode list is not known yet.",
         "operationId": "grabSeasonForFollow",
         "parameters": [
           {
@@ -20474,7 +20797,7 @@
     },
     "/acquisition/replacements": {
       "post": {
-        "description": "Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).\n\nArgs:\n    body: The film: its title, kind, year and its provider pair.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The film's follow as it now stands, ``replacing`` true.\n\nRaises:\n    AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.\n    AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;\n        ``replacement.already_asked`` when its replacement is asked and not ended; ``follow.ambiguous``\n        when two rows hold the key.\n    AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether it is held.",
+        "description": "Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).\n\nArgs:\n    body: The film: its title, kind, year and its provider pair.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The film's follow as it now stands, ``replacing`` true.\n\nRaises:\n    AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.\n    AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;\n        ``replacement.already_asked`` when its replacement is asked and not ended; ``replacement.not_better``\n        and ``replacement.quality_unknown`` for a quality not above the copy's, or that nothing compares;\n        ``follow.ambiguous`` when two rows hold the key.\n    AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether it is held.",
         "operationId": "askReplacement",
         "parameters": [
           {
@@ -20586,7 +20909,7 @@
     },
     "/acquisition/requesters/reassign": {
       "post": {
-        "description": "Move one requester of an acquisition to another account.\n\nArgs:\n    body: What the key names, the key, the requester moved off and the account moved on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acquisition's requesters after the move.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``acquisition`` for a malformed key.\n    AppNotFound: ``account.unknown`` when the target is no account of the roster,\n        ``acquisition.not_found`` when no such subject holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the source did not ask for it.",
+        "description": "Move one requester of an acquisition to another account.\n\nArgs:\n    body: What the key names, the key, the requester moved off and the account moved on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acquisition's requesters after the move.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``acquisition`` for a malformed key.\n    AppNotFound: ``account.unknown`` when the target is no account of the roster,\n        ``acquisition.not_found`` when no such subject the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the source did not ask for it.",
         "operationId": "reassignRequester",
         "parameters": [
           {
@@ -27374,7 +27697,7 @@
     },
     "/library/off-catalogue/{fileId}/correct": {
       "post": {
-        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Rename a file and its companions as another episode, of its show or of another; nothing is overwritten.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "correctEpisode",
         "parameters": [
           {
@@ -27507,7 +27830,7 @@
     },
     "/library/off-catalogue/{fileId}/correction": {
       "get": {
-        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    to_provider: The provider of the show the file belongs to, when it is another.\n    to_provider_id: That show's id there.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "previewEpisodeCorrection",
         "parameters": [
           {
@@ -27552,6 +27875,42 @@
               "minimum": 0,
               "title": "Lastepisode",
               "type": "integer"
+            }
+          },
+          {
+            "description": "the other show's provider, with `toProviderId`",
+            "in": "query",
+            "name": "toProvider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the other show's provider, with `toProviderId`",
+              "title": "Toprovider"
+            }
+          },
+          {
+            "description": "its id there; absent, the file stays in its show",
+            "in": "query",
+            "name": "toProviderId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its id there; absent, the file stays in its show",
+              "title": "Toproviderid"
             }
           }
         ],
@@ -28453,7 +28812,7 @@
     },
     "/media/{provider}/{providerId}": {
       "get": {
-        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n    ahead: Whether the sheet is read before anyone opens it.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readMediaSheet",
         "parameters": [
           {
@@ -28497,6 +28856,18 @@
               ],
               "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
               "title": "Kind"
+            }
+          },
+          {
+            "description": "whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened.",
+            "in": "query",
+            "name": "ahead",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "whether the sheet is read before anyone opens it. The library folder of a held medium is then not looked at, so that a list read ahead opens no disk: the sheet says `folderBeingRead`, and is asked again without this when it is opened.",
+              "title": "Ahead",
+              "type": "boolean"
             }
           }
         ],
@@ -32004,7 +32375,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while a run or another writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
+        "description": "Put a reclassified medium back where it came from, its journeys, their requests and its question as they were.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The files that stay where they were filed, another having their place in the folder; 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {
@@ -32045,7 +32416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Acknowledged"
+                  "$ref": "#/components/schemas/RestoredModel"
                 }
               }
             },
@@ -32135,7 +32506,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel carrying it runs.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nThe journey waiting on it ends, its request searched again without that release, and its decision is dismissed.\nWhile several journeys use the folder, the files of the one named go alone.\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination, and the journey said to be no medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address. 202 while a run or another\n    writer is at work: the act waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a tunnel carrying it runs, or\n        ``library.folders_changed`` when several journeys use the folder and neither one nor all of them are named.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

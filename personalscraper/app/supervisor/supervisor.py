@@ -113,7 +113,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.sweeps import record_sweep
 from personalscraper.app.system.components import SUPERVISOR
-from personalscraper.app.tunnels.model import TunnelId, TunnelState
+from personalscraper.app.tunnels.model import MOVING_STATES, TunnelId
 from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
@@ -125,6 +125,7 @@ from personalscraper.lock import (
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.run_reaper import pid_alive
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
@@ -340,25 +341,6 @@ class DecisionEngine(Protocol):
         ...
 
 
-def pid_alive(pid: int) -> bool:
-    """Whether a process id names a live process of this machine.
-
-    Args:
-        pid: The process id.
-
-    Returns:
-        ``False`` only when no process has that id; a process of another user (``PermissionError``)
-        is alive.
-    """
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def _heavy(request: RunRequest) -> bool:
     """Whether a jobs-lane request writes the index for a long time.
 
@@ -458,6 +440,8 @@ class Supervisor:
         self._watcher = watcher
         self._arrivals = arrivals
         self._tunnel_ended = False
+        # True as it starts: what the process before it said may stand on a screen.
+        self._rates_said = True
         self._torrent_client = torrent_client
         self._engine: DecisionEngine = (
             watcher_service
@@ -874,9 +858,11 @@ class Supervisor:
         polled = watcher.poll()
         if polled is None:
             return
-        if polled.download_rates:
-            # E10: what the poll already read, in one batched event; a poll that saw nothing moving is silent.
+        if polled.download_rates or self._rates_said:
+            # E10: what the poll already read, in one batched event. THE FIRST POLL THAT SEES NOTHING MOVING SAYS SO,
+            # then they are silent: the last speed said stood on the rows of torrents that had stopped.
             self._bus.emit(DownloadRates(entries=polled.download_rates))
+            self._rates_said = bool(polled.download_rates)
         view = self._runs.queue_view()
         busy = view.running is not None or bool(view.queued)
         inp = dataclasses.replace(polled, pipeline_lock_held=busy)
@@ -1143,7 +1129,7 @@ class Supervisor:
         if request.kind is not RunKind.TUNNEL:
             return False
         tunnel = self._store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
-        return tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING)
+        return tunnel is not None and tunnel.state in MOVING_STATES
 
     def _requeue_interrupted_tunnel(self, request: RunRequest) -> None:
         """Put back in the queue a tunnel request whose worker stopped mid-climb: it resumes from its persisted rung.

@@ -25,7 +25,7 @@ def test_a_folder_left_and_come_back_to_keeps_its_fixtures() -> None:
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-@pytest.mark.parametrize("client", ["qbittorrent", "transmission"])
+@pytest.mark.parametrize("client", ["qbittorrent"])
 def test_no_test_holds_the_credentials_of_a_torrent_client(client: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """An enabled client is refused before any connection is tried."""
     monkeypatch.setattr("socket.socket.connect", lambda *_: pytest.fail("a connection was tried"))

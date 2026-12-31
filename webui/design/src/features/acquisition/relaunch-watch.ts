@@ -13,9 +13,7 @@ import { stopSaid } from "./card-markup";
 import { passed, titleAtTheEnd } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt, stoppedRung } from "./todo-order";
-
-/** The queue the card is served from. */
-const QUEUE = ["/api/v1/acquisition/to-handle"];
+import { QUEUE_KEY } from "../../lib/query-keys";
 
 /**
  * Where a card stood when it was relaunched: what tells the same stop from another.
@@ -86,7 +84,7 @@ export function followRelaunch(client: QueryClient, journeyId: string, asked: As
     after: asked.after,
     lookNow: arrived,
     reread: async () => {
-      await client.refetchQueries({ queryKey: QUEUE });
+      await client.refetchQueries({ queryKey: QUEUE_KEY });
       card = await servedCardOfJourney(journeyId);
       title = card?.title ?? title;
       return card === undefined || card.closure != null ? null : stoppedAt(card);

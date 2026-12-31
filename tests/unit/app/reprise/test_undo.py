@@ -18,9 +18,9 @@ from personalscraper.app.reprise.aside import undo_reprise
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.reprise.write import apply_reprise, rehearse_reprise
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.cli import app as cli_app
 from personalscraper.ingest.tracker import tracker_file
+from personalscraper.run_reaper import pid_alive
 from tests.conftest import make_cli_runner
 from tests.unit.app.reprise.conftest import World
 

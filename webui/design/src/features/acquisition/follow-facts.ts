@@ -44,6 +44,7 @@ import {
 } from "../../lib/arrival-slots";
 import { originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
+import { askedOnce } from "./request-drop";
 import { opensProfile } from "./todo-order";
 import { journeyItem, journeysOf, type JourneysHeld } from "./journeys";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -80,6 +81,11 @@ export type FollowFacts = {
   catalogue: KnownCatalogue | null;
   isFilm: boolean;
   /**
+   * Something says where the medium stands: a follow, its card, or the library holding it whole. False for a medium
+   * nothing served says anything of, whose panel then draws no state.
+   */
+  statusKnown: boolean;
+  /**
    * Something says what the medium is: a follow, its card or the library. False for a release nothing
    * identifies and no card types (`isFilm` is then only the fall-back that draws it no seasons): the
    * panel says neither « Film » nor « Série » of it.
@@ -89,6 +95,8 @@ export type FollowFacts = {
   incomplete: boolean;
   /** Watched: something is looking for it. */
   isFollowed: boolean;
+  /** A season asked once stands for it, no follow: it has a follow's quality page. */
+  askedOnce?: boolean;
   inLibrary: boolean;
   /**
    * The rung a medium nobody follows stands on while its acquisition is in
@@ -670,9 +678,15 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     seasonsPending: !isFilm && ((address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined)),
     catalogue: knownCatalogue(sheet?.seasons),
     isFilm,
+    // « ACQUIS » AND « À JOUR » ARE SAID OF WHAT THE LIBRARY HOLDS: a follow the account may see no more left its panel
+    // on the fall-back above, « Acquis » beside « 0 / 46 ».
+    statusKnown: served !== undefined || incompleteShow !== undefined || inFlight || standingCards.length > 0 || ended
+      || (membership.inLibrary && (follow.kind === "movie" || held >= aired)),
     kindKnown: known,
     incomplete,
     isFollowed,
+    // SEVERAL SEASONS ASKED ONCE are one request: any card of it says so.
+    askedOnce: !isFollowed && (several ? journeys.cards : acquisition === undefined ? [] : [acquisition]).some(askedOnce),
     inLibrary,
     // A CLOSED TUNNEL SAYS « CLOS », as its card does — never the rung it
     // stopped on, which reads as one still running.

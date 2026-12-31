@@ -49,9 +49,9 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
 from personalscraper.commands.library._trial import emit_with_trial
 from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.episode_names import first_episode
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
-from personalscraper.indexer.release_linker import _EPISODE_RE, parse_episode_number
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
@@ -228,25 +228,6 @@ def _find_candidate_releases(conn: _sqlite3.Connection, item_id: int) -> list[tu
     return [(int(r[0]), r[1]) for r in rows]
 
 
-def _parse_season_number(filename: str) -> int | None:
-    """Extract the season number from a filename using ``SxxEyy`` / ``xxXyy``.
-
-    Reads ``_EPISODE_RE`` of ``release_linker.py`` — its ``season`` group (``SxxEyy``) or its
-    ``x_season`` one (``xxXyy``) carries the season number.
-
-    Args:
-        filename: Bare filename (no directory component).
-
-    Returns:
-        Season number as int, or ``None`` when no marker is found.
-    """
-    match = _EPISODE_RE.search(filename)
-    if match is None:
-        return None
-    season = match["season"] or match["x_season"]
-    return int(season) if season is not None else None
-
-
 def _try_episode_level_link(
     conn: _sqlite3.Connection,
     item_id: int,
@@ -268,12 +249,8 @@ def _try_episode_level_link(
         doesn't match an episode pattern, no season row exists, no episode
         row exists, or no episode-level releases exist.
     """
-    episode_num = parse_episode_number(filename)
-    if episode_num is None:
-        return []
-
-    season_num = _parse_season_number(filename)
-    if season_num is None:
+    season_num, episode_num = first_episode(filename)
+    if season_num is None or episode_num is None:
         return []
 
     season_row = conn.execute(_FIND_SEASON_SQL, (item_id, season_num)).fetchone()

@@ -16,11 +16,11 @@ from personalscraper.app.reprise.back import carry_back
 from personalscraper.app.reprise.plan import V0_PM2_APPS, End, Table, plan_reprise
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.cli import app as cli_app
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.run_reaper import pid_alive
 from tests.conftest import make_cli_runner
 from tests.unit.app.reprise.conftest import World
 from tests.unit.app.reprise.world import (

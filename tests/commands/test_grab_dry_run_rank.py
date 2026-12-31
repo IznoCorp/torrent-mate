@@ -41,6 +41,7 @@ from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 from tests._follows import seeded
 
 runner = CliRunner()
@@ -415,7 +416,8 @@ def test_grab_dry_run_season_preview_drops_other_season_year(tmp_path: Path, mon
             kind="show",
         )
     )
-    seed_store.aired.replace_for_followed(
+    seed_aired(
+        seed_store,
         follow_id,
         [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04"), (2, 1, "E01", "2026-05-25")],
         now=int(time.time()),
@@ -491,7 +493,8 @@ def test_grab_dry_run_episode_preview_drops_other_season_year(tmp_path: Path, mo
             kind="show",
         )
     )
-    seed_store.aired.replace_for_followed(
+    seed_aired(
+        seed_store,
         follow_id,
         [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04"), (2, 1, "E01", "2026-05-25")],
         now=int(time.time()),

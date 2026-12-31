@@ -10,6 +10,7 @@ import type { operations } from "../../contract/types";
 import { digestOf, flattenSettings } from "./catalog";
 import { SETTINGS_STATE, fileStem } from "./state";
 import type { Secret, Setting, SettingsTopic } from "./types";
+import { SECRETS_KEY, SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-keys";
 
 /**
  * The settings, by topic, as a query DEFINITION.
@@ -20,7 +21,7 @@ import type { Secret, Setting, SettingsTopic } from "./types";
  * shapes of one answer (§13).
  */
 export const settingsQuery = {
-  queryKey: ["/api/v1/config/schema"],
+  queryKey: SETTINGS_KEY,
   queryFn: async () =>
     read<SettingsTopic[]>("/api/v1/config/schema"),
 };
@@ -54,7 +55,7 @@ export function heldSettings(): Setting[] {
 
 /** Which secrets exist, and whether each is defined — as a definition. */
 export const secretsQuery = {
-  queryKey: ["/api/v1/config/secrets"],
+  queryKey: SECRETS_KEY,
   queryFn: async () =>
     read<Secret[]>("/api/v1/config/secrets"),
 };
@@ -66,7 +67,7 @@ export function useSecrets() {
 
 /** What the layer says about the configuration itself, as a DEFINITION. */
 export const configurationStatusQuery = {
-  queryKey: ["/api/v1/config/status"],
+  queryKey: SETTINGS_STATUS_KEY,
   queryFn: async () => (await read("/api/v1/config/status")) as ConfigurationStatus,
 };
 

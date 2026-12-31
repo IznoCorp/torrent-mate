@@ -6,7 +6,8 @@ import { Fragment, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { registerBlock, rendererFor, type PanelDescriptor } from "../../ui/panel/contract";
-import { countedBlocks, ratioCostsKey, torrentYieldsKey, yieldBlocks, type RatioCosts, type TorrentYield } from "./ratio-measures";
+import { countedBlocks, yieldBlocks, type RatioCosts, type TorrentYield } from "./ratio-measures";
+import { RATIO_COSTS_KEY, YIELDS_KEY } from "../../lib/query-keys";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
@@ -34,7 +35,7 @@ function Blocks({ blocks }: { blocks: NonNullable<PanelDescriptor["blocs"]> }): 
  * @returns The blocks; nothing while the read has not answered.
  */
 function CountedDownloadsBlock({ tracker }: { tracker: string }): ReactElement {
-  const { data } = useQuery({ queryKey: ratioCostsKey, queryFn: async () => read<RatioCosts>(ratioCostsKey[0]) });
+  const { data } = useQuery({ queryKey: RATIO_COSTS_KEY, queryFn: async () => read<RatioCosts>(RATIO_COSTS_KEY[0]) });
   return <Blocks blocks={countedBlocks(tracker, data)} />;
 }
 
@@ -47,7 +48,7 @@ function CountedDownloadsBlock({ tracker }: { tracker: string }): ReactElement {
  * @returns The blocks; nothing while the read has not answered.
  */
 function TorrentYieldBlock({ infoHash, shared, left }: { infoHash: string; shared: boolean; left: boolean }): ReactElement {
-  const { data } = useQuery({ queryKey: torrentYieldsKey, queryFn: async () => read<TorrentYield[]>(torrentYieldsKey[0]) });
+  const { data } = useQuery({ queryKey: YIELDS_KEY, queryFn: async () => read<TorrentYield[]>(YIELDS_KEY[0]) });
   const given = data?.find((one) => one.infoHash === infoHash);
   return <Blocks blocks={data === undefined || (left && given === undefined) ? [] : yieldBlocks(given, shared)} />;
 }

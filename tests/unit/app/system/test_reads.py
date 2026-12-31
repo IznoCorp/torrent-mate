@@ -1692,6 +1692,7 @@ def test_a_job_says_its_command_and_which_switch_turned_it_off(config: Config, s
         "library-catalogue-refresh": "library-catalogue-refresh",
         "cross-seed-sweep": "cross-seed-sweep",
         "owed-retry": "owed-retry",
+        "plex-watchlist-refresh": "plex-watchlist-refresh",
     }
 
 

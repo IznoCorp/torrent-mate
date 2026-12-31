@@ -20,7 +20,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackerName } from "../../lib/tracker-name";
-import { trackersKey, type Setting, type Tracker } from "./queries";
+import { type Setting, type Tracker } from "./queries";
 import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
 import { activationOf, awaitingRestartWords, isOn, savedAwaitingRestart } from "./activation";
 import { switchedThisVisit } from "./cross-seed-verbs";
@@ -28,6 +28,7 @@ import { switchedThisVisit } from "./cross-seed-verbs";
 import "./panel-ratio-measures";
 import "./panel-cross-seed";
 import "./panel-ledger";
+import { SETTINGS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 // THE POLICY IS THE TRACKER'S ECONOMY BLOCK: the floor, the seed time and the
 // alert threshold, in that order.
@@ -36,9 +37,6 @@ const POLICY_FIELDS = [
   { field: "min_seed_time", label: "screens.trackers.minSeedTime" },
   { field: "alert_threshold", label: "screens.trackers.alertThreshold" },
 ] as const;
-
-// The address of the settings catalogue — the one Réglages reads.
-const CATALOGUE_KEY = ["/api/v1/config/schema"];
 
 /** Whether a read of the catalogue is being waited on for this panel. */
 let watching = false;
@@ -51,7 +49,7 @@ function watchCatalogue(): void {
   if (watching) return;
   watching = true;
   void sharedQueryClient
-    ?.fetchQuery({ queryKey: CATALOGUE_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(CATALOGUE_KEY[0]) })
+    ?.fetchQuery({ queryKey: SETTINGS_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(SETTINGS_KEY[0]) })
     .catch(() => undefined)
     .finally(() => {
       watching = false;
@@ -77,7 +75,7 @@ export function policyNote(catalogue: unknown, rows: number, timeOnly: boolean, 
     // the tracker says it (`releaseRatio`), as each obligation does (`requiredRatio`).
     return releaseRatio === null ? say("floorGuidance") : say("floorGuidanceFigure", { ratio: written(releaseRatio, 2) });
   }
-  if (sharedQueryClient?.getQueryState(CATALOGUE_KEY)?.status === "error") {
+  if (sharedQueryClient?.getQueryState(SETTINGS_KEY)?.status === "error") {
     return i18next.t("surfaces.error.lead", { subject: say("policyErrorSubject") });
   }
   watchCatalogue();
@@ -191,11 +189,11 @@ export function reachabilityLines(tracker: Tracker): FactLine[] {
  * @returns The descriptor, or null while the roster has not landed or does not hold it.
  */
 function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
-  const tracker = cache.held<Tracker[]>(trackersKey)?.find((one) => one.name === name);
+  const tracker = cache.held<Tracker[]>(TRACKERS_KEY)?.find((one) => one.name === name);
   if (tracker === undefined) return null;
   const ratio = ratioOf(tracker);
   const reason = ratioReasonWords(tracker);
-  const catalogue = cache.held<Schemas["SettingsTopic"][]>(CATALOGUE_KEY);
+  const catalogue = cache.held<Schemas["SettingsTopic"][]>(SETTINGS_KEY);
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
   // A SAVED ACTIVATION THE SERVER HAS NOT LOADED is said beside the state it runs in, as the row says it.
   const awaiting = awaitingRestartWords(savedAwaitingRestart(tracker, activationOf(tracker.name, settings)));
@@ -266,10 +264,10 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
 registerProducer("tracker", {
   followsEvents: true,
   produce: trackerPanel,
-  holds: (name, cache) => cache.held<Tracker[]>(trackersKey)?.some((one) => one.name === name) ?? false,
+  holds: (name, cache) => cache.held<Tracker[]>(TRACKERS_KEY)?.some((one) => one.name === name) ?? false,
   needs: () => [
     accountQuery,
-    { queryKey: trackersKey, queryFn: async () => read<Tracker[]>(trackersKey[0]) },
-    { queryKey: CATALOGUE_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(CATALOGUE_KEY[0]) },
+    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]) },
+    { queryKey: SETTINGS_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(SETTINGS_KEY[0]) },
   ],
 });

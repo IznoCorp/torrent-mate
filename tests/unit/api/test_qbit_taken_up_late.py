@@ -12,14 +12,11 @@ from qbittorrentapi.request import Request
 
 from personalscraper.api.torrent import TorrentAuthError, TorrentUnreachableError
 from personalscraper.api.torrent import qbittorrent as qbit
-from personalscraper.api.torrent import transmission as trans
 from personalscraper.conf.models.api_config import TorrentClientEntry
 
 _ENV = {
     "QBIT_USERNAME": "someone",
     "QBIT_PASSWORD": "invented",
-    "TRANSMISSION_USERNAME": "someone",
-    "TRANSMISSION_PASSWORD": "invented",
 }
 
 
@@ -211,24 +208,3 @@ def test_a_banned_address_is_said_as_one_and_taken_up_when_the_ban_ends(server: 
     server.bans = False
 
     assert client.get_all_hashes() == set()
-
-
-def test_transmission_is_taken_up_late_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The library reaches Transmission as it is built: built at the first call, and again after a failure."""
-    built: list[object] = []
-
-    def _library(**_: object) -> object:
-        built.append(None)
-        if len(built) == 1:
-            raise trans.transmission_rpc.TransmissionConnectError("refused")
-        return SimpleNamespace(get_torrents=lambda **_: [])
-
-    monkeypatch.setattr(trans.transmission_rpc, "Client", _library)
-    client = trans.build_client("transmission", TorrentClientEntry(host="localhost", port=1), _ENV, connect=False)
-    assert built == []
-    with pytest.raises(TorrentUnreachableError):
-        client.get_all_hashes()
-
-    assert client.get_all_hashes() == set()
-    assert client.get_all_hashes() == set()
-    assert len(built) == 2

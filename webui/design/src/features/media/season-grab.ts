@@ -15,7 +15,7 @@
 // 6 asks for the cut before the ceiling rather than after it.
 import type { QueryClient } from "@tanstack/react-query";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
-import { refusalCode } from "../../lib/refusal";
+import { refusalCode, refusalWords } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
@@ -24,13 +24,14 @@ import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
 import { followSearch } from "../../lib/search-outcome";
 import { seasonAskKey } from "./season-ask-key";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** What the operation answers, as the contract declares it. */
 type SeasonGrab = {
   season: number;
   absorbedCount: number;
   queued: boolean;
-  /** A live recovery of that season was already there: nothing more is queued. */
+  /** It is on its way, or its search is queued or running: nothing more is queued. */
   reused: boolean;
   runUid: string | null;
 };
@@ -103,18 +104,23 @@ export async function askForSeason(
     return grabSeason(title, season, key, {
       onUnknown: () => markSeasonUnknown(client, title, season),
       // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
-      onTaken: () => client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] }),
+      onTaken: () => client.invalidateQueries({ queryKey: QUEUE_KEY }),
     });
   });
   if (asked === IN_FLIGHT) return;
   // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`): the browser keeps no mark of its own, which a reload
   // lost while the ask was still waiting. A season of a series nobody follows has a card too, a one-off's.
-  await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
+  await client.refetchQueries({ queryKey: FOLLOWS_KEY });
   panel?.redraw();
 }
 
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
+
+// The refusals said in their own words: a season whose torrent was read as removed, the client silent or holding it
+// again; and a paused follow, which no search takes.
+const SAID_AS_REFUSED: ReadonlySet<string> = new Set(
+  ["acquisition.client_silent", "acquisition.still_arriving", "follow.paused"]);
 
 /**
  * The ask itself, and what is said of its answer; `askForSeason` runs it once per gesture.
@@ -163,8 +169,8 @@ export async function grabSeason(
     // panel read as about American Dad!, where the ask was Silo's. The take's
     // own sentence already names its show.
     const count = grab?.absorbedCount ?? 0;
-    // A LIVE RECOVERY OF THAT SEASON WAS ALREADY THERE — the engine answers
-    // `reused` and queues nothing more: said so, never as a new ask.
+    // ON ITS WAY, OR BEING SEARCHED — the engine answers `reused` and queues nothing more: said so, never as a new
+    // ask. One searched in vain is searched again, and answers as a new ask does.
     // A ONE-OFF SAYS WHERE IT WENT, as « taken » does (B-562): a season of a
     // series nobody follows becomes a card of its own in « En cours », and the
     // follow's count sentence pointed nowhere. A door not yet filled, or follows never read, say
@@ -203,6 +209,10 @@ export async function grabSeason(
     // AND A SEASON NOBODY CAN COUNT SAYS SO: the show's episode list is not known.
     const unknown = refusalCode(failure) === "acquisition.season_unknown";
     if (unknown) onUnknown?.();
+    if (SAID_AS_REFUSED.has(refusalCode(failure) ?? "")) {
+      toast?.show({ message: refusalWords(failure, "verbs.media.seasonRefused") });
+      return false;
+    }
     const refusal = forbidden ? "seasonForbidden" : unknown ? "seasonUnknown" : "seasonRefused";
     toast?.show({ message: say(refusal, { season, title }) });
     return false;

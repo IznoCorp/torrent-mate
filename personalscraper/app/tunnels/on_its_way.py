@@ -7,8 +7,9 @@ Two facts say an episode is on its way, read together:
 
 - a JOURNEY not ended carries it, from its arrival to its Plex check included, stopped for a person or not. Sorted, its
   release names its episodes and those alone are on their way; before, the season or the episode it was taken for;
-- a RELEASE TAKEN for it is downloading, its journey not opened yet. Once a journey stands for that torrent the
-  journey alone speaks: ended with an episode left out, that episode is missing again.
+- a RELEASE TAKEN for it is downloading, its journey not opened yet, and the torrent client still holds it. Once a
+  journey stands for that torrent the journey alone speaks: ended with an episode left out, that episode is missing
+  again.
 
 A DOWNLOAD THAT WILL NEVER BE FILED IS NOT ON ITS WAY (:attr:`Coming.refused`): complete, and kept by the triage for its
 seeding, or taken once already. Its card waits for a person; nothing it was taken for is said to come.
@@ -32,7 +33,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from personalscraper.app.tunnels.model import TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import OPEN_STATES, TunnelKind
 from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -44,8 +45,6 @@ __all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought"]
 
 log = get_logger("app.tunnels.on_its_way")
 
-#: The states a journey still brings something in.
-_OPEN = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: One show's unit on its way: a season, and its episode or ``None`` for the season whole.
 Unit = tuple[int, int | None]
@@ -293,6 +292,9 @@ class OnItsWay:
             taken = conn.execute(
                 "SELECT lower(w.grabbed_hash), w.media_ref_json, w.season, w.episode, p.grabbed_at FROM wanted w"
                 " LEFT JOIN staging_provenance p ON p.info_hash = lower(w.grabbed_hash) WHERE w.status = 'grabbed'"
+                # REMOVED FROM THE CLIENT, as the watcher read it: it brings nothing, and its season may be asked again.
+                " AND NOT EXISTS (SELECT 1 FROM download_reading AS read WHERE read.removed_at IS NOT NULL"
+                " AND read.info_hash = lower(w.grabbed_hash))"
             ).fetchall()
             follows = {
                 row_id: (kind == "movie", keys_of(json.loads(ref)))
@@ -302,7 +304,7 @@ class OnItsWay:
         # A TORRENT A JOURNEY STANDS FOR, ended or not: the journey says what is left of it.
         arrived = {row[0] for row in journeys if row[0] is not None}
         for torrent, followed_id, media_key, kind, season, episode, carried, state, filed in journeys:
-            if state not in _OPEN:
+            if state not in OPEN_STATES:
                 continue
             of_a_film, keys = follows.get(followed_id, (kind == TunnelKind.MOVIE, frozenset()))
             keys |= {media_key} if media_key is not None else set()

@@ -2,7 +2,7 @@
 
 Matroska leaves a track's language out more often than not, and the person who made the file wrote it in the track's
 title instead (« Anglais VO », « English AC3 5.1 »). What :func:`said_by_title` reads is a person's words, not a
-field: it is SHOWN, and decides nothing about a file.
+field: it is SHOWN, and decides nothing about a file. :func:`may_be_french` only keeps a file from being refused.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Final
 
 from personalscraper.core.languages import LANGUAGE_NAMES
 
-__all__ = ["NOT_SAID", "ORIGINAL", "SaidLanguage", "said_by_title"]
+__all__ = ["NOT_SAID", "ORIGINAL", "SaidLanguage", "may_be_french", "said_by_title"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +51,21 @@ _ENGLISH_CODE: Final = re.compile(r"(?<![A-Za-z])EN(?![A-Za-z])|^en(?=[-_]|$)")
 #: The original version, « VOA » included: which language it is, neither says.
 _ORIGINAL: Final = re.compile(r"\b(?:voa?|version originale)\b|^\W*original\W*$")
 #: A release's name put there by a tool: its words speak of the release, or are its medium's title.
-_RELEASE_NAME: Final = re.compile(r"(?i)\bS\d{1,2}E\d{1,3}\b|\b(?:480|576|720|1080|2160)[pi]\b")
+_RELEASE_NAME: Final = re.compile(r"(?i)\bS\d{1,2}E\d{1,4}\b|\b(?:480|576|720|1080|2160)[pi]\b")
 _WORD: Final = re.compile(r"[a-z]+")
+
+
+def may_be_french(title: str | None) -> bool:
+    """Whether a track's title has a word for French, whatever else it says: a doubt, wider than what is shown.
+
+    Args:
+        title: The title, as the container writes it.
+
+    Returns:
+        Whether it does.
+    """
+    plain = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode("ascii").replace("_", " ")
+    return any(_NAMES.get(word) == "fr" for word in _WORD.findall(plain.lower()))
 
 
 def said_by_title(title: str | None) -> SaidLanguage:

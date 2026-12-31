@@ -78,7 +78,7 @@
     },
     "torrent-family--capability-table": {
       "tests": [
-        "tests/unit/test_torrent_capabilities_composition.py::test_transmission_client_not_torrent_limiter"
+        "tests/unit/test_torrent_capabilities_composition.py::test_qbit_client_is_torrent_limiter"
       ]
     },
     "workflow-pipeline": {

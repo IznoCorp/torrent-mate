@@ -78,6 +78,7 @@ export function closureFoot(medium: Pick<MediumCard, "title" | "ids"> & { kind?:
   if (address === null) return undefined;
   return {
     label: i18next.t("panels.journey.seeSheet"),
+    reads: true,
     attributes: {
       "data-mediasheet": medium.title,
       "data-provider": address.provider,

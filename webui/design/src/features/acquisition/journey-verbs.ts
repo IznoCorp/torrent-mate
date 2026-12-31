@@ -27,6 +27,7 @@ import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
 import { typedFilmYear } from "./panel-film-year";
+import { JOURNEYS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -94,7 +95,7 @@ async function resumeJourney(
     else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
     // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when: left there,
     // « Relancer » took a second tap, asked again and was said again.
-    await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+    await client.refetchQueries({ queryKey: QUEUE_KEY });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a
     // preference. A panel producer is a function from the cache to a
@@ -108,7 +109,7 @@ async function resumeJourney(
     // else the journey's own — never the journey's alone, which caches no sheet of a card an acquisition carries.
     const ladderId = before === undefined ? journeyId : (ladderIdOf(before) ?? journeyId);
     await client.refetchQueries({
-      queryKey: ["/api/v1/acquisition/journeys", ladderId],
+      queryKey: [...JOURNEYS_KEY, ladderId],
     });
     // AND THE SHEET IS PUT BACK FROM WHAT THE REFETCH BROUGHT. The refetch
     // above moves the CACHE, and the paragraph above says why nothing

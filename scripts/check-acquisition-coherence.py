@@ -4,8 +4,8 @@
 Cross-checks, for every followed series/movie, the four sources of truth the
 acquisition lobe relies on and prints one loud line per incoherence:
 
-1. ``acquire.db``  — the follow list + wanted queue + aired-episode cache
-   (tables ``followed_series``, ``wanted``, ``aired_episode``), opened READ-ONLY.
+1. ``acquire.db``  — the follow list, the wanted queue and the aired catalogue
+   (tables ``followed_series``, ``wanted``, ``catalogue_show``, ``catalogue_episode``), opened READ-ONLY.
 2. ``library.db``  — what the library actually owns, via the indexer ownership
    predicate (:func:`personalscraper.indexer.ownership.is_owned` +
    :func:`~personalscraper.indexer.ownership.owned_episode_pairs`), READ-ONLY.
@@ -30,8 +30,8 @@ Ownership and queue shape:
   does not know AND not owned (lost grab; should be requeued).
 - PENDING_OWNED       — wanted 'pending'/'searching' whose work IS owned
   (needless future grab).
-- ABANDONED_MISSING   — wanted 'abandoned' episode, present in the aired-episode
-  cache, NOT owned (an aired episode nobody will ever fetch). Not under a removed
+- ABANDONED_MISSING   — wanted 'abandoned' episode, listed by the aired
+  catalogue, NOT owned (an aired episode nobody will ever fetch). Not under a removed
   follow, whose asks end abandoned, nor while its season is asked whole: the season
   brings it, or falls back to its missing episodes.
 - QUEUE_ABSORBED_DANGLING — an ``absorbed`` row whose ``absorbed_by`` is NULL or names
@@ -61,8 +61,8 @@ Ownership and queue shape:
   never shows it. An episode holding a torrent, or held for a person's choice, is right.
 - FOLLOW_NO_REF       — a follow whose media_ref_json has no tvdb/tmdb/imdb id
   (detect silently skips it).
-- SHOW_NO_CATALOG     — an ACTIVE show follow with zero aired_episode rows
-  (completeness falls back to live provider calls) — severity ``info``, not
+- SHOW_NO_CATALOG     — an ACTIVE show follow the aired catalogue lists no episode of
+  — severity ``info``, not
   counted in the exit code.
 
 The provenance spine (spine-truth) — every grab owes a journey. The spine's writes
@@ -139,6 +139,7 @@ from collections.abc import Collection
 from contextlib import closing
 from dataclasses import asdict, dataclass, field
 
+from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
@@ -339,7 +340,7 @@ def _season_owned(
         ref: The wanted row's ``(tvdb_id, tmdb_id, imdb_id)`` triple.
         followed_id: The follow the row belongs to, or None.
         season: The season number, or None.
-        aired_keys: The ``(followed_id, season, episode)`` set from the aired cache.
+        aired_keys: The ``(followed_id, season, episode)`` set from the aired catalogue.
 
     Returns:
         ``True`` iff the catalog is non-empty for the season and every episode is owned.
@@ -448,9 +449,13 @@ def collect_anomalies(
 
     aired_keys: set[tuple[int, int, int]] = set()
     aired_count: dict[int, int] = {}
-    for row in acquire_conn.execute("SELECT followed_id, season, episode FROM aired_episode"):
-        aired_keys.add((row["followed_id"], row["season"], row["episode"]))
-        aired_count[row["followed_id"]] = aired_count.get(row["followed_id"], 0) + 1
+    catalogue = CatalogueStore.over(acquire_conn)
+    for fid, follow in followed.items():
+        ids = json.loads(follow["media_ref_json"])
+        numbered = follow["kind"] == "show" and (ids.get("tvdb_id") or ids.get("tmdb_id"))
+        for one in catalogue.followed(fid).episodes if numbered else ():
+            aired_keys.add((fid, one.season, one.episode))
+            aired_count[fid] = aired_count.get(fid, 0) + 1
 
     ownership = _OwnershipIndex(indexer_conn)
     anomalies: list[Anomaly] = []
@@ -643,7 +648,7 @@ def collect_anomalies(
             anomalies.append(
                 Anomaly(
                     rule="ABANDONED_MISSING",
-                    explanation="abandoned but aired (in the detect cache) and not owned "
+                    explanation="abandoned but aired (in the catalogue) and not owned "
                     "— an aired episode nobody will ever fetch",
                     **common,
                 )
@@ -957,8 +962,8 @@ def collect_anomalies(
                     season=None,
                     episode=None,
                     followed_id=fid,
-                    explanation="active show follow with zero aired_episode rows — completeness falls back to "
-                    "live provider calls (detect has not cached it yet)",
+                    explanation="active show follow the aired catalogue lists no episode of "
+                    "(the detection has not read it yet)",
                     severity="info",
                 )
             )
@@ -1107,15 +1112,15 @@ def main() -> int:
 
     acquire_conn = _open_ro(str(acquire_path))
     indexer_conn = _open_ro(str(indexer_path))
-    # Rules 4 + 7 read the aired_episode cache (acquire migration 007). A
+    # Rules 4 + 7 read the aired catalogue (acquire migration 062). A
     # read-only connection cannot migrate, so an out-of-date schema is itself
     # a loud finding — not a traceback.
     has_aired = acquire_conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='aired_episode'"
+        "SELECT 1 FROM pragma_table_info('catalogue_show') WHERE name='undated_seasons'"
     ).fetchone()
     if has_aired is None:
         print(
-            f"❌ acquire.db at {acquire_path} has no aired_episode table (schema < 7) — "
+            f"❌ acquire.db at {acquire_path} has no aired catalogue (schema < 62) — "
             "run any acquire command to apply migrations, then re-run this guardrail",
             file=sys.stderr,
         )

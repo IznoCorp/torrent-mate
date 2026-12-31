@@ -588,6 +588,20 @@ class ChosenProfileModel(ContractModel):
         )
 
 
+class JoinedProfileModel(ContractModel):
+    """The contract's ``JoinedProfile``: what an add with a profile would join.
+
+    Attributes:
+        joins: Whether others' standing follow or request is joined: the add then sets its own floor alone.
+        subtitles_accepted: The VOSTFR exception in force for the medium.
+        override: What the medium's acquisition changes in the quality profile.
+    """
+
+    joins: bool
+    subtitles_accepted: bool
+    override: ProfileOverrideModel
+
+
 class CreateFollowBody(ContractModel):
     """The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.
 
@@ -622,6 +636,8 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        resolution: The quality asked, strictly above the copy's; left out, whatever the ranking puts above it,
+            which asks the right to delete from the library.
     """
 
     title: str
@@ -629,6 +645,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
+    resolution: QualityProfile | None = None
 
 
 class UpdateFollowBody(ContractModel):
@@ -804,17 +821,16 @@ class FollowCompletenessModel(ContractModel):
         title: Its title.
         kind: ``show`` or ``movie`` (a film has no seasons).
         seasons: Its seasons, newest first; empty for a film or with no cached catalogue.
-        source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or
-            ``unknown`` when neither holds the show.
+        source: ``catalogue`` when the aired catalogue holds the show's episodes, else ``unknown``.
         provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.
-        catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.
+        catalog_refreshed_at: Epoch seconds the show was last read at its provider, ``None`` without a reading.
     """
 
     followed_id: Annotated[str, Field(pattern="^(tvdb|tmdb|imdb):.+$")]
     title: str
     kind: str
     seasons: list[SeasonCompletenessModel]
-    source: Literal["cache", "catalogue", "unknown"]
+    source: Literal["catalogue", "unknown"]
     provider_catalog_empty: bool
     catalog_refreshed_at: float | None = None
 
@@ -833,7 +849,7 @@ class FollowCompletenessModel(ContractModel):
             title=fact.title,
             kind=fact.kind,
             seasons=[SeasonCompletenessModel.from_fact(one) for one in fact.seasons],
-            source=fact.source,
+            source="catalogue" if fact.seasons else "unknown",
             provider_catalog_empty=False,
             catalog_refreshed_at=fact.catalog_refreshed_at,
         )

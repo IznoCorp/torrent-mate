@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import i18next from "i18next";
 import {
   holderFor,
+  namedBy,
   needsFor,
   producerFor,
   producerNeeds,
@@ -63,6 +64,8 @@ let onCurrentEntry = false;
    cache as it WAS, and putting that back would redraw the same stale sheet. */
 let openKind: string | null = null;
 let openSubject = "";
+/* What the open panel named that the account's rights let it see, when it was drawn (`namedBy`). */
+let openNamed: string | null = null;
 
 /* WHAT THE PANEL ON SCREEN IS ABOUT, null while none is: the same subject drawn again is the same opening, whose
    fields keep what is typed; another one, or the same after a close, is a new one (`lib/panel-opening.ts`). */
@@ -210,6 +213,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   if (descriptor !== null) {
     openKind = kind;
     openSubject = subject;
+    openNamed = namedBy(kind, subject, { held });
     openPanel(descriptor, { kind, subject });
     readStaleNeeds(kind, subject);
     return undefined;
@@ -278,6 +282,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
        screen had been opened down this branch and nothing knew what it was. */
     openKind = kind;
     openSubject = subject;
+    openNamed = namedBy(kind, subject, { held });
     if (addressed) openPanelOnCurrentEntry(() => openPanel(landed, { kind, subject }));
     else openPanel(landed, { kind, subject });
   });
@@ -285,7 +290,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
 
 /* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
 const onScreen = {
-  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject }),
+  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject, named: openNamed }),
   redraw: redrawPanel,
 };
 const readStaleNeeds = followStaleReads(queryClient, onScreen);

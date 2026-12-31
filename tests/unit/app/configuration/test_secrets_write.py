@@ -15,12 +15,14 @@ from dotenv import dotenv_values
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.secrets import ConfigurationSecrets
 from personalscraper.app.errors import AppForbidden, AppValidationError, RefusalCode
 from personalscraper.app.idempotency.service import Claimed, IdempotencyService
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf import envfile
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
+from personalscraper.core.event_bus import Event, EventBus
 
 #: A value that must appear nowhere but in the env file.
 CANARY = "s3cr3t-canary-4b7e"
@@ -45,19 +47,30 @@ def env_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def secrets(tmp_path: Path, env_path: Path) -> ConfigurationSecrets:
+def bus() -> EventBus:
+    """Give the bus the secrets are said on.
+
+    Returns:
+        A fresh bus.
+    """
+    return EventBus()
+
+
+@pytest.fixture
+def secrets(tmp_path: Path, env_path: Path, bus: EventBus) -> ConfigurationSecrets:
     """Give the secrets over the test's example and env file.
 
     Args:
         tmp_path: Pytest temp directory.
         env_path: The env file.
+        bus: The bus.
 
     Returns:
         The service.
     """
     example = tmp_path / "env.example"
     example.write_text(_EXAMPLE, encoding="utf-8")
-    return ConfigurationSecrets(example_path=example, env_path=env_path, restart_owed=lambda: True)
+    return ConfigurationSecrets(example_path=example, env_path=env_path, event_bus=bus, restart_owed=lambda: True)
 
 
 @pytest.fixture
@@ -99,6 +112,22 @@ def test_a_value_is_written_and_the_other_lines_are_kept(
     assert owed is True
     assert env_path.read_text(encoding="utf-8") == f"{_HELD}C411_API_KEY={CANARY}\n"
     assert env_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_write_is_said_and_names_nothing(secrets: ConfigurationSecrets, writer: Actor, bus: EventBus) -> None:
+    """Another screen reads the secrets again; the event holds no value and no name. A refusal says nothing."""
+    said: list[Event] = []
+    bus.subscribe(Event, said.append)
+
+    with pytest.raises(AppValidationError):
+        secrets.update(writer, {"NOT_A_SECRET": CANARY})
+    assert said == []
+    secrets.update(writer, {"C411_API_KEY": CANARY})
+
+    (event,) = said
+    assert isinstance(event, ConfigurationChanged)
+    assert event.file is None
+    assert "C411" not in repr(event) and CANARY not in repr(event)
 
 
 def test_an_empty_value_clears_one(secrets: ConfigurationSecrets, env_path: Path, writer: Actor) -> None:

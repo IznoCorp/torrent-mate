@@ -41,10 +41,10 @@ const AWAITING_TRIAL: readonly RealRun["kind"][] = ["reading", "noTrial", "expir
  * What the block says about its button.
  *
  * @param state Whether the real run is offered.
- * @returns The sentence, or null when the panel already says why above.
+ * @returns The sentence, or null when the panel already says why above and for a role that is not shown the act.
  */
 function said(state: RealRun): string | null {
-  if (state.kind === "unavailable") return null;
+  if (state.kind === "unavailable" || state.kind === "right") return null;
   if (state.kind === "expired") {
     return i18next.t("panels.maintenance.real.expired", { moment: momentOf(state.trial.endedAt / 1000) });
   }
@@ -158,7 +158,7 @@ async function askForReal(client: QueryClient, action: string, settled: (refusal
  * @param props.block The command, its title, and whether it can run at all now.
  * @returns The block.
  */
-function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): ReactElement {
+function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): ReactElement | null {
   const client = useQueryClient();
   const rights = useRights();
   const panelOpen = useUiState().panelOpen === true;
@@ -224,6 +224,8 @@ function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): Rea
     });
   };
 
+  // AN ACT THE ROLE DOES NOT HOLD IS NOT DRAWN, nor why (product-intent § 17).
+  if (state.kind === "right") return null;
   return <RealRunView state={state} refusal={refusal} asking={asking} unavailable={block.unavailable} onRun={run} />;
 }
 

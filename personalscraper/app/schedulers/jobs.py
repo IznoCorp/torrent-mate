@@ -83,6 +83,8 @@ _SPECS: Final = (
     JobSpec(JobId.CROSS_SEED_SWEEP, "25 * * * *", "55 * * * *", quiet=True),
     # Hourly: a few tries a pass, each thing at its own dates (app/owed).
     JobSpec(JobId.OWED_RETRY, "35 * * * *", "55 * * * *", quiet=True),
+    # Hourly: one read per account and hundred titles of its Plex watchlist, which publishes no limit.
+    JobSpec(JobId.PLEX_WATCHLIST, "5 * * * *", "55 * * * *", quiet=True),
 )
 
 #: Every scheduled job, by id.

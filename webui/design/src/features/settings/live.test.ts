@@ -18,6 +18,6 @@ describe("ConfigurationChanged", () => {
     announce({ id: "1-1", type: "ConfigurationChanged", data: {} });
 
     expect([...asked].sort()).toEqual(
-      ["/api/v1/acquisition/status", "/api/v1/config/files/ranking.json5", "/api/v1/config/schema", "/api/v1/config/status", "/api/v1/maintenance/schedulers"]);
+      ["/api/v1/acquisition/status", "/api/v1/config/files/ranking.json5", "/api/v1/config/schema", "/api/v1/config/secrets", "/api/v1/config/status", "/api/v1/maintenance/schedulers", "/api/v1/trackers"]);
   });
 });

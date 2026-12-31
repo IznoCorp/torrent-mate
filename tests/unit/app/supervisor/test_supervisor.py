@@ -40,13 +40,14 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.supervisor import Supervisor, pid_alive
+from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.run_history_port import RunHistoryUnavailable as IndexUnavailable
 from personalscraper.lock import library_folder_lock
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.run_reaper import pid_alive
 from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher

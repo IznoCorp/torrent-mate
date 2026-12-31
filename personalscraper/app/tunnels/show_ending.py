@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import SeriesUnfollowed
 from personalscraper.app.acquisition.states import aired_when_over
-from personalscraper.app.tunnels.model import Rung, RungState, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import OPEN_STATES, Rung, RungState, TunnelKind, TunnelState
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
@@ -57,7 +57,6 @@ _CATALOGUE_FRESH_S: Final = 2 * 86_400
 
 _ASK_KINDS: Final[tuple[WantedKind, ...]] = ("episode", "season")
 
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: Each journey still open or that filed its medium, and how its last Plex check went.
 _JOURNEYS_SQL: Final = """
@@ -253,19 +252,19 @@ class EndedShows:
         Returns:
             Them; ``None`` when the show is not over, its catalogue is old or unknown, or an ask is open.
         """
-        follow, card = store.follow.get(followed_id), store.follow.card(followed_id)
-        if follow is None or card is None or follow.removed_at is not None or follow.scope != "follow":
+        follow = store.follow.get(followed_id)
+        if follow is None or follow.removed_at is not None or follow.scope != "follow":
             return None
-        rows = store.aired.list_for_followed(followed_id)
-        if not rows or now - max(row.updated_at for row in rows) > _CATALOGUE_FRESH_S:
+        known = store.catalogue.followed(followed_id, today=today)
+        if not known.episodes or known.fetched_at is None or now - known.fetched_at > _CATALOGUE_FRESH_S:
             return None
         asks = (row for kind in _ASK_KINDS for row in store.wanted.list_for_followed(followed_id, kind=kind))
         if any(row.status in OPEN_WANTED_STATUSES for row in asks):
             return None
         return aired_when_over(
-            card.series_status,
-            ((row.season, row.episode, date.fromisoformat(row.air_date) if row.air_date else None) for row in rows),
-            store.aired.undated_seasons(followed_id),
+            known.status,
+            ((one.season, one.episode, one.air_date) for one in known.episodes),
+            known.undated_seasons,
             today,
         )
 
@@ -332,7 +331,7 @@ class EndedShows:
         if not self._app_db.is_file():
             return None
         with closing(connect_read_only(self._app_db)) as conn:
-            rows = conn.execute(_JOURNEYS_SQL, (Rung.PLEX.value, *(state.value for state in _OPEN))).fetchall()
+            rows = conn.execute(_JOURNEYS_SQL, (Rung.PLEX.value, *(state.value for state in OPEN_STATES))).fetchall()
         keys = keys_of(show.media_ref)
         # A journey of no known kind counts too: its key may be a film's, and it then only asks Plex.
         own = [
@@ -340,7 +339,7 @@ class EndedShows:
             for followed_id, key, kind, state, check in rows
             if followed_id == show.id or (key in keys and kind != TunnelKind.MOVIE)
         ]
-        if any(state in _OPEN for _, state, _ in own):
+        if any(state in OPEN_STATES for _, state, _ in own):
             return False
         checked = all(
             kind is not None and state == TunnelState.DONE and check == RungState.DONE for kind, state, check in own

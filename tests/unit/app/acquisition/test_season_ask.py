@@ -3,8 +3,9 @@
 A followed show gets a season row ``trigger='manual'`` absorbing its live episodes, and one ``prime``;
 an owned show nobody follows gets a request row (scope ``request``, the caller its requester ``via
 request``), never listed among the follows; neither is ``acquisition.not_found``. An open season row
-answers ``reused``. ``absorbedCount`` counts the season's aired episodes the library does not hold; a
-request whose season neither the catalogue nor an aired cache knows is ``acquisition.season_unknown``.
+on its way, or whose search is queued or running, answers ``reused``; else it is searched.
+``absorbedCount`` counts the season's aired episodes the library does not hold; a request whose season
+neither the catalogue nor an aired cache knows is ``acquisition.season_unknown``.
 """
 
 from __future__ import annotations
@@ -27,12 +28,14 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.library.completeness import CatalogueView
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from tests._aired import seed_show
 from tests.fixtures.acquire_rows import remove_follow_row
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, SEER, FollowWorld, actor
 from tests.unit.app.library.world import FixtureIndex, catalogued
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -78,11 +81,11 @@ def _hold_owned(world: FollowWorld) -> None:
     Args:
         world: The world.
     """
+    seed_show(world.acquire_db, 4242, [(1, 1), (1, 2), (1, 3), (2, 1)])
     world.shows.shows["tvdb:4242"] = HeldShow(
         title="Owned Show",
         year=2020,
         ref=MediaRef(tvdb_id=4242, tmdb_id=99),
-        aired=frozenset({(1, 1), (1, 2), (1, 3), (2, 1)}),
         owned=frozenset({(1, 1)}),
     )
 
@@ -133,17 +136,165 @@ def test_neither_followed_nor_owned_is_not_found(world: FollowWorld) -> None:
     assert world.store.follow.list_all() == []
 
 
-def test_an_open_season_is_reused(world: FollowWorld) -> None:
-    """A second ask of a season still open: ``reused``, nothing written, no prime."""
-    row = _followed(world)
-    world.seasons.ask(actor(ALICE), SHOW, 1)
-    world.settle_all()
+def _run(world: FollowWorld, job: AcquisitionJob, *, running: bool) -> None:
+    """Ask a pass, waiting in the queue or started now.
 
-    again = world.seasons.ask(actor(ALICE), SHOW, 1)
+    Args:
+        world: The world.
+        job: The pass.
+        running: Whether the supervisor admitted it.
+    """
+    request = RunRequest.ask(RunKind.ACQUISITION, RunTrigger.SCHEDULE, job, OWNER, world.clock)
+    with world.app_store.immediate():
+        world.app_store.runs.insert(request)
+        if running:
+            request.admit(None, world.clock)
+            world.app_store.runs.save(request)
 
-    assert (again.reused, again.queued, again.run_uid) == (True, False, None)
-    assert len(world.store.wanted.list_for_followed(row, kind="season")) == 1
-    assert world.primes() == []
+
+@pytest.mark.parametrize("taps", [1, 2])
+@pytest.mark.parametrize(
+    ("status", "searched_at", "passing", "starts"),
+    [
+        # Nothing brings it: one tap, one search.
+        ("pending", NOW - 60, None, True),
+        ("searching", NOW - 60, None, True),  # the claim a crash left
+        ("available", NOW - 60, None, True),
+        ("pending", NOW - 60, (JobKind.DETECT, None, True), True),
+        ("pending", NOW + 1, (JobKind.PRIME, 1, True), True),  # the pass running has already searched it
+        ("pending", NOW - 60, (JobKind.PRIME, 1, False), False),
+        ("pending", NOW - 60, (JobKind.SEARCH, 1, False), False),
+        ("pending", NOW - 60, (JobKind.PRIME, 1, True), False),
+        ("searching", NOW - 60, (JobKind.PRIME, 1, True), False),
+        ("searching", NOW - 60, (JobKind.SEARCH, None, True), False),  # the schedule's own pass
+        ("available", NOW - 60, (JobKind.PRIME, 1, True), False),
+        ("grabbed", NOW - 60, None, False),
+    ],
+)
+def test_an_open_season_is_searched_unless_something_brings_it(
+    world: FollowWorld,
+    status: str,
+    searched_at: int,
+    passing: tuple[JobKind, int | None, bool] | None,
+    starts: bool,
+    taps: int,
+) -> None:
+    """Searched in vain, it answered « already asked » and started nothing; two taps still start one search."""
+    follow = _followed(world)
+    row = world.searched_row(follow, 1, last_search_at=searched_at, status=status, outcome="not_found")
+    if status == "grabbed":
+        world.grabbed(row, "a" * 40)
+    if passing is not None:
+        kind, scoped, running = passing
+        _run(world, AcquisitionJob(kind, followed_id=scoped), running=running)
+    before = len(world.app_store.runs.queued(Lane.ACQUISITION))
+
+    answers = [world.seasons.ask(actor(ALICE), SHOW, 1) for _ in range(taps)]
+
+    assert [(one.reused, one.run_uid is not None) for one in answers] == [(not starts, starts), (True, False)][:taps]
+    assert len(world.app_store.runs.queued(Lane.ACQUISITION)) == before + starts
+    assert [one.id for one in world.store.wanted.list_for_followed(follow, kind="season")] == [row]
+
+
+@pytest.mark.parametrize("taps", [1, 2])
+@pytest.mark.parametrize("status", [None, "pending", "available", "grabbed"])
+def test_a_season_of_a_paused_follow_says_the_pause_unless_it_downloads(
+    world: FollowWorld, status: str | None, taps: int
+) -> None:
+    """No pass takes a row of it: « asked » would be said of a search that never leaves."""
+    follow = _followed(world)
+    if status is not None:
+        row = world.searched_row(follow, 1, last_search_at=NOW - 60, status=status, outcome="not_found")
+        if status == "grabbed":
+            world.grabbed(row, "a" * 40)
+    world.follows.set_status(actor(ALICE), SHOW, "disabled")
+    rows = world.store.wanted.list_for_followed(follow, kind="season")
+
+    for _ in range(taps):
+        if status == "grabbed":
+            assert world.seasons.ask(actor(ALICE), SHOW, 1).reused
+        else:
+            with pytest.raises(AppConflict) as refused:
+                world.seasons.ask(actor(ALICE), SHOW, 1)
+            assert refused.value.code is RefusalCode.FOLLOW_PAUSED
+
+    assert world.app_store.runs.queued(Lane.ACQUISITION) == ()
+    assert world.store.wanted.list_for_followed(follow, kind="season") == rows
+
+
+@pytest.mark.parametrize("taps", [1, 2])
+@pytest.mark.parametrize(
+    ("held", "passing", "starts"),
+    [
+        # Every episode it lacks was searched in vain: one tap, one search.
+        (("pending", "pending"), None, True),
+        (("available", "searching"), None, True),
+        (("grabbed", "pending"), None, True),  # one comes, the other nothing brings
+        (("pending", "pending"), (JobKind.PRIME, 1, False), False),
+        (("pending", "pending"), (JobKind.SEARCH, 1, False), False),
+        (("searching", "pending"), (JobKind.PRIME, 1, True), False),
+        (("grabbed", "grabbed"), None, False),
+    ],
+)
+def test_a_season_mostly_held_is_searched_unless_something_brings_its_episodes(
+    world: FollowWorld, held: tuple[str, str], passing: tuple[JobKind, int, bool] | None, starts: bool, taps: int
+) -> None:
+    """Asked episode by episode, it holds no season row: its episodes say whether it comes; two taps, one search."""
+    follow = _followed(world)
+    world.aired(follow, [(1, one, "2026-01-01") for one in range(1, 7)])
+    world.ownership.pairs = {(1, one) for one in range(1, 5)}
+    rows = [world.episode(follow, 1, number, status) for number, status in zip((5, 6), held, strict=True)]
+    if passing is not None:
+        kind, scoped, running = passing
+        _run(world, AcquisitionJob(kind, followed_id=scoped), running=running)
+    before = len(world.app_store.runs.queued(Lane.ACQUISITION))
+
+    answers = [world.seasons.ask(actor(ALICE), SHOW, 1) for _ in range(taps)]
+
+    assert [(one.reused, one.run_uid is not None) for one in answers] == [(not starts, starts), (True, False)][:taps]
+    assert len(world.app_store.runs.queued(Lane.ACQUISITION)) == before + starts
+    assert [one.id for one in world.store.wanted.list_for_followed(follow, kind="episode")] == rows
+    assert world.store.wanted.list_for_followed(follow, kind="season") == []
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_season_mostly_held_of_a_paused_follow_says_the_pause(world: FollowWorld, asked: bool) -> None:
+    """No pass takes its episodes either, asked before or not: nothing is written."""
+    follow = _followed(world)
+    world.aired(follow, [(1, one, "2026-01-01") for one in range(1, 4)])
+    world.ownership.pairs = {(1, 1), (1, 2)}
+    if asked:
+        world.episode(follow, 1, 3, "pending")
+    world.follows.set_status(actor(ALICE), SHOW, "disabled")
+    rows = world.store.wanted.list_for_followed(follow, kind="episode")
+
+    with pytest.raises(AppConflict) as refused:
+        world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    assert refused.value.code is RefusalCode.FOLLOW_PAUSED
+    assert world.app_store.runs.queued(Lane.ACQUISITION) == ()
+    assert world.store.wanted.list_for_followed(follow, kind="episode") == rows
+
+
+@pytest.mark.parametrize("kind", ["season", "episode"])
+def test_who_joins_unseen_what_was_searched_in_vain_starts_one_search(world: FollowWorld, kind: str) -> None:
+    """Answered as an ask it opened, then, one of its followers, as its own ask."""
+    follow = _followed(world)
+    aired = frozenset({(1, 1), (1, 2), (1, 3)})
+    owned = frozenset({(1, 1), (1, 2)}) if kind == "episode" else frozenset()
+    world.aired(follow, [(1, one, "2026-01-01") for one in (1, 2, 3)])
+    world.ownership.pairs = set(owned)
+    world.shows.shows[SHOW.wire] = HeldShow(title="Breaking Bad", year=2008, ref=SHOW.ref(), aired=aired, owned=owned)
+    if kind == "season":
+        world.searched_row(follow, 1, last_search_at=NOW - 60, outcome="not_found")
+    else:
+        world.episode(follow, 1, 3, "pending")
+
+    first = world.seasons.ask(actor(BOB), SHOW, 1)
+    second = world.seasons.ask(actor(BOB), SHOW, 1)
+
+    assert (first.queued, first.reused, second.reused) == (True, False, True)
+    assert len(world.app_store.runs.queued(Lane.ACQUISITION)) == 1
 
 
 def test_a_season_the_engine_asked_is_the_persons_once_they_ask_it(world: FollowWorld) -> None:
@@ -162,7 +313,7 @@ def test_a_season_the_engine_asked_is_the_persons_once_they_ask_it(world: Follow
         )
     )
 
-    assert world.seasons.ask(actor(ALICE), SHOW, 1).reused
+    assert world.seasons.ask(actor(ALICE), SHOW, 1).queued
 
     kept = world.store.wanted.get(season)
     assert kept is not None and kept.season_reason is None
@@ -180,11 +331,11 @@ def test_absorbed_count_counts_aired_episodes_not_owned(world: FollowWorld) -> N
 
 
 def test_a_follow_not_the_actors_is_refused(world: FollowWorld) -> None:
-    """A season of someone else's follow, without ``pilot.any``: ``acquisition.not_requester``."""
+    """A season of someone else's follow, without ``pilot.any``: ``acquisition.not_requester`` to who sees it."""
     _followed(world)
 
     with pytest.raises(AppForbidden) as refused:
-        world.seasons.ask(actor(BOB), SHOW, 1)
+        world.seasons.ask(actor(BOB, role=SEER), SHOW, 1)
 
     assert refused.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
 
@@ -203,11 +354,11 @@ def _hold_show(world: FollowWorld) -> None:
     Args:
         world: The world.
     """
+    seed_show(world.acquire_db, 81189, [(1, 5), (1, 6), (2, 1)])
     world.shows.shows["tvdb:81189"] = HeldShow(
         title="Breaking Bad",
         year=2008,
         ref=MediaRef(tvdb_id=81189),
-        aired=frozenset({(1, 5), (1, 6), (2, 1)}),
         owned=frozenset(),
     )
 
@@ -296,10 +447,10 @@ def test_a_removed_follow_asked_one_season_starts_with_the_profile(world: Follow
     assert (stored.override, stored.required_audio) == (ProfileOverride(), frozenset())
 
 
-def test_a_removed_follow_whose_season_is_still_open_is_reused_and_primed(world: FollowWorld) -> None:
-    """The kept season row answers ``reused``; the ask turned the row back on, so it is primed all the same.
+def test_a_removed_follow_whose_season_is_still_open_keeps_its_row_and_is_primed(world: FollowWorld) -> None:
+    """The kept season row is searched again, and no other is written.
 
-    A removal keeps only the rows in flight (row 921): the season row is one a search is running on.
+    A removal keeps only the rows in flight (row 921): the season row is one a search ran on, ended since.
     """
     _hold_show(world)
     row = _followed(world)
@@ -309,7 +460,7 @@ def test_a_removed_follow_whose_season_is_still_open_is_reused_and_primed(world:
 
     asked = world.seasons.ask(actor(BOB), SHOW, 2)
 
-    assert (asked.reused, asked.queued) == (True, True)
+    assert (asked.reused, asked.queued) == (False, True)
     assert asked.run_uid is not None
     assert world.primes() == [row]
     assert len(world.store.wanted.list_for_followed(row, kind="season")) == 1
@@ -396,8 +547,9 @@ def _hold_uncatalogued(world: FollowWorld) -> None:
     Args:
         world: The world.
     """
+    world.store._ensure_open().execute("DELETE FROM catalogue_show WHERE provider_id = '4242'")  # noqa: SLF001
     world.shows.shows["tvdb:4242"] = HeldShow(
-        title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), aired=None, owned=frozenset({(1, 1)})
+        title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset({(1, 1)})
     )
 
 
@@ -441,9 +593,10 @@ def test_a_one_off_season_the_catalogue_knows_to_be_empty_answers_zero(world: Fo
 
 
 def test_a_one_off_of_a_show_catalogued_with_nothing_aired_answers_zero(world: FollowWorld) -> None:
-    """The catalogue knows the show and lists nothing aired, and no aired cache: known, so taken, with 0."""
+    """The catalogue knows the show and lists nothing aired: known, so taken, with 0."""
+    seed_show(world.acquire_db, 4242, [])
     world.shows.shows["tvdb:4242"] = HeldShow(
-        title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), aired=frozenset(), owned=frozenset()
+        title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset()
     )
 
     asked = world.seasons.ask(actor(ALICE), OWNED, 1)
@@ -451,14 +604,14 @@ def test_a_one_off_of_a_show_catalogued_with_nothing_aired_answers_zero(world: F
     assert (asked.absorbed_count, asked.reused, asked.queued) == (0, False, True)
 
 
-def test_a_one_off_the_catalogue_ignores_is_counted_from_its_aired_cache(world: FollowWorld) -> None:
-    """A removed follow keeps its aired cache: revived as a request, its season is counted from it."""
+def test_a_one_off_the_library_never_catalogued_is_counted_from_its_own_reading(world: FollowWorld) -> None:
+    """A removed follow keeps its show's reading: revived as a request, its season is counted from it."""
     row = _followed(world)
     world.aired(row, [(2, 1, "2026-01-01"), (2, 2, "2026-01-08")])
     world.follows.remove(actor(ALICE), SHOW)
     world.settle_all()
     world.shows.shows["tvdb:81189"] = HeldShow(
-        title="Breaking Bad", year=2008, ref=MediaRef(tvdb_id=81189), aired=None, owned=frozenset()
+        title="Breaking Bad", year=2008, ref=MediaRef(tvdb_id=81189), owned=frozenset()
     )
     world.ownership.pairs = {(2, 1)}
 
@@ -478,37 +631,14 @@ def test_the_library_index_answers_a_held_show(tmp_path: Path) -> None:
     shows = IndexedShows(
         index=LibraryIndex(index.path),
         view=CatalogueView(catalogue=catalogue, ownership=IndexerOwnershipChecker(index.path)),
-        today=lambda: date(2026, 11, 23),
     )
 
     held = shows.held_show(MediaRef(tvdb_id=4242))
 
     assert held is not None
     assert (held.title, held.year, held.ref.tvdb_id) == ("Owned Show", 2020, 4242)
-    assert held.aired == frozenset({(1, 1), (1, 2)})
     assert held.owned == frozenset({(1, 1)})
     assert shows.held_show(MediaRef(tvdb_id=9999)) is None
-
-
-def test_the_library_index_knows_nothing_aired_of_a_show_never_catalogued(tmp_path: Path) -> None:
-    """A held show the catalogue never fetched: ``aired`` is ``None``, never an empty set."""
-    index = FixtureIndex(tmp_path / "library.db")
-    item = index.item("Owned Show", kind="show", year=2020, tvdb="4242")
-    index.episodes(item, 1, [1])
-    index.conn.close()
-    shows = IndexedShows(
-        index=LibraryIndex(index.path),
-        view=CatalogueView(
-            catalogue=CatalogueStore(tmp_path / "acquire.db"), ownership=IndexerOwnershipChecker(index.path)
-        ),
-        today=lambda: date(2026, 11, 23),
-    )
-
-    held = shows.held_show(MediaRef(tvdb_id=4242))
-
-    assert held is not None
-    assert held.aired is None
-    assert held.owned == frozenset({(1, 1)})
 
 
 def test_a_requester_joining_an_open_season_is_announced_once(world: FollowWorld) -> None:
@@ -519,9 +649,10 @@ def test_a_requester_joining_an_open_season_is_announced_once(world: FollowWorld
     world.bus.subscribe(AcquisitionChanged, changed.append)
 
     first = world.seasons.ask(actor(BOB), SHOW, 2)
-    world.seasons.ask(actor(BOB), SHOW, 2)
+    again = world.seasons.ask(actor(BOB), SHOW, 2)
 
-    assert first.reused
+    # Bob does not see that Alice asked first: his ask is answered as one it opened, then as his own.
+    assert (first.reused, again.reused) == (False, True)
     assert [one.media_ref for one in changed] == [SHOW.ref()]
 
 

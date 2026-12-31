@@ -35,6 +35,7 @@ from tests.unit.app.acquisition.follow_world import (
     CADENCE,
     CAROL,
     OWNER,
+    SEER,
     SYSTEM,
     TODAY,
     FollowWorld,
@@ -401,7 +402,7 @@ class TestEpisodeSetAside:
         fid = self._show(world)
 
         with pytest.raises(AppForbidden):
-            world.follows.set_episode_aside(actor(BOB), SHOW, 2, 5)
+            world.follows.set_episode_aside(actor(BOB, role=SEER), SHOW, 2, 5)
         assert world.store.set_aside.holds(fid, 2, 5) is False
 
         world.follows.set_episode_aside(actor(CAROL), SHOW, 2, 5)
@@ -420,9 +421,7 @@ class TestEpisodeSetAside:
 
         fid = self._show(world)
         world.follows.set_episode_aside(actor(ALICE), SHOW, 2, 5)
-        world.shows.shows["tvdb:990072"] = HeldShow(
-            title="Invented Show", year=2020, ref=SHOW.ref(), aired=frozenset({(2, 5)}), owned=frozenset()
-        )
+        world.shows.shows["tvdb:990072"] = HeldShow(title="Invented Show", year=2020, ref=SHOW.ref(), owned=frozenset())
 
         world.seasons.ask(actor(ALICE), SHOW, 2)
 

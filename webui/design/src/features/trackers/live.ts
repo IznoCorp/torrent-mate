@@ -7,19 +7,7 @@
 // injection, a refusal, a search's outcome and a draft's move a torrent's pairs
 // and its tracker's counts, and the media sheet's block that reads the same pairs (L18).
 import type { LiveRule } from "../../lib/live-rule";
-
-const TRACKERS_KEY = ["/api/v1/trackers"];
-
-const LEDGER_KEY = ["/api/v1/trackers/ledger"];
-
-// Spelt here as every key of this table is: the relay's guard reads a key only where it is written out.
-const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"];
-
-const DOWNLOADS_KEY = ["/api/v1/acquisition/downloads"];
-
-const OBLIGATIONS_KEY = ["/api/v1/acquisition/obligations"];
-
-const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"];
+import { DOWNLOADS_KEY, LEDGER_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, RATIO_COSTS_KEY, TRACKERS_KEY, YIELDS_KEY } from "../../lib/query-keys";
 
 /** Every rule this feature contributes to the relay. */
 export const trackersLiveRules: readonly LiveRule[] = [
@@ -29,6 +17,20 @@ export const trackersLiveRules: readonly LiveRule[] = [
     because:
       "a block lifted because its tracker answers again (maquette-blocked "
       + "§ 1.4, demand BK2): the tracker's panel stops saying it does not answer",
+  },
+  {
+    types: ["ConfigurationChanged"],
+    keys: [TRACKERS_KEY],
+    because:
+      "a tracker's alert threshold, its search and its cross-seed are settings: saved on another screen, or taken up by "
+      + "a service that starts, its summary says the new ones",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [YIELDS_KEY],
+    when: (data) => data.kind === "job",
+    sample: { kind: "job" },
+    because: "the obligation sweep, a scheduled job, is what reads each torrent's volumes, and it says nothing else",
   },
   {
     types: ["BrokenObligationSeen"],
@@ -85,7 +87,7 @@ export const trackersLiveRules: readonly LiveRule[] = [
   {
     types: ["DownloadRates"],
     keys: [DOWNLOADS_KEY],
-    because: "the rates of the entries moving bytes are read on their rows",
+    because: "the rates of the entries moving bytes are read on their rows; the event that names none says they stopped",
   },
   {
     types: ["TrackerDisabled", "TrackerReenabled"],

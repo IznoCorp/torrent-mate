@@ -6,7 +6,9 @@ words may name; never a sentence (X4).
 
 from __future__ import annotations
 
-from personalscraper.app.acquisition.model import AcquisitionKey
+from typing import TYPE_CHECKING
+
+from personalscraper.app.acquisition.model import AcquisitionKey, Follow
 from personalscraper.app.errors import (
     AppBadRequest,
     AppConflict,
@@ -16,24 +18,33 @@ from personalscraper.app.errors import (
     RefusalCode,
 )
 
+if TYPE_CHECKING:
+    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.accounts.ids import AccountId
+
 __all__ = [
     "refuse_already_asked",
     "refuse_ambiguous",
     "refuse_client_silent",
     "refuse_complete",
     "refuse_film_only",
+    "refuse_held",
+    "refuse_not_better",
     "refuse_not_found",
-    "refuse_show_only",
     "refuse_not_held",
-    "refuse_nothing_sought",
-    "refuse_paused",
+    "refuse_not_own",
     "refuse_not_requester",
+    "refuse_not_restorable",
+    "refuse_nothing_sought",
     "refuse_now_followed",
     "refuse_ownership_unknown",
-    "refuse_not_restorable",
+    "refuse_paused",
+    "refuse_quality_unknown",
+    "refuse_release_chosen",
     "refuse_release_unavailable",
     "refuse_season_unknown",
     "refuse_shared",
+    "refuse_show_only",
     "refuse_still_arriving",
 ]
 
@@ -83,6 +94,56 @@ def refuse_already_asked(key: AcquisitionKey) -> AppConflict:
     return AppConflict(
         "A replacement of this film is already asked.",
         code=RefusalCode.REPLACEMENT_ALREADY_ASKED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_held(key: AcquisitionKey, title: str) -> AppConflict:
+    """A medium the library holds, asked again: it would be downloaded a second time.
+
+    Args:
+        key: The key asked.
+        title: The medium's title.
+
+    Returns:
+        The ``409 acquisition.held`` refusal.
+    """
+    return AppConflict(
+        "The library already holds it.",
+        code=RefusalCode.ACQUISITION_HELD,
+        params={_KEY_PARAM: key.wire, "title": title},
+    )
+
+
+def refuse_not_better(key: AcquisitionKey, held: str) -> AppConflict:
+    """A held film asked again in a quality that is not above the one of the copy in place.
+
+    Args:
+        key: The key asked.
+        held: The quality of the copy in place.
+
+    Returns:
+        The ``409 replacement.not_better`` refusal.
+    """
+    return AppConflict(
+        "The quality asked is not above the one of the copy in place.",
+        code=RefusalCode.REPLACEMENT_NOT_BETTER,
+        params={_KEY_PARAM: key.wire, "held": held},
+    )
+
+
+def refuse_quality_unknown(key: AcquisitionKey) -> AppConflict:
+    """A better copy asked of a film whose quality in place nothing says: nobody can tell what is better.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 replacement.quality_unknown`` refusal.
+    """
+    return AppConflict(
+        "The quality of the copy in place is not known.",
+        code=RefusalCode.REPLACEMENT_QUALITY_UNKNOWN,
         params={_KEY_PARAM: key.wire},
     )
 
@@ -145,6 +206,24 @@ def refuse_not_requester(key: AcquisitionKey) -> AppForbidden:
     )
 
 
+def refuse_not_own(key: AcquisitionKey, follow: Follow, actor: Actor, owner: AccountId) -> AppForbidden | AppNotFound:
+    """An own-scoped act on another account's acquisition: said only to an account that sees it.
+
+    « You did not ask for it » told an account that may not see it that somebody had. It is told what a key nothing
+    answers is told, word for word.
+
+    Args:
+        key: The key asked.
+        follow: The follow or request that stands under it.
+        actor: Who acts, neither a requester nor allowed to act on the others'.
+        owner: The account a requester-less follow is the ask of.
+
+    Returns:
+        ``403 acquisition.not_requester`` to an account that reads it, else ``404 acquisition.not_found``.
+    """
+    return refuse_not_requester(key) if follow.readable_by(actor, owner) else refuse_not_found(key)
+
+
 def refuse_shared(key: AcquisitionKey) -> AppForbidden:
     """The generic pause asked on a follow other accounts also asked for.
 
@@ -158,6 +237,23 @@ def refuse_shared(key: AcquisitionKey) -> AppForbidden:
         "Other accounts asked for this follow too.",
         code=RefusalCode.ACQUISITION_FOLLOW_SHARED,
         params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_release_chosen(key: AcquisitionKey, title: str) -> AppConflict:
+    """A release picked on a row whose release was picked an instant before, and is being taken.
+
+    Args:
+        key: The key asked.
+        title: The medium's title: nothing says who chose.
+
+    Returns:
+        The ``409 acquisition.release_chosen`` refusal.
+    """
+    return AppConflict(
+        "A release was just chosen for this acquisition.",
+        code=RefusalCode.ACQUISITION_RELEASE_CHOSEN,
+        params={_KEY_PARAM: key.wire, "title": title},
     )
 
 
