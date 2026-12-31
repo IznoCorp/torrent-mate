@@ -1306,19 +1306,21 @@ class TestTheAnswerAJourneyWaitsFor:
         DecisionWriter(config.app_db_path).upsert(folder, "movie", self.FOLDER, None, "no_match", "[]", None)
         return folder, media_id
 
-    def _say(self, client: TestClient, config: Config, media_id: str) -> Any:
+    def _say(self, client: TestClient, config: Config, media_id: str, *journeys: str) -> Any:
         """Answer that it is no medium: an application.
 
         Args:
             client: The client.
             config: The configuration.
             media_id: The medium.
+            journeys: Every journey of its folder, said whole to be no medium; none for the only one it has.
 
         Returns:
             The answer.
         """
         apps = next(one for one in config.staging_dirs if one.file_type == "app")
-        return client.post(f"/staging/media/{media_id}/reclassify", json={"destination": apps.name})
+        said = {"journeys": list(journeys)} if journeys else {}
+        return client.post(f"/staging/media/{media_id}/reclassify", json={"destination": apps.name, **said})
 
     @staticmethod
     def _request(config: Config, wanted: int) -> tuple[str, str | None, tuple[str, ...], int]:
@@ -1479,7 +1481,7 @@ class TestTheAnswerAJourneyWaitsFor:
         store.tunnels.save(queued)
         store.tunnels.save(left)
 
-        filed = self._say(client, test_config, media_id)
+        filed = self._say(client, test_config, media_id, "tunnel-0", "tunnel-1", "tunnel-2")
 
         assert filed.status_code == 200, filed.text
         assert {one.state for one in store.tunnels.listed()} == {TunnelState.DONE}

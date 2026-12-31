@@ -56,12 +56,14 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
     refuse_not_own,
+    refuse_paused,
     refuse_season_unknown,
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
+from personalscraper.app.tunnels.facts import coming_by_itself
 from personalscraper.app.tunnels.on_its_way import Coming, brought
 from personalscraper.logger import get_logger
 
@@ -249,6 +251,24 @@ class _Subject:
     unseen: bool = False
 
 
+@dataclass(frozen=True)
+class _Written:
+    """What an ask of a season wrote in the queue.
+
+    Attributes:
+        season_id: The season row, when it is asked whole.
+        absorbed: The episode rows it absorbed.
+        episodes: The episodes asked one by one, of a season mostly held.
+        coming: Nothing was written, and the season comes by itself: a release brings it, or its search is queued or
+            running. Neither written nor coming, its open rows were searched in vain.
+    """
+
+    season_id: int | None = None
+    absorbed: tuple[int, ...] = ()
+    episodes: tuple[int, ...] = ()
+    coming: bool = False
+
+
 class SeasonAsk:
     """Asks a season of a medium, for a signed-in actor."""
 
@@ -307,16 +327,17 @@ class SeasonAsk:
         ask for already is joined, and answered as an ask it opened.
 
         Returns:
-            The answer: ``reused`` when an open season row stands (primed only when the ask turned
-            its subject on) or a journey carries the season; a count of 0 and no request when the library
-            holds every aired episode of it; else the season written and primed.
+            The answer: ``reused`` when the season is on its way, or its search is queued or running (primed only
+            when the ask turned its subject on); an open season row nothing brings is searched at once; a count of 0
+            and no request when the library holds every aired episode of it; else the season written and primed.
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``season`` for a season outside 1 to 9999.
             AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key, or a follow
                 the actor may not see does.
             AppForbidden: ``acquisition.not_requester`` on a follow the actor neither asked for nor pilots.
-            AppConflict: ``follow.ambiguous`` when two rows hold the key;
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the follow is
+                paused in force, unless the season is on its way;
                 ``acquisition.season_unknown`` for a request whose show's episodes nothing lists;
                 ``acquisition.still_arriving`` when its removed torrent is in the client again.
             AppUnavailable: ``acquisition.client_silent`` when its torrent was removed and the client does not
@@ -371,51 +392,89 @@ class SeasonAsk:
                 absorbed_count = len(lacking)
                 freed = self._put_back(store, follow_id, gone, season)
                 covering = SeasonRecovery(store).covering(follow_id, season)
-                coming = covering is not None
-                if covering is None:
-                    lacking, coming = self._not_coming(subject, season, aired, lacking)
                 started = subject.started
                 if covering is None and subject.follow.legacy is not None:
                     # The owner's ask on a follow made before requesters: written, so the prime's target check reads it.
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
+                if covering is None:
+                    written = self._write(store, subject, season, aired, lacking, now)
+                else:
+                    written = _Written(coming=coming_by_itself(self._app_store.runs, covering))
+                coming = written.coming and not freed
+                standing = store.follow.get(int(follow_id))
+                if not coming and standing is not None and not standing.active:
+                    # NO PASS TAKES A ROW OF A PAUSED FOLLOW, as a search asked of it is refused: nothing is written.
+                    raise refuse_paused(key)
                 if covering is not None and covering.id is not None:
                     # Theirs from now on: the engine's own reason for it is no longer why it comes.
                     store.wanted.clear_season_reason(covering.id)
-                season_id: int | None = None
-                absorbed: tuple[int, ...] = ()
-                episodes: tuple[int, ...] = ()
-                if not coming and 2 * absorbed_count < len(aired):
-                    # MOSTLY HELD, IT IS ASKED FOR WHAT IT LACKS ALONE: its pack would download it all again.
-                    episodes = self._write_episodes(store, subject, season, lacking, now)
-                    coming = not episodes
-                elif not coming:
-                    season_id, absorbed = self._write_season(store, subject, season, now)
-        self._announce(subject, season, season_id, absorbed, episodes, freed)
-        if coming:
-            # PUT BACK IN THE QUEUE, its own row is searched at once: the open row was no recovery under way any more.
-            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, removed=bool(freed))
-            run_uid = self._ask_prime(actor, follow_id) if started or freed else None
+        self._announce(subject, season, written.season_id, written.absorbed, written.episodes, freed)
+        if written.season_id is None and not written.episodes:
+            # OPEN ROWS NOTHING BRINGS ARE SEARCHED AT ONCE, the season's or its episodes': searched in vain, or put
+            # back in the queue, they were no recovery under way, and « already asked » started nothing.
+            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, coming=coming)
+            run_uid = self._ask_prime(actor, follow_id) if started or not coming else None
             return SeasonAsked(
                 season=season,
                 absorbed_count=absorbed_count,
-                queued=run_uid is not None or subject.unseen,
+                # WHO JOINED UNSEEN WHAT COMES is answered as an ask it opened.
+                queued=run_uid is not None or (coming and subject.unseen),
                 run_uid=run_uid,
-                reused=not subject.unseen and not freed,
+                reused=coming and not subject.unseen,
             )
         log.info(
             "app.seasons.asked",
             followed_id=follow_id,
             season=season,
-            season_wanted_id=season_id,
-            absorbed=len(absorbed),
-            episodes=len(episodes),
+            season_wanted_id=written.season_id,
+            absorbed=len(written.absorbed),
+            episodes=len(written.episodes),
             scope=subject.follow.scope.value,
         )
         run_uid = self._ask_prime(actor, follow_id)
         return SeasonAsked(
             season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=False
         )
+
+    def _write(
+        self,
+        store: AcquireStore,
+        subject: _Subject,
+        season: int,
+        aired: frozenset[int],
+        lacking: frozenset[int],
+        now: int,
+    ) -> _Written:
+        """Write what a season no open row covers asks for (inside the transaction).
+
+        Args:
+            store: The open store, its transaction open.
+            subject: The subject the season is asked of.
+            season: The season.
+            aired: Its aired episodes.
+            lacking: Those the library does not hold.
+            now: Epoch seconds of the ask.
+
+        Returns:
+            What was written; nothing when it comes already, or when each episode it lacks was asked before.
+
+        Raises:
+            _NothingToTake: See :meth:`_not_coming`.
+        """
+        mostly_held = 2 * len(lacking) < len(aired)
+        lacking, coming = self._not_coming(subject, season, aired, lacking)
+        if coming:
+            return _Written(coming=True)
+        if not mostly_held:
+            season_id, absorbed = self._write_season(store, subject, season, now)
+            return _Written(season_id=season_id, absorbed=absorbed)
+        # MOSTLY HELD, IT IS ASKED FOR WHAT IT LACKS ALONE: its pack would download it all again.
+        episodes = self._write_episodes(store, subject, season, lacking, now)
+        if episodes:
+            return _Written(episodes=episodes)
+        asked = self._episode_rows(store, subject, season)
+        return _Written(coming=all(coming_by_itself(self._app_store.runs, asked[one]) for one in lacking))
 
     def _not_coming(
         self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int]
@@ -545,8 +604,27 @@ class SeasonAsk:
             )
 
     @staticmethod
+    def _episode_rows(store: AcquireStore, subject: _Subject, season: int) -> dict[int, WantedItem]:
+        """The rows of a season's episodes an ask finds: the open ones, and those given up.
+
+        Args:
+            store: The open store.
+            subject: The subject the season is asked of.
+            season: The season.
+
+        Returns:
+            By episode, its row, an open one before one given up.
+        """
+        found = [
+            item
+            for item in store.wanted.list_for_followed(subject.follow.id, kind="episode")
+            if item.season == season and (item.status in _TAKEN_IN or item.status == "abandoned")
+        ]
+        found.sort(key=lambda one: one.status in _TAKEN_IN)
+        return {item.episode: item for item in found if item.episode is not None}
+
     def _write_episodes(
-        store: AcquireStore, subject: _Subject, season: int, lacking: frozenset[int], now: int
+        self, store: AcquireStore, subject: _Subject, season: int, lacking: frozenset[int], now: int
     ) -> tuple[int, ...]:
         """Ask the episodes a season mostly held lacks, each on its own row, none twice (inside the transaction).
 
@@ -560,11 +638,7 @@ class SeasonAsk:
         Returns:
             The episodes asked now; empty when every one of them is asked already.
         """
-        rows = {
-            item.episode: item
-            for item in store.wanted.list_for_followed(subject.follow.id, kind="episode")
-            if item.season == season and (item.status in _TAKEN_IN or item.status == "abandoned")
-        }
+        rows = self._episode_rows(store, subject, season)
         asked: list[int] = []
         for episode in sorted(lacking):
             row = rows.get(episode)

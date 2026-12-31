@@ -176,6 +176,54 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
     return found
 
 
+def searched_since(item: WantedItem, since: float | None) -> bool:
+    """Whether a search asked of a row's follow has not reached the row yet, or searches it now.
+
+    Args:
+        item: The wanted row.
+        since: What :func:`searches_under_way` says of its follow; ``None`` when no search was asked of it.
+
+    Returns:
+        It.
+    """
+    if since is None or item.grabbed_hash is not None:
+        return False
+    if item.status == _PENDING_ROW:
+        return item.last_search_at is None or item.last_search_at < since
+    return item.status == _SEARCHING_ROW
+
+
+def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
+    """Whether an open row needs no new search: it holds a torrent, or a pass asked or running takes it further.
+
+    A row searched in vain, or found and left with no pass to take it, does not come by itself: only the schedule
+    would look at it again.
+
+    Args:
+        runs: The supervisor's queue.
+        item: The open row.
+
+    Returns:
+        It.
+    """
+    if item.grabbed_hash is not None or item.status == "grabbed":
+        return True
+    if searched_since(item, searches_under_way(runs).get(item.followed_id)):
+        return True
+    running = [one for one in runs.running(Lane.ACQUISITION) if one.kind is RunKind.ACQUISITION]
+    if item.status == _SEARCHING_ROW:
+        # A PASS OVER THE WHOLE QUEUE holds it too; with no pass running, its claim is one a crash left.
+        return any(one.job.kind is not JobKind.DETECT for one in running)
+    if item.status != "available":
+        return False
+    takes = (JobKind.PRIME, JobKind.GRAB)
+    return any(
+        one.job.kind in takes and one.job.followed_id == item.followed_id
+        for one in (*running, *runs.queued(Lane.ACQUISITION))
+        if one.kind is RunKind.ACQUISITION and not one.job.wanted_ids and one.job.release is None
+    )
+
+
 class AcquireFacts:
     """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
 
@@ -441,15 +489,7 @@ class AcquireFacts:
             title = book.of(item.media_ref, follow_kind, title)
             poster = book.poster(item.media_ref, follow_kind) or poster
         since = searches.get(item.followed_id)
-        under_way = (
-            since is not None
-            and awaited is None
-            and item.grabbed_hash is None
-            and (
-                item.status == _SEARCHING_ROW
-                or (item.status == _PENDING_ROW and (item.last_search_at is None or item.last_search_at < since))
-            )
-        )
+        under_way = awaited is None and searched_since(item, since)
         return Acquisition(
             wanted_id=item.id,
             title=title,

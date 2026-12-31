@@ -617,16 +617,15 @@ class TestASeasonOthersAskFor:
         assert len(_open(world, followed)) == 1
 
     def test_already_asked_it_answers_as_if_it_opened_it(self, world: FollowWorld) -> None:
-        """No second search, and no word that somebody asked before."""
+        """Its search waits already: no second one, and no word that somebody asked before."""
         followed = self._held_show(world, {(1, 1)})
         world.seasons.ask(actor(ALICE), SHOW, 1)
-        world.settle_all()
 
         answer = world.seasons.ask(actor(BOB), SHOW, 1)
 
         assert (answer.queued, answer.reused) == (True, False)
         assert set(world.requesters(followed)) == {ALICE, BOB}
-        assert len(_open(world, followed)) == 1 and world.primes() == []
+        assert len(_open(world, followed)) == 1 and world.primes() == [followed]
 
     def test_on_its_way_it_is_joined_too(self, world: FollowWorld) -> None:
         """Its episodes are downloading one by one: theirs too, nothing more is asked."""
