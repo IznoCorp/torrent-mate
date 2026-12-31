@@ -238,6 +238,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readOffCatalogue",
             "readIndexHealth",
             "readServices",
+            "readSuggestions",
         ),
         "DiskFullWarning": ("readDisks",),
         "ServiceStateChanged": ("readServices", "readDependencies", "readSchedulers"),
@@ -281,6 +282,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDeletionJournal",
             "readFollows",
             "readIndexHealth",
+            "readSuggestions",
         ),
         "OffCatalogueAnswered": ("readOffCatalogue",),
         "LibraryEpisodesCorrected": (
@@ -305,6 +307,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readJourney",
             "readLibraryIncomplete",
             "readMediaSeasons",
+            "readSuggestions",
         ),
         "SeriesFollowed": (
             "readFollows",
@@ -333,6 +336,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSeasons",
             "readMediaFiles",
             "readJourney",
+            "readSuggestions",
         ),
         "WantedEnqueued": (
             "readAcquisitionQueue",
@@ -340,6 +344,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readJourney",
             "readLibraryIncomplete",
             "readMediaSeasons",
+            "readSuggestions",
         ),
         "WantedAbandoned": (
             "readAcquisitionQueue",
@@ -348,6 +353,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readReleases",
             "readLibraryIncomplete",
             "readMediaSeasons",
+            "readSuggestions",
         ),
         "SeasonAbsorbedEpisodes": (
             "readAcquisitionQueue",

@@ -4,10 +4,8 @@ Implements DESIGN §5.3: build_active_torrent_client() reads cfg.active,
 validates the chosen client is enabled and credentialed, constructs and
 returns the concrete client instance the pipeline uses.
 
-The factory return type is ``QBitClient | TransmissionClient`` — the
-union of concrete implementations, which mypy uses to verify that callers
-only invoke capabilities actually present on both branches. This replaces
-the former ``TorrentClientFull`` composite Protocol cast (DEV #38).
+The factory returns the concrete ``QBitClient``, so mypy verifies that callers
+only invoke capabilities it has.
 """
 
 from __future__ import annotations
@@ -22,11 +20,9 @@ from personalscraper.conf.models.api_config import TorrentConfig
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
 
 _CLIENT_IMPL: dict[str, str] = {
     "qbittorrent": "personalscraper.api.torrent.qbittorrent",
-    "transmission": "personalscraper.api.torrent.transmission",
 }
 
 
@@ -35,15 +31,11 @@ def build_active_torrent_client(
     env: Mapping[str, str] | None = None,
     *,
     connect: bool = True,
-) -> QBitClient | TransmissionClient:
+) -> QBitClient:
     """Read cfg.active, validate creds, return concrete torrent client instance.
 
-    The return type is the union of the two supported implementations
-    (``QBitClient | TransmissionClient``). Each concrete class composes
-    only the atomic capability protocols it genuinely supports, so callers
-    can narrow the returned union with ``isinstance`` when they need a
-    capability not shared by all implementations (e.g. ``AuthenticatedClient``
-    is only implemented by ``QBitClient``).
+    qBittorrent is the one client implemented; its class composes only the
+    atomic capability protocols it genuinely supports.
 
     Args:
         cfg: Parsed torrent.json5 configuration.
@@ -52,7 +44,7 @@ def build_active_torrent_client(
             ``TorrentClientError`` while it does not answer, and works once it does.
 
     Returns:
-        A concrete ``QBitClient`` or ``TransmissionClient`` for the active provider.
+        The ``QBitClient`` for the active provider.
 
     Raises:
         ValueError: cfg.active empty, not in cfg.clients, or chosen client disabled.
@@ -89,8 +81,6 @@ def build_active_torrent_client(
 
     mod = importlib.import_module(module_path)
     # mod.build_client() returns Any (dynamic import); cast to the declared
-    # union so mypy can verify capability calls at all call sites (DEV #38).
+    # class so mypy can verify capability calls at all call sites (DEV #38).
     unreached = {} if connect else {"connect": False}
-    return cast(
-        "QBitClient | TransmissionClient", mod.build_client(cfg.active, cfg.clients[cfg.active], env, **unreached)
-    )
+    return cast("QBitClient", mod.build_client(cfg.active, cfg.clients[cfg.active], env, **unreached))

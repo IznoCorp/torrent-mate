@@ -32,7 +32,7 @@ npm install -g pm2          # there is no Homebrew formula for PM2
 
 ### External services
 
-- **qBittorrent** (or **Transmission**) with its web API enabled.
+- **qBittorrent** with its web API enabled.
 - A **TMDB** account with an API key — <https://www.themoviedb.org/settings/api>.
 - A **TVDB** account with an API key (v4) — <https://thetvdb.com/dashboard/account/apikeys>.
 - A **Plex** server, for the sign-in of the interface and the library refresh after a dispatch.

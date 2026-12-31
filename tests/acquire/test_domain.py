@@ -12,7 +12,7 @@ from personalscraper.acquire.domain import (
     RatioState,
     SeedObligation,
     WantedItem,
-    aired_cache_admits,
+    follow_admits,
 )
 from personalscraper.core.identity import MediaRef
 
@@ -214,8 +214,8 @@ def test_season_fell_back_to_episodes_event() -> None:
     ],
     ids=["special", "undated special", "undated", "undated of a show over", "dated ahead", "aired", "announced"],
 )
-def test_aired_cache_admits_the_episodes_of_real_seasons(
+def test_follow_admits_the_episodes_of_real_seasons(
     season: int, air_date: date | None, aired_by: date | None, admitted: bool
 ) -> None:
     """Season 1 on: a dated episode, a future one included (it reads announced), and an undated one that has aired."""
-    assert aired_cache_admits(season, air_date, aired_by, date(2026, 6, 1)) is admitted
+    assert follow_admits(season, air_date, aired_by, date(2026, 6, 1)) is admitted

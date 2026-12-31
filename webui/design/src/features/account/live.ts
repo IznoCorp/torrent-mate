@@ -4,10 +4,7 @@
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
 import type { LiveRule } from "../../lib/live-rule";
-import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
-
-/** Which notifications the account takes. */
-const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
+import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, PREFERENCES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on the account. */
 export const accountLiveRules: readonly LiveRule[] = [

@@ -1111,7 +1111,7 @@
       },
       "CorrectEpisodeBody": {
         "additionalProperties": false,
-        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.",
+        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.\n    to: The show the file belongs to, when it is not the one it is filed under.",
         "properties": {
           "episode": {
             "maximum": 9999.0,
@@ -1134,6 +1134,16 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1254,6 +1264,9 @@
           "number_unreadable",
           "other_span",
           "unknown_episode",
+          "unknown_show",
+          "no_folder",
+          "no_space",
           "episode_held",
           "name_taken",
           "shared_name",
@@ -3511,6 +3524,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3612,7 +3628,7 @@
       },
       "EpisodeCorrectionPreview": {
         "additionalProperties": false,
-        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.\n    holds: On ``episode_held``, the files that stand at that episode already.\n    copies_to: The disk the files are copied to when it is not theirs; ``None`` otherwise.\n    new_folder: The folder made for a show the library does not hold; ``None`` when the folder is there.\n    new_folder_disk: The disk it is made on.",
         "properties": {
           "block": {
             "enum": [
@@ -3626,6 +3642,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -3639,6 +3658,17 @@
               "string",
               "null"
             ]
+          },
+          "copiesTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copiesto"
           },
           "episodes": {
             "items": {
@@ -3658,12 +3688,41 @@
             "title": "Folder",
             "type": "string"
           },
+          "holds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
           "left": {
             "items": {
               "type": "string"
             },
             "title": "Left",
             "type": "array"
+          },
+          "newFolder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolder"
+          },
+          "newFolderDisk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newfolderdisk"
           },
           "renames": {
             "items": {
@@ -3717,7 +3776,11 @@
           "block",
           "takenBy",
           "replacesNfo",
-          "seen"
+          "seen",
+          "holds",
+          "copiesTo",
+          "newFolder",
+          "newFolderDisk"
         ],
         "title": "EpisodeCorrectionPreview",
         "type": "object"
@@ -4026,7 +4089,7 @@
       },
       "FollowCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or\n        ``unknown`` when neither holds the show.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.",
+        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``catalogue`` when the aired catalogue holds the show's episodes, else ``unknown``.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds the show was last read at its provider, ``None`` without a reading.",
         "properties": {
           "catalogRefreshedAt": {
             "anyOf": [
@@ -4061,7 +4124,6 @@
           },
           "source": {
             "enum": [
-              "cache",
               "catalogue",
               "unknown"
             ],
@@ -5078,6 +5140,30 @@
         ],
         "title": "IndexState",
         "type": "string"
+      },
+      "JoinedProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``JoinedProfile``: what an add with a profile would join.\n\nAttributes:\n    joins: Whether others' standing follow or request is joined: the add then sets its own floor alone.\n    subtitles_accepted: The VOSTFR exception in force for the medium.\n    override: What the medium's acquisition changes in the quality profile.",
+        "properties": {
+          "joins": {
+            "title": "Joins",
+            "type": "boolean"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joins",
+          "subtitlesAccepted",
+          "override"
+        ],
+        "title": "JoinedProfileModel",
+        "type": "object"
       },
       "JournalRow": {
         "additionalProperties": false,
@@ -10077,6 +10163,9 @@
               "number_unreadable",
               "other_span",
               "unknown_episode",
+              "unknown_show",
+              "no_folder",
+              "no_space",
               "episode_held",
               "name_taken",
               "shared_name",
@@ -12970,7 +13059,8 @@
               "seed-purge",
               "library-catalogue-refresh",
               "cross-seed-sweep",
-              "owed-retry"
+              "owed-retry",
+              "plex-watchlist-refresh"
             ],
             "title": "Id",
             "type": "string"
@@ -14864,7 +14954,7 @@
       },
       "SuggestionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
+        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.\n    standing: What already stands of a title of the reader's watchlist: ``held`` by the library,\n        ``followed``, or ``requested`` (a film asked for); ``None`` when nothing does.",
         "properties": {
           "id": {
             "title": "Id",
@@ -14932,6 +15022,22 @@
             ],
             "title": "Rating"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "held",
+                  "followed",
+                  "requested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standing"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -14960,7 +15066,8 @@
           "why",
           "ids",
           "poster",
-          "posterHighDefinition"
+          "posterHighDefinition",
+          "standing"
         ],
         "title": "SuggestionModel",
         "type": "object"
@@ -15044,7 +15151,8 @@
           "code": {
             "enum": [
               "similar_to_owned",
-              "similar_to_followed"
+              "similar_to_followed",
+              "on_plex_watchlist"
             ],
             "title": "Code",
             "type": "string"
@@ -17483,7 +17591,7 @@
     },
     "/acquisition/followed": {
       "get": {
-        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``.",
+        "description": "Everything the signed-in account may read of what is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n    request_of: The show whose one-off request is read in place of the follows.\n\nReturns:\n    The standing follows the account asked for, or every one with ``acquisition.see.others``; with\n    ``requestOf``, that show's standing one-off request alone.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a malformed ``requestOf`` key.",
         "operationId": "readFollows",
         "parameters": [
           {
@@ -17506,6 +17614,24 @@
               ],
               "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
               "title": "Scenario"
+            }
+          },
+          {
+            "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+            "in": "query",
+            "name": "requestOf",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a show's key: answers its standing one-off request (a season asked once) in place of the follows, for its quality page; empty when none stands",
+              "title": "Requestof"
             }
           }
         ],
@@ -18347,6 +18473,121 @@
       }
     },
     "/acquisition/followed/{followedId}/profile": {
+      "get": {
+        "description": "What an add with a profile would join: the choices in force for the medium, and nothing of who asked.\n\nArgs:\n    followed_id: The medium's key.\n    kind: Its kind.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the add joins a standing follow or request, and then its VOSTFR exception and override.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.",
+        "operationId": "readJoinedProfile",
+        "parameters": [
+          {
+            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+            "in": "path",
+            "name": "followedId",
+            "required": true,
+            "schema": {
+              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+              "title": "Followedid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the medium's kind",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "the medium's kind",
+              "enum": [
+                "show",
+                "movie"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinedProfileModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Joined Profile"
+      },
       "put": {
         "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
         "operationId": "setAcquisitionProfile",
@@ -27437,7 +27678,7 @@
     },
     "/library/off-catalogue/{fileId}/correct": {
       "post": {
-        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Rename a file and its companions as another episode, of its show or of another; nothing is overwritten.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "correctEpisode",
         "parameters": [
           {
@@ -27570,7 +27811,7 @@
     },
     "/library/off-catalogue/{fileId}/correction": {
       "get": {
-        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    to_provider: The provider of the show the file belongs to, when it is another.\n    to_provider_id: That show's id there.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "previewEpisodeCorrection",
         "parameters": [
           {
@@ -27615,6 +27856,42 @@
               "minimum": 0,
               "title": "Lastepisode",
               "type": "integer"
+            }
+          },
+          {
+            "description": "the other show's provider, with `toProviderId`",
+            "in": "query",
+            "name": "toProvider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the other show's provider, with `toProviderId`",
+              "title": "Toprovider"
+            }
+          },
+          {
+            "description": "its id there; absent, the file stays in its show",
+            "in": "query",
+            "name": "toProviderId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its id there; absent, the file stays in its show",
+              "title": "Toproviderid"
             }
           }
         ],

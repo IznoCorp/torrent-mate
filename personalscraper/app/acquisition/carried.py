@@ -15,6 +15,7 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from personalscraper.acquire.catalogue import follow_keys
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor, Via
 from personalscraper.app.acquisition.refusals import refuse_ambiguous, refuse_not_found
@@ -178,7 +179,9 @@ def carry_follow(
         followed_id = store.follow.add(replace(series, id=None, scope="follow", removed_at=None))
         store.follow.merge_metadata(followed_id, poster_url=poster_url, overview=overview, year=None)
         if series_status is not None:
-            store.follow.set_series_status(followed_id, series_status)
+            own = follow_keys(series.media_ref)
+            if own and store.catalogue.followed(followed_id).status is None:
+                store.catalogue.note_status(*own[0], status=series_status)
     return CarriedAnswer.CARRIED
 
 

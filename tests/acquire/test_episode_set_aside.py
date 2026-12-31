@@ -27,6 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired
 
 _REF = MediaRef(tvdb_id=4242)
 _TODAY = date(2024, 6, 15)
@@ -289,7 +290,7 @@ def test_a_season_row_is_not_claimed_while_an_episode_of_it_is_set_aside(store: 
 def _aired(store: ConcreteAcquireStore, fid: int, numbers: list[int]) -> None:
     """Seed the follow's aired cache with episodes of the season aired before the passes' clock."""
     aired_on = (date.fromtimestamp(_NOW) - timedelta(days=60)).isoformat()
-    store.aired.replace_for_followed(fid, [(_SEASON, number, f"Ep{number}", aired_on) for number in numbers], now=_NOW)
+    seed_aired(store, fid, [(_SEASON, number, f"Ep{number}", aired_on) for number in numbers], now=_NOW)
 
 
 @pytest.mark.parametrize("status", ["pending", "available"])

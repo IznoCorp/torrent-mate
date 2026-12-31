@@ -35,6 +35,7 @@ from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 from tests.acquire.test_other_film import NOW, _result
 from tests.acquire.test_reswitch import _FakeClient, _positive_readings, _torrent  # noqa: F401 — an autouse fixture
 
@@ -254,7 +255,7 @@ def test_a_pack_is_doubted_by_the_number_of_episodes_out(store: ConcreteAcquireS
     service, wid = _wanted(store, [_release(PACK, 8_000)], registry, None)
     row = store.wanted.get(wid)
     assert row is not None
-    store.aired.replace_for_followed(row.followed_id, [(1, n, f"Ep{n}", "2020-01-01") for n in range(1, 11)], now=1)
+    seed_aired(store, row.followed_id, [(1, n, f"Ep{n}", "2020-01-01") for n in range(1, 11)], now=1)
 
     assert _searched(store, service, wid)[0].status == "available"
     registry.get.assert_not_called()

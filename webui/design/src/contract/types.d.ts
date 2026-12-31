@@ -2101,7 +2101,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What an add with a profile would join: the choices in force for the medium, nothing of who asked */
+        get: operations["readJoinedProfile"];
         /** Write what one acquisition changes in the quality profile, never the profile itself, in one write */
         put: operations["setAcquisitionProfile"];
         post?: never;
@@ -3138,7 +3139,7 @@ export interface components {
              * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
@@ -3161,6 +3162,11 @@ export interface components {
             poster: string | null;
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
+            /**
+             * @description for a title of the reader's own Plex watchlist, what already stands of it: held by the library, followed, or requested (a film asked for); null, or absent, when nothing does
+             * @enum {string|null}
+             */
+            standing?: "held" | "followed" | "requested" | null;
         };
         /** @description how the suggestions deck is rebuilt */
         SuggestionsRefresh: {
@@ -4648,10 +4654,10 @@ export interface components {
             kind: string;
             seasons: components["schemas"]["SeasonCompleteness"][];
             /**
-             * @description which table answered: `cache` the follow's aired cache, `catalogue` the library catalogue while that cache is empty; `unknown` when neither holds the show: the seasons are then empty, never a fabricated all-missing grid
+             * @description `catalogue` when the aired catalogue holds the show's episodes; `unknown` when it does not: the seasons are then empty, never a fabricated all-missing grid
              * @enum {string}
              */
-            source: "cache" | "catalogue" | "unknown";
+            source: "catalogue" | "unknown";
             providerCatalogEmpty: boolean;
             /** @description epoch seconds */
             catalogRefreshedAt?: number | null;
@@ -4718,6 +4724,12 @@ export interface components {
              * @enum {string}
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
+        };
+        JoinedProfile: {
+            /** @description others' standing follow or request is joined: the add sets its own floor alone */
+            joins: boolean;
+            subtitlesAccepted: boolean;
+            override: components["schemas"]["ProfileOverride"];
         };
         /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
@@ -5246,10 +5258,10 @@ export interface components {
             /** @description whether the reader asked it */
             mine: boolean;
             /**
-             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
+             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -5416,7 +5428,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -5887,10 +5899,10 @@ export interface components {
             /** @description its name before */
             before: string;
             /**
-             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the old names; null when it is not known */
             takenBy: string | null;
             /** @description whether `dismissEpisodeCorrection` takes it: its undo will not go by itself (the video replaced or gone, an old name or number taken) */
@@ -5918,10 +5930,10 @@ export interface components {
         /** @description what a correction would do */
         EpisodeCorrectionPreview: {
             /**
-             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots; `unknown_show`: the show it is said to belong to is not one the library holds with its catalogue; `no_folder`: the library holds no episode of that show on a mounted disk; `no_space`: the other show's disk has not the room
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "unknown_show" | "no_folder" | "no_space" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the names; null when it is not known */
             takenBy: string | null;
             /** @description the NFO an earlier correction wrote under the new name, as the journal proves, which this one's replaces; null when there is none */
@@ -5943,6 +5955,14 @@ export interface components {
             seen: string;
             /** @description the show */
             title: string;
+            /** @description on `episode_held`, the files that stand at that episode already */
+            holds: string[];
+            /** @description the disk the files are copied to when it is not theirs, null otherwise */
+            copiesTo: string | null;
+            /** @description the folder made for a show the library does not hold, null when the folder is there */
+            newFolder: string | null;
+            /** @description the disk that folder is made on, null when none is made */
+            newFolderDisk: string | null;
         };
         /** @description what became of a correction, or of its undo */
         EpisodeCorrected: {
@@ -7101,6 +7121,8 @@ export interface operations {
             query?: {
                 /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with — the same dial `readAcquisitionQueue` takes. A follow's status reads what is on its way IN THAT WORLD: a whole season's recovery seeded in the dense one serves its follow `acquiring` there, never in the real one, where nothing of it runs. */
                 scenario?: "real" | "loaded";
+                /** @description A show's key (`<provider>:<providerId>`): answers its standing one-off request (a season asked once, never listed among the follows) in place of the follows, for its quality page; empty when none stands or the reader may not read it. */
+                requestOf?: string;
             };
             header?: never;
             path?: never;
@@ -7519,7 +7541,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
+            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — the aired catalogue has never read it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10414,6 +10436,37 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readJoinedProfile: {
+        parameters: {
+            query: {
+                /** @description the medium's kind */
+                kind: "show" | "movie";
+            };
+            header?: never;
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` */
+                followedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description whether the add joins a standing follow or request, and its shared choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedProfile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     setAcquisitionProfile: {
         parameters: {
             query?: never;
@@ -11499,6 +11552,10 @@ export interface operations {
                 episode: number;
                 /** @description its last one, `episode` itself for a single one */
                 lastEpisode: number;
+                /** @description the other show's provider, with `toProviderId` */
+                toProvider?: "tvdb" | "tmdb" | "imdb";
+                /** @description its id there; absent, the file stays in its show */
+                toProviderId?: string;
             };
             header?: never;
             path: {
@@ -11551,6 +11608,8 @@ export interface operations {
                     season: number;
                     /** @description the preview confirmed */
                     seen: string;
+                    /** @description the show the file belongs to, when it is not the one it is filed under */
+                    to?: components["schemas"]["MediaRef"];
                 };
             };
         };

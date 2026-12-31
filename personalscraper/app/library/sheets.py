@@ -266,6 +266,7 @@ class MediaSheets:
         judging: Callable[[], ImageJudge | None] = lambda: None,
         look_wait_s: float = LOOK_WAIT_S,
         answered_by: Callable[[Mapping[str, int | str]], str | None] = lambda _ids: None,
+        reread: Callable[[tuple[str, str], float | None], None] = lambda _key, _read_at: None,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -282,7 +283,10 @@ class MediaSheets:
             look_wait_s: How long a sheet waits for its folder to be read, seconds.
             answered_by: Names the film a film's request brought in its place, by the ids of the one asked for;
                 nothing by default.
+            reread: Told the key and the reading's date of a show's catalogue a sheet answers from, to read an
+                old one again behind it; nothing by default.
         """
+        self._reread = reread
         self._answered_by = answered_by
         self._owed = owed
         self._folder_look = FolderLook(judging, wait_s=look_wait_s)
@@ -353,6 +357,8 @@ class MediaSheets:
             key = catalogue_key(held.ids, held.canonical_provider) if held is not None else catalogue_key(ids, provider)
             if key is not None:
                 episodes = self._view.episodes_at(key)
+                if episodes is not None:
+                    self._reread(key, self._view.read_at(key))
             if episodes is None and held is None:
                 episodes = self.provider_episodes(provider, provider_id, details, wait_s=SHEET_WAIT_S)
         provider_poster = poster_of(details)

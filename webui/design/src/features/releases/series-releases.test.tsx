@@ -17,7 +17,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async () => "tvdb:5" }));
 // The screen reads the follows for an empty list's cause (row 857): none here, and its query must not take the capture.
-vi.mock("../../lib/own-quality", () => ({ useFollowOf: () => undefined, useFollowsRead: () => true }));
+vi.mock("../../lib/own-quality", () => ({ useFollowOf: () => undefined, useFollowsRead: () => true, useRequestOf: () => ({ data: undefined }) }));
 vi.mock("../../lib/query-client", () => ({
   read: async (_path: string, query: URLSearchParams) => {
     asked.push(query.toString());

@@ -23,8 +23,9 @@ import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,75 @@ def remove_emptied_tree(root: Path) -> bool:
     return True
 
 
+#: Set by :func:`linking`: the transfers of the block link files in place of copying them, and whether a
+#: transfer that cannot is copied.
+_LINK: ContextVar[bool | None] = ContextVar("transfer_link", default=None)
+
+
+@contextmanager
+def linking(allow_copy: bool) -> Iterator[None]:
+    """File the block's transfers by hard link: on one volume no byte is read or written.
+
+    The stage then holds the source's very files, and everything a filing does with a copy (measure it, rename it
+    into place, drop it on a failure, remove the source) is unchanged.
+
+    Args:
+        allow_copy: Copy what cannot be linked; else such a transfer fails, and nothing moves.
+
+    Yields:
+        Once, the mode in place.
+    """
+    token = _LINK.set(allow_copy)
+    try:
+        yield
+    finally:
+        _LINK.reset(token)
+
+
+def _link_tree(source: Path, dest: Path, leave: frozenset[Path]) -> bool:
+    """Give every file of *source* a second name under *dest*.
+
+    Args:
+        source: The folder.
+        dest: The stage.
+        leave: What is not linked, by path below *source*.
+
+    Returns:
+        Whether all are linked. On a failure every name it made is taken back, so that nothing under *dest* is
+        the source's own file when rsync writes there.
+    """
+
+    def refuse(error: OSError) -> None:
+        raise error
+
+    made: list[Path] = []
+    try:
+        for where, folders, names in os.walk(source, onerror=refuse):
+            below = Path(where).relative_to(source)
+            (dest / below).mkdir(parents=True, exist_ok=True)
+            links = [name for name in folders if (Path(where) / name).is_symlink()]
+            for name in [*names, *links]:
+                entry, target = Path(where) / name, dest / below / name
+                if leave and is_unplaced(below / name, leave):
+                    continue
+                if os.path.lexists(target):
+                    if os.path.samestat(os.lstat(entry), os.lstat(target)):
+                        continue
+                    target.unlink()
+                if entry.is_symlink():
+                    os.symlink(os.readlink(entry), target)
+                else:
+                    os.link(entry, target)
+                made.append(target)
+    except OSError as e:
+        log.warning("transfer_link_failed", source=source.name, dest=str(dest), error=str(e))
+        for target in made:
+            with suppress(OSError):
+                target.unlink()
+        return False
+    return True
+
+
 def rsync(
     source: Path,
     dest: Path,
@@ -248,6 +318,13 @@ def rsync(
     Returns:
         True if rsync succeeded (returncode 0).
     """
+    allow_copy = _LINK.get()
+    if allow_copy is not None:
+        if _link_tree(source, dest, leave):
+            announce_copied()
+            return True
+        if not allow_copy:
+            return False
     if resume and not rsync_appends():
         # macOS's own rsync refuses the option, and no attempt after a cut would ever pass: it starts over.
         log.warning("rsync_cannot_resume", dest=str(dest))

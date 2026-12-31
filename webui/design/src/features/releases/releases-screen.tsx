@@ -36,7 +36,7 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
-import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
+import { useFollowOf, useFollowsRead, useRequestOf } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
 import { costDoor, heldPickSentence, keptForTheirSize, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
@@ -134,6 +134,9 @@ export function ReleasesScreen() {
   // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
   const follow = useFollowOf(baseTitle(title), followKey);
+  // A SEASON ASKED ONCE is no follow, and has the same quality page.
+  const request = useRequestOf(follow === undefined && followKey !== "" ? followKey : null).data?.[0];
+  const profiled = follow ?? request;
   // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
   const unconcluded = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
   // NOTHING ON THE TRACKERS is no doing of the profile: no advice to widen it, the next search's date instead.
@@ -371,13 +374,13 @@ export function ReleasesScreen() {
               </>
             ) : <>
             {t("screens.releases.emptyBody")}
-            {/* A PROFILE IS A STANDING FOLLOW'S: a season asked once has none, and the page could only say so. */}
-            {follow === undefined ? null : <button
+            {/* A PROFILE IS A STANDING ACQUISITION'S: a follow's, or a season asked once. */}
+            {profiled === undefined ? null : <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}
               data-part="card/foot"
               data-profile={title}
-              // THE PROFILE IS THE FOLLOW'S, opened at its key (never at a title two media may share).
-              data-follow-key={followKeyOf(follow) ?? undefined}
+              // THE PROFILE IS THE ACQUISITION'S, opened at its key (never at a title two media may share).
+              data-follow-key={followKeyOf(profiled) ?? undefined}
             >
               {t("screens.releases.openProfile")}
             </button>}

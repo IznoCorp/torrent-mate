@@ -183,7 +183,7 @@ def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still
     assert store is not None
     with closing(sqlite3.connect(store)) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 53
-    before = _tables(store)
+    before, unmigrated = _tables(store), _tables(store)
     # The check writes nothing: it says the store is not at the code's schema, and does not migrate it.
     assert _broken(verify_reprise(world.config, world.v0.root)) == {Rule.STORES_SOUND}
     assert _tables(store) == before
@@ -201,13 +201,17 @@ def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still
     assert [row.pop("by_hand") for row in after["staging_provenance"]] == [0] * len(before["staging_provenance"])
     # 060 adds why the engine asked a season whole: nothing carried says it.
     assert [row.pop("season_reason_json") for row in after["wanted"]] == [None] * len(before["wanted"])
+    # 062 folds the detection's lists into the one catalogue: its tables and the follows' status column go.
+    moved = {"aired_episode", "aired_season_undated", "catalogue_show", "catalogue_episode"}
+    statuses = [row.pop("series_status") for row in before["followed_series"]]
+    assert {row["status"] for row in after["catalogue_show"]} >= {one for one in statuses if one is not None}
     # The migration dates the start of its recording; every other row is as it was carried.
     assert [row["key"] for row in after["watch_state"] if row not in before["watch_state"]] == ["grab_cost_since"]
-    assert all(after[name] == rows for name, rows in before.items() if name != "watch_state")
+    assert all(after[name] == rows for name, rows in before.items() if name not in moved | {"watch_state"})
 
     assert second.aside is not None
     undo_reprise(world.config, second.aside)
-    assert _tables(store) == before
+    assert _tables(store) == unmigrated
 
 
 def test_the_command_counts_exits_and_names_no_medium(carried: World) -> None:

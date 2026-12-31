@@ -5,13 +5,18 @@
 // is out, refused or kept for the network is that verb's.
 //
 // A FORM: what is ticked here is nothing yet, and only its button creates.
+//
+// IT OFFERS NOTHING THE SERVER DROPS: who joins a follow or a request that stands already sets their own floor alone,
+// so the sources, codecs, tracks and VOSTFR in force are said, never offered.
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { isAddKept, isAddOut } from "../../lib/adds-out";
 import { sameOverride, type ProfileOverride } from "../../lib/profile-override";
+import { useJoinedProfile } from "../../lib/own-quality";
 import { sayDrawn, useScreenDraft } from "../../lib/screen-draft";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { useStoreContent } from "../../lib/store-access";
 import { Icon } from "../../ui/icon";
 import { actionButton, qualityHint, ruleNote, sheetActions } from "../../ui/variants";
@@ -26,17 +31,26 @@ export type AddedMedium = { key: string; title: string; kind: "movie" | "show" }
 const UNTOUCHED: ProfileDraft = {};
 const NOTHING: ProfileOverride = {};
 
+/** What already stands for the adder on the medium: the choices of their own season asked once. */
+export type HeldChoices = Required<ProfileDraft>;
+
+/** Nothing stands: the profile applies as it is. */
+const UNHELD: HeldChoices = { floor: null, exception: false, override: NOTHING };
+
 /**
  * What the create carries of the choices, as the contract's `ChosenProfile`.
  *
+ * A PART LEFT OUT IS LEFT AS IT IS by the server: one taken back from what stands is sent cleared.
+ *
  * @param draft The choices.
- * @returns Them, or undefined when nothing was changed: the title then follows the profile.
+ * @param held What already stands.
+ * @returns Them, or undefined when nothing was changed: the title then follows what stands.
  */
-export function chosenProfile(draft: ProfileDraft): Record<string, unknown> | undefined {
+export function chosenProfile(draft: ProfileDraft, held: HeldChoices = UNHELD): Record<string, unknown> | undefined {
   const chosen = {
-    ...(draft.floor == null ? {} : { floor: draft.floor }),
-    ...(draft.exception === true ? { subtitlesAccepted: true } : {}),
-    ...(draft.override === undefined || sameOverride(draft.override, NOTHING) ? {} : { override: draft.override }),
+    ...(draft.floor === undefined || draft.floor === held.floor ? {} : { floor: draft.floor }),
+    ...(draft.exception === undefined || draft.exception === held.exception ? {} : { subtitlesAccepted: draft.exception }),
+    ...(draft.override === undefined || sameOverride(draft.override, held.override) ? {} : { override: draft.override }),
   };
   return Object.keys(chosen).length === 0 ? undefined : chosen;
 }
@@ -46,8 +60,9 @@ export function chosenProfile(draft: ProfileDraft): Record<string, unknown> | un
  *
  * @param props.medium The title.
  * @param props.listed Whether the follows already hold it: added, its follow not read back yet.
+ * @param props.held What already stands for the reader, drawn until they change it.
  */
-export function AddProfile({ medium, listed }: { medium: AddedMedium; listed: boolean }) {
+export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMedium; listed: boolean; held?: HeldChoices }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
   const rights = useRights();
@@ -55,7 +70,10 @@ export function AddProfile({ medium, listed }: { medium: AddedMedium; listed: bo
   useStoreContent((content) => content.version);
   const address = `/quality/${medium.key}`;
   const [draft, setDraft] = useScreenDraft(address, UNTOUCHED);
-  const chosen = chosenProfile(draft);
+  const { data: joined, isError, error } = useJoinedProfile(medium.key, medium.kind);
+  const joins = joined?.joins === true;
+  // WHO JOINS sends their floor alone, whatever a draft made before holds.
+  const chosen = chosenProfile(joins ? { floor: draft.floor } : draft, held);
   const film = medium.kind === "movie";
   const [provider, id] = medium.key.split(":");
   const named = { title: medium.title, kind: medium.kind, ids: { [provider]: id } };
@@ -65,8 +83,9 @@ export function AddProfile({ medium, listed }: { medium: AddedMedium; listed: bo
   const waiting = asked || chosen === undefined ? 0 : Object.keys(chosen).length;
   useEffect(() => sayDrawn(address, { nameKey: "screens.profile.name", waiting }));
 
-  const floor = draft.floor ?? null;
-  const override = draft.override ?? NOTHING;
+  const floor = draft.floor === undefined ? held.floor : draft.floor;
+  const override = joins ? joined.override : draft.override ?? held.override;
+  const exception = joins ? joined.subtitlesAccepted : draft.exception ?? held.exception;
   const verb = `screens.add.verb.${
     out ? (film ? "adding" : "following") : kept ? (film ? "addKept" : "followKept") : film ? "added" : "followed"}`;
   return (
@@ -74,13 +93,19 @@ export function AddProfile({ medium, listed }: { medium: AddedMedium; listed: bo
       <p className={qualityHint()}>{t(film ? "screens.profile.addFilmNote" : "screens.profile.addShowNote")}</p>
       {!rights.holds("acquisition.quality.own") || !rights.holds("acquisition.request") ? (
         <p className={ruleNote()} data-part="profile/not-settable">{t("screens.profile.addNotOwn")}</p>
-      ) : (
+      ) : isError && joined === undefined ? (
+        <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={error ?? undefined} />
+      ) : joined === undefined ? <Reading /> : (
         <>
-          <ProfileApplied floor={floor} exception={draft.exception === true} override={override} />
+          <ProfileApplied floor={floor} exception={exception} override={override} />
           <div className={qualityGroup()} inert={asked}>
-            <FloorChoice floor={floor} onChoose={(next) => setDraft({ ...draft, floor: next, override: underFloor(override, next) })} />
-            <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
-            <ExceptionChoice accepted={draft.exception === true} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
+            <FloorChoice floor={floor} onChoose={(next) => setDraft(joins ? { floor: next } : { ...draft, floor: next, override: underFloor(override, next) })} />
+            {joins ? <p className={ruleNote()} data-part="profile/joined">{t("screens.profile.joinedChoices")}</p> : (
+              <>
+                <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
+                <ExceptionChoice accepted={exception} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
+              </>
+            )}
           </div>
           {asked ? null : <p className={ruleNote()} data-part="profile/searches">{t("screens.profile.addStartsSearch")}</p>}
           <div className={sheetActions()} data-part="sheet/actions">

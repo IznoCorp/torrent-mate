@@ -32,6 +32,8 @@ export const SESSIONS_KEY = ["/api/v1/auth/sessions"] as const;
 export const RANKING_FILE_KEY = ["/api/v1/config/files/ranking.json5"] as const;
 /** The settings' catalogue, with the values in force. */
 export const SETTINGS_KEY = ["/api/v1/config/schema"] as const;
+/** Which secrets are set, never a value. */
+export const SECRETS_KEY = ["/api/v1/config/secrets"] as const;
 /** Whether the settings are valid and applied. */
 export const SETTINGS_STATUS_KEY = ["/api/v1/config/status"] as const;
 /** The identifications to settle, and those settled. */
@@ -70,6 +72,8 @@ export const SEASONS_KEY = ["/api/v1/media/seasons"] as const;
 export const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"] as const;
 /** The notices. */
 export const NOTICES_KEY = ["/api/v1/notices"] as const;
+/** Which notifications the account takes. */
+export const PREFERENCES_KEY = ["/api/v1/notifications/preferences"] as const;
 /** What a device needs to receive notifications. */
 export const PUSH_CONFIGURATION_KEY = ["/api/v1/notifications/web-config"] as const;
 /** The runs, one under its id. */
@@ -90,3 +94,5 @@ export const TRACKERS_KEY = ["/api/v1/trackers"] as const;
 export const LEDGER_KEY = ["/api/v1/trackers/ledger"] as const;
 /** What the downloads cost in ratio. */
 export const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"] as const;
+/** What each torrent gives back. */
+export const YIELDS_KEY = ["/api/v1/trackers/yields"] as const;

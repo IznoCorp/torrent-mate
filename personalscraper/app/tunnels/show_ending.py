@@ -251,19 +251,19 @@ class EndedShows:
         Returns:
             Them; ``None`` when the show is not over, its catalogue is old or unknown, or an ask is open.
         """
-        follow, card = store.follow.get(followed_id), store.follow.card(followed_id)
-        if follow is None or card is None or follow.removed_at is not None or follow.scope != "follow":
+        follow = store.follow.get(followed_id)
+        if follow is None or follow.removed_at is not None or follow.scope != "follow":
             return None
-        rows = store.aired.list_for_followed(followed_id)
-        if not rows or now - max(row.updated_at for row in rows) > _CATALOGUE_FRESH_S:
+        known = store.catalogue.followed(followed_id, today=today)
+        if not known.episodes or known.fetched_at is None or now - known.fetched_at > _CATALOGUE_FRESH_S:
             return None
         asks = (row for kind in _ASK_KINDS for row in store.wanted.list_for_followed(followed_id, kind=kind))
         if any(row.status in OPEN_WANTED_STATUSES for row in asks):
             return None
         return aired_when_over(
-            card.series_status,
-            ((row.season, row.episode, date.fromisoformat(row.air_date) if row.air_date else None) for row in rows),
-            store.aired.undated_seasons(followed_id),
+            known.status,
+            ((one.season, one.episode, one.air_date) for one in known.episodes),
+            known.undated_seasons,
             today,
         )
 

@@ -227,7 +227,6 @@
       "c411": "C411",
       "lacale": "LaCale",
       "qbittorrent": "qBittorrent",
-      "transmission": "Transmission",
       "tmdb": "TMDB",
       "tvdb": "TVDB",
       "omdb": "OMDb",
@@ -403,8 +402,6 @@
     "secrets": {
       "QBIT_USERNAME": "Nom d'utilisateur qBittorrent",
       "QBIT_PASSWORD": "Mot de passe qBittorrent",
-      "TRANSMISSION_USERNAME": "Nom d'utilisateur Transmission",
-      "TRANSMISSION_PASSWORD": "Mot de passe Transmission",
       "TMDB_API_KEY": "Clé API TMDB",
       "TVDB_API_KEY": "Clé API TVDB",
       "TRAKT_CLIENT_ID": "Identifiant client Trakt",
@@ -512,7 +509,8 @@
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
-      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé."
+      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -558,6 +556,7 @@
       "name_spaces": "Ce réglage n'a pas été enregistré : un nom commence ou finit par une espace.",
       "tag_required": "Ce réglage n'a pas été enregistré : il faut au moins une étiquette.",
       "tag_reserved": "Ce réglage n'a pas été enregistré : cette étiquette est réservée au tri des torrents.",
+      "client_removed": "Ce réglage n'a pas été enregistré : ce client torrent a été retiré, qBittorrent est le seul client.",
       "scope_conflict": "Ce réglage n'a pas été enregistré : ce client appartient à la production ou à un environnement d'essai, jamais aux deux.",
       "tiers_empty": "Ce réglage n'a pas été enregistré : il faut au moins un palier de recherche.",
       "tier_not_positive": "Ce réglage n'a pas été enregistré : un palier de recherche a une durée nulle ou négative.",
@@ -1209,6 +1208,12 @@
       "askAgain": "Chercher à nouveau"
     },
     "profile": {
+      "joinedChoices": "Ce titre est déjà demandé : vous choisissez votre seule résolution minimale, et la plus haute demandée s'applique. Les sources, codecs, pistes et la VOSTFR ci-dessus sont ceux en vigueur.",
+      "requestNote": "Cette demande part du profil par défaut et n'en change que ce que vous choisissez ici, pour elle seule. Si vous suivez la série, ces choix restent ; sinon ils prennent fin avec la demande.",
+      "scopeThisRequest": "cette demande seulement",
+      "requestRulenote": "Si ce profil n'accepte plus aucun torrent, la demande le signale une fois la recherche en file terminée.",
+      "requestNotOwn": "Vous ne réglez pas la qualité de cette demande : seul un compte qui l'a faite, et dont le rôle choisit sa qualité, le peut.",
+      "requestFloorNotOwn": "Vous n'avez pas fait cette demande : sa résolution minimale se règle par les comptes qui l'ont faite.",
       "back": "Retour",
       "defaultProfile": "profil par défaut",
       "defaultProfileHeading": "Profil par défaut",
@@ -1481,6 +1486,7 @@
       }
     },
     "system": {
+      "noActs": "Aucun acte en attente.",
       "errorSubject": "l'état de la machine",
       "attention": "À regarder",
       "services": "Services",
@@ -1811,7 +1817,8 @@
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
-        "owed-retry": "Rattrapage de ce qui manque aux médias"
+        "owed-retry": "Rattrapage de ce qui manque aux médias",
+        "plex-watchlist-refresh": "Lecture des listes Plex"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1982,6 +1989,11 @@
         "found": "manques constatés",
         "tried": "essais",
         "obtained": "obtenus",
+        "accounts": "comptes lus",
+        "refused": "accès refusés par Plex",
+        "unreachable": "restés sans réponse",
+        "titles": "titres sur les listes",
+        "unidentified": "titres sans identifiant",
         "still_owed": "encore attendus",
         "plex_told_again": "signalés de nouveau à Plex",
         "plex_still_lists": "encore affichés par Plex",
@@ -3207,7 +3219,11 @@
           "several_one": "Ce fichier contient {{count}} épisode.",
           "several_other": "Ce fichier contient {{count}} épisodes à la suite : donnez le premier.",
           "act": "Renommer",
-          "sameShowOnly": "Le fichier change de numéro au sein de sa série. Un fichier qui appartient à une autre série ne se corrige pas ici."
+          "show": "Série",
+          "showSame": "La même série : {{title}}",
+          "search": "Chercher une autre série",
+          "notHeld": "{{title}} · nouvelle",
+          "searchNone": "Aucune série ne porte ce titre."
         },
         "lately": "Corrections récentes",
         "was": "{{title}} · avant : {{name}}",
@@ -3231,7 +3247,10 @@
           "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : dans « Corrections récentes », annulez-la, ou fermez-la si elle ne peut plus l'être.",
           "other_medium": "La fiche (NFO) du dossier de cette série désigne une autre série : rien n'y est écrit.",
           "name_too_long": "Le nouveau nom est trop long pour un disque.",
-          "number_unreadable": "Un numéro à partir de 10000 n'est pas relu dans un nom de fichier."
+          "number_unreadable": "Un numéro à partir de 10000 n'est pas relu dans un nom de fichier.",
+          "unknown_show": "Cette série n'est pas dans la médiathèque avec son catalogue.",
+          "no_folder": "Le dossier de cette série ne peut pas être créé : le fournisseur ne répond pas, aucun disque n'a la place, ou un dossier porte déjà ce nom.",
+          "no_space": "Le disque de cette série n'a pas la place nécessaire."
         },
         "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
         "left_other": "Restent sous leur nom, car rien ne dit qu'ils vont avec cette vidéo : {{names}}.",
@@ -3256,7 +3275,10 @@
         "undoneLeaves": "Reste en place, car elle décrit l'épisode corrigé : {{names}}.",
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
-        "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
+        "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier.",
+        "newFolder": "La médiathèque n'a pas cette série : son dossier « {{folder}} » est créé sur {{disk}}, avec sa fiche et ses images. Cela passe en file.",
+        "copies": "Ce dossier est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
+        "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
       },
       "owed": {
         "heading_one": "{{count}} média auquel il manque quelque chose, ici ou dans Plex",
@@ -5805,6 +5827,7 @@
     "cancelRefused": "L'annulation a été refusée."
   },
   "discover": {
+    "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
     "notInterested": "Pas intéressé",
     "skip": "Passer",
     "onTmdb": " sur TMDB",
@@ -5819,6 +5842,7 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
+      "watchlist": "Les titres de votre liste de lecture Plex sont proposés en premier. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
       "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
       "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
       "rebuilt": "La liste est refaite {{schedule}}.",
@@ -5841,6 +5865,9 @@
       "show": "Série"
     },
     "reason": {
+      "on_plex_watchlist": {
+        "unnamed": "Dans votre liste de lecture Plex."
+      },
       "similar_to_owned": {
         "named": "Parce que vous avez {{titles}}.",
         "unnamed": "Proposé d'après votre médiathèque, à la dernière mise à jour des suggestions.",

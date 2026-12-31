@@ -1639,7 +1639,7 @@ class TestCommand:
         cards = _Cards(raises={"1": TypeError("unexpected body")})
         row_ended_by: list[BaseException] = []
 
-        with patch("personalscraper.app.jobs.suggestions._card_reader", return_value=cards):
+        with patch("personalscraper.app.jobs.suggestions.card_reader", return_value=cards):
             index = _FakeIndex([_item("show", "A", imdb="tt1")])
             result = _invoke(provider, index, test_config=test_config, row_ended_by=row_ended_by)
 
@@ -1666,7 +1666,7 @@ def test_max_details_reaches_the_engine(configured: Path, test_config) -> None:
     provider = _Provider(answers={"tt1": [recommendation]})
     index = _FakeIndex([_item("show", "A", imdb="tt1")])
     cards = _Cards()
-    registry_get = patch("personalscraper.app.jobs.suggestions._card_reader", return_value=cards)
+    registry_get = patch("personalscraper.app.jobs.suggestions.card_reader", return_value=cards)
 
     with registry_get:
         result = _invoke(provider, index, "--max-details", "0", test_config=test_config)
@@ -1693,7 +1693,7 @@ def test_the_calls_the_cards_leave_fill_the_librarys_synopses(configured: Path, 
     figures = []
     for _ in range(2):
         with (
-            patch("personalscraper.app.jobs.suggestions._card_reader", return_value=_Cards()),
+            patch("personalscraper.app.jobs.suggestions.card_reader", return_value=_Cards()),
             patch(
                 "personalscraper.app.jobs.suggestions._synopsis_clients", return_value={"tvdb": client, "tmdb": client}
             ),

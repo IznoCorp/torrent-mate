@@ -2461,11 +2461,8 @@ class GrabOrchestrator:
         # --- Resolve source then add (taxonomy: §6.2 catch order) ---
         # No torrent-client category (labels[0]) — the grab tags the release
         # with its source tracker only. The provider tag is carried ATOMICALLY
-        # by add(): qBittorrent sets native tags inline, Transmission encodes
-        # the category-less tag behind the "" sentinel (labels=["", provider],
-        # F-A). Both round-trip to (category=None, tags=[provider]). Resolved
-        # open item #8: add() now emits the sentinel, so the former two-step
-        # (add then a separate add_tags) is gone — no category is forced to
+        # by add(), which sets native tags inline: it round-trips to
+        # (category=None, tags=[provider]), with no second add_tags call and no category forced to
         # dodge a gap, and a torrent is never added-but-untagged.
         intent_hash: str | None = None
         not_added = False

@@ -411,6 +411,25 @@ class OffCatalogue:
                     return show, file
         raise AppNotFound("No such file waits.", code=RefusalCode.LIBRARY_FILE_NOT_WAITING)
 
+    def held_show(
+        self, reader: LibraryReader, provider: str, provider_id: str
+    ) -> tuple[ShowOfFile, set[ItemId]] | None:
+        """A show the library holds, as a file may be said to belong to it.
+
+        Args:
+            reader: The open index.
+            provider: ``"tvdb"``, ``"tmdb"`` or ``"imdb"``.
+            provider_id: Its id there.
+
+        Returns:
+            It with every live row that carries the id; ``None`` when the library holds none, or none with a
+            catalogue.
+        """
+        ids = {row.item_id for row in reader.holders(provider, provider_id, "show")}
+        rows = [row for row in reader.live_items() if row.item_id in ids]
+        show = next((found for row in rows if (found := self.show_of(row)) is not None), None)
+        return None if show is None else (show, {row.item_id for row in rows})
+
     def show_of(self, row: IndexItem) -> ShowOfFile | None:
         """A show with the catalogue its files are judged by.
 

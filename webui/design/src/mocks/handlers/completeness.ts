@@ -115,7 +115,7 @@ function completenessOf(followedId: string): unknown {
     title: follow.title,
     kind: follow.kind,
     seasons,
-    source: seasons.length > 0 ? "cache" : "unknown",
+    source: seasons.length > 0 ? "catalogue" : "unknown",
     providerCatalogEmpty: seasons.length === 0,
     catalogRefreshedAt: null,
   };

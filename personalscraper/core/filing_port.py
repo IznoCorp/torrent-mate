@@ -25,6 +25,18 @@ class FiledRecords(Protocol):
         ...
 
 
+class CarriedRecords(FiledRecords, Protocol):
+    """The records as a file that leaves its show asks for them: what is owed follows it."""
+
+    def carrying_filed(self, video: Path, new: Path) -> AbstractContextManager[None]:
+        """Refuse the video's new place as long as its old one was refused, committed only if the block ends."""
+        ...
+
+    def refile(self, info_hash: str, old: Path, new: Path) -> None:
+        """Name *new* where a torrent's records name the folder *old*."""
+        ...
+
+
 class NoFiledRecords:
     """The records of an instance with no acquire store: there are none to move."""
 

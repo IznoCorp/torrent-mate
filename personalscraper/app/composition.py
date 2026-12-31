@@ -82,7 +82,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.history.run_reader import RunRow
@@ -111,7 +110,7 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.decision_port import DecisionPort
     from personalscraper.core.destruction_port import DestructionPort
-    from personalscraper.core.filing_port import FiledRecords
+    from personalscraper.core.filing_port import CarriedRecords
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
     from personalscraper.core.run_history_port import RunHistoryPort
@@ -756,7 +755,7 @@ def build_app_services(
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
     same_id = _build_same_id(config, deletion, tunnels)
     identities = _build_identities(config, tunnels)
-    off_catalogue, corrections = _build_off_catalogue(config, view, deletion, app_store, event_bus)
+    off_catalogue, corrections = _build_off_catalogue(config, settings, view, deletion, app_store, event_bus)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -1392,7 +1391,7 @@ def _build_tracker_services(
 
     active = config.torrent.active and not config.torrent.active_client_disabled()
 
-    def session() -> AbstractContextManager[QBitClient | TransmissionClient | None]:
+    def session() -> AbstractContextManager[QBitClient | None]:
         """Borrow the process's download client.
 
         Returns:
@@ -1667,7 +1666,9 @@ def _build_acquisition_services(
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    library_shows = IndexedShows(index=LibraryIndex(index_db), view=view)
     follows = FollowService(
+        shows=library_shows,
         read_show=read_show,
         poster_of=poster_of,
         open_store=open_store,
@@ -1715,7 +1716,7 @@ def _build_acquisition_services(
         seasons=SeasonAsk(
             open_store=open_store,
             open_ownership=open_ownership,
-            shows=IndexedShows(index=LibraryIndex(index_db), view=view),
+            shows=library_shows,
             app_store=app_store,
             runs=runs,
             owner=owner,
@@ -1760,6 +1761,7 @@ def _build_acquisition_services(
             titles=titles,
             refresh_cron=lambda: scheduled_cron(JobId.SUGGESTIONS_REFRESH, current_environment(), schedules()),
             held=lambda: held_titles(LibraryIndex(index_db)),
+            watchlist=lambda actor: app_store.plex_watchlist.rows(actor.account_id),
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(
@@ -2010,6 +2012,7 @@ def _build_library_services(
     from personalscraper.app.library.reads import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryReads,
     )
+    from personalscraper.app.library.reread import SheetReread  # noqa: PLC0415 — idem
     from personalscraper.app.library.rescrape import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryRescrape,
     )
@@ -2056,6 +2059,7 @@ def _build_library_services(
         language_synopses=language_synopses,
         owed=owed.of,
         judging=lambda: ImageMarks(config.app_db_path),
+        reread=SheetReread(db_path=acquire_db, providers=providers).ask,
     )
     return (
         view,
@@ -2179,12 +2183,18 @@ def _retry_passes(config: Config) -> Callable[[float], int | None]:
 
 
 def _build_off_catalogue(
-    config: Config, view: CatalogueView, deletion: LibraryDeletion, app_store: AppStore, event_bus: EventBus
+    config: Config,
+    settings: Settings,
+    view: CatalogueView,
+    deletion: LibraryDeletion,
+    app_store: AppStore,
+    event_bus: EventBus,
 ) -> tuple[OffCatalogue, EpisodeCorrections]:
     """Build the queue of the episodes the catalogue does not know, and what renames one as the episode it is.
 
     Args:
         config: The configuration, naming the stores and the torrent client.
+        settings: The env-var settings, the providers' keys among them.
         view: The catalogues.
         deletion: The library's deletion, whose locks, writer check, sandbox guard and Plex client serve a rename.
         app_store: The environment's ``app.db``.
@@ -2196,6 +2206,7 @@ def _build_off_catalogue(
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the library tree loads here
     from personalscraper.api.torrent import TorrentUnreachableError, list_whole  # noqa: PLC0415 — idem
     from personalscraper.app.library.episode_correction import EpisodeCorrections  # noqa: PLC0415 — idem
+    from personalscraper.app.library.new_show import NewShows  # noqa: PLC0415 — idem
     from personalscraper.app.library.off_catalogue import OffCatalogue  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — idem
@@ -2205,7 +2216,7 @@ def _build_off_catalogue(
     assert index_db is not None  # resolved by the config loader
 
     @contextmanager
-    def records() -> Iterator[FiledRecords]:
+    def records() -> Iterator[CarriedRecords]:
         """Open the seeding records for one act.
 
         Yields:
@@ -2233,6 +2244,20 @@ def _build_off_catalogue(
                 raise TorrentUnreachableError(provider="torrent", http_status=0, message="the client gives no session")
             return list_whole(client)
 
+    @contextmanager
+    def providers() -> Iterator[ProviderRegistry]:
+        """Open the metadata providers for one reading.
+
+        Yields:
+            Them.
+        """
+        registry = _build_library_registry(config, settings, event_bus=event_bus)
+        try:
+            yield registry
+        finally:
+            registry.close()
+
+    written = WrittenFiles(config.app_db_path)
     index = LibraryIndex(index_db)
     queue = OffCatalogue(index=index, view=view, store=app_store, bus=event_bus)
     return queue, EpisodeCorrections(
@@ -2245,7 +2270,9 @@ def _build_off_catalogue(
         records=records,
         torrents=torrents,
         bus=event_bus,
-        written=WrittenFiles(config.app_db_path),
+        written=written,
+        min_free_gb=float(config.thresholds.min_free_space_disk_gb),
+        shows=NewShows(config, settings, registry=providers, event_bus=event_bus, written=written),
     )
 
 

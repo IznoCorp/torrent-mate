@@ -126,6 +126,16 @@ function closeLeftLayer(): void {
 }
 
 /**
+ * Puts a page chosen from another one back at its root, where its row says so.
+ *
+ * @param page The destination.
+ * @param leaving The page left.
+ */
+function openAtRoot(page: string, leaving: string): void {
+  if (page !== leaving && rowFor(page)?.opensAtRoot) resetLandingDial?.(page);
+}
+
+/**
  * Switches to the page a control names — the `page` verb's leave.
  *
  * @param page The destination.
@@ -136,6 +146,7 @@ function pageSwitch(page: string, chooser: boolean): void {
   const landing = landingOf(page, chooser);
   hideLayers();
   store.write({ page });
+  openAtRoot(page, leaving);
   scrollPortToTop();
   redraw();
   switchPage(leaving, landing);
@@ -215,6 +226,7 @@ function menuLanding(page: string): void {
   const landing = landingOf(page, true);
   registeredLayers.close("drawer", true);
   store.write({ page });
+  openAtRoot(page, leaving);
   scrollPortToTop();
   redraw();
   settleLanding(fromDrawer, leaving, "navgo", landing);

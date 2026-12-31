@@ -12,16 +12,12 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
-from personalscraper.acquire.airing import poll_catalog
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
-from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
@@ -77,7 +73,7 @@ def test_each_season_tallies_aired_owned_in_motion_and_announced(world: FollowWo
 
     read = world.completeness.read(actor(ALICE), SHOW)
 
-    assert (read.key, read.title, read.kind, read.source) == (SHOW.wire, "Breaking Bad", "show", "cache")
+    assert (read.key, read.title, read.kind) == (SHOW.wire, "Breaking Bad", "show")
     assert read.catalog_refreshed_at == float(NOW - 100)
     second, first = read.seasons
     assert (first.season, first.owned, first.queued, first.total, first.announced) == (1, 1, 1, 3, 0)
@@ -235,7 +231,7 @@ def test_a_film_has_no_seasons(world: FollowWorld) -> None:
 
     read = world.completeness.read(actor(ALICE), FILM)
 
-    assert (read.kind, read.seasons, read.source, read.catalog_refreshed_at) == ("movie", (), "unknown", None)
+    assert (read.kind, read.seasons, read.catalog_refreshed_at) == ("movie", (), None)
 
 
 def test_a_show_with_no_cached_catalogue_reads_unknown(world: FollowWorld) -> None:
@@ -244,7 +240,7 @@ def test_a_show_with_no_cached_catalogue_reads_unknown(world: FollowWorld) -> No
 
     read = world.completeness.read(actor(ALICE), SHOW)
 
-    assert (read.seasons, read.source) == ((), "unknown")
+    assert read.seasons == ()
 
 
 #: Breaking Bad as a provider announces it: a special, an undated episode, three aired, one ahead.
@@ -272,7 +268,7 @@ def _catalogued(world: FollowWorld, status: str = "Continuing") -> None:
         catalogue.close()
 
 
-def test_an_empty_aired_cache_reads_the_library_catalogue(world: FollowWorld) -> None:
+def test_a_follow_no_detection_has_read_reads_the_library_catalogue(world: FollowWorld) -> None:
     """No detect pass yet (v1's first day): the follow reads the catalogue's seasons, not ``unknown``.
 
     The catalogue's rows go through the cache's own admission: the special and the undated
@@ -284,7 +280,7 @@ def test_an_empty_aired_cache_reads_the_library_catalogue(world: FollowWorld) ->
 
     read = world.completeness.read(actor(ALICE), SHOW)
 
-    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    assert read.catalog_refreshed_at == float(NOW - 50)
     second, first = read.seasons
     assert [(one.episode, one.state) for one in first.episodes] == [(1, "in_library"), (2, "unverified")]
     assert [(one.episode, one.state) for one in second.episodes] == [(1, "unverified"), (2, "announced")]
@@ -304,87 +300,6 @@ def test_an_undated_episode_of_a_show_that_is_over_is_counted(
     assert [(one.episode, one.air_date, one.state) for one in first.episodes][-1] == (3, None, "unverified")
 
 
-class _Provider:
-    """A TVDB provider answering :data:`_PROVIDER_EPISODES`, as detect's poll asks it."""
-
-    provider_name = "tvdb"
-
-    def get_tv(self, provider_id: int) -> SimpleNamespace:
-        """The show's details: every season the episodes name, specials included.
-
-        Args:
-            provider_id: The show's TVDB id.
-
-        Returns:
-            The details.
-        """
-        numbers = sorted({e.season for e in _PROVIDER_EPISODES})
-        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in numbers], series_status="Continuing")
-
-    def get_episodes(self, provider_id: str, season: int) -> list[SimpleNamespace]:
-        """One season's episodes, an unknown air date as the providers give it (``""``).
-
-        Args:
-            provider_id: The show's TVDB id.
-            season: The season.
-
-        Returns:
-            The episodes.
-        """
-        return [
-            SimpleNamespace(
-                episode_number=e.episode,
-                air_date=e.air_date.isoformat() if e.air_date else "",
-                title=e.title or "",
-            )
-            for e in _PROVIDER_EPISODES
-            if e.season == season
-        ]
-
-
-def _detect_writes_the_cache(world: FollowWorld, followed_id: int) -> None:
-    """Fill the follow's aired cache as detect does: its poll, then the rows ``_persist_aired_cache`` writes.
-
-    Args:
-        world: The world.
-        followed_id: The follow's row.
-    """
-    provider = _Provider()
-    registry = SimpleNamespace(
-        chain=lambda capability: [provider] if capability in (TvDetailsProvider, EpisodeFetcher) else []
-    )
-    (catalog,) = poll_catalog([world.row(followed_id)], registry, today=TODAY)  # type: ignore[arg-type]
-    world.store.aired.replace_for_followed(
-        followed_id,
-        [(e.season, e.episode, e.title or None, e.air_date.isoformat()) for e in catalog.episodes],
-        now=NOW - 100,
-    )
-
-
-def test_a_show_in_both_tables_reads_the_same_seasons_from_either(world: FollowWorld) -> None:
-    """The cache detect's poll writes from one provider answer, then the catalogue of it alone: same seasons.
-
-    The provider answer holds a special and an undated episode: detect's poll admits neither
-    (``acquire.airing.poll_catalog``), the catalogue stores both, and the fallback's admission
-    must leave them out the same way.
-    """
-    world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
-    (row,) = world.store.follow.find_all_by_ref(SHOW.ref(), kind="show")
-    assert row.id is not None
-    _catalogued(world)
-    _detect_writes_the_cache(world, row.id)
-    world.ownership.pairs = {(1, 2)}
-    world.episode(row.id, 2, 1, "grabbed")
-
-    from_cache = world.completeness.read(actor(ALICE), SHOW)
-    world.store.aired.replace_for_followed(row.id, [], now=NOW)
-    from_catalogue = world.completeness.read(actor(ALICE), SHOW)
-
-    assert (from_cache.source, from_catalogue.source) == ("cache", "catalogue")
-    assert from_catalogue.seasons == from_cache.seasons
-    assert [(s.season, s.total, s.announced) for s in from_cache.seasons] == [(2, 1, 1), (1, 2, 0)]
-
-
 def test_a_show_catalogued_under_its_tmdb_id_only_is_found(world: FollowWorld) -> None:
     """A show the library keys at TMDB (its canonical provider) answers for a follow holding both ids."""
     key = AcquisitionKey.parse("tvdb:81189")
@@ -397,7 +312,7 @@ def test_a_show_catalogued_under_its_tmdb_id_only_is_found(world: FollowWorld) -
 
     read = world.completeness.read(actor(DAVE), key)
 
-    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    assert read.catalog_refreshed_at == float(NOW - 50)
     assert [(s.season, s.total, s.announced) for s in read.seasons] == [(2, 1, 1), (1, 2, 0)]
 
 
@@ -414,7 +329,7 @@ def test_the_tvdb_catalogue_answers_before_the_tmdb_one(world: FollowWorld) -> N
 
     read = world.completeness.read(actor(DAVE), key)
 
-    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    assert read.catalog_refreshed_at == float(NOW - 50)
     assert [(s.season, s.total) for s in read.seasons] == [(1, 2)]
 
 
@@ -431,7 +346,7 @@ def test_a_catalogue_row_never_fetched_is_passed_over(world: FollowWorld) -> Non
 
     read = world.completeness.read(actor(DAVE), key)
 
-    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 10))
+    assert read.catalog_refreshed_at == float(NOW - 10)
 
 
 def test_a_show_in_neither_table_reads_unknown(world: FollowWorld) -> None:
@@ -445,17 +360,17 @@ def test_a_show_in_neither_table_reads_unknown(world: FollowWorld) -> None:
 
     read = world.completeness.read(actor(ALICE), SHOW)
 
-    assert (read.seasons, read.source, read.catalog_refreshed_at) == ((), "unknown", None)
+    assert (read.seasons, read.catalog_refreshed_at) == ((), None)
 
 
 def test_an_unreadable_cache_is_ignorance(world: FollowWorld) -> None:
     """The aired cache failing reads as no catalogue, never an error."""
     _followed(world)
 
-    with patch.object(_AiredSubStore, "list_for_followed", side_effect=RuntimeError("corrupt")):
+    with patch.object(CatalogueStore, "followed", side_effect=RuntimeError("corrupt")):
         read = world.completeness.read(actor(ALICE), SHOW)
 
-    assert (read.seasons, read.source) == ((), "unknown")
+    assert read.seasons == ()
 
 
 def test_an_unreadable_queue_reads_never_searched(world: FollowWorld) -> None:

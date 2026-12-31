@@ -33,9 +33,11 @@ import json5
 import pydantic
 
 from personalscraper.conf.genre_table import renumbered
+from personalscraper.conf.models.api_config import RETIRED_TORRENT_CLIENT
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.overlay import ConfigConflictError, ConfigLoadError, merge_overlays
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 __all__ = [
@@ -355,24 +357,22 @@ def load_config(path: Path | None = None) -> Config:
 _LEGACY_TORRENT_ENV_VARS = (
     "QBIT_HOST",
     "QBIT_PORT",
-    "TRANSMISSION_HOST",
-    "TRANSMISSION_PORT",
 )
 
 
 def collect_warnings(config: Config) -> list[str]:
     """Collect non-fatal configuration warnings.
 
-    Four warning types:
+    Five warning types:
     1. A custom_category ID has no disk accepting it -> likely dead config.
     2. A category ID is referenced by disks/rules/mappings but not in
        ``config.categories`` -> default label will be used.
     3. A disk path does not exist on the filesystem -> disk unmounted.
-    4. Legacy torrent host/port env vars (``QBIT_HOST``, ``QBIT_PORT``,
-       ``TRANSMISSION_HOST``, ``TRANSMISSION_PORT``) are still present in
+    4. Legacy torrent host/port env vars (``QBIT_HOST``, ``QBIT_PORT``) are still present in
        ``os.environ`` -> they were migrated to ``config/torrent.json5`` in
        api-unify and are no longer read; the user should remove them from
        ``.env`` and verify the json5 values.
+    5. ``torrent.clients`` still lists the removed client.
 
     Args:
         config: Validated Config instance to inspect.
@@ -422,6 +422,10 @@ def collect_warnings(config: Config) -> list[str]:
             f"legacy env vars ignored by api-unify code path: {', '.join(legacy_env)}. "
             "Remove from .env and configure host/port in config/torrent.json5 instead."
         )
+
+    # Warning 5: the removed torrent client is still listed
+    if RETIRED_TORRENT_CLIENT in config.torrent.clients:
+        warnings.append(t("cli_core.retired.torrent_client", client=RETIRED_TORRENT_CLIENT))
 
     return warnings
 

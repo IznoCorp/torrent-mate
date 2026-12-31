@@ -118,6 +118,12 @@ export type NavigationRow = {
    * answers as one nobody serves (operator, 2026-12-30).
    */
   opens?: readonly Right[];
+  /**
+   * Whether choosing it in the bar or the menu from another page opens it at its
+   * root, whatever view of it was last read: the landing door its feature filled
+   * is asked with no dial. Système, whose index is what the menu names.
+   */
+  opensAtRoot?: boolean;
 };
 
 /**
@@ -199,6 +205,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     inBar: false,
     holdsEdits: true,
     badge: systemBadge,
+    opensAtRoot: true,
     useBadgeReads: useSystemBadgeReads,
   },
   {

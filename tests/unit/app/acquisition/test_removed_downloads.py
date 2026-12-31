@@ -16,6 +16,7 @@ from personalscraper.app.acquisition.triggers import AcquisitionRuns
 from personalscraper.app.errors import AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
+from tests._aired import seed_show
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, OWNER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -195,7 +196,8 @@ def test_a_row_the_ask_revives_or_finds_by_the_library_has_its_torrent_asked_too
     world: FollowWorld, row_is: str, answer: str, kind: str
 ) -> None:
     """The client is asked of the very row the ask is written on, and one search leaves at the first tap or none."""
-    show = HeldShow(ref=SHOW.ref(), title="Breaking Bad", year=2008, aired=AIRED, owned=frozenset())
+    seed_show(world.acquire_db, int(SHOW.provider_id), sorted(AIRED))
+    show = HeldShow(ref=SHOW.ref(), title="Breaking Bad", year=2008, owned=frozenset())
     world.shows.shows |= {SHOW.wire: show, BY_LIBRARY.wire: show}
     if kind == "season":
         rows = [_taken(world)]

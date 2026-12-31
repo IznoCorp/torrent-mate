@@ -10,7 +10,7 @@ import type { operations } from "../../contract/types";
 import { digestOf, flattenSettings } from "./catalog";
 import { SETTINGS_STATE, fileStem } from "./state";
 import type { Secret, Setting, SettingsTopic } from "./types";
-import { SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-keys";
+import { SECRETS_KEY, SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-keys";
 
 /**
  * The settings, by topic, as a query DEFINITION.
@@ -55,7 +55,7 @@ export function heldSettings(): Setting[] {
 
 /** Which secrets exist, and whether each is defined — as a definition. */
 export const secretsQuery = {
-  queryKey: ["/api/v1/config/secrets"],
+  queryKey: SECRETS_KEY,
   queryFn: async () =>
     read<Secret[]>("/api/v1/config/secrets"),
 };

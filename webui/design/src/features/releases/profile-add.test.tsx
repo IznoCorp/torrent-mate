@@ -9,9 +9,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { addKept, addLeft } from "../../lib/adds-out";
 import { forgetDrafts, keepDraft } from "../../lib/screen-draft";
+import { profileWords } from "../../lib/profile-override";
 import type { ProfileDraft } from "./profile-choices";
 
-const held = vi.hoisted(() => ({ rights: true }));
+// What the server says of an add that would join what stands: nothing stands unless a test says so.
+const held = vi.hoisted(() => ({ rights: true, joined: { joins: false } as Record<string, unknown> | undefined }));
+vi.mock("../../lib/own-quality", () => ({ useJoinedProfile: () => ({ data: held.joined, isError: false }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../lib/store-access", () => ({ useStoreContent: () => 0 }));
@@ -33,6 +36,7 @@ const act = (html: string) => /<button[^>]*data-follow="Dune"[^>]*>/.exec(html)?
 
 beforeEach(async () => {
   held.rights = true;
+  held.joined = { joins: false };
   forgetDrafts();
   await i18next.changeLanguage("fr");
 });
@@ -97,5 +101,34 @@ describe("a title added with a profile of its own", () => {
     const first = [...html.matchAll(/data-qfirst="([^"]*)"/g)].map((match) => match[1]);
     expect(first.filter((one) => one.startsWith("resolution"))).toEqual(["resolution:", "resolution:1080p", "resolution:2160p"]);
     expect(first.filter((one) => one.startsWith("source"))).toEqual(["source:", "source:BluRay", "source:HDTV"]);
+  });
+});
+
+describe("an add that joins what stands", () => {
+  const JOINED = { joins: true, subtitlesAccepted: true, override: { sources: ["BluRay"] } };
+
+  it("chooses the resolution alone, the rest shown as in force and read only", () => {
+    held.joined = JOINED;
+    const html = page();
+
+    expect(html).toContain("data-qres");
+    expect(html).not.toContain("data-qkeep");
+    expect(html).not.toContain("data-qexception");
+    expect(html).toContain(i18next.t("screens.profile.joinedChoices"));
+    expect(html).toContain("BluRay seulement"); // french-ok: screens.profile.only
+    expect(html).toContain(profileWords({ floor: null, subtitlesAccepted: true, override: { sources: ["BluRay"] } }, i18next.t));
+  });
+
+  it("sends the floor alone, whatever an earlier draft held", () => {
+    held.joined = JOINED;
+    expect(act(page({ floor: "1080p", exception: false, override: { codecs: ["x265"] } })))
+      .toContain('data-follow-profile="{&quot;floor&quot;:&quot;1080p&quot;}"');
+  });
+
+  it("offers no choice before the server said what stands", () => {
+    held.joined = undefined;
+    const html = page();
+    expect(html).not.toContain("data-qres");
+    expect(act(html)).toBe("");
   });
 });

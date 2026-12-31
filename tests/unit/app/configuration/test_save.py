@@ -600,7 +600,7 @@ def test_a_client_with_no_scope_of_its_own_is_named_when_it_is_switched_on(
 ) -> None:
     """The refusal named no setting, and said « another environment » of a client that merely had no scope."""
     _as_staging(rig, tmp_path, monkeypatch)
-    key = "torrent.clients.transmission.enabled"
+    key = "torrent.clients.qbittorrent.enabled"
 
     with pytest.raises(AppValidationError) as refused:
         rig.save.update(writer, "torrent", {key: True}, rig.digest("torrent"))

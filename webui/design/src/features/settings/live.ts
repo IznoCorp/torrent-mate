@@ -5,10 +5,7 @@
 // the save compares the version each was made on, so a refresh never lets an
 // edit overwrite a change nobody saw.
 import type { LiveRule } from "../../lib/live-rule";
-import { RANKING_FILE_KEY, SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-keys";
-
-/** Which secrets are set, never a value. */
-const SECRETS_KEY = ["/api/v1/config/secrets"];
+import { RANKING_FILE_KEY, SECRETS_KEY, SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on the configuration. */
 export const settingsLiveRules: readonly LiveRule[] = [

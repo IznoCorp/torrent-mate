@@ -411,6 +411,10 @@ class EpisodeCorrectionPreview(ContractModel):
         taken_by: On ``name_taken``, the file that bears one of the names, when it is known.
         replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.
         seen: What ``correctEpisode`` gives back; empty when it cannot be done.
+        holds: On ``episode_held``, the files that stand at that episode already.
+        copies_to: The disk the files are copied to when it is not theirs; ``None`` otherwise.
+        new_folder: The folder made for a show the library does not hold; ``None`` when the folder is there.
+        new_folder_disk: The disk it is made on.
     """
 
     title: str
@@ -423,6 +427,10 @@ class EpisodeCorrectionPreview(ContractModel):
     taken_by: str | None
     replaces_nfo: str | None
     seen: str
+    holds: list[str]
+    copies_to: str | None
+    new_folder: str | None
+    new_folder_disk: str | None
 
     @classmethod
     def of(cls, preview: CorrectionPreview) -> EpisodeCorrectionPreview:
@@ -445,6 +453,10 @@ class EpisodeCorrectionPreview(ContractModel):
             taken_by=preview.taken_by,
             replaces_nfo=preview.replaces_nfo,
             seen=preview.seen,
+            holds=list(preview.holds),
+            copies_to=preview.copies_to,
+            new_folder=preview.new_folder,
+            new_folder_disk=preview.new_folder_disk,
         )
 
 
@@ -456,12 +468,14 @@ class CorrectEpisodeBody(ContractModel):
         episode: Its first episode.
         last_episode: Its last one.
         seen: The preview's.
+        to: The show the file belongs to, when it is not the one it is filed under.
     """
 
     season: _Number
     episode: _Number
     last_episode: _Number
     seen: str
+    to: MediaRefModel | None = None
 
     def target(self) -> EpisodeTarget:
         """The service's name for it.
@@ -469,7 +483,8 @@ class CorrectEpisodeBody(ContractModel):
         Returns:
             The target.
         """
-        return EpisodeTarget(self.season, self.episode, self.last_episode)
+        show = None if self.to is None else (self.to.provider.value, self.to.provider_id)
+        return EpisodeTarget(self.season, self.episode, self.last_episode, show)
 
 
 class CorrectionBody(ContractModel):

@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.plex import PlexClient
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.config import Config
 
 __all__ = ["EngineLiftProbes", "ProviderLook"]
@@ -69,7 +68,7 @@ class EngineLiftProbes:
         self,
         config: Config,
         *,
-        torrent_client: QBitClient | TransmissionClient | None,
+        torrent_client: QBitClient | None,
         registry: ProviderRegistry | None,
         plex: Callable[[], PlexClient] | None = None,
         mounted: Callable[[str], bool] = is_mounted,

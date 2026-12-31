@@ -12,7 +12,7 @@ Typer app (`personalscraper/cli_app.py`; the commands register themselves on imp
 
 ## Workflow Pipeline
 
-1. **Download** — a torrent client (qBittorrent, or Transmission) finishes a torrent into `paths.torrent_complete_dir`.
+1. **Download** — a torrent client (qBittorrent) finishes a torrent into `paths.torrent_complete_dir`.
 2. **Ingest and sort** — `ingest` copies it into the staging folder that carries the `ingest` role (`staging_dirs`
    in `config/patterns.json5`; `097-TEMP` in the shipped layout). `sort` files it into the staging folder of its
    type (`001-MOVIES`, `002-TVSHOWS`, …, each folder `NNN-NAME` from `conf/staging.py`).
@@ -55,7 +55,7 @@ personalscraper/            the Python package
 │   ├── transport/          HttpTransport + TransportPolicy: auth, retry, circuit breaker, rate limit
 │   ├── metadata/           MetadataClient family (tmdb, tvdb, omdb, trakt, imdb, rotten_tomatoes) and the
 │   │                       provider registry
-│   ├── torrent/            TorrentClient family (qbittorrent, transmission) and its capability protocols
+│   ├── torrent/            TorrentClient family (qbittorrent) and its capability protocols
 │   ├── tracker/            tracker clients (c411, digitalcore, draupnirr, v3x, torznab engine), ranking, fetch
 │   ├── notify/             fcm (push sender), healthchecks
 │   └── plex.py, plex_account.py
@@ -276,7 +276,7 @@ outside the sandboxes. Acquisition writes the tag (`personalscraper seed mark <h
 reads it and skips.
 
 - `TorrentTagger` (`api/torrent/_contracts.py`) adds and removes tags on an existing torrent. qBittorrent wraps its
-  tag calls; Transmission keeps category and tags in one `labels` list, so it reads first and preserves `labels[0]`.
+  tag calls.
 - `ingest` skips a completed torrent carrying the tag, with no configuration (`ItemProgressed(status="skipped",
   reason="seed_pure")`).
 - `sort.verify_seed_pure` (off by default) also excludes such names on the sort side. The `process_clean` flag of the
@@ -365,15 +365,15 @@ The active torrent client is part of `AppContext` and is validated at boot, for 
 
 The torrent family (`api/torrent/`) is a set of `@runtime_checkable` protocols in `_contracts.py`:
 
-| Capability | QBitClient | TransmissionClient |
-| --- | --- | --- |
-| `TorrentLister`, `TorrentInspector`, `TorrentStateInspector`, `TorrentController` | ✓ | ✓ |
-| `TorrentAdder`, `TorrentTagger` | ✓ | ✓ |
-| `AuthenticatedClient`, `TorrentLimiter`, `GlobalRateLimiter`, `TorrentInjector`, `AnnounceReader` | ✓ | ✗ |
-| `CategoryLister`, `CategoryReader`, `HeldCategoryReader` | ✓ | ✗ |
+| Capability | QBitClient |
+| --- | --- |
+| `TorrentLister`, `TorrentInspector`, `TorrentStateInspector`, `TorrentController` | ✓ |
+| `TorrentAdder`, `TorrentTagger` | ✓ |
+| `AuthenticatedClient`, `TorrentLimiter`, `GlobalRateLimiter`, `TorrentInjector`, `AnnounceReader` | ✓ |
+| `CategoryLister`, `CategoryReader`, `HeldCategoryReader` | ✓ |
 
-- `TorrentAdder.add(source, *, category, tags, paused, limits) → str` returns the info hash. Passing `limits` to
-  Transmission raises `UnsupportedCapabilityError`: it has no per-torrent ratio, bandwidth or seed-time call.
+- `TorrentAdder.add(source, *, category, tags, paused, limits) → str` returns the info hash. A client without
+  `TorrentLimiter` given `limits` raises `UnsupportedCapabilityError`.
 - `TorrentInjector` adds a torrent without re-checking its pieces: it serves cross-seed.
 
 ### `AppContext` Field Table
@@ -387,7 +387,7 @@ service they need, never the whole bundle (`tests/architecture/test_app_context_
 | `settings` | `Settings` | the environment's variables (keys, tokens) |
 | `event_bus` | `EventBus` | in-process pub-sub |
 | `provider_registry` | `ProviderRegistry` | metadata provider dispatch |
-| `torrent_client` | `QBitClient \| TransmissionClient \| None` | the active client; `None` when none is configured or the command does not need it |
+| `torrent_client` | `QBitClient \| None` | the active client; `None` when none is configured or the command does not need it |
 | `acquire` | `AcquireContext \| None` | the acquisition lobe's handle: tracker registry and `acquire.db` store |
 | `tracker_health` | `TrackerHealth \| None` | the record of each tracker's health |
 | `run_history` | `RunHistoryPort \| None` | writes of `pipeline_run` rows, over `app.db` |
@@ -645,7 +645,7 @@ Each was considered and declined; re-opening one needs a new design document.
 ## Reference Documentation
 
 Provider and tool references of `docs/reference/`: [`qbittorrent-api.md`](qbittorrent-api.md),
-[`transmission-api.md`](transmission-api.md), [`tmdb-api.md`](tmdb-api.md), [`tvdb-api.md`](tvdb-api.md),
+[`tmdb-api.md`](tmdb-api.md), [`tvdb-api.md`](tvdb-api.md),
 [`omdb-api.md`](omdb-api.md), [`trakt-api.md`](trakt-api.md), [`plex-api.md`](plex-api.md),
 [`ffprobe-api.md`](ffprobe-api.md), [`healthchecks-api.md`](healthchecks-api.md), [`fcm-api.md`](fcm-api.md),
 [`c411-api.md`](c411-api.md). Library notes (rapidfuzz, tenacity, structlog…) are in [`libraries.md`](libraries.md).

@@ -774,52 +774,16 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         An empty catalog answers False — unknown coverage is never treated as
         complete, the same conservative reading ``filter_to_season`` applies.
-
-        ``AiredEpisodeRow.air_date`` is a plain ``str`` from an ADVISORY cache
-        table, so an unparseable value is possible and must NOT escape: this runs
-        inside the per-item search loop, whose isolation only catches
-        ``sqlite3.OperationalError`` and ``json.JSONDecodeError``. A ``ValueError``
-        here would abort the entire pass and leave every remaining item
-        unsearched — one malformed row silencing the whole queue. It is therefore
-        read fail-closed, as « coverage unknown » (no probe, no escalation), which
-        is the same answer an empty catalog gives.
-
-        Args:
-            followed_id: FK to the ``followed_series`` row.
-            season: Season number to test.
-            today: Reference date (injected — no hidden clock).
-
-        Returns:
-            True iff the catalog lists at least one episode for the season, every
-            air date parses, and none of them airs after *today*.
         """
-        rows = [r for r in self._store.aired.list_for_followed(followed_id) if r.season == season]
+        known = self._store.catalogue.followed(followed_id, today=today)
+        rows = [one for one in known.episodes if one.season == season]
         if not rows:
             return False
-        card = self._store.follow.card(followed_id)
-        if season in seasons_on_a_break(
-            self._store.aired.undated_seasons(followed_id), card.series_status if card is not None else None
-        ):
+        if season in seasons_on_a_break(known.undated_seasons, known.status):
             # The provider lists an episode of a running show's season with no date (row 706): on a break, not over.
             return False
-        for row in rows:
-            if not row.air_date:
-                # Its show is over and no provider gives its date: it has aired.
-                continue
-            try:
-                aired_on = date.fromisoformat(str(row.air_date))
-            except ValueError:
-                log.warning(
-                    "acquire.service.unparseable_air_date",
-                    followed_id=followed_id,
-                    season=season,
-                    episode=row.episode,
-                    air_date=str(row.air_date),
-                )
-                return False
-            if aired_on > today:
-                return False
-        return True
+        # An episode with no date is one of a show that is over: it has aired.
+        return all(row.aired(today) for row in rows)
 
     def _probe_season_pack(
         self, episode_item: WantedItem, profile: QualityProfile, tried: frozenset[str] = frozenset()

@@ -3,8 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import type { components } from "../../contract/types";
-import { PREFERENCES_KEY, type Preferences } from "./preference-toggle";
-import { PUSH_CONFIGURATION_KEY } from "../../lib/query-keys";
+import type { Preferences } from "./preference-toggle";
+import { PREFERENCES_KEY, PUSH_CONFIGURATION_KEY } from "../../lib/query-keys";
 
 /**
  * The account's switches, read from the server.

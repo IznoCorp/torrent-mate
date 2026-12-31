@@ -40,7 +40,6 @@ from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import TorrentItem, TorrentSource
 from personalscraper.api.torrent._contracts import TorrentAdder
 from personalscraper.api.torrent.qbittorrent import QBitClient
-from personalscraper.api.torrent.transmission import TransmissionClient
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
@@ -406,7 +405,6 @@ class _Daemon:
         lands: Whether it takes a torrent it is sent.
         answer: What the next add comes to: an error of the transport, or a status with its body; ``None`` succeeds.
         gone: Whether it answers nothing any more once an add was sent.
-        status: Transmission's status of every torrent held: 4 downloads, 6 seeds.
     """
 
     def __init__(self) -> None:
@@ -415,7 +413,6 @@ class _Daemon:
         self.lands = True
         self.answer: Exception | tuple[int, str] | None = None
         self.gone = False
-        self.status = 4
         self._cut = False
 
     def send(self, request: requests.PreparedRequest, **_kwargs: object) -> requests.Response:
@@ -428,8 +425,6 @@ class _Daemon:
             raise requests.ConnectionError("connection refused")
         url, body = str(request.url), request.body
         sent = body.decode() if isinstance(body, bytes) else str(body or "")
-        if url.endswith("/transmission/rpc"):
-            return self._rpc(request, json.loads(sent))
         if url.endswith("/auth/login"):
             return _response(request, 200, "Ok.", cookie="SID=1")
         if url.endswith("/torrents/add"):
@@ -438,21 +433,6 @@ class _Daemon:
         if url.endswith("/torrents/info"):
             return _response(request, 200, json.dumps([self._entry(one) for one in sorted(self.held)]))
         return _response(request, 200, "v5.0.0" if url.endswith("/app/version") else "2.11.0")
-
-    def _rpc(self, request: requests.PreparedRequest, asked: dict[str, dict[str, object]]) -> requests.Response:
-        """Answer Transmission's single endpoint."""
-        said: dict[str, object] = {"version": "4.0.0", "rpc-version": 17}
-        if str(asked["method"]) == "torrent-add":
-            broken = self._take(str(asked["arguments"]["filename"]))
-            if broken:
-                return _response(request, *broken)
-            said = {"torrent-added": {"id": 1, "name": "x", "hashString": _HASH}}
-        if str(asked["method"]) == "torrent-get":
-            # The fields asked for and no other: the library raises on reading one that was not.
-            fields = set(asked["arguments"]["fields"])  # type: ignore[call-overload]
-            known = [{**self._entry(one), "hashString": one, "id": 1} for one in sorted(self.held)]
-            said = {"torrents": [{key: one[key] for key in one if key in fields} for one in known]}
-        return _response(request, 200, json.dumps({"result": "success", "arguments": said}))
 
     def _take(self, sent: str) -> tuple[int, str] | None:
         """Take the torrent when it lands, then break or refuse as told, once.
@@ -517,12 +497,10 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
     return daemon
 
 
-@pytest.fixture(params=["qbittorrent", "transmission"])
-def real_client(request: pytest.FixtureRequest, daemon: _Daemon) -> TorrentAdder:
+@pytest.fixture
+def real_client(daemon: _Daemon) -> TorrentAdder:
     """The application's own client class, its library under it, over the test's transport."""
-    if request.param == "qbittorrent":
-        return QBitClient("127.0.0.1", 1, "u", "p")
-    return TransmissionClient("127.0.0.1", 1, "u", "p")
+    return QBitClient("127.0.0.1", 1, "u", "p")
 
 
 def _grab(world: _World, *hashes: str) -> None:
@@ -627,8 +605,7 @@ def test_a_refusal_of_the_real_client_ends_its_obligation(
     """Answered no, by its own words: nothing is held and nothing is owed."""
     world = _World(store, real_client)
     daemon.lands = False
-    refused = json.dumps({"result": "invalid or corrupt torrent file", "arguments": {}})
-    daemon.answer = (200, refused if isinstance(real_client, TransmissionClient) else "Fails.")
+    daemon.answer = (200, "Fails.")
 
     _grab(world, _HASH)
 
@@ -680,13 +657,3 @@ def test_a_reconciliation_that_finds_the_torrent_drops_its_mark(world: _World) -
     world.reconcile()
 
     assert unconfirmed(world.store) == {}
-
-
-def test_transmission_lists_what_it_holds(daemon: _Daemon) -> None:
-    """Its listings ask the library for every field they read: one left out made each of them fail."""
-    client = TransmissionClient("127.0.0.1", 1, "u", "p")
-    daemon.held = {_HASH}
-
-    assert [one.hash for one in client.get_by_hashes({_HASH})] == [_HASH]
-    daemon.status = 6
-    assert [one.hash for one in client.get_completed()] == [_HASH]

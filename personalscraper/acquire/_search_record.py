@@ -107,7 +107,7 @@ class SearchRecordMixin:
     def _aired_episodes_for_season(self, followed_id: int, season: int) -> list[int]:
         """Return episode numbers of aired episodes for the given follow+season.
 
-        Reads the ``aired_episode`` catalog cache via :attr:`_store.aired`,
+        Reads the aired catalogue via :attr:`_store.catalogue`,
         filtering the full series catalog to the requested season.
 
         Args:
@@ -117,7 +117,7 @@ class SearchRecordMixin:
         Returns:
             Episode numbers of aired episodes in that season (may be empty).
         """
-        aired_rows = self._store.aired.list_for_followed(followed_id)
+        aired_rows = self._store.catalogue.followed(followed_id).episodes
         # Aired by today (row 706): the cache holds the announced episodes too.
         return [int(r.episode) for r in aired_of_season(aired_rows, season)]
 

@@ -5,6 +5,9 @@
 // targets, and the two `.crossref` buttons keep the `data-go` / `data-page`
 // attributes the document-level delegation reads.
 //
+// Système is an INDEX, like a phone's settings: « À regarder », then one line a section with what the badge counts
+// there, Maintenance and Réglages among them; a section is a page of its own (`sysSection`, `./landing`).
+//
 // Système answers ONE question: is the machine well? It READS to answer it —
 // the services, the schedulers, what holds the pipeline, the passages — and the
 // « Le pipeline » section is where what governs ALL media at once is read and,
@@ -35,10 +38,13 @@ import { crossReference, crossReferenceLink, factList, section, sectionHeading }
 import { guidance } from "../../ui/variants/layout";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { QueuedActs } from "../../ui/queued-acts";
-import { TopicRow } from "../../ui/topic-row";
+import { NothingQueued, SystemIndex } from "./system-index";
 import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow, unavailableRow } from "./compose";
 import { AttentionBlock } from "./attention";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
+import { backAction } from "../../ui/variants";
+import { Icon } from "../../ui/icon";
+import { useEngineDrawing } from "../../lib/engine-drawing";
 
 /**
  * A read's lines, composed once per answer.
@@ -77,6 +83,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   const state = useUiState();
   useDay();
   const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
   // FROM THE CACHE (invariant 4). Both fault variants are derived here from
   // what the layer sent (`./fault`): the healthy lists are its answer, and the
   // simulated fault is the interface's own replay of them.
@@ -150,54 +157,87 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     );
   }
 
+  const opened = String(state.sysSection ?? "");
+  if (opened === "") {
+    return (
+      <>
+        <AttentionBlock />
+        <SystemIndex />
+      </>
+    );
+  }
+
   return (
     <>
-      <AttentionBlock />
-
-      <h2 className={sectionHeading()} data-part="heading" data-section="services" tabIndex={-1}>{t("screens.system.services")}</h2>
-      {state.fault && services.data ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
-
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.schedulers")}</h2>
-      <div className={guidance()} data-part="guidance">
-        <b>{t("screens.system.schedulerLead")}</b>
-        {t("screens.system.schedulerRest")}
-      </div>
-      {schedulers.data === undefined && !schedulers.isError ? <Reading />
-        : schedulers.data === undefined ? factsOf(schedulers, "schedulers", [])
-          : facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
-
-      <PipelinePanel />
-
-      <QueuedActs heading guidance ended="day" />
-
-      <RunList />
-
-      {/* A SECTION A DOOR LANDS ON is named and takes the focus (`./landing`). */}
-      <h2 className={sectionHeading()} data-part="heading" data-section="disks" tabIndex={-1}>{t("screens.system.disks")}</h2>
-      {factsOf(disks, "disks", lines.disks)}
-
-      <h2 className={sectionHeading()} data-part="heading" data-section="index" tabIndex={-1}>{t("screens.system.index")}</h2>
-      {factsOf(index, "index", lines.index)}
-      <button className={crossReference()} data-part="cross-reference" data-page="maint">
-        {t("screens.system.toMaintenance")}
-        <span className={crossReferenceLink()}>{t("screens.system.toMaintenanceLink")}</span>
+      <button className={backAction()} data-part="screen/back" data-system-index="">
+        <Icon paths={icons.left} />
+        {t("navigation.pages.sys")}
       </button>
 
-      <h2 className={sectionHeading()} data-part="heading" data-section="dependencies" tabIndex={-1}>
-        {t("screens.system.dependencies")}
-      </h2>
-      {factsOf(dependencies, "dependencies", [...lines.dependencies, ...lines.sources])}
+      {opened === "services" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading" data-section="services" tabIndex={-1}>{t("screens.system.services")}</h2>
+          {state.fault && services.data ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
+        </>
+      ) : null}
 
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.codeErrors")}</h2>
-      {factsOf(errors, "errors", lines.errors)}
+      {opened === "schedulers" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading">{t("screens.system.schedulers")}</h2>
+          <div className={guidance()} data-part="guidance">
+            <b>{t("screens.system.schedulerLead")}</b>
+            {t("screens.system.schedulerRest")}
+          </div>
+          {schedulers.data === undefined && !schedulers.isError ? <Reading />
+            : schedulers.data === undefined ? factsOf(schedulers, "schedulers", [])
+              : facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
+        </>
+      ) : null}
 
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.settings")}</h2>
-      <TopicRow
-        title={t("screens.system.settings")}
-        subtitle={t("screens.system.settingsSubtitle")}
-        value={t("screens.system.arrow")}
-        target={{ "data-page": "cfg" }}
-      />
+      {opened === "pipeline" ? <PipelinePanel /> : null}
+
+      {opened === "acts" ? (
+        <>
+          <QueuedActs heading guidance ended="day" />
+          <NothingQueued />
+        </>
+      ) : null}
+
+      {opened === "runs" ? <RunList /> : null}
+
+      {opened === "disks" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading" data-section="disks" tabIndex={-1}>{t("screens.system.disks")}</h2>
+          {factsOf(disks, "disks", lines.disks)}
+        </>
+      ) : null}
+
+      {opened === "index" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading" data-section="index" tabIndex={-1}>{t("screens.system.index")}</h2>
+          {factsOf(index, "index", lines.index)}
+          <button className={crossReference()} data-part="cross-reference" data-page="maint">
+            {t("screens.system.toMaintenance")}
+            <span className={crossReferenceLink()}>{t("screens.system.toMaintenanceLink")}</span>
+          </button>
+        </>
+      ) : null}
+
+      {opened === "dependencies" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading" data-section="dependencies" tabIndex={-1}>
+            {t("screens.system.dependencies")}
+          </h2>
+          {factsOf(dependencies, "dependencies", [...lines.dependencies, ...lines.sources])}
+        </>
+      ) : null}
+
+      {opened === "errors" ? (
+        <>
+          <h2 className={sectionHeading()} data-part="heading">{t("screens.system.codeErrors")}</h2>
+          {factsOf(errors, "errors", lines.errors)}
+        </>
+      ) : null}
     </>
   );
 });
