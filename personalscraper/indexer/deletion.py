@@ -459,7 +459,12 @@ def remove_items(
 
 
 def forget_copy_files(
-    db_path: Path, item_id: ItemId, file_ids: Sequence[int], *, kept_disk: str, kept_folder: Path
+    db_path: Path,
+    item_id: ItemId,
+    file_ids: Sequence[int],
+    *,
+    kept_disk: str | None = None,
+    kept_folder: Path | None = None,
 ) -> int:
     """Tombstone the files a medium's lesser copies lost and point its dispatch folder at the copy kept.
 
@@ -476,7 +481,8 @@ def forget_copy_files(
         item_id: The medium's row.
         file_ids: The ``media_file`` rows of the files that left the disk, possibly none.
         kept_disk: ``disk.label`` of the copy kept.
-        kept_folder: The media folder kept.
+        kept_folder: The media folder kept; ``None`` when no folder went (files beside the ones kept), and the
+            row's folder and title then stay as they are.
 
     Returns:
         The files tombstoned (one already tombstoned is not counted).
@@ -504,19 +510,20 @@ def forget_copy_files(
             for row in live:
                 _soft_delete_file_row(conn, row, now, COPY_TOMBSTONE_REASON)
             forgotten = len(live)
-            recorded = get_attr(conn, item_id, _ATTR_DISPATCH_PATH)
-            if (
-                recorded is not None
-                and recorded.value
-                and dispatch_path_key(recorded.value) != dispatch_path_key(str(kept_folder))
-            ):
-                name_by_folder(conn, item_id, *parse_title_year(kept_folder.name))
-            conn.executemany(
-                "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
-                [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],
-            )
-            # The folder kept is the medium's own from now on.
-            forget_second_folder(conn, str(kept_folder))
+            if kept_folder is not None:
+                recorded = get_attr(conn, item_id, _ATTR_DISPATCH_PATH)
+                if (
+                    recorded is not None
+                    and recorded.value
+                    and dispatch_path_key(recorded.value) != dispatch_path_key(str(kept_folder))
+                ):
+                    name_by_folder(conn, item_id, *parse_title_year(kept_folder.name))
+                conn.executemany(
+                    "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
+                    [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],
+                )
+                # The folder kept is the medium's own from now on.
+                forget_second_folder(conn, str(kept_folder))
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
