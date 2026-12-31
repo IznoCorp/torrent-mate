@@ -52,10 +52,8 @@
          shell.tsx relocates it into `.device` before the first render —
          see that file's own comment — so a screen (`/profile/$title`, `/add`)
          is contained by it.
-         ORDERED between the header and the page (`order-1`, `#port` is
-         `order-2`): the one thing it draws IN THE FLOW is the connection
-         notice, which belongs under the header. Last in the frame, it was drawn
-         after the page, under the bottom bar, out of a finger's reach (B-594). -->
+         It draws NOTHING IN THE FLOW: the connection's notice lies over the
+         page's foot, above the bottom bars, and moves no page. -->
     <div id="shell" class="order-1 desk:ml-[var(--tm-rail-w)]"></div>
     <script type="module" src="/src/app/shell.tsx"></script>
     <!-- The application shell. It used to live in the fragment, and it is here
@@ -226,7 +224,7 @@
     <main
       class="port @container/port order-2 flex-auto min-h-0 overflow-y-auto overflow-x-clip
              overscroll-y-none [-webkit-overflow-scrolling:touch]
-             pb-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px)+var(--tm-fab-clearance,0px)+var(--spacing-7))]
+             pb-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px)+max(var(--tm-fab-clearance,0px),var(--tm-notice-h,0px))+var(--spacing-7))]
              desk:ml-[var(--tm-rail-w)]"
       id="port"
       data-part="viewport"

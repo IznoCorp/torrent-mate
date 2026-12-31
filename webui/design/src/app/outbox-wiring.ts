@@ -15,13 +15,13 @@
 //       browser fires that for the network INTERFACE, not for a server becoming
 //       reachable, and the outage this queue is for is most often the second.
 //   THE ACCOUNT — whose session it is now: a held write leaves under its owner's.
-import { readCondition, subscribeToCondition } from "../lib/relay-condition";
+import { onReconnection } from "../lib/relay-condition";
 import { askWhoIsSignedIn } from "../lib/query-client";
 import { ADDRESSES_THAT_MOVE_TOGETHER, REPLAY_REFRESHES } from "../lib/queue";
 import type { QueryClient } from "@tanstack/react-query";
 import { sayLeftByItself } from "./connection-notice";
 import {
-  departOnReconnection,
+  departAll,
   installOutbox,
   setHolder,
   setRefresh,
@@ -77,5 +77,6 @@ export function installOutboxWiring(queryClient: QueryClient): void {
   setHolder(askWhoIsSignedIn);
   setSayLeft(sayLeftByItself);
   installOutbox();
-  departOnReconnection(subscribeToCondition, readCondition);
+  // AND WHENEVER THE LIVE CONNECTION COMES BACK: a server restarting behind perfectly good wifi moves no `online` event.
+  onReconnection(() => void departAll());
 }

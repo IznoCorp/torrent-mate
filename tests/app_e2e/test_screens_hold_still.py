@@ -18,7 +18,7 @@ from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page, Route
+    from playwright.sync_api import Browser, BrowserContext, Page, Route, WebSocketRoute
 
 pytestmark = pytest.mark.app_e2e
 
@@ -285,3 +285,91 @@ def test_a_follow_keeps_its_height_from_its_ask_to_its_downloads(
         expect(page.locator("[data-part=card]")).to_have_count(2)
         heights[name] = _heights(page)
     assert len({tuple(sorted(both)) for both in heights.values()}) == 1, heights
+
+
+def test_a_cut_link_moves_nothing(app_server: AppServer, signed_in_page: Page) -> None:
+    """« Hors ligne » lies over the page's foot: it pushed each page by its height, and back on the return."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, streams = signed_in_page, []
+    cut = [False]
+
+    def stream(socket: WebSocketRoute) -> None:
+        if cut[0]:
+            socket.close()
+            return
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    _answer(page, {"/acquisition/followed": []})
+    page.goto(f"{app_server.origin}/acquisition?tab=follows")
+    expect(page.locator("[data-part='shell/connection-mark'][data-connection=connected]")).to_be_attached()
+    tops = "() => ['#port', '#view'].map((one) => document.querySelector(one).getBoundingClientRect().top)"
+    before = page.evaluate(tops)
+    cut[0] = True
+    streams[-1].close()
+    notice = page.locator("[data-part='shell/connection-notice']")
+    expect(notice).to_be_visible(timeout=60_000)
+    assert page.evaluate(tops) == before
+    # NOTHING TAPPED IS UNDER IT: the floating act stays above, the bars below, and the page's end scrolls clear of it.
+    covered = page.evaluate(
+        """() => {
+          const said = document.querySelector("[data-part='shell/connection-notice']").getBoundingClientRect();
+          const tapped = [...document.querySelectorAll(".bottombar button, #fab")].filter((one) => {
+            const box = one.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return box.width > 0 && !one.contains(top);
+          });
+          const room = parseFloat(getComputedStyle(document.querySelector("#port")).paddingBottom);
+          return [tapped.length, room >= said.height];
+        }"""
+    )
+    assert covered == [0, True]
+
+
+def test_the_panel_of_a_follow_opens_at_its_height(app_server: AppServer, signed_in_page: Page) -> None:
+    """Its seasons land after it: the panel grew under the finger from 569 to 658 px."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, seasons = signed_in_page, [1, 2, 3, 4, 5]
+    follow = {
+        **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "poster": None, "status": "verifying"},
+        **{"showStatus": "ended", "addedAt": SINCE, "nextAirDate": None, "searches": 0, "owned": None, "aired": None},
+        "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+    }
+    listed = [{"number": one, "episodes": 9, "airDate": "2021-01-01", "offCatalogue": []} for one in seasons]
+    _answer(
+        page,
+        {
+            "/acquisition/followed": [follow],
+            "/seasons": {
+                **{"seasons": listed, "owned": {}, "aired": {str(one): 9 for one in seasons}, "heldAired": {}},
+                **{"tally": {"aired": 45, "owned": 0}, "offCatalogue": {}, "missing": {}, "onItsWay": {}},
+            },
+            "/completeness": {
+                "seasons": [{"season": one, "aired": 9, "owned": 0, "episodes": [], "setAside": 0} for one in seasons]
+            },
+        },
+    )
+    page.add_init_script(
+        """
+        const real = window.fetch;
+        window.fetch = async (...asked) => {
+          const answer = await real(...asked);
+          const late = /completeness|\\/seasons/.test(String(asked[0].url ?? asked[0]));
+          if (late) await new Promise((done) => setTimeout(done, 1500));
+          return answer;
+        };
+        """
+    )
+    page.goto(f"{app_server.origin}/acquisition?tab=follows")
+    page.locator("[data-part='card/body']").first.click()
+    awaited = page.locator("[data-part='season/awaited']")
+    expect(awaited).to_be_attached()
+    page.wait_for_timeout(700)  # the panel's own rise
+    height = "() => Math.round(document.querySelector('.sheet').getBoundingClientRect().height)"
+    before = page.evaluate(height)
+    expect(page.locator("[data-part=season]")).to_have_count(5)
+    expect(awaited).to_have_count(0)
+    assert page.evaluate(height) == before

@@ -62,6 +62,8 @@
     "heldEpisodes_one": "{{count}} episode in the library",
     "heldEpisodes_other": "{{count}} episodes in the library",
     "onItsWay": "{{count}} on the way",
+    "onlyAsked_one": "{{count}} requested",
+    "onlyAsked_other": "{{count}} requested",
     "missing": "missing",
     "missingPlural": "missing",
     "film": "Movie",
@@ -1116,6 +1118,7 @@
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
       "onItsWay": "On the way",
+      "onlyAsked": "Requested",
       "apart": "Off-catalogue or undated",
       "uncountedVideos": {
         "label": "Videos not counted",
@@ -4407,6 +4410,7 @@
     "followEnded": "This medium is no longer followed.",
     "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
     "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
+    "panelSubjectGone": "This panel closed: what it showed is no longer in progress, or no longer exists.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",

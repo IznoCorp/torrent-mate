@@ -54,6 +54,8 @@ import {
 } from "./history-bridge";
 import { installScrollRestoration } from "./scroll-restoration";
 import { installPanelHost, refillProducers } from "./panel-host";
+import { askPicturesAgain } from "../lib/picture-rounds";
+import { onReconnection } from "../lib/relay-condition";
 import { installLiveUpdates } from "./live-updates";
 import { installRelay } from "../lib/relay";
 import { installRelayRecovery } from "./relay-recovery";
@@ -301,6 +303,8 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
+// THE PICTURES THAT FAILED WITHOUT THE LINK are asked again once it is back, as the reads are.
+onReconnection(askPicturesAgain);
 // The sheets a list leads to, read once the list is drawn and the page idle.
 installReadAhead(queryClient, history);
 // WHAT WAS ASKED FOR BEFORE THIS PAGE LOADED is watched again (a Plex check, a relaunch, a search, a rescrape, a

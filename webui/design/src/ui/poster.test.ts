@@ -5,7 +5,8 @@
 // attributes of the picture — an `onerror` handler among them — now that v1
 // serves the address from a provider and from the library's folders.
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { askPicturesAgain } from "../lib/picture-rounds";
 import { PosterArtwork, posterArtworkMarkup, replaceFailedPoster } from "./poster";
 
 // The suite has no DOM, so a component's state is held by hand: `useState` keeps its value here
@@ -14,6 +15,7 @@ const held = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   useState: (initial: unknown) => [held.value ?? initial, (next: unknown) => void (held.value = next)],
+  useSyncExternalStore: (_: unknown, read: () => unknown) => read(),
 }));
 
 describe("a poster's markup", () => {
@@ -41,7 +43,8 @@ describe("a poster that failed to load", () => {
     posterArtworkMarkup(artwork);
     const image = failedImage(artwork.source);
     replaceFailedPoster(image);
-    expect(image.outerHTML).toBe(posterArtworkMarkup({ ...artwork, source: undefined }));
+    expect(image.outerHTML.replace(` data-failed-source="${artwork.source}"`, "")).toBe(
+      posterArtworkMarkup({ ...artwork, source: undefined }));
   });
 
   it("leaves a picture that is not a poster alone", () => {
@@ -87,5 +90,70 @@ describe("a poster React draws", () => {
     (picture.props.onError as () => void)();
     const drawn = PosterArtwork({ artwork }) as ReactElement<Record<string, unknown>>;
     expect(drawn.props["data-part"]).toBe("card/poster-fallback");
+  });
+});
+
+// Asked while the server restarted, a poster stayed its initials until the page was loaded again: every deployment did
+// it to every open phone (preprod, 2026-12-31). It is asked again, beside the page, once the link is back.
+describe("a poster that failed while the server was away", () => {
+  let artwork = { source: "", icon: "<path/>", label: "Silo" };
+  let shows = 2;
+  type Asked = { onload: () => void; onerror: () => void };
+  let images: Asked[] = [];
+  let fallbacks: { outerHTML: string; getAttribute: (name: string) => string | null }[] = [];
+
+  /** The page: a failed poster of a string surface, and the pictures asked beside it. */
+  function page() {
+    images = [];
+    shows += 1;
+    artwork = { ...artwork, source: `/api/v1/media/tvdb/${shows}/poster?kind=show` };
+    vi.stubGlobal("Image", class {
+      onload = () => {};
+      onerror = () => {};
+      set src(source: string) { if (source === artwork.source) images.push(this as unknown as Asked); }
+    });
+    vi.stubGlobal("document", { addEventListener: () => {}, querySelectorAll: () => fallbacks.filter((one) => one.outerHTML.startsWith("<span")) });
+    posterArtworkMarkup(artwork);
+    const node = { tagName: "IMG", outerHTML: "<img>", getAttribute: (name: string) => (name === "src" || name === "data-failed-source" ? artwork.source : null) };
+    replaceFailedPoster(node);
+    fallbacks = [node];
+    return node;
+  }
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("is drawn once found, its fallback standing until then", () => {
+    const node = page();
+    askPicturesAgain();
+    expect(images).toHaveLength(1);
+    expect(node.outerHTML).toContain("card/poster-fallback");
+    images[0].onload();
+    expect(node.outerHTML).toBe(`<img src="${artwork.source}" alt="" loading="lazy">`);
+    askPicturesAgain();
+    expect(images).toHaveLength(1);
+  });
+
+  it("is asked once a return, and keeps its fallback, where nobody serves it", () => {
+    const node = page();
+    askPicturesAgain();
+    askPicturesAgain();
+    expect(images).toHaveLength(1);
+    images[0].onerror();
+    expect(images).toHaveLength(1);
+    expect(node.outerHTML).toContain("card/poster-fallback");
+    askPicturesAgain();
+    expect(images).toHaveLength(2);
+  });
+
+  it("is drawn again by the component that saw it fail", () => {
+    page();
+    fallbacks = [];
+    held.value = undefined;
+    const draw = () => (PosterArtwork({ artwork }) as ReactElement<Record<string, unknown>>).props;
+    (draw().onError as () => void)();
+    askPicturesAgain();
+    expect(draw()["data-part"]).toBe("card/poster-fallback");
+    images[0].onload();
+    expect(draw().src).toBe(artwork.source);
   });
 });

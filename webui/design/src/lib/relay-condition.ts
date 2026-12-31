@@ -109,3 +109,22 @@ export function subscribeToCondition(listener: () => void): () => void {
 export function readCondition(): RelaySnapshot {
   return snapshot;
 }
+
+/**
+ * Runs something each time the live connection comes back, or first opens.
+ *
+ * ON THE EDGE, NOT ON THE STATE: the condition is published at every frame, and a run on each « connected » read
+ * would be a run an event.
+ *
+ * @param run What to do.
+ * @returns The unsubscribe.
+ */
+export function onReconnection(run: () => void): () => void {
+  let wasConnected = condition === "connected";
+  return subscribeToCondition(() => {
+    const connected = condition === "connected";
+    const back = connected && !wasConnected;
+    wasConnected = connected;
+    if (back) run();
+  });
+}

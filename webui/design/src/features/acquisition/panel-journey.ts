@@ -30,7 +30,7 @@ import { isOwn } from "../../lib/rights";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { askFor, read } from "../../lib/query-client";
+import { askFor, isRequestFailure, read } from "../../lib/query-client";
 import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
 import { removalMedium, removalTarget } from "../../lib/staged-removal";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
@@ -292,6 +292,34 @@ function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard 
 }
 
 /**
+ * The last card each journey opened here had. A JOURNEY THAT ENDS LOSES ITS CARD, and its open panel stood for ever on
+ * the step before (« vérification Plex en cours », preprod, 2026-12-31): its rungs are then read by the key that card
+ * carried, and its title and release are the ones it had.
+ */
+const lastCards = new Map<string, QueueCard>();
+
+/** The journey answers that nothing is kept under its key any more. */
+const GONE = 404;
+
+/**
+ * The rungs of a journey whose card left the queue and the staging.
+ *
+ * @param ladderId The id the sheet is addressed by.
+ * @returns Them; none for a journey no card of this page had, or that is kept no more.
+ */
+async function rungsAfterItsCard(ladderId: string): Promise<Stage[]> {
+  const journeyId = lastCards.get(ladderId)?.journeyId;
+  if (journeyId == null) return [];
+  try {
+    return await read<Stage[]>(journeyAddress(journeyId));
+  } catch (failure) {
+    if (!isRequestFailure(failure) || failure.status !== GONE) throw failure;
+    lastCards.delete(ladderId);
+    return [];
+  }
+}
+
+/**
  * The stages of one journey, as a query definition.
  *
  * CACHED AND ADDRESSED BY THE ID ITS CARD SERVES (served-state P2): its acquisition's, else its tunnel's
@@ -310,7 +338,7 @@ function journeyQuery(ladderId: string): PanelNeed {
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
       // NO CARD SERVES IT: the journey a decision names by that id (row 101).
       const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
-      return decision === undefined ? [] : read<Stage[]>(journeyAddress(ladderId));
+      return decision === undefined ? rungsAfterItsCard(ladderId) : read<Stage[]>(journeyAddress(ladderId));
     },
     // AN EMPTY ANSWER IS A « NOT YET », never kept: a sheet opened before the queue served its card read no
     // rung, and the cache's « for ever » kept that nothing under a card that had its ladder by the next
@@ -464,11 +492,15 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const decision = own === undefined ? decisionOfJourney(decisions, subject) : undefined;
   // NO CARD AND NO DECISION SERVES THE ID: nothing opens, and the host says so (the auditor's round 2 on
   // torrent-mate#1416, point 2) — never a sheet with an empty title.
-  if (own === undefined && decision === undefined) return null;
+  // BUT FOR A JOURNEY THAT ENDED UNDER ITS OPEN PANEL: it goes on to its last rung, under the names its card had.
+  if (own !== undefined) lastCards.set(subject, own);
+  const ended = own === undefined && decision === undefined && stages.length > 0 ? lastCards.get(subject) : undefined;
+  if (own === undefined && decision === undefined && ended?.journeyId == null) return null;
   // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
-  const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
-  const item = own === undefined ? undefined
-    : namedInTodo(own, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey)) ?? seasonCode(own);
+  const named = own ?? ended;
+  const title = named?.title ?? decision?.title ?? decision?.folder ?? "";
+  const item = named === undefined ? undefined
+    : namedInTodo(named, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey)) ?? seasonCode(named);
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
   // THE YEAR IS ASKED OF WHOEVER MAY SEND IT: a field with no act under it would take what nobody can send.
@@ -484,8 +516,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // THE RELEASE IS THE CARD'S ALONE, the name its torrent carries (SR4). A decision's `folder` is the staging
   // folder's PATH, renamed to the medium's own name once identified: printed as « release » it showed a server
   // path (row 836, L3). Where the card names none, the journey says « Parcours de l'acquisition » alone.
-  const release = own?.release || null;
-  const toSheet = sheetTarget(subject, title, own, decisions);
+  const release = named?.release || null;
+  const toSheet = sheetTarget(subject, title, named, decisions);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
   // season has left both tabs, where it went and the sheet.

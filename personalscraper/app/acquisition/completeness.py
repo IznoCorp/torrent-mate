@@ -133,6 +133,7 @@ class EpisodeCompleteness:
             it will never be filed, and a grabbed row is never searched again (row 866).
         on_its_way: Aired, not held, and brought by a release taken or a journey not ended, or its season asked
             whole (:mod:`personalscraper.app.tunnels.on_its_way`): never missing.
+        only_asked: Of those on their way, one no release is taken for yet: its season's request stands.
         set_aside: A person stopped waiting for it (« Ne plus attendre cet épisode »), or for its whole season,
             and the library does not hold it: no pass asks for it until « Reprendre ».
     """
@@ -146,6 +147,7 @@ class EpisodeCompleteness:
     kept: bool = False
     set_aside: bool = False
     on_its_way: bool = False
+    only_asked: bool = False
 
 
 @dataclass(frozen=True)
@@ -328,7 +330,12 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
     lacking = [(one.season, one.episode) for one in episodes if one.state not in ("in_library", "announced")]
     taken, on_its_way = brought(coming.taken(ref), lacking), brought(coming.of(ref), lacking)
     return [
-        replace(one, state="acquiring" if (one.season, one.episode) in taken else one.state, on_its_way=True)
+        replace(
+            one,
+            state="acquiring" if (one.season, one.episode) in taken else one.state,
+            on_its_way=True,
+            only_asked=(one.season, one.episode) not in taken,
+        )
         if (one.season, one.episode) in on_its_way
         else one
         for one in episodes

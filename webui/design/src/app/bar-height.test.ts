@@ -1,7 +1,7 @@
 // The bottom bar's published height: the drawn one, to the fraction. Rounded up, whatever stands on it
 // leaves up to a pixel of the page showing between the two.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { publishBarHeight, publishSaveBarHeight } from "./bar-height";
+import { publishBarHeight, publishNoticeHeight, publishSaveBarHeight } from "./bar-height";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,6 +51,14 @@ describe("the height the port reserves for the bottom slot's bar", () => {
     const written = documentWith({ '[data-part="selection/bar"]': 60.5 });
     publishSaveBarHeight();
     expect(written["--tm-save-bar-h"]).toBe("61px");
+  });
+
+  it("keeps the connection's notice its own room, given back once it says nothing", () => {
+    const written = documentWith({});
+    publishNoticeHeight({ getBoundingClientRect: () => ({ height: 57.3 }) } as HTMLElement);
+    expect(written["--tm-notice-h"]).toBe("58px");
+    publishNoticeHeight(null);
+    expect(written["--tm-notice-h"]).toBe("0px");
   });
 
   it("is the save bar's over a page holding edits, and nothing once no bar is drawn", () => {

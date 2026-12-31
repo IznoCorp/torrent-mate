@@ -62,6 +62,8 @@
     "heldEpisodes_one": "{{count}} épisode en médiathèque",
     "heldEpisodes_other": "{{count}} épisodes en médiathèque",
     "onItsWay": "{{count}} en cours",
+    "onlyAsked_one": "{{count}} demandé",
+    "onlyAsked_other": "{{count}} demandés",
     "missing": "manquant",
     "missingPlural": "manquants",
     "film": "Film",
@@ -1116,6 +1118,7 @@
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
       "onItsWay": "En cours d'arrivée",
+      "onlyAsked": "Demandés",
       "apart": "Hors catalogue ou sans date",
       "uncountedVideos": {
         "label": "Vidéos non comptées",
@@ -4407,6 +4410,7 @@
     "followEnded": "Ce média n’est plus suivi.",
     "dialogWithdrawn": "Vos droits ont changé : cette confirmation s'est fermée, rien n'a été fait.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
+    "panelSubjectGone": "Ce panneau s’est fermé : ce qu’il montrait n’est plus en cours, ou n’existe plus.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",

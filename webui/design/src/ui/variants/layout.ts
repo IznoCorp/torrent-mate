@@ -103,7 +103,7 @@ export const backAction = cva(
 export const scrollport = cva(
   "port @container/port flex-auto min-h-0 overflow-y-auto overflow-x-clip " +
     "overscroll-y-none [-webkit-overflow-scrolling:touch] " +
-    "pb-[calc(var(--tm-bottom-bar-h,0px)+var(--spacing-7))] " +
+    "pb-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-notice-h,0px)+var(--spacing-7))] " +
     // A SCREEN READS IN THE COLUMN on a desktop (DECIDED 1, 4): what it holds is centred and
     // capped, and the scrolling stays the whole port's, so a wheel over the margin scrolls it.
     "desk:[&>*]:mx-auto desk:[&>*]:max-w-[var(--tm-column-w)]",
@@ -458,23 +458,30 @@ export const connectionDot = cva(
 );
 
 /**
- * The notice below the header: what is wrong, since when, what to do.
+ * The connection's notice, over the page's foot: what is wrong, since when, what to do.
  *
- * IT IS IN THE FLOW, never floating. A bar over the content would cover the
- * first row of whatever the reader was looking at, which is the one thing a
- * message about staleness must not do — and `screenBar`'s own comment records
- * the same lesson from the other end.
+ * IT PUSHES NOTHING. In the flow under the header it moved the whole page by its height as the link was cut, and back
+ * as it returned: a tap then met another act. It stands on the bottom bars instead, and the port reserves its height
+ * after its last row (`--tm-notice-h`), so what it lies over scrolls clear of it. The floating « + » stays above it,
+ * on the room kept at its end.
+ *
+ * OPAQUE: the page passes under it.
  */
 export const connectionNotice = cva(
-  "flex-none flex items-center gap-4 py-3 px-6 text-2",
+  "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] z-[29] "
+    + "flex items-center gap-4 min-h-[44px] py-3 px-6 text-2 border-t border-border "
+    // OVER A SCREEN as over a page, under the tab bar still: a screen hid it.
+    + "[:root:has(.screen)_&]:z-[46] "
+    + "[:root:has(#fab:not([hidden]))_&]:pr-[calc(var(--mq-fab-size)+2*var(--mq-fab-offset))] "
+    + "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4",
   {
     variants: {
       condition: {
         connecting: "bg-muted text-muted-foreground",
         connected: "bg-muted text-muted-foreground",
         reconnecting: "bg-muted text-muted-foreground",
-        lost: "bg-danger/12 text-danger",
-        refused: "bg-danger/12 text-danger",
+        lost: "[background:color-mix(in_oklab,var(--color-danger)_12%,var(--color-background))] text-danger",
+        refused: "[background:color-mix(in_oklab,var(--color-danger)_12%,var(--color-background))] text-danger",
       },
     },
     defaultVariants: { condition: "lost" },
