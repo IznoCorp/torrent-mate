@@ -107,6 +107,7 @@ _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
         "readSuggestions",
         "readFollowRules",
         "readQueuedActs",
+        "readReleases",
     },
     "OwnAccountMoved": {"readAccount", "readNotificationPreferences", "readOwnSessions", "readNotices"},
     "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
