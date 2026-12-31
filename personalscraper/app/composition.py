@@ -1776,6 +1776,7 @@ def _build_acquisition_services(
             failure_of=partial(_failure_of_run, config.app_db_path),
             open_ownership=open_ownership,
             removed=removed,
+            on_its_way=on_its_way.taken_now,
         ),
         rules=FollowRules(
             open_store=open_store,

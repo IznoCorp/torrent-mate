@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import TORRENT_GONE, SeedObligation
+from personalscraper.acquire.domain import TORRENT_GONE, SeedObligation, WantedItem
 from personalscraper.acquire.download_readings import DownloadReading
 from personalscraper.acquire.events import AcquisitionChanged, TorrentRemoved
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -20,6 +20,7 @@ from tests._aired import seed_show
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
+FILM = AcquisitionKey.parse("tmdb:438631")
 HASH = "a" * 40
 OTHER = "b" * 40
 SEASON = 3
@@ -92,6 +93,7 @@ def _search(world: FollowWorld) -> AcquisitionRuns:
         owner=lambda: OWNER,
         clock=lambda: world.clock,
         removed=world.removed,
+        on_its_way=world.on_its_way.taken_now,
     )
 
 
@@ -363,3 +365,57 @@ def test_a_season_whose_download_will_never_be_filed_is_searched_again_without_i
     assert world.store.wanted.grab_reason(rows[0]) is None
     assert said == []
     assert [tuple(row) for row in world.store._conn.execute("SELECT * FROM seed_obligation")] == owed
+
+
+@pytest.mark.parametrize("kind", ["season", "episode", "film"])
+def test_a_search_takes_again_what_will_never_be_filed_without_its_release(world: FollowWorld, kind: str) -> None:
+    """« Chercher maintenant » does as the season's ask: one search, the torrent and what it owes left as they are."""
+    key = FILM if kind == "film" else SHOW
+    if kind == "film":
+        world.follows.create(actor(ALICE), FILM, title="Dune", kind="movie", year=2021)
+        world.settle_all()
+        row = world.store.wanted.add(
+            WantedItem(
+                media_ref=FILM.ref(),
+                kind="movie",
+                status="grabbed",
+                enqueued_at=NOW,
+                followed_id=2,
+                season=None,
+                episode=None,
+            )
+        )
+    elif kind == "season":
+        row = world.season_row(1, SEASON, status="grabbed")
+    else:
+        row = world.episode(1, SEASON, 1, "grabbed")
+    world.grabbed(row, HASH)
+    # Another request's download still runs: it is left alone.
+    running = world.episode(1, 4, 1, "grabbed")
+    world.grabbed(running, OTHER)
+    world.store.seed.add(
+        SeedObligation(info_hash=HASH, source_tracker="c411", min_seed_time_s=259_200, min_ratio=1.0, added_at=NOW)
+    )
+    owed = [tuple(one) for one in world.store._conn.execute("SELECT * FROM seed_obligation")]
+    said: list[object] = []
+    world.bus.subscribe(TorrentRemoved, said.append)
+    with pytest.raises(AppConflict) as nothing:
+        _search(world).search(actor(ALICE), key)
+    assert nothing.value.code is RefusalCode.ACQUISITION_NOTHING_SOUGHT
+    world.never_filed = lambda torrents: {HASH} & torrents.keys()
+    if kind == "film":
+        # Its panel offers the search: nothing of it is said coming.
+        assert {one.title: one.status for one in world.follows.read_follows(actor(ALICE))}["Dune"] == "pending"
+
+    first = _search(world).search(actor(ALICE), key)
+    second = _search(world).search(actor(ALICE), key)
+
+    assert first == second
+    assert len(_queued(world)) == 1
+    held, other = world.store.wanted.get(row), world.store.wanted.get(running)
+    assert held is not None and (held.status, held.grabbed_hash) == ("pending", None)
+    assert other is not None and (other.status, other.grabbed_hash) == ("grabbed", OTHER)
+    assert world.store.wanted.list_tried_hashes(row) == (HASH,)
+    assert not world.store.wanted.tried_a_removed(row)
+    assert said == []
+    assert [tuple(one) for one in world.store._conn.execute("SELECT * FROM seed_obligation")] == owed

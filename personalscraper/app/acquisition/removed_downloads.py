@@ -11,7 +11,7 @@ What it writes is what the reconciliation writes for the same request: the relea
 the queue, its card told why. The seeding obligation of the former torrent is not touched.
 
 A DOWNLOAD THAT WILL NEVER BE FILED (kept for seeding, taken once already, superseded) brings nothing either: a season
-asked again puts its request back in the queue too. Its torrent stays in the client, owing what it owes, and its release
+asked again, or a search asked of the follow, puts its request back in the queue too. Its torrent stays in the client, owing what it owes, and its release
 is remembered as tried, so the search never takes it a second time.
 """
 
