@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "OVERDUE_S",
+    "index_owed",
     "owe_again",
     "owe_written",
     "overdue",
@@ -153,11 +154,14 @@ def owing_filings(config: Config, *, no_post_maintenance: bool = False) -> Itera
     begun: list[Path] = []
 
     def begins(disk: str, folder: Path) -> None:
-        for former, _ in _records_of(config.paths.data_dir, folder):
-            _keep(former, None)  # this filing owes all of it again
         now = time.time()
+        since = now
+        for former, owed in _records_of(config.paths.data_dir, folder):
+            if INDEX in owed.parts:
+                since = min(since, owed.filed_at)  # what an earlier filing put there is not known either
+            _keep(former, None)  # this filing owes all of it again
         begun.append(_new_record(config))
-        _keep(begun[-1], _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid(), filed=False))
+        _keep(begun[-1], _Owed(disk, str(folder), PARTS, since, now, pid=os.getpid(), filed=False))
 
     if not _refreshes(config, no_post_maintenance):
         yield
@@ -382,6 +386,22 @@ def _tried(record: Path, owed: _Owed, left: tuple[str, ...], at: float) -> bool:
     return False
 
 
+def index_owed(data_dir: Path) -> dict[str, float]:
+    """The filed folders the index was not told of yet: what they hold is in the library, and nothing there says so.
+
+    Args:
+        data_dir: The environment's data directory.
+
+    Returns:
+        Each folder with since when it is owed (epoch seconds), the oldest of its records.
+    """
+    found: dict[str, float] = {}
+    for record in (data_dir / _SUBDIR).glob("*.json"):
+        if (owed := _read(record)) is not None and INDEX in owed.parts:
+            found[owed.folder] = min(owed.filed_at, found.get(owed.folder, owed.filed_at))
+    return found
+
+
 def overdue(data_dir: Path, now: float) -> list[str]:
     """The folders the library has been owed something of for more than a day.
 
@@ -598,9 +618,10 @@ def _write_down(config: Config, destinations: dict[str, set[Path]]) -> list[tupl
     records: list[tuple[Path, _Owed]] = []
     for disk, folders in sorted(destinations.items()):
         for folder in sorted(folders):
-            own = [record for record, owed in _records_of(config.paths.data_dir, folder) if owed.pid == os.getpid()]
-            owed = _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid())
-            records.append((own[0] if own else _new_record(config), owed))
+            own = [one for one in _records_of(config.paths.data_dir, folder) if one[1].pid == os.getpid()]
+            since = own[0][1].filed_at if own else now
+            owed = _Owed(disk, str(folder), PARTS, since, now, pid=os.getpid())
+            records.append((own[0][0] if own else _new_record(config), owed))
     for record, owed in records:
         _keep(record, owed)
     return records
@@ -632,6 +653,8 @@ def _read(record: Path) -> _Owed | None:
     try:
         held = json.loads(record.read_text(encoding="utf-8"))
         return _Owed(**{**held, "parts": tuple(held["parts"])})
+    except FileNotFoundError:
+        return None  # told meanwhile
     except (OSError, ValueError, TypeError, KeyError):
         log.warning("tunnel.filing_record_unread", record=record.name, exc_info=True)
         return None
