@@ -18,6 +18,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.scraper import rename_service
@@ -210,7 +211,7 @@ def test_a_process_killed_at_any_instant_leaves_the_folder_owed_for(
 
     (left,) = [one for one in (old, new) if one.is_dir()]
     assert left == (old if cut == "before the rename" else new)
-    assert not DeleteAuthority(store, event_bus=EventBus()).may_delete(left).allowed
+    assert DeleteAuthority(store, event_bus=EventBus()).may_delete(left) is not ALLOW
 
     if left == new:
         rename_filed(new, old, records)  # what the correction does first, started again
