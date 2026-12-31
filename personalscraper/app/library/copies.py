@@ -99,6 +99,21 @@ class KeptWhole(StrEnum):
     preferred deletes nothing."""
     SEED_OWED = "seed_owed"
     """A lesser copy still owes seeding to a tracker."""
+    # The next ones keep files of one episode inside one folder (``episode_copies.py``).
+    RANGES_DIFFER = "ranges_differ"
+    """One covers several episodes and another does not cover the same ones."""
+    NAME_UNSURE = "name_unsure"
+    """A name does not say for certain which episodes it holds."""
+    PARTS = "parts"
+    """A name says a part of a work, and another does not say the same one."""
+    TITLES_DIFFER = "titles_differ"
+    """Different content under different titles: they may be two episodes."""
+    TITLE_UNKNOWN = "title_unknown"
+    """The same content under two titles, and nothing says which one the show gives."""
+    DAMAGED = "damaged"
+    """The file that would stay is damaged or cut."""
+    UNREAD = "unread"
+    """The file that would stay cannot be read."""
 
 
 class CopyVerdict(StrEnum):
@@ -579,7 +594,9 @@ def companions(directory: Path, video: str, staying: Sequence[str]) -> list[Path
     own = PurePosixPath(video).stem
     found = []
     for path in sorted(directory.iterdir()):
-        if path.is_dir() or is_video(path.name) or not is_disposable(path.name) or path.name.startswith("."):
+        # No video ever goes unjudged, a trailer or a sample included.
+        video_like = path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
+        if path.is_dir() or video_like or not is_disposable(path.name) or path.name.startswith("."):
             continue
         stem = unicodedata.normalize("NFC", path.stem)
         if own not in stems and _owner(stem, {**stems, own: video}) == own:

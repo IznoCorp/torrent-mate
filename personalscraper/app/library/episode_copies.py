@@ -14,7 +14,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Final
 
@@ -41,25 +40,6 @@ from personalscraper.indexer.fingerprint import oshash
 
 #: The library's own name of an episode's file: its number, then its title.
 _LIBRARY_NAME: Final = re.compile(r"^S\d+E\d+(?:-?E?\d+)* +- +(.+?)(?: \(\d\))?$", re.IGNORECASE)
-
-
-class Doubt(StrEnum):
-    """Why files of one episode are all kept, beside the reasons of :class:`KeptWhole`."""
-
-    RANGES_DIFFER = "ranges_differ"
-    """One covers several episodes and another does not cover the same ones."""
-    NAME_UNSURE = "name_unsure"
-    """A name does not say for certain which episodes it holds."""
-    PARTS = "parts"
-    """A name says a part of a work, and another does not say the same one."""
-    TITLES_DIFFER = "titles_differ"
-    """Different content under different titles: they may be two episodes."""
-    TITLE_UNKNOWN = "title_unknown"
-    """The same content under two titles, and nothing says which one the show gives."""
-    DAMAGED = "damaged"
-    """The file that would stay is damaged or cut."""
-    UNREAD = "unread"
-    """The file that would stay cannot be read."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +77,7 @@ class EpisodeCopies:
         identical: Whether every file that goes has the content of the one kept.
         root: The disk's root, ``None`` when the folder was not resolved.
         media_folder: The show's folder on that disk, ``None`` likewise.
+        spelled: That folder as the index spells it, which a dispatch locks it by.
     """
 
     item_id: int
@@ -110,6 +91,7 @@ class EpisodeCopies:
     identical: bool = False
     root: Path | None = None
     media_folder: Path | None = None
+    spelled: tuple[Path, ...] = ()
 
     def kept_whole(self, reason: str, detail: str | None = None) -> EpisodeCopies:
         """The same videos, all kept.
@@ -172,11 +154,11 @@ def _choose(
     twins = [_twin(same, listed) for same in contents.values()]
     reps = [one for one in twins if one is not None]
     if len(reps) < len(twins):
-        return None, Doubt.TITLE_UNKNOWN, None, False
+        return None, KeptWhole.TITLE_UNKNOWN, None, False
     if len(reps) == 1:
         return reps[0], None, None, True
     if len({title for one in reps if (title := _title_said(one.name)) is not None}) > 1:
-        return None, Doubt.TITLES_DIFFER, None, False
+        return None, KeptWhole.TITLES_DIFFER, None, False
     reports = [CopyReport(one.name, CopyVerdict.KEPT, (facts[one.name],)) for one in reps]
     best, reason, detail = settle(reports, "show")
     return (None, reason, detail, False) if best is None else (reps[best], None, None, False)
@@ -205,7 +187,7 @@ def _judge(
     """
     stems = [PurePosixPath(one.name).stem for one in files]
     if len({parts_said(stem) for stem in stems}) > 1:
-        return entry.kept_whole(Doubt.PARTS)
+        return entry.kept_whole(KeptWhole.PARTS)
     try:
         # Two index rows may spell one file (an accented name): that is one file, never two copies.
         found = [(directory / one.name).stat() for one in files]
@@ -216,7 +198,7 @@ def _judge(
             return entry.kept_whole(reason or KeptWhole.FACTS_MISSING, detail)
         damage = damage_of(directory / kept.name)
         if damage is not None:
-            return entry.kept_whole(Doubt.UNREAD if damage is Damage.UNREAD else Doubt.DAMAGED, kept.name)
+            return entry.kept_whole(KeptWhole.UNREAD if damage is Damage.UNREAD else KeptWhole.DAMAGED, kept.name)
         parent = (directory / kept.name).parent
         beside = [PurePosixPath(one).name for one in videos if (directory / one).parent == parent]
         going = [one.name for one in files if one is not kept]
@@ -270,14 +252,14 @@ def _doubled(copy: IndexCopy) -> list[tuple[int, tuple[int, ...], list[tuple[Ind
                     for one in some
                 ]
                 if crossing:
-                    found.append((season, numbers, [*held, *crossing], Doubt.RANGES_DIFFER))
+                    found.append((season, numbers, [*held, *crossing], KeptWhole.RANGES_DIFFER))
     return found
 
 
 def _not_as_named(held: Sequence[tuple[IndexFile, bool]], content: FolderContent) -> str | None:
     """Why a set cannot be judged: an unsure name, or a file that is not as indexed on the disk now."""
     if not all(certain for _one, certain in held):
-        return Doubt.NAME_UNSURE
+        return KeptWhole.NAME_UNSURE
     for one, _certain in held:
         if content.videos.get(one.name) != one.size_bytes:
             return KeptWhole.FILES_DIFFER
@@ -336,6 +318,7 @@ def episode_copies(
             reason=refused,
             root=root,
             media_folder=directory,
+            spelled=tuple(Path(copy.mount_path) / one for one in copy.spellings) if copy.mount_path else (),
         )
         if refused is None and (content is None or directory is None):
             entry = entry.kept_whole(KeptWhole.FILES_DIFFER)

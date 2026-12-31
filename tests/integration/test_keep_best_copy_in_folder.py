@@ -79,9 +79,12 @@ def test_the_lesser_video_and_its_companions_go_only_with_apply(shelf: Shelf) ->
     best = _put(shelf, release, "S01E01 - A.mkv", "a")
     lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
     gone = [lesser.with_name(f"S01E01 - A (2){end}") for end in (".nfo", ".en.srt", "-thumb.jpg")]
+    trailer = lesser.with_name("S01E01 - A (2)-trailer.mp4")
+    trailer.write_bytes(b"t")
     stay = [best.with_name(f"S01E01 - A{end}") for end in (".nfo", ".fr.srt")]
     for path in (*gone, *stay):
         path.write_text("1", encoding="utf-8")
+    stay.append(trailer)
 
     for language in (Language.EN, Language.FR):
         with use_language(language):
@@ -385,3 +388,13 @@ def test_the_folders_lock_is_held_and_the_judgement_made_again(shelf: Shelf, mon
     assert held_folders == [str(lesser.parent.parent)]
     assert (done["deleted"], _reasons(done)) == (0, ["files_differ"])
     assert lesser.read_bytes() == b"replaced"
+
+
+def test_two_files_of_the_very_same_range_are_copies(shelf: Shelf) -> None:
+    """« E01-02 » and « E01-E02 » say the same episodes."""
+    release = shelf.show()[0]
+    best = _put(shelf, release, "S01E01-02 - A.mkv", "a")
+    lesser = _put(shelf, release, "S01E01-E02 - A.mkv", "b", video=_HD)
+
+    assert _run(shelf, "--apply")["deleted"] == 1
+    assert best.exists() and not lesser.exists()

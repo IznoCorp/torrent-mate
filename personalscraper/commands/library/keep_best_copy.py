@@ -202,7 +202,7 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
     def _render() -> None:
         """Print each episode's videos, why, and the totals."""
         for entry in chosen:
-            typer.echo(f"{entry.title} [{entry.show_id}] {entry.episode} : {entry.folder}")  # french-ok: data only
+            typer.echo(" ".join((entry.title, entry.show_id, entry.episode, entry.folder)))  # data only, no words
             for one in entry.files:
                 label = t_code("cli_library.keep_best_copy.verdict", one.verdict)
                 typer.echo(
@@ -215,14 +215,16 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
                     )
                 )
             if entry.reason is None:
-                why = "why_identical" if entry.identical else "why_deleted"
-                typer.echo("  " + t(f"cli_library.keep_best_copy.{why}"))
+                same = t("cli_library.keep_best_copy.why_identical")
+                typer.echo("  " + (same if entry.identical else t("cli_library.keep_best_copy.why_deleted")))
             else:
                 reason = t_code("cli_library.keep_best_copy.reason", entry.reason)
                 detail = f" ({entry.detail})" if entry.detail else ""
                 typer.echo("  " + t("cli_library.keep_best_copy.kept_whole", reason=reason) + detail)
-        summary = "episodes_applied" if apply else "episodes_dry_run"
-        typer.echo(t(f"cli_library.keep_best_copy.{summary}", files=count, size=_gigabytes(size), kept=kept))
+        if apply:
+            typer.echo(t("cli_library.keep_best_copy.episodes_applied", files=count, size=_gigabytes(size), kept=kept))
+        else:
+            typer.echo(t("cli_library.keep_best_copy.episodes_dry_run", files=count, size=_gigabytes(size), kept=kept))
         if shows:
             typer.echo(t("cli_library.keep_best_copy.left", files=left_count, size=_gigabytes(left_size)))
 

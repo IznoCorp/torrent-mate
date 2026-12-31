@@ -1526,7 +1526,7 @@ class LibraryDeletion:
             Them.
         """
         folders = {
-            entry.media_folder: (entry.item_id, entry.root)
+            entry.media_folder: (entry.item_id, entry.root, entry.spelled)
             for entry in entries
             if entry.reason is None and entry.media_folder is not None and entry.root is not None
         }
@@ -1539,8 +1539,9 @@ class LibraryDeletion:
                 unreachable=0,
                 kind="show",
                 ids={},
+                spelled=spelled,
             )
-            for folder, (item_id, root) in folders.items()
+            for folder, (item_id, root, spelled) in folders.items()
         ]
 
     def _delete_episode_files(
