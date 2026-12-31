@@ -336,7 +336,7 @@ class TestAnothersFollow:
     """What another account asked for says nothing to one that does not read it."""
 
     def test_a_title_another_follows_is_still_proposed(self, world: RulesWorld) -> None:
-        """Title by title: Bob's follow is hidden from Alice, and read by Dave, who reads every follow."""
+        """Title by title: Bob's follow says nothing to Alice, nor to Dave, who reads every follow and may join it."""
         for number in (1, 2):
             key = AcquisitionKey.of(MediaRef(tmdb_id=number), "movie")
             world.follows.create(actor(BOB), key, title=f"Film {number}", kind="movie", year=2020)
@@ -346,7 +346,7 @@ class TestAnothersFollow:
         rule_id = world.made()
         assert world.states(rule_id) == {1: "proposed", 2: "requested", 3: "proposed"}
         seen = _id(world.rules.create(actor(DAVE), RuleDraft("studio", "1", kinds="movie")))
-        assert world.states(seen, DAVE) == {1: "requested", 2: "requested", 3: "proposed"}
+        assert world.states(seen, DAVE) == {1: "proposed", 2: "proposed", 3: "proposed"}
 
     def test_a_follow_another_left_says_nothing_either(self, world: RulesWorld) -> None:
         """Nor does the one its last reader left."""
