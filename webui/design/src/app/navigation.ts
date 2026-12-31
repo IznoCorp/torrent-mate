@@ -124,6 +124,11 @@ export type NavigationRow = {
    * is asked with no dial. Système, whose index is what the menu names.
    */
   opensAtRoot?: boolean;
+  /**
+   * Whether the page draws a gallery in this state, which takes the whole width of a desktop: what stands in its
+   * place while the account is read is as wide, so the page does not widen under the eye.
+   */
+  gallery?: (state: Readonly<Record<string, unknown>>) => boolean;
 };
 
 /**
@@ -157,6 +162,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "lib",
     opens: ["library.read"],
+    gallery: (state) => state.libMode === "grid",
     path: PAGE_PATHS.lib,
     Body: LibraryPage,
     labelKey: "navigation.pages.lib",

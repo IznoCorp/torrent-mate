@@ -26,7 +26,14 @@ describe("the deck's source line", () => {
 
   it("says nothing over a deck no source fed", () => {
     expect(draw(null)).toBe("");
-    expect(draw(undefined)).toBe("");
+  });
+
+  // The line came after the deck's first drawing and pushed it 45 px down (dev, 2026-12-31).
+  it("keeps its room while the source is read, saying nothing yet", () => {
+    const html = draw(undefined);
+    expect(html).toContain("\u00a0");
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).not.toContain("data-part");
   });
 
   it("names an unknown source by its own name rather than a missing key", () => {

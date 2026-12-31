@@ -6,11 +6,44 @@ from collections.abc import Callable
 from typing import Any
 
 import typer
+from typer.core import TyperGroup
 
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.i18n import t
 
-app = typer.Typer(help=t("cli_core.app.help"), invoke_without_command=True, pretty_exceptions_enable=False)
+
+class _Commands(TyperGroup):
+    """The commands, each ending on words where it fails for a reason the index knows."""
+
+    def invoke(self, ctx: Any) -> Any:
+        """Run the command asked: a damaged base or an unknown disk is said, on code 1, and never crashes.
+
+        Any other exception goes through: it is a fault of the code, and its traceback says where.
+
+        Args:
+            ctx: The invocation.
+
+        Returns:
+            What the command returned.
+
+        Raises:
+            typer.Exit: On code 1, once the failure is said.
+        """
+        try:
+            return super().invoke(ctx)
+        except Exception as exc:
+            # Loaded on a failure alone: the index's modules cost every command its start.
+            from personalscraper.indexer.failures import IndexerFailure, failure_of, failure_words  # noqa: PLC0415
+
+            if failure_of(exc)[0] is IndexerFailure.UNEXPECTED:
+                raise
+            typer.echo(failure_words(exc), err=True)
+            raise typer.Exit(1) from exc
+
+
+app = typer.Typer(
+    cls=_Commands, help=t("cli_core.app.help"), invoke_without_command=True, pretty_exceptions_enable=False
+)
 config_app = typer.Typer(help=t("cli_core.app.config_help"))
 
 
