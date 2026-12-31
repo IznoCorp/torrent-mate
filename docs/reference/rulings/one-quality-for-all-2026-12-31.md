@@ -21,6 +21,10 @@ How it is read:
 - An account without `acquisition.see.others` follows as if it were alone: no name, no count, its own quality and its
   own pause. What it asks joins what somebody it does not see already asked, with no second search, and is answered as
   if it had opened it.
+- Paused, such an account waits for nothing, though the searches go on for others: what no release is taken for yet is
+  in none of its lists, counts or figures. A download or a journey begun stays, whoever paused.
 
-The code: `personalscraper/app/acquisition/replacement.py`, `follows.py`, `seasons.py`; the proof:
-`tests/unit/app/acquisition/test_one_quality_for_all.py`, `tests/http_v1/test_one_data_for_all.py`.
+The code: `personalscraper/app/acquisition/replacement.py`, `follows.py`, `seasons.py`, and `left_aside` in
+`personalscraper/app/tunnels/read_model.py`, the one rule the queue and the figures read; the proof:
+`tests/unit/app/acquisition/test_one_quality_for_all.py`, `tests/unit/app/tunnels/test_one_instant.py`,
+`tests/http_v1/test_one_data_for_all.py`.

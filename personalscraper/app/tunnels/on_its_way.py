@@ -36,6 +36,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.core.identity import MediaRef
 
@@ -264,8 +265,12 @@ class OnItsWay:
         self._asked = asked
         self._asked_unread = False
 
-    def read(self) -> Coming:
+    def read(self, reader: Actor | None = None) -> Coming:
         """Read what is on its way now.
+
+        Args:
+            reader: The account whose screens say it: an ask its own pause leaves aside is not in it
+                (:func:`~personalscraper.app.tunnels.read_model.left_aside`). ``None`` reads every ask.
 
         Returns:
             It; nothing when a database is absent or cannot be read (logged): the figures then say missing what may
@@ -276,11 +281,14 @@ class OnItsWay:
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
-        asked, searching = self._asked_now()
+        asked, searching = self._asked_now(reader)
         return replace(taken, asked=asked, searching=searching)
 
-    def _asked_now(self) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:
+    def _asked_now(self, reader: Actor | None) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:
         """Read what is asked: what fails here costs no screen its answer.
+
+        Args:
+            reader: The account it is read for; ``None`` for every ask.
 
         Returns:
             It by show key, then what of it is searched or taken now; none when ``acquire.db`` is absent, or when it
@@ -292,6 +300,8 @@ class OnItsWay:
         searching: dict[str, set[Unit]] = {}
         try:
             for one in self._asked():
+                if reader is not None and one.left_aside_for(reader):
+                    continue
                 for key in one.keys:
                     asked.setdefault(key, set()).add((one.season, one.episode))
                     if one.searching:

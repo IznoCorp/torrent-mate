@@ -1112,7 +1112,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -1212,6 +1212,7 @@ def _build_tunnel_services(
                 takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
                 on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db),
+                holds=lambda: account_rights(app_store),
             ),
             WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
             if client is not None
@@ -1910,7 +1911,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         The reader; nothing is opened until a read.
     """
     from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
-    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         AcquireTrackers,
@@ -1933,6 +1934,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
             open_store=open_store,
             names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
         ).unreachable_trackers,
+        holds=lambda: account_rights(app_store),
     )
     return OnItsWay(
         app_db=config.app_db_path,

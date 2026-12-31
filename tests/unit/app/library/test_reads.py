@@ -77,7 +77,9 @@ def test_a_missing_episode_on_its_way_is_counted_apart(world: World) -> None:
         index=LibraryIndex(world.index.path),
         view=world.view,
         sheets=world.sheets,
-        on_its_way=lambda: Coming(units={"tvdb:1": frozenset({(1, 1), (1, 3)}), "tvdb:2": frozenset({(1, None)})}),
+        on_its_way=lambda _reader: Coming(
+            units={"tvdb:1": frozenset({(1, 1), (1, 3)}), "tvdb:2": frozenset({(1, None)})}
+        ),
     )
 
     (row,) = library.read_incomplete(world.actor)
@@ -97,7 +99,7 @@ def test_a_season_only_asked_is_named_and_counted_apart_from_what_comes(world: W
         index=LibraryIndex(world.index.path),
         view=world.view,
         sheets=world.sheets,
-        on_its_way=lambda: Coming(
+        on_its_way=lambda _reader: Coming(
             units={"tvdb:1": frozenset({(1, None)})}, asked={"tvdb:1": frozenset({(1, None), (2, None)})}
         ),
     )

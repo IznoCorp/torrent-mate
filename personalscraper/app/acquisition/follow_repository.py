@@ -36,7 +36,7 @@ from personalscraper.app.library.identity import Provider
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
 
-__all__ = ["FollowAmbiguous", "FollowRepository"]
+__all__ = ["FollowAmbiguous", "FollowRepository", "requester_of"]
 
 
 class FollowAmbiguous(Exception):
@@ -59,7 +59,7 @@ class FollowAmbiguous(Exception):
         self.follow_ids = follow_ids
 
 
-def _requester(row: FollowRequester) -> Requester:
+def requester_of(row: FollowRequester) -> Requester:
     """Map a stored requester onto the model's.
 
     Args:
@@ -196,7 +196,7 @@ class FollowRepository:
         if row.id is None:
             raise LookupError("a stored follow row carries its rowid")
         follow_id = FollowId(row.id)
-        requesters = tuple(_requester(one) for one in self._store.requesters.list_for(follow_id))
+        requesters = tuple(requester_of(one) for one in self._store.requesters.list_for(follow_id))
         return Follow(
             id=follow_id,
             key=AcquisitionKey.of(row.media_ref, row.kind),
@@ -216,7 +216,7 @@ class FollowRepository:
             The ask, or ``None`` when the row keeps none.
         """
         kept = self._store.requesters.left_ask(follow_id)
-        return None if kept is None else _requester(kept)
+        return None if kept is None else requester_of(kept)
 
     def save(self, follow: Follow, in_force: InForce, left_ask: Requester | None = None) -> bool:
         """Write the follow's requesters, their projection and its scope, in one transaction.

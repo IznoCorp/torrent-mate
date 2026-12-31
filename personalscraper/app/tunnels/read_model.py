@@ -217,12 +217,14 @@ class CardRequester:
         name: Its display name; the one it had, once deleted.
         via: Where it asked.
         removed: The account was deleted.
+        paused: Its own pause is the follow's to it, were it alone to ask (``Requester.alone``).
     """
 
     account_id: AccountId
     name: str
     via: RequesterVia
     removed: bool = False
+    paused: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1606,6 +1608,39 @@ def _as_served(actor: Actor, cards: Iterable[Card]) -> tuple[Card, ...]:
     return tuple(replace(card, requesters=tuple(r for r in card.requesters if r.account_id == mine)) for card in cards)
 
 
+def left_aside(reader: Actor, askers: Iterable[CardRequester]) -> bool:
+    """Whether an ask NO RELEASE IS TAKEN FOR is left out of what an account reads: it paused its own.
+
+    An account without ``acquisition.see.others`` follows as if it were alone (the operator, 2026-12-31): paused, its
+    follow waits for nothing, and the searches going on are another's. The queue, its count and every figure of the
+    show ask it here. A download or a journey begun is on its way whoever paused, and is never asked of it.
+
+    Args:
+        reader: The account.
+        askers: Who asked.
+
+    Returns:
+        Whether it is.
+    """
+    if reader.holds(Right.ACQUISITION_SEE_OTHERS):
+        return False
+    return any(one.paused and one.account_id == reader.account_id for one in askers)
+
+
+def _waited_for(reader: Actor, acquisitions: Iterable[Acquisition]) -> list[Acquisition]:
+    """The acquisitions an account's queue may place, the oldest ask first.
+
+    Args:
+        reader: The account.
+        acquisitions: The open ones.
+
+    Returns:
+        Them, without those :func:`left_aside` that hold no release.
+    """
+    kept = (one for one in acquisitions if one.grabbed_hash is not None or not left_aside(reader, one.requesters))
+    return sorted(kept, key=lambda one: (one.enqueued_at, one.wanted_id))
+
+
 def _requesters_of(acquisitions: Sequence[Acquisition]) -> tuple[CardRequester, ...]:
     """Who asked for any of several acquisitions, each account once, in the order first met.
 
@@ -2018,8 +2053,7 @@ class CardReads:
         placed: list[tuple[Acquisition, _Bucket, Card]] = []
         # The rows whose complete download the triage keeps and whose card this reader is served.
         left_alone: set[int] = set()
-        ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
-        for acquisition in ordered:
+        for acquisition in _waited_for(actor, self._acquisitions.open_acquisitions()):
             torrent = (acquisition.grabbed_hash or "").lower()
             if acquisition.wanted_id in carried or (acquisition.wanted_id, torrent) in aside:
                 continue
@@ -3155,7 +3189,10 @@ def _refused_item(card: Card, owner: AccountId) -> WaitingItem | None:
         title=_numbered(card),
         journey_id=None,
         since=card.searched_at,
-        askers=frozenset(one.account_id for one in card.requesters) or frozenset({owner}),
+        # Who paused its own ask waits for no release: it is not told of the refusal.
+        askers=frozenset(one.account_id for one in card.requesters if not one.paused)
+        if card.requesters
+        else frozenset({owner}),
         settled_by=_SETTLED_BY_ANSWER.get(demand, frozenset({"setAcquisitionProfile"})),
         refused=demand,
     )

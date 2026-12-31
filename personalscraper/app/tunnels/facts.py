@@ -41,6 +41,7 @@ from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.follow_repository import requester_of
 from personalscraper.app.acquisition.model import AcquisitionKey, TorrentsReading
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.supervisor.model import JobKind, Lane, RunKind
@@ -54,6 +55,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
+    left_aside,
     stands_in_the_queue,
     watch_refusal,
 )
@@ -67,7 +69,9 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.app.acquisition.model import RightCheck
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
@@ -278,12 +282,25 @@ class AskedUnit:
         season: The season.
         episode: The episode asked by itself; ``None`` for the season whole.
         searching: Whether a search or a take of it waits or runs now.
+        askers: Who asked for it.
     """
 
     keys: frozenset[str]
     season: int
     episode: int | None
     searching: bool
+    askers: tuple[CardRequester, ...]
+
+    def left_aside_for(self, reader: Actor) -> bool:
+        """Whether an account reads nothing of it, by the queue's own rule.
+
+        Args:
+            reader: The account.
+
+        Returns:
+            Whether it does (:func:`~personalscraper.app.tunnels.read_model.left_aside`).
+        """
+        return left_aside(reader, self.askers)
 
 
 class AcquireFacts:
@@ -306,6 +323,7 @@ class AcquireFacts:
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
         on_its_way: ReadsArriving | None = None,
+        holds: Callable[[], RightCheck] = lambda: lambda _account, _right: True,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -332,7 +350,10 @@ class AcquireFacts:
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
             on_its_way: Reads what comes already: the request it answers has no card of its own. Without it, each has.
+            holds: Whether an account's role holds a right, read once for each follow: a requester's pause counts
+                where its role may pause. Without it, every pause counts.
         """
+        self._holds = holds
         self._on_its_way = on_its_way
         self._titles = titles
         self._today = today
@@ -443,9 +464,9 @@ class AcquireFacts:
                 follow = follows.get(item.followed_id)
                 under_way = searched_since(item, searches.get(item.followed_id))
                 taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
+                if item.followed_id not in requesters:
+                    requesters[item.followed_id] = self._requesters(store, follow)
                 if item.kind == "episode":
-                    if item.followed_id not in requesters:
-                        requesters[item.followed_id] = self._requesters(store, follow)
                     # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
                     acquisition = Acquisition(
                         wanted_id=item.id,
@@ -468,6 +489,7 @@ class AcquireFacts:
                         item.season,
                         item.episode if item.kind == "episode" else None,
                         under_way or taken or item.status == _SEARCHING_ROW,
+                        requesters[item.followed_id],
                     )
                 )
             return found
@@ -752,15 +774,21 @@ class AcquireFacts:
         """
         asked = store.requesters.list_for(follow.id) if follow is not None and follow.id is not None else []
         if asked:
-            accounts = [(AccountId(one.account_id), RequesterVia(one.via)) for one in asked]
+            holds = self._holds()
+            accounts = [
+                (AccountId(one.account_id), RequesterVia(one.via), requester_of(one).alone(holds).paused)
+                for one in asked
+            ]
         else:
             owner = self._owner()
-            accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST)]
+            accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST, False)]
         if follow is not None and follow.removed_at is not None:
             removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED
-            accounts = [(account, removed) for account, _ in accounts]
-        named = [(account, via, *self._name_of(account)) for account, via in accounts]
-        return tuple(CardRequester(account, name, via, removed) for account, via, name, removed in named)
+            accounts = [(account, removed, paused) for account, _, paused in accounts]
+        named = [(account, via, paused, *self._name_of(account)) for account, via, paused in accounts]
+        return tuple(
+            CardRequester(account, name, via, removed, paused) for account, via, paused, name, removed in named
+        )
 
 
 class AcquireTrackers:

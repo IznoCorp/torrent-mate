@@ -12,7 +12,7 @@ The typed errors are the model's; the follow service maps them to refusal codes 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import IntEnum, StrEnum
 from typing import Final, NewType
@@ -192,6 +192,19 @@ class Requester:
     paused: bool
     since: int
 
+    def alone(self, holds: RightCheck) -> InForce:
+        """The settings in force for an account that reads no other's asks: it follows as if it were alone.
+
+        What such a reader is told, on every screen: its follow, the cards made for it, the figures of the show.
+
+        Args:
+            holds: Whether an account's role holds a right.
+
+        Returns:
+            Its own floor and its own pause, each where its role holds the right.
+        """
+        return _in_force((self,), holds)
+
 
 @dataclass(frozen=True)
 class InForce:
@@ -204,6 +217,29 @@ class InForce:
 
     floor: QualityFloor | None
     paused: bool
+
+
+def _in_force(requesters: Sequence[Requester], holds: RightCheck) -> InForce:
+    """What some requesters put in force together: only one whose role holds the right counts.
+
+    Args:
+        requesters: They.
+        holds: Whether an account's role holds a right.
+
+    Returns:
+        The highest floor among the holders of ``acquisition.quality.own``; paused when every holder of
+        ``acquisition.pause.own`` paused and at least one holds it.
+    """
+    floors = [
+        one.floor
+        for one in requesters
+        if one.floor is not None and holds(one.account_id, Right.ACQUISITION_QUALITY_OWN)
+    ]
+    pausers = [one for one in requesters if holds(one.account_id, Right.ACQUISITION_PAUSE_OWN)]
+    return InForce(
+        floor=max(floors) if floors else None,
+        paused=bool(pausers) and all(one.paused for one in pausers),
+    )
 
 
 class Unset:
@@ -561,13 +597,4 @@ class Follow:
         """
         if not self.requesters and self.removed_at is None and self.legacy is not None:
             return self.legacy
-        floors = [
-            one.floor
-            for one in self.requesters
-            if one.floor is not None and holds(one.account_id, Right.ACQUISITION_QUALITY_OWN)
-        ]
-        pausers = [one for one in self.requesters if holds(one.account_id, Right.ACQUISITION_PAUSE_OWN)]
-        return InForce(
-            floor=max(floors) if floors else None,
-            paused=bool(pausers) and all(one.paused for one in pausers),
-        )
+        return _in_force(self.requesters, holds)
