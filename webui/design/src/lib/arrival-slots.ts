@@ -211,6 +211,42 @@ export function todoCards(queue: CardLists, isReaders: (card: QueueCard) => bool
   }));
 }
 
+/**
+ * What the one card a shared folder draws in « À traiter » is named by: each journey it stands for.
+ *
+ * @param queue The queue's answer.
+ * @param card The card drawn.
+ * @returns « S01, S02 », or all the folder holds where a journey's season is not known; undefined for a card that
+ *     stands for itself alone.
+ */
+export function standsFor(queue: CardLists, card: QueueCard): string | undefined {
+  const shared = stoppedWith(queue.arrivals, card.mediaId ?? null);
+  if (shared.length < 2) return undefined;
+  return journeysNamed(shared) ?? card.folderHolds?.join(", ");
+}
+
+/**
+ * The arrivals stopped on a staged folder.
+ *
+ * @param arrivals The arrivals.
+ * @param mediaId The staged medium; null where none is named.
+ * @returns Them.
+ */
+export function stoppedWith(arrivals: QueueCard[], mediaId: string | null): QueueCard[] {
+  return mediaId === null ? [] : slotArrivals(arrivals).blocked.filter((one) => one.mediaId === mediaId);
+}
+
+/**
+ * The seasons or episodes of several journeys, each once, in their order.
+ *
+ * @param cards Their cards.
+ * @returns « S01, S02 »; undefined where there is none, or where one of them is of no known season.
+ */
+export function journeysNamed(cards: readonly QueueCard[]): string | undefined {
+  const codes = cards.map(seasonCode);
+  return codes.length === 0 || codes.includes(undefined) ? undefined : [...new Set(codes)].sort().join(", ");
+}
+
 /** The three lists of the queue's answer a stopped card may be in. */
 type CardLists = { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] };
 

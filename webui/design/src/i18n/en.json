@@ -5247,6 +5247,7 @@
         "bodyAfter": " will be quarantined in the sorting area and the move logged. Nothing is deleted.",
         "ownBefore": "The files of ",
         "ownAfter": " will be quarantined in the sorting area and the move logged. Nothing is deleted, and the folder's other files stay in it.",
+        "bodyLeft": " Still to handle in this folder: {{left}}.",
         "bodyNone": "No file of the folder is surely this journey's: nothing will be moved, and it will be closed.",
         "confirmNone": "Close the journey",
         "doneNone": "“{{title}}” abandoned: no file moved.",
