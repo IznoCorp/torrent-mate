@@ -64,6 +64,7 @@ __all__ = [
     "drop_twin",
     "is_twin",
     "part_of",
+    "rename_on_disk",
     "is_video",
     "bearer_of",
     "may_be_video",
@@ -617,7 +618,7 @@ def _rename(source: Path, dest: Path) -> None:
         OSError: The disk refused; the file is where it was.
     """
     if same_disk(source.parent, dest.parent):
-        _rename_on_disk(source, dest)
+        rename_on_disk(source, dest)
     else:
         _carry_across(source, dest)
 
@@ -724,7 +725,7 @@ def _carry_across(source: Path, dest: Path) -> None:
             os.fsync(handle.fileno())
         if _digest(part) != _digest(source):
             raise OSError(errno.EIO, "the copy does not read back as the file", str(part))
-        _rename_on_disk(part, dest)
+        rename_on_disk(part, dest)
     finally:
         part.unlink(missing_ok=True)
     try:
@@ -735,7 +736,7 @@ def _carry_across(source: Path, dest: Path) -> None:
         raise
 
 
-def _rename_on_disk(source: Path, dest: Path) -> None:
+def rename_on_disk(source: Path, dest: Path) -> None:
     """Rename a file to a name nobody bears, on its own disk.
 
     The disk refuses a taken name in the very act where it knows how; elsewhere (NTFS, exFAT) the name is looked for

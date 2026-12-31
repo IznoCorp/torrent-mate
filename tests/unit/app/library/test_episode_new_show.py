@@ -178,7 +178,7 @@ def test_a_move_that_fails_leaves_no_folder(
     """The folder made is taken back with the files put back."""
     before = desk.tree()
     seen = desk.preview(orbit, _TARGET).seen
-    real = episode_moves._rename_on_disk
+    real = episode_moves.rename_on_disk
 
     def fails(source: Path, dest: Path) -> None:
         """Refuse the NFO's rename."""
@@ -186,7 +186,7 @@ def test_a_move_that_fails_leaves_no_folder(
             raise OSError("no")
         real(source, dest)
 
-    monkeypatch.setattr(episode_moves, "_rename_on_disk", fails)
+    monkeypatch.setattr(episode_moves, "rename_on_disk", fails)
 
     code, reason = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen))
 
@@ -202,7 +202,7 @@ def test_cut_on_the_way_the_undo_leaves_no_folder(
     """A process dead once the folder is there, or once the video is in it: the page brings everything back."""
     before = desk.tree()
     seen = desk.preview(orbit, _TARGET).seen
-    real = episode_moves._rename_on_disk
+    real = episode_moves.rename_on_disk
 
     def dies(source: Path, dest: Path) -> None:
         """Die before the first rename, or right after it."""
@@ -211,7 +211,7 @@ def test_cut_on_the_way_the_undo_leaves_no_folder(
         raise KeyboardInterrupt
 
     with monkeypatch.context() as dying:
-        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        dying.setattr(episode_moves, "rename_on_disk", dies)
         with pytest.raises(KeyboardInterrupt):
             desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen)
 
@@ -234,7 +234,7 @@ def test_the_page_read_removes_no_folder_that_is_held(
         raise KeyboardInterrupt
 
     with monkeypatch.context() as dying:
-        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        dying.setattr(episode_moves, "rename_on_disk", dies)
         with pytest.raises(KeyboardInterrupt):
             desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen)
 
@@ -256,7 +256,7 @@ def _stops_at(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPatch, *, move
         moved: Whether the video was renamed before the process died.
     """
     seen = desk.preview(file_id, _TARGET).seen
-    real = episode_moves._rename_on_disk
+    real = episode_moves.rename_on_disk
 
     def dies(source: Path, dest: Path) -> None:
         """Die before the first rename, or right after it."""
@@ -265,7 +265,7 @@ def _stops_at(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPatch, *, move
         raise KeyboardInterrupt
 
     with monkeypatch.context() as dying:
-        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        dying.setattr(episode_moves, "rename_on_disk", dies)
         with pytest.raises(KeyboardInterrupt):
             desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen)
     (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").write_bytes(b"another one")

@@ -210,6 +210,7 @@ _DRY_RUN_STYLE: dict[str, str] = {
     "library-idless": "apply",
     "library-keep-best-copy": "apply",
     "library-name-subtitles": "apply",
+    "library-recategorize": "apply",
 }
 
 

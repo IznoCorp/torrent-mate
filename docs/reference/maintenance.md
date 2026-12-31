@@ -201,13 +201,31 @@ Three callers use it:
 - a tunnel's Plex check: `check_folder`, which compares one folder with the identity held, writing nothing. A folder no Plex
   section covers blocks it at once (`no_section`), and the card says so: no scan will ever show it.
 
+## `recategorize.py`
+
+`library-recategorize` lists the filed media whose category differs from the one today's rules choose, grouped by « from →
+to », with their size and whether the target category is on their disk. It reads the index and the folders' sheets; a
+provider is asked only where an animation's country is said nowhere. A medium it cannot judge is listed with the reason: no
+sheet, no genre, a category a person chose, a rule on the source's path or on keywords (not kept), several folders.
+
+`--only <provider:id>` (repeatable) selects, `--apply` moves, `--undo` takes the last move back. A move is one rename on one
+disk (`app/library/refiling.py`): the record is written first (`<data_dir>/recategorized/`), then the seeding records and
+the journeys, the index, the sheet's `<category source="personalscraper">`, the trailers' record and Plex follow. A process
+killed at any instant leaves the folder where it was, or a record the next `--apply` finishes. Nothing is copied, merged or
+deleted.
+
+Refused, with words: a target on another disk, or a folder already there; a medium with a journey, a filing, a deletion or
+an episode correction under way; index work still owed to the folder; a folder held by another operation, or shared with
+another medium; a torrent seeding from the folder, and any case where that cannot be told (the client not answering, or
+none configured). A writer running refuses the whole command, as for every hand command.
+
 ## Asking a run from the interface
 
 The interface runs the maintenance commands as **actions**: the same commands as the terminal, started by the supervisor.
 
 ### The catalogue
 
-`app/maintenance/actions.py` builds v1's catalogue (33 actions) from the shared registry (`app/maintenance/registry.py`,
+`app/maintenance/actions.py` builds v1's catalogue (34 actions) from the shared registry (`app/maintenance/registry.py`,
 one `MaintenanceAction` per `library-*` command) less the actions with a mandatory option, which no request carries, plus
 two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-reproject`). An entry carries:
 
@@ -221,7 +239,8 @@ actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fi
 `library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
 `library-retire-ghost-items`. `library-fix-orphan-files` is a write: its two purge flags are the command line's alone
 (no option is served), so the run the interface asks for re-links rows and deletes none. `library-name-subtitles` is a write too: it renames
-subtitles, and deletes none. An entry carries no wording: the interface words the id.
+subtitles, and deletes none. `library-recategorize` is a write as well: it renames folders, and from the interface it
+only lists (the selection is the command line's). An entry carries no wording: the interface words the id.
 
 ### Asking
 

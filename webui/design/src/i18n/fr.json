@@ -3113,6 +3113,10 @@
           "title": "Nommer les sous-titres pour Plex",
           "description": "Place chaque sous-titre à côté de sa vidéo et écrit sa langue dans son nom, pour que Plex le propose. Aucune vidéo n'est touchée, rien n'est supprimé."
         },
+        "library-recategorize": {
+          "title": "Ranger selon les règles actuelles",
+          "description": "Liste les médias rangés dans une autre catégorie que celle que les règles choisiraient. Le déplacement se demande en ligne de commande, média par média."
+        },
         "library-remove-phantom-rows": {
           "title": "Supprimer les lignes fantômes",
           "description": "Retire de l'index les lignes sans fichier d'un identifiant porté par une ligne avec fichiers."
@@ -4671,6 +4675,11 @@
           "corrected": "Médias corrigés",
           "problems": "Médias à corriger",
           "copies_deleted": "Copies supprimées",
+"media_to_move": "Médias à déplacer",
+          "media_moved": "Médias déplacés",
+          "media_refused": "Refusés",
+          "media_not_judged": "Non jugés",
+          "misfiled_groups": "Médias rangés ailleurs que ne disent les règles",
           "copies_to_delete": "Copies à supprimer",
           "copies_not_deleted": "Copies dont la suppression a échoué",
           "kept_whole": "Médias dont toutes les copies sont gardées",

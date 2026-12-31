@@ -59,7 +59,7 @@ def test_the_registry_v0_reads_is_left_alone() -> None:
     """v0's page lists the registry: row 40's two commands are not in it."""
     ids = {action.id for action in REGISTRY}
 
-    assert len(REGISTRY) == 35
+    assert len(REGISTRY) == 36
     assert not ids & set(_ROW_40)
 
 
