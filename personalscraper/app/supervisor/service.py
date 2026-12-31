@@ -278,6 +278,7 @@ class RunService:
         *,
         trigger: RunTrigger = RunTrigger.WEB,
         recording: Callable[[RunUid], None] | None = None,
+        overlapping: Collection[int] = (),
     ) -> RunAsked:
         """Ask one acquisition pass: join the equal one waiting, else queue it in the acquisition lane.
 
@@ -297,6 +298,7 @@ class RunService:
             job: The pass.
             trigger: What the ask comes from.
             recording: Written with the ask, in its transaction, with the uid that answers it.
+            overlapping: For a pick, the other wanted rows that would bring the same content.
 
         Returns:
             The request answering the ask.
@@ -305,12 +307,13 @@ class RunService:
             AppForbidden: ``instance.read_only`` (a read-only instance), ``instance.forbidden_write`` or
                 ``right.missing`` (the operation's rights, or ``acquisition.pilot.any`` for a follow that is
                 not the actor's, whether it exists or not), before anything is written.
-            ReleaseChosen: The job picks a release on a row whose release was picked by a request not ended yet.
+            ReleaseChosen: The job picks a release on a row whose release was picked by a request not ended yet, or
+                while such a request picks one for a row that overlaps it.
         """
         authorise(actor, _job_requirement(job.kind))
         self._authorise_target(actor, job)
         asked = RunRequest.ask(RunKind.ACQUISITION, trigger, job, actor.account_id, self._clock())
-        guard = None if asked.picked_row is None else partial(self._refuse_second_pick, asked)
+        guard = None if asked.picked_row is None else partial(self._refuse_second_pick, asked, overlapping)
         return self._ask(asked, guard=guard, recording=recording)
 
     # A scheduled job has no contract operation of its own: it takes the right that runs an action.
@@ -509,22 +512,25 @@ class RunService:
             raise AppConflict("The same action already waits or runs.", code=RefusalCode.MAINTENANCE_DUPLICATE)
         guard(asked.asked_at)
 
-    def _refuse_second_pick(self, asked: RunRequest) -> None:
+    def _refuse_second_pick(self, asked: RunRequest, overlapping: Collection[int]) -> None:
         """Refuse a pick on a row whose release was just picked: inside the ask's transaction, so two never cross.
 
         Both were answered « accepted » while one alone was taken, and the other person followed a download nobody
-        had started. The same person picking the same release again is no second pick: it joins.
+        had started. The same person picking the same release again is no second pick: it joins. A pick for a season
+        and one for its episode bring the same content twice: they never go together either.
 
         Args:
             asked: The pick.
+            overlapping: The other wanted rows that would bring the same content.
 
         Raises:
-            ReleaseChosen: Another pick of that row is queued or running.
+            ReleaseChosen: Another pick of that row, or of one that overlaps it, is queued or running.
         """
         assert asked.picked_row is not None  # the caller asks of a pick alone
-        for standing in self._store.runs.open_picks(asked.picked_row):
-            if (standing.asked_by, standing.options_json) != (asked.asked_by, asked.options_json):
-                raise ReleaseChosen(f"request {standing.uid} already picks a release for row {asked.picked_row}")
+        for row in (asked.picked_row, *overlapping):
+            for standing in self._store.runs.open_picks(row):
+                if (standing.asked_by, standing.options_json) != (asked.asked_by, asked.options_json):
+                    raise ReleaseChosen(f"request {standing.uid} already picks a release for row {row}")
 
     def _authorise_target(self, actor: Actor, job: AcquisitionJob) -> None:
         """Refuse a pass whose target the actor may not act on.

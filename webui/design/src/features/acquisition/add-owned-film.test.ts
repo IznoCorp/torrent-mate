@@ -124,6 +124,14 @@ describe("a film the library already holds, on the « + » screen", () => {
     expect(actsOf(0).some((act) => "replace" in act.target)).toBe(false);
   });
 
+  it("offers no request, of a film held nor of a show, once the account may ask for nothing", () => {
+    // THE RESULT'S PANEL OUTLIVES ITS SCREEN: left open, it still offered « Suivre » to be refused.
+    expect(actsOf(1).some((act) => "add" in act.target)).toBe(true);
+    held.rights = ["library.read", "library.delete"];
+
+    for (const position of [0, 1]) expect(actsOf(position).some((act) => "add" in act.target || "replace" in act.target)).toBe(false);
+  });
+
   describe("to an account that chooses its own quality and may not delete from the library", () => {
     beforeEach(() => { held.rights = ["acquisition.request", "acquisition.quality.own"]; });
 
