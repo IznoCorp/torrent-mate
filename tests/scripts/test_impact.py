@@ -546,3 +546,29 @@ def test_a_standing_down_push_keeps_the_nights_seconds_of_develop(tmp_path: Path
     assert kept["history"] == {"tests/a.py": [1.0, 5.0], "tests/b.py": [2.0]}
     assert impact.main(["carry", "--from", str(tmp_path / "none.gz"), "--into", str(tmp_path / "relied.gz")]) == 0
     assert impact.load_store(tmp_path / "relied.gz")["history"] == kept["history"]
+
+
+def test_a_module_named_in_a_fixture_is_an_input_only_where_the_fixture_ran(tmp_path: Path) -> None:
+    """A string names a module where its function runs; a top-level one or a decorator's names it always."""
+    write(
+        tmp_path,
+        {
+            "personalscraper/__init__.py": "",
+            "personalscraper/unused.py": "",
+            "personalscraper/used.py": "",
+            "personalscraper/top.py": "",
+            "personalscraper/marked.py": "",
+            "tests/__init__.py": "",
+            "tests/conftest.py": (
+                "import pytest\n\nTOP = 'personalscraper.top'\n\n\n"
+                "@pytest.fixture\ndef unused():\n    return 'personalscraper.unused'\n\n\n"
+                "@pytest.fixture(name='personalscraper.marked')\ndef used():\n    return 'personalscraper.used'\n"
+            ),
+            "tests/test_x.py": "",
+        },
+    )
+    tree = impact.Tree(tmp_path)
+    ran = tree.units("tests/conftest.py")["used"][0].lineno
+    inputs, _ = impact.inputs_of(tree, "tests/test_x.py", {"f:tests/test_x.py": {"funcs": [("tests/conftest.py", ran)]}}, {})
+    named = {key for key in inputs if key.startswith("m:personalscraper/") and "__init__" not in key}
+    assert named == {"m:personalscraper/used.py", "m:personalscraper/top.py", "m:personalscraper/marked.py"}

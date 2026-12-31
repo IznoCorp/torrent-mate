@@ -328,7 +328,10 @@ class Tree:
         return found
 
     def named_modules(self, relative: str) -> frozenset[str]:
-        """The modules a test file names in its strings: `patch("a.b.c")` imports what it names.
+        """The modules a test file or helper names in strings outside its functions' bodies.
+
+        `patch("a.b.c")` imports what it names. A string in a body imports only where the function
+        runs (`unit_named`); one at module level or in a decorator is read when the file is imported.
 
         Args:
             relative: A test file or helper.
@@ -336,11 +339,43 @@ class Tree:
         Returns:
             The repository files.
         """
-        if relative in self._named:
-            return self._named[relative]
-        tree = self.parse(relative)
+        if relative not in self._named:
+            tree = self.parse(relative)
+            stack: list[ast.AST] = [tree] if tree else []
+            strings: list[ast.AST] = []
+            while stack:
+                node = stack.pop()
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    stack.extend([*node.decorator_list, node.args])
+                    continue
+                strings.append(node)
+                stack.extend(ast.iter_child_nodes(node))
+            self._named[relative] = self._named_in(strings)
+        return self._named[relative]
+
+    def unit_named(self, relative: str, name: str) -> frozenset[str]:
+        """The modules a function of a test file or helper names in its strings.
+
+        Args:
+            relative: The module.
+            name: The function's name.
+
+        Returns:
+            Their paths.
+        """
+        return self._named_in(node for unit in self.units(relative).get(name, []) for node in ast.walk(unit))
+
+    def _named_in(self, nodes: Iterable[ast.AST]) -> frozenset[str]:
+        """The modules the string constants among the nodes name.
+
+        Args:
+            nodes: Syntax nodes.
+
+        Returns:
+            The repository files.
+        """
         found: set[str] = set()
-        for node in ast.walk(tree) if tree else ():
+        for node in nodes:
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 parts = node.value.split(".")
                 if 1 < len(parts) < 12 and all(part.isidentifier() for part in parts):
@@ -349,8 +384,7 @@ class Tree:
                         if files:
                             found.update(files)
                             break
-        self._named[relative] = frozenset(found)
-        return self._named[relative]
+        return frozenset(found)
 
     def unit_imports(self, relative: str, name: str) -> frozenset[str]:
         """The repository files a function's body imports.
@@ -759,6 +793,8 @@ def _digest_bucket(tree: Tree, seen: dict[str, Any]) -> _Seen:
         if name is not None:
             units.add((path, name))
             modules.update(tree.unit_imports(path, name))
+            if path.startswith("tests/"):
+                modules.update(tree.unit_named(path, name))
     return _Seen(frozenset(keys), frozenset(modules), frozenset(units), frozenset(seen.get("opaque", ())))
 
 
