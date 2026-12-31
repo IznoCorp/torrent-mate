@@ -16,7 +16,7 @@ import { store } from "../../lib/store-access";
 import type { SearchResults } from "./types";
 
 /** The search read's address. */
-const SEARCH = "/api/v1/acquisition/search";
+export const SEARCH = "/api/v1/acquisition/search";
 
 /** How many results one page asks for. */
 export const SEARCH_PAGE = 20;
