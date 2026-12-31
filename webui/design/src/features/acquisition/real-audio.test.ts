@@ -62,7 +62,7 @@ vi.mock("../../lib/queue", async (original) => ({
 
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
-const { primaryAction } = await import("./follow-actions");
+const { primaryAction, secondaryActions } = await import("./follow-actions");
 const { installAudioVerbs } = await import("./audio-verbs");
 const { askedOutcomes, forgetAskedOutcomes } = await import("../../lib/asked-outcomes");
 const { panelOpened } = await import("../../lib/panel-opening");
@@ -219,6 +219,37 @@ describe("the question", () => {
     const facts = { follow: { title: TITLE }, tunnelError: true, asksAudio: true, journeyId: "journey-41", journey: "acquisition-41" };
     const lead = primaryAction(facts as unknown as FollowFacts, { holds: () => true, holdsAny: () => true } as never);
     expect([lead?.text, lead?.target?.journey]).toEqual([i18next.t("screens.acquisition.todoAudioFoot"), "acquisition-41"]);
+  });
+});
+
+// WHAT MAKES THIS NON-VACUOUS. The same film too short, twice: its reason names the release only where the server takes the answer.
+describe("a film far too short", () => {
+  const short = (more: object) => ({ code: "step.scrape.piece_held" as const, params: { name: TITLE, file: "f.mkv", cause: "short", minutes: 12, expected: 120, ...more } });
+  const everyRight = { holds: () => true, holdsAny: () => true } as never;
+
+  it.each([[{ release: RELEASE }, true], [{}, false]])("offers another version, and no choice to keep it: %j", (more, offered) => {
+    const verbs = verbsOver({ kind: "movie", failedStep: "scrape", failedReason: short(more) });
+    expect(verbs.includes("audio-replace")).toBe(offered);
+    expect(verbs).toContain("journey-requeue");
+    expect(verbs).not.toContain("audio-keep");
+  });
+
+  it.each([[true, "audio-replace"], [false, "journey-requeue"]])("leads its own panel with it, and picks no release: %s", (asksAnother, verb) => {
+    const facts = {
+      follow: { title: TITLE, kind: "movie", status: "searching" }, isFilm: true, isFollowed: true, tunnelError: true,
+      asksAnother, holdsTooShort: true, journeyId: "journey-41", journey: "acquisition-41",
+    } as unknown as FollowFacts;
+    expect(primaryAction(facts, everyRight)?.target).toMatchObject({ [verb]: TITLE });
+    const opensReleases = (one: FollowFacts) => secondaryActions(one).some((act) => act?.target?.releases !== undefined);
+    expect([opensReleases(facts), opensReleases({ ...facts, holdsTooShort: false })]).toEqual([false, true]);
+  });
+
+  it("sends the answer once confirmed", async () => {
+    world.card = { ...CARD, kind: "movie", failedStep: "scrape", failedReason: short({ release: RELEASE }) } as never;
+    await tap("audio-replace");
+    expect(world.sent).toEqual([]);
+    await world.dialogs[0].actions[0].run?.();
+    expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "replace" }]]);
   });
 });
 

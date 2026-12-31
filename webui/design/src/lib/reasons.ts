@@ -41,7 +41,8 @@ const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.ima
 
 /** The codes that say how long a file is, beside the work it was taken for. */
 const SHORTER_KEPT = "step.dispatch.shorter_kept";
-const LENGTHS: readonly string[] = ["step.scrape.piece_held", SHORTER_KEPT];
+const PIECE_HELD = "step.scrape.piece_held";
+const LENGTHS: readonly string[] = [PIECE_HELD, SHORTER_KEPT];
 
 /** The code of a copy whose length nothing could read: its `cause` says which copy, the arriving one or the one held. */
 const LENGTH_UNREAD = "step.dispatch.length_unread";
@@ -219,6 +220,27 @@ export function asksYear(reason: StepReason | null | undefined): boolean {
   return reason?.params?.missing === MISSING_YEAR;
 }
 
+/**
+ * Whether a step refused a file far too short for its work: the same file is refused again, a relaunch changes nothing.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where the file is too short.
+ */
+export function tooShort(reason: StepReason | null | undefined): boolean {
+  return reason?.code === PIECE_HELD && reason.params.cause === "short";
+}
+
+/**
+ * Whether another release can be looked for in place of a file too short: the reason names its `release` only then,
+ * as the server takes the answer only then.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where that is offered, and nothing else about its files.
+ */
+export function asksAnother(reason: StepReason | null | undefined): boolean {
+  return tooShort(reason) && typeof reason?.params.release === "string";
+}
+
 /** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
 const AUDIO_MISSING = "step.verify.audio_missing";
 
@@ -250,13 +272,14 @@ export function videoBroken(reason: StepReason | null | undefined): boolean {
 }
 
 /**
- * Whether another release can be looked for: not where the question says why none can (`NO_OTHER`).
+ * Whether another release can be looked for: not where the question says why none can (`NO_OTHER`). Of a file too short,
+ * it is the one answer ({@link asksAnother}).
  *
  * @param reason The reason of a journey that waits on that choice.
  * @returns True where it can.
  */
 export function mayLookAgain(reason: StepReason | null | undefined): boolean {
-  return asksAudio(reason) && reason?.params.request === undefined;
+  return asksAnother(reason) || (asksAudio(reason) && reason?.params.request === undefined);
 }
 
 /**

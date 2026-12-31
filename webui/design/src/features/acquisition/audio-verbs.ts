@@ -1,5 +1,5 @@
 // The answers to « the audio asked is not in the file » or « the video is broken » — « Garder tel quel », « Chercher une
-// autre version » and, for a pack, « Ranger les autres épisodes ».
+// autre version » and, for a pack, « Ranger les autres épisodes ». Of a film far too short, the second alone.
 //
 // A FILE OF ITS OWN beside the tunnel's other verbs (`journey-verbs.ts`): an answer is no relaunch. Kept, or its other
 // episodes filed, the journey goes
@@ -14,7 +14,7 @@ import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
-import { asksAudio, listOf, otherEpisodes } from "../../lib/reasons";
+import { asksAnother, asksAudio, listOf, otherEpisodes } from "../../lib/reasons";
 import { stoppedAt } from "./todo-order";
 import { stopOf, watchRelaunch } from "./relaunch-watch";
 import { followReplacement } from "./replace-watch";
@@ -80,7 +80,7 @@ async function confirmReplace(client: QueryClient, subject: string, journeyId: s
   const tappedIn = currentPanel();
   const reason = journeyId === null ? undefined : (await servedCardOfJourney(journeyId))?.failedReason;
   // ANSWERED ELSEWHERE SINCE THE PANEL OPENED: there is nothing left to choose, and the refusal's own words say it.
-  if (!asksAudio(reason)) return void toast?.show({ message: i18next.t("refusals.journey.audio_not_awaited") });
+  if (!asksAudio(reason) && !asksAnother(reason)) return void toast?.show({ message: i18next.t("refusals.journey.audio_not_awaited") });
   const say = (key: string, facts?: Record<string, string>) => i18next.t(`verbs.audio.${key}`, facts);
   const episodes = listOf(reason?.params.episodes).join(", ");
   const line = (text: string) => ({ type: "paragraph" as const, runs: [{ text }] });
