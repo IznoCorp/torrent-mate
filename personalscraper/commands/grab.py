@@ -256,6 +256,7 @@ def _run_dry(
 
     from personalscraper.acquire._filters import screen, takeable_films  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
+    from personalscraper.acquire.cost_order import order_by_cost  # noqa: PLC0415
     from personalscraper.acquire.desired import asked_resolution_of, held_copy_of  # noqa: PLC0415
     from personalscraper.acquire.held_copy import is_held_release, serving_trackers  # noqa: PLC0415
     from personalscraper.acquire.namesake_shows import ShowJudge  # noqa: PLC0415
@@ -558,6 +559,8 @@ def _run_dry(
                 key = "cli_acquisition.grab.no_year" if of_the_title else "cli_acquisition.grab.namesake_unread"
                 console.print("  [yellow]" + t(key) + "[/yellow]")
                 continue
+        # Mirror the real grab: cost orders last, once nothing more moves a release.
+        ranked = order_by_cost(ranked, sure, standing_of=standing.of)
         ask_namesake = getattr(acquire, "other_film", None)
         if item.kind == "movie" and not sure and row is not None and ask_namesake is not None:
             namesake = ask_namesake(row.media_ref, (title, original_title), year)

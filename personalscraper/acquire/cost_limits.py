@@ -1,6 +1,7 @@
-"""The hard cost limits of the acquisition: what a release may cost at most.
+"""The cost settings of the acquisition: what a release may cost at most, and whether cost orders the pick.
 
-The ranking prefers a cheap release; it forbids none. These settings of ``acquire.json5`` do, as hard
+``acquire.prefer_low_ratio_cost`` forbids nothing: it orders the releases of one quality by what they cost in ratio
+(``acquire/cost_order.py``). The ranking forbids none either. These settings of ``acquire.json5`` do, as hard
 filters of the one chain every pick goes through (``acquire/_filters.py``: the search, the grab's own
 choice, a release a person names):
 
@@ -67,11 +68,13 @@ class AskLimits:
         kind: What is asked, as the request names it; ``None`` when no ceiling stands.
         freeleech_only: The trackers, by their lowercase name, of which only a freeleech
             release is taken; empty for none.
+        prefer_low_ratio_cost: Whether, among releases of one quality, the cheapest in ratio goes first.
     """
 
     max_size_gb: float | None = None
     kind: WantedKind | None = None
     freeleech_only: frozenset[str] = frozenset()
+    prefer_low_ratio_cost: bool = False
 
     def refusal_of(self, result: TrackerResult) -> RefusalCause | None:
         """Name the limit that refuses one release.
@@ -111,12 +114,14 @@ class CostLimits:
         max_season_gb: That of a season.
         freeleech_only: The trackers, by their lowercase name, of which only a freeleech
             release is taken; empty for none.
+        prefer_low_ratio_cost: Whether, among releases of one quality, the cheapest in ratio goes first.
     """
 
     max_episode_gb: float | None = None
     max_film_gb: float | None = None
     max_season_gb: float | None = None
     freeleech_only: frozenset[str] = frozenset()
+    prefer_low_ratio_cost: bool = False
 
     def asked(self, kind: WantedKind) -> AskLimits:
         """The limits of one request.
@@ -132,6 +137,7 @@ class CostLimits:
             max_size_gb=ceiling,
             kind=None if ceiling is None else kind,
             freeleech_only=self.freeleech_only,
+            prefer_low_ratio_cost=self.prefer_low_ratio_cost,
         )
 
     def raised_since(self, refusals: SearchRefusals, kind: WantedKind) -> bool:
@@ -172,6 +178,7 @@ def cost_limits_of(acquire: AcquireConfig) -> CostLimits:
         max_film_gb=acquire.max_film_size_gb,
         max_season_gb=acquire.max_season_size_gb,
         freeleech_only=frozenset(acquire.freeleech_only_trackers),
+        prefer_low_ratio_cost=acquire.prefer_low_ratio_cost,
     )
 
 

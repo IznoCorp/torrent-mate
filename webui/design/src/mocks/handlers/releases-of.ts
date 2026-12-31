@@ -92,5 +92,7 @@ export function releasesOfEvery() {
     ),
     ...numberingOf(String(release.name ?? "")),
     yearUnsaid: yearUnsaidBy(String(release.name ?? "")),
+    // THE SETTING IS OFF BY DEFAULT: cost decides nothing.
+    firstForCost: null,
   }));
 }

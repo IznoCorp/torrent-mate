@@ -13913,10 +13913,23 @@
           "yearUnsaid": {
             "type": "boolean",
             "description": "the release's name states no year, though it is a film's or a show's whose title carries its year: which one of that title it is, the name does not tell; false for any other show's"
+          },
+          "firstForCost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "freeleech",
+              "tracker",
+              null
+            ],
+            "description": "why what it costs in ratio put the release first, where the ranking alone put another of the same quality: `freeleech`, it spends no ratio; `tracker`, the account of its tracker stands better; null, cost did not decide (always so while `acquire.prefer_low_ratio_cost` is off)"
           }
         },
         "required": [
           "episode",
+          "firstForCost",
           "freeleech",
           "id",
           "language",

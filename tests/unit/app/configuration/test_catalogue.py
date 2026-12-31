@@ -179,6 +179,7 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
         "acquire.max_film_size_gb": SettingType.NUMBER,
         "acquire.max_season_size_gb": SettingType.NUMBER,
         "acquire.freeleech_only_trackers": SettingType.LIST,
+        "acquire.prefer_low_ratio_cost": SettingType.BOOLEAN,
         "tracker.providers.v3x.club.economy.min_seed_time": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.hit_and_run_grace": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.alert_threshold": SettingType.NUMBER,

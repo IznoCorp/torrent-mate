@@ -3261,6 +3261,11 @@ export interface components {
             episode: number | null;
             /** @description the release's name states no year, though it is a film's or a show's whose title carries its year: which one of that title it is, the name does not tell; false for any other show's */
             yearUnsaid: boolean;
+            /**
+             * @description why what it costs in ratio put the release first, where the ranking alone put another of the same quality: `freeleech`, it spends no ratio; `tracker`, the account of its tracker stands better; null, cost did not decide (always so while `acquire.prefer_low_ratio_cost` is off)
+             * @enum {string|null}
+             */
+            firstForCost: "freeleech" | "tracker" | null;
         };
         /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {

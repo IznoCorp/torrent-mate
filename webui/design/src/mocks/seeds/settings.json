@@ -711,6 +711,12 @@
       },
       {
         "file": "acquire",
+        "key": "acquire.prefer_low_ratio_cost",
+        "type": "boolean",
+        "raw": false
+      },
+      {
+        "file": "acquire",
         "key": "acquire.cadence.tiers",
         "type": "structure",
         "raw": [

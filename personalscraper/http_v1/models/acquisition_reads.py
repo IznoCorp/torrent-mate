@@ -85,6 +85,13 @@ def ids_of(ref: MediaRef | None) -> dict[str, ProviderIdValue] | None:
     return ids or None
 
 
+#: Why cost put a release first, with the ``null`` the contract lists among its enum members.
+_FirstForCost = Annotated[
+    Literal["freeleech", "tracker"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["freeleech", "tracker", None]}),
+]
+
+
 class ReleaseModel(ContractModel):
     """The contract's ``Release``: one candidate the picker offers.
 
@@ -104,6 +111,7 @@ class ReleaseModel(ContractModel):
         season: The season it numbers, ``None`` for a film.
         episode: The episode it numbers, ``None`` for a season and for a film.
         year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.
+        first_for_cost: Why what it costs in ratio put it first, ``None`` when cost did not decide.
     """
 
     id: str
@@ -120,6 +128,7 @@ class ReleaseModel(ContractModel):
     season: int | None
     episode: int | None
     year_unsaid: bool
+    first_for_cost: _FirstForCost
 
     @classmethod
     def from_offer(cls, offer: ReleaseOffer) -> ReleaseModel:
@@ -147,6 +156,7 @@ class ReleaseModel(ContractModel):
             season=candidate.season,
             episode=candidate.episode,
             year_unsaid=offer.year_unsaid,
+            first_for_cost=candidate.first_for_cost,  # type: ignore[arg-type]  # the two words cost_order writes
         )
 
 

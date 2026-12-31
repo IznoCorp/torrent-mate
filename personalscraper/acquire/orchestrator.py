@@ -91,6 +91,7 @@ from personalscraper.acquire._query import build_glued_search_query, build_searc
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cadence import KEY_REFUSED_OUTCOME, OUTAGE_OUTCOMES
 from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
+from personalscraper.acquire.cost_order import cheapest_first, order_by_cost
 from personalscraper.acquire.desired import ProfileOverride, asked_resolution_of, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -115,7 +116,7 @@ from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCatego
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._language import AudioTier
-from personalscraper.api.tracker._ranking import rank
+from personalscraper.api.tracker._ranking import quality_of, rank
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
@@ -671,7 +672,8 @@ def rank_candidates(
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
     # Before dedup: the copy it keeps of a release must already know its tracker's standing.
-    if tracker_ratio_state_of is not None and any(c.field == "tracker_ratio_state" for c in ranking.criteria):
+    scored_standing = any(c.field == "tracker_ratio_state" for c in ranking.criteria)
+    if tracker_ratio_state_of is not None and scored_standing:
         survivors = _with_ratio_standing(survivors, tracker_ratio_state_of)
 
     if exclude_hashes:
@@ -690,25 +692,55 @@ def rank_candidates(
     def is_french(result: TrackerResult) -> bool:
         return audio_tier_of(result, original_language) is AudioTier.FRENCH
 
+    def language_of(result: TrackerResult) -> str | None:
+        return language_scored(
+            result, profile.override, result.language or unmarked_language(result, original_language)
+        )
+
     def ranked_of(releases: list[TrackerResult]) -> list[tuple[TrackerResult, int]]:
         ranked = rank(
             releases,
             ranking,
             exclude_hashes=exclude_hashes,
-            language_of=lambda result: language_scored(
-                result, profile.override, result.language or unmarked_language(result, original_language)
-            ),
+            language_of=language_of,
+            cost_apart=cost_limits.prefer_low_ratio_cost,
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
 
     # Read by identity: rank() hands its inputs back, and one it dropped has no score.
     scores = {id(result): (int(french_first and is_french(result)), score) for result, score in ranked_of(survivors)}
+    copies: dict[int, list[TrackerResult]] = {}
     representatives = dedup(
-        survivors, CopyChoice(score_of=lambda result: scores.get(id(result)), seed_time_of=seed_time_of)
+        survivors,
+        CopyChoice(score_of=lambda result: scores.get(id(result)), seed_time_of=seed_time_of),
+        copies=copies,
     )
     ranked = ranked_of(representatives)
-    return representatives, ranked
+    if not (cost_limits.prefer_low_ratio_cost and ranked):
+        return representatives, ranked
+
+    # THE RANKING SAID THE QUALITIES, its freeleech points left out (``cost_apart``). Here the cheaper copy of each
+    # release is taken and its quality marked; the releases are ordered by cost LAST, by the caller
+    # (:func:`~personalscraper.acquire.cost_order.order_by_cost`), once every filter and reordering is done.
+    def standing_of(tracker: str) -> str | None:
+        return None if tracker_ratio_state_of is None else tracker_ratio_state_of(tracker)
+
+    def quality(result: TrackerResult) -> tuple[object, ...]:
+        return (is_french(result), *quality_of(result, language_of))
+
+    def cheapest_copy(kept: TrackerResult) -> tuple[TrackerResult, int]:
+        offered = [
+            one
+            for one in copies[id(kept)]
+            if id(one) in scores and (one.seeders > 0 or kept.seeders <= 0) and quality(one) == quality(kept)
+        ]
+        copy = cheapest_first(offered, quality_of=quality, standing_of=standing_of, copies=True)[0]
+        marked = replace(copy, cost_quality=quality(copy), instead_of=None if copy is kept else kept)
+        # Each copy shows its own score.
+        return marked, scores[id(copy)][1]
+
+    return representatives, [cheapest_copy(one) for one, _score in ranked]
 
 
 def _handle_on(wanted_id: int, result: TrackerResult) -> str:
@@ -1941,6 +1973,8 @@ class GrabOrchestrator:
             if namesake is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
             doubtful = len(ranked) if namesake else 0
+        # COST ORDERS LAST, once nothing more moves a release: the reason it states is that of the one put first.
+        ranked = order_by_cost(ranked, sure, standing_of=self._tracker_ratio_state_resolver)
         if unjudged:
             sure = sure or len(ranked)
             ranked = [*ranked, *unjudged]
@@ -2448,6 +2482,7 @@ class GrabOrchestrator:
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
             ranked, not_better = self._above_held(item, ranked)
+            ranked = order_by_cost(ranked, len(ranked), standing_of=self._tracker_ratio_state_resolver)
             if not_better and not ranked:
                 return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
