@@ -423,11 +423,11 @@ def test_a_heavy_folder_is_opened_so_the_whole_suite_balances() -> None:
     }
 
 
-def test_the_whole_suite_is_four_shards() -> None:
-    """The develop split (the auditor, 2026-12-23)."""
+def test_the_whole_suite_is_split_into_every_shard() -> None:
+    """The whole suite is split as many ways as the constant says."""
     index = {f"tests/f{n}/test_x.py": _file() for n in range(10)}
     shards = CHOOSER.shards_for(CHOOSER.Plan("whole", "push"), index, {})
-    assert len(shards) == 4
+    assert len(shards) == CHOOSER.WHOLE_SHARDS
 
 
 def test_a_long_related_run_is_split_too() -> None:
@@ -520,22 +520,40 @@ def test_the_script_runs_under_the_runners_bare_python(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert done.stdout.startswith("whole suite: a push event runs the whole suite")
     plan = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
-    assert plan["mode"] == "whole" and len(plan["shards"]) == 4
+    assert plan["mode"] == "whole" and len(plan["shards"]) == CHOOSER.WHOLE_SHARDS
 
 
 def test_main_plan_writes_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`plan` on a push writes four shards and the step outputs."""
+    """`plan` on a push writes every shard and the step outputs."""
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     assert CHOOSER.main(["plan", "--out", str(tmp_path / "plan"), "--event", "push"]) == 0
     assert sorted(path.name for path in (tmp_path / "plan").iterdir()) == [
         "plan.json",
-        "shard-1.txt",
-        "shard-2.txt",
-        "shard-3.txt",
-        "shard-4.txt",
+        *(f"shard-{number}.txt" for number in range(1, CHOOSER.WHOLE_SHARDS + 1)),
     ]
     assert "mode=whole\n" in output.read_text(encoding="utf-8")
+
+
+def test_the_durations_of_several_runs_are_averaged(tmp_path: Path) -> None:
+    """One slow runner does not weigh a file twice; a file only one run knows keeps its own time."""
+    case = '<testcase classname="tests.scripts.{}" name="{}" time="{}"/>'
+    reports = []
+    for number, cases in enumerate(
+        (
+            [("test_choose_tests", "a", 1), ("test_choose_tests", "b", 1)],
+            [("test_choose_tests", "a", 4), ("test_choose_tests", "b", 2), ("test_ci_label_proof", "c", 5)],
+        )
+    ):
+        reports.append(tmp_path / f"junit-{number}.xml")
+        reports[-1].write_text(
+            "<testsuites><testsuite>" + "".join(case.format(*one) for one in cases) + "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+    assert CHOOSER.junit_durations(reports) == {
+        "tests/scripts/test_choose_tests.py": 4.0,
+        "tests/scripts/test_ci_label_proof.py": 5.0,
+    }
 
 
 def test_main_durations_writes_the_table(tmp_path: Path) -> None:
@@ -613,7 +631,7 @@ def test_a_test_file_that_does_not_parse_refuses_the_index(tmp_path: Path) -> No
 
 
 def test_an_unparsable_test_file_plans_the_whole_suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Through `plan`: the chooser fails closed, and the split still has the four shards."""
+    """Through `plan`: the chooser fails closed, and the split still has every shard."""
     real = CHOOSER.build_index
 
     def broken(root: Path = CHOOSER.ROOT, *, strict: bool = True) -> dict:
@@ -626,7 +644,7 @@ def test_an_unparsable_test_file_plans_the_whole_suite(tmp_path: Path, monkeypat
     assert CHOOSER.main(["plan", "--out", str(tmp_path), "--event", "pull_request", "--base", "a", "--head", "b"]) == 0
     record = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
     assert record["mode"] == "whole" and "does not parse" in record["line"]
-    assert len(record["shards"]) == 4
+    assert len(record["shards"]) == CHOOSER.WHOLE_SHARDS
 
 
 @pytest.mark.parametrize("value", ["true", "TRUE", " true "])

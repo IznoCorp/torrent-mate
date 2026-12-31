@@ -105,7 +105,7 @@ python -m pytest -m roundtrip -v -s    # 2 tests (movie + tvshow roundtrip match
 each shard of the plan; `test`, the required check, is red unless every shard passed. The plan's line
 in the log says which folders ran and why, or `whole suite: <path>`.
 
-- **Whole suite**: every push to `develop`, save « One run per tree » below (four shards balanced on `scripts/test-durations.json`,
+- **Whole suite**: every push to `develop`, save « One run per tree » below (eight shards balanced on `scripts/test-durations.json`,
   the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
   the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
 - **The switch**: the repository variable `CI_WHOLE_SUITE` set to `true` (Settings → Secrets and
@@ -131,8 +131,13 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   the tests that import it, not those that reach it only through another package. A test that only
   reaches code through a subprocess, `importlib` or the HTTP app is covered by the entry tests and by
   `develop`'s whole run, which `scripts/promote.sh` requires before any deployment.
-- **A label that changes what the CI must do** (`run-ci-on-draft`, `full-suite`, `coverage-rollback`,
-  added or removed) replaces the head's run: `ci.yml`'s concurrency cancels the run in progress and the
+- **A draft** runs the CI when it is asked: at the label `run-ci-on-draft`, or at `full-suite` or
+  `coverage-rollback` added while that one stands; never at a push. To ask again, remove the label and
+  put it back.
+- **Leaving draft** waits for the head's run, then relies on it like « Any other label » below, when
+  that run was asked the same thing (its step « Asked … » records the two labels that change the CI, the base branch and `CI_WHOLE_SUITE`).
+- **A label that changes what the CI must do** (`full-suite`, `coverage-rollback`, and on a draft
+  `run-ci-on-draft`, added or removed; on a draft a removal starts nothing) replaces the head's run: `ci.yml`'s concurrency cancels the run in progress and the
   new one runs with the new label set, like a push.
 - **Any other label** starts one job, not a run. Its run waits in the pull request's concurrency group
   for the head's run, then the `changes` job looks the proof up once (`scripts/ci-label-proof.py`) and

@@ -6,8 +6,12 @@ to pending for the length of a full CI, to say what an earlier run had already s
 may rely on; the `changes` job then filters nothing, and every job reports green with no
 heavy step. The checks are required, so every doubt must replay.
 
-Only three labels change what the CI must do (`run-ci-on-draft`, `full-suite`,
-`coverage-rollback`): each replaces the head's run. Every other label waits for the head's
+Leaving draft replayed it too, on the very head the draft's run had passed (torrent-mate#1821,
+2026-12-31): it looks for the proof like a label. What a run was asked (`full-suite`,
+`coverage-rollback`) is recorded in a step's name, and a run asked something else is no proof.
+
+Only `full-suite`, `coverage-rollback` and, on a draft, `run-ci-on-draft` change what the CI must
+do: each replaces the head's run. Every other label waits for the head's
 run in the pull request's concurrency group and relies on it; in a group of its own it found
 that run still going and replayed the whole CI beside it.
 """
@@ -33,6 +37,7 @@ CURRENT = 900
 TITLE = "fix: a pull request"
 PASSED = {"changes": "success", "lint": "success", "test": "success"}
 SKIPPED = dict.fromkeys(PASSED, "skipped")
+ASKED = "Asked full-suite=false coverage-rollback=false base=prod whole="
 
 
 def _load() -> ModuleType:
@@ -57,6 +62,7 @@ def _run(
     attempt: int = 1,
     job_hours: dict[str, int] | None = None,
     status: str | None = None,
+    asked: str | None = ASKED,
 ) -> dict[str, Any]:
     """One workflow run as the API lists it, with its jobs kept aside.
 
@@ -71,6 +77,7 @@ def _run(
             the run's starting hour by default.
         status: Its status when it is neither completed nor in progress (`pending`: waiting
             in the concurrency group).
+        asked: What it recorded it was asked; None for a run older than that record.
 
     Returns:
         The run.
@@ -87,6 +94,7 @@ def _run(
         "html_url": f"https://example.test/runs/{run_id}",
         "jobs": PASSED if jobs is None else jobs,
         "job_hours": job_hours or {},
+        "asked": asked,
         "hour": hour,
     }
 
@@ -112,6 +120,9 @@ def _api(runs: list[dict[str, Any]]) -> Callable[[str], Any]:
             {
                 "name": name,
                 "conclusion": conclusion,
+                "steps": [{"name": run["asked"], "conclusion": conclusion}]
+                if name == "changes" and run["asked"]
+                else [],
                 "started_at": f"2026-01-01T{run['job_hours'].get(name, run['hour']):02d}:00:00Z",
             }
             for name, conclusion in run["jobs"].items()
@@ -141,6 +152,7 @@ def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.Monkey
         "GITHUB_RUN_ATTEMPT": attempt,
         "GITHUB_OUTPUT": str(output),
         "HEAD_SHA": HEAD,
+        "ASKED": ASKED,
     }.items():
         monkeypatch.setenv(name, value)
     assert _load().main(get) == 0
@@ -206,6 +218,11 @@ def test_a_standing_success_is_relied_on(
             id="only-a-run-that-relied",
         ),
         pytest.param([{**_run(1, 10), "head_sha": "b" * 40}], id="another-head-in-the-answer"),
+        # What decides what a run tests: a green asked anything else is not this event's.
+        pytest.param([_run(1, 10, asked=ASKED.replace("base=prod", "base=develop"))], id="green-for-another-base"),
+        pytest.param([_run(1, 10, asked=ASKED + "true")], id="green-under-another-switch"),
+        pytest.param([_run(1, 10, asked=ASKED.replace("suite=false", "suite=true"))], id="green-under-another-label"),
+        pytest.param([_run(1, 10, asked=None)], id="green-but-it-did-not-say-what-it-was-asked"),
     ],
 )
 def test_every_doubt_replays_the_ci(
@@ -285,22 +302,31 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-# The three labels that change what the CI must do, and the event that carries any label.
-CHANGING = ("run-ci-on-draft", "full-suite", "coverage-rollback")
+# The labels that change what the CI must do, and the event that carries any label.
+CHANGING = ("full-suite", "coverage-rollback")
 LABEL_EVENT = "(github.event.action == 'labeled' || github.event.action == 'unlabeled')"
 
 
 def test_every_label_that_changes_nothing_looks_for_a_proof() -> None:
-    """The three labels that change the CI re-dispatch it in full, and the lookup cannot fail its job."""
+    """So does leaving draft; a label that changes the CI re-dispatches it, and the lookup cannot fail its job."""
     workflow = _workflow()
     steps = workflow["jobs"]["changes"]["steps"]
     unchanged = " && ".join(f"github.event.label.name != '{label}'" for label in CHANGING)
     lookup = next(step for step in steps if step.get("id") == "proof")
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     for step in (checkout, lookup):
-        assert _flat(step["if"]) == f"{LABEL_EVENT} && {unchanged}"
+        assert _flat(step["if"]) == (
+            "github.event.action == 'ready_for_review' || "
+            f"({LABEL_EVENT} && (github.event.label.name != 'run-ci-on-draft' || "
+            f"github.event.pull_request.draft == false) && {unchanged})"
+        )
         assert step["continue-on-error"] is True
     assert lookup["run"] == "python3 scripts/ci-label-proof.py"
+    recorded = next(step for step in steps if step.get("name", "").startswith("Asked "))
+    assert _flat(lookup["env"]["ASKED"]) == _flat(recorded["name"])
+    for input_ in (*(f"labels.*.name, '{label}'" for label in CHANGING), "github.base_ref", "vars.CI_WHOLE_SUITE"):
+        assert input_ in recorded["name"], input_
+    assert recorded["if"] == "github.event_name == 'pull_request'"
     assert workflow["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
     # No run is told from another by its title any more.
     assert "run-name" not in workflow
@@ -313,7 +339,9 @@ def test_a_label_that_changes_nothing_waits_for_the_heads_run_and_cancels_nothin
     changing = " || ".join(f"github.event.label.name == '{label}'" for label in CHANGING)
     assert _flat(concurrency["cancel-in-progress"]) == (
         "${{ github.event_name == 'pull_request' && ( "
-        f"(github.event.action != 'labeled' && github.event.action != 'unlabeled') || {changing}) }}}}"
+        "(github.event.action != 'labeled' && github.event.action != 'unlabeled' && "
+        "github.event.action != 'ready_for_review') || "
+        f"(github.event.label.name == 'run-ci-on-draft' && github.event.pull_request.draft) || {changing}) }}}}"
     )
 
 
