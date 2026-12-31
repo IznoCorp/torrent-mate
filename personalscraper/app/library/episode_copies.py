@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Final
 
 from personalscraper.api.tracker import RankingConfig
@@ -31,6 +31,7 @@ from personalscraper.app.library.copies import (
     settle,
     translate,
 )
+from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.video_length import Damage, damage_of
 from personalscraper.core.whole_work import parts_said
@@ -39,7 +40,9 @@ from personalscraper.indexer.duplicates import IndexCopy, IndexFile
 from personalscraper.indexer.fingerprint import oshash
 
 #: The library's own name of an episode's file: its number, then its title.
-_LIBRARY_NAME: Final = re.compile(r"^S\d+E\d+(?:-?E?\d+)* +- +(.+?)(?: \(\d\))?$", re.IGNORECASE)
+_LIBRARY_NAME: Final = re.compile(r"^S\d+E\d+(?:-?E?\d+)* +- +(.+)$", re.IGNORECASE)
+#: A number in brackets: « (2) » is a second download, or another episode of one title.
+_NUMBERED: Final = re.compile(r"\((\d{1,3})\)")
 
 
 @dataclass(frozen=True)
@@ -51,14 +54,15 @@ class EpisodeVideo:
         path: The file.
         size_bytes: Its indexed size.
         verdict: What happens, or happened, to it.
-        companions: The files that go with it when it goes.
+        same_as: When it goes because it has another file's content, that file: compared with it byte for byte
+            before anything is removed. ``None`` when the quality rules judged it.
     """
 
     file_id: int
     path: Path
     size_bytes: int
     verdict: CopyVerdict
-    companions: tuple[Path, ...] = ()
+    same_as: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -107,10 +111,30 @@ class EpisodeCopies:
         return replace(self, files=files, reason=reason, detail=detail)
 
 
-def _title_said(name: str) -> str | None:
-    """The title the library's own name gives a file, folded; ``None`` for any other name."""
+def _folded(title: str) -> str:
+    """A title's letters and digits, folded."""
+    return "".join(filter(str.isalnum, fold_text(title)))
+
+
+def _title_said(name: str, *, numbered: bool = False) -> str | None:
+    """The title the library's own name gives a file, folded; ``None`` for any other name.
+
+    Args:
+        name: The file's name.
+        numbered: Keep a number in brackets that ends it.
+
+    Returns:
+        It.
+    """
     found = _LIBRARY_NAME.match(PurePosixPath(name).stem)
-    return None if found is None else "".join(filter(str.isalnum, fold_text(found[1])))
+    if found is None:
+        return None
+    return _folded(found[1] if numbered else re.sub(r" \(\d{1,3}\)$", "", found[1]))
+
+
+def _numbers(name: str) -> tuple[str, ...]:
+    """The numbers a name writes in brackets."""
+    return tuple(_NUMBERED.findall(PurePosixPath(name).stem))
 
 
 def _preference(name: str) -> tuple[bool, bool, int, str]:
@@ -120,11 +144,15 @@ def _preference(name: str) -> tuple[bool, bool, int, str]:
 
 
 def _twin(files: Sequence[IndexFile], listed: str | None) -> IndexFile | None:
-    """Of several files of one content, the one that stays; ``None`` when nothing says whose title is right."""
+    """Of several files of one content, the one that stays; ``None`` when nothing says whose title is right.
+
+    « A » and « A (2) » are one title; « A (1) » and « A (2) » are two.
+    """
     titles = {title for one in files if (title := _title_said(one.name)) is not None}
-    if len(titles) > 1:
-        wanted = "".join(filter(str.isalnum, fold_text(listed or "")))
-        files = [one for one in files if wanted and _title_said(one.name) == wanted]
+    numbered = len({numbers for one in files if (numbers := _numbers(one.name))}) > 1
+    if len(titles) > 1 or numbered:
+        wanted = _folded(listed or "")
+        files = [one for one in files if wanted and _title_said(one.name, numbered=numbered) == wanted]
     return min(files, key=lambda one: _preference(one.name), default=None)
 
 
@@ -133,7 +161,7 @@ def _choose(
     files: Sequence[IndexFile],
     facts: Mapping[str, FileFacts],
     listed: str | None,
-) -> tuple[IndexFile | None, str | None, str | None, bool]:
+) -> tuple[IndexFile | None, str | None, str | None, Mapping[str, str]]:
     """Choose the video of one episode that stays.
 
     Args:
@@ -143,7 +171,8 @@ def _choose(
         listed: The title the show's catalogue gives the episode, or ``None``.
 
     Returns:
-        ``(file kept, None, None, all of one content)``, or ``(None, reason, detail, False)``.
+        ``(file kept, None, None, twins)`` or ``(None, reason, detail, {})``. *twins* names, for each file going
+        as another's content, that other: the file kept, or one the quality rules judged.
 
     Raises:
         OSError: A file cannot be read.
@@ -151,24 +180,28 @@ def _choose(
     contents: dict[tuple[int, str], list[IndexFile]] = {}
     for one in files:
         contents.setdefault((one.size_bytes, oshash(directory / one.name)), []).append(one)
-    twins = [_twin(same, listed) for same in contents.values()]
-    reps = [one for one in twins if one is not None]
-    if len(reps) < len(twins):
-        return None, KeptWhole.TITLE_UNKNOWN, None, False
+    reps: list[IndexFile] = []
+    twins: dict[str, str] = {}
+    for same in contents.values():
+        rep = _twin(same, listed)
+        if rep is None:
+            return None, KeptWhole.TITLE_UNKNOWN, None, {}
+        reps.append(rep)
+        twins.update({one.name: rep.name for one in same if one is not rep})
     if len(reps) == 1:
-        return reps[0], None, None, True
-    if len({title for one in reps if (title := _title_said(one.name)) is not None}) > 1:
-        return None, KeptWhole.TITLES_DIFFER, None, False
+        return reps[0], None, None, twins
+    titles = {title for one in reps if (title := _title_said(one.name)) is not None}
+    if len(titles) > 1 or len({_numbers(one.name) for one in reps}) > 1:
+        return None, KeptWhole.TITLES_DIFFER, None, {}
     reports = [CopyReport(one.name, CopyVerdict.KEPT, (facts[one.name],)) for one in reps]
     best, reason, detail = settle(reports, "show")
-    return (None, reason, detail, False) if best is None else (reps[best], None, None, False)
+    return (None, reason, detail, {}) if best is None else (reps[best], None, None, twins)
 
 
 def _judge(
     entry: EpisodeCopies,
     files: Sequence[IndexFile],
     directory: Path,
-    videos: Sequence[str],
     facts: Mapping[str, FileFacts],
     listed: str | None,
 ) -> EpisodeCopies:
@@ -178,7 +211,6 @@ def _judge(
         entry: Them, all kept.
         files: Their index rows, in the order of ``entry.files``.
         directory: The media folder.
-        videos: Every video of the folder, as paths below it.
         facts: Each indexed video's translated facts.
         listed: The title the show's catalogue gives the episode.
 
@@ -193,33 +225,34 @@ def _judge(
         found = [(directory / one.name).stat() for one in files]
         if len({(stat.st_dev, stat.st_ino) for stat in found}) != len(files):
             return entry.kept_whole(KeptWhole.FILES_DIFFER)
-        kept, reason, detail, identical = _choose(directory, files, facts, listed)
+        kept, reason, detail, twins = _choose(directory, files, facts, listed)
         if kept is None:
             return entry.kept_whole(reason or KeptWhole.FACTS_MISSING, detail)
         damage = damage_of(directory / kept.name)
         if damage is not None:
             return entry.kept_whole(KeptWhole.UNREAD if damage is Damage.UNREAD else KeptWhole.DAMAGED, kept.name)
         parent = (directory / kept.name).parent
-        beside = [PurePosixPath(one).name for one in videos if (directory / one).parent == parent]
-        going = [one.name for one in files if one is not kept]
-        staying = [one for one in beside if one not in {PurePosixPath(name).name for name in going}]
+        going = [PurePosixPath(one.name).name for one in files if one is not kept]
         kept_name = PurePosixPath(kept.name).name
-        others = [one for one in beside if one != kept_name]
-        kept_companions = companions(parent, kept_name, others)
+        kept_companions = companions(parent, kept_name)
         judged = []
         for one, video in zip(files, entry.files, strict=True):
             if one is kept:
                 judged.append(replace(video, verdict=CopyVerdict.KEEP))
                 continue
             name = PurePosixPath(one.name).name
-            own = companions(parent, name, staying)
             if "fr" not in facts[kept.name].audio_languages:
+                # Two of one stem that both go share their subtitles: neither hides them from this reading.
+                alike = [other for other in going if PurePosixPath(other).stem == PurePosixPath(name).stem]
+                own = companions(parent, name, ignoring=alike)
                 lost = french_subtitle_among(own, name, kept_companions, kept_name)
                 if lost is not None:
                     return entry.kept_whole(KeptWhole.FRENCH_SUBTITLE_LOST, lost)
-            judged.append(replace(video, verdict=CopyVerdict.DELETE, companions=tuple(own)))
+            same_as = directory / twins[one.name] if one.name in twins else None
+            judged.append(replace(video, verdict=CopyVerdict.DELETE, same_as=same_as))
     except OSError:
         return entry.kept_whole(KeptWhole.FILES_DIFFER)
+    identical = all(one.same_as == directory / kept.name for one in judged if one.verdict is CopyVerdict.DELETE)
     return replace(entry, files=tuple(judged), reason=None, identical=identical)
 
 
@@ -235,7 +268,8 @@ def _doubled(copy: IndexCopy) -> list[tuple[int, tuple[int, ...], list[tuple[Ind
     sets: dict[tuple[str, int], dict[tuple[int, ...], list[tuple[IndexFile, bool]]]] = {}
     for one in copy.files:
         name = PurePosixPath(one.name)
-        read = episodes_read(name.name) if is_video(one.name) else None
+        # A bonus named after an episode is no copy of it.
+        read = episodes_read(name.name) if is_video(one.name) and not is_extras_path(PurePath(), name) else None
         if read is not None:
             beside = sets.setdefault((str(name.parent), read.season), {})
             beside.setdefault(read.numbers, []).append((one, read.certain))
@@ -328,6 +362,6 @@ def episode_copies(
                 entry = entry.kept_whole(doubt)
             else:
                 first = listed.get((season, numbers[0]))
-                entry = _judge(entry, files, directory, tuple(content.videos), facts, first)
+                entry = _judge(entry, files, directory, facts, first)
         entries.append(entry)
     return entries

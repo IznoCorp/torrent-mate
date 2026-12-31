@@ -235,19 +235,23 @@ provider id>` (repeatable) limits the listing and the deletion to those shows an
 
 Two files are copies only when their names say the very same episodes (`episode_names.episodes_read`).
 
-- **One content** (same size and OSHash, read on the disk; compared byte for byte before the unlink): one stays, the one
-  bearing the library's name (`S01E01 - Title`). Under two titles, the one the show's catalogue gives; unknown, all
+- **One content** (same size and OSHash, read on the disk; each file going on that ground is compared byte for byte
+  with the file it is the same as): one stays, the one bearing the library's name (`S01E01 - Title`). Under two
+  titles (« A (1) » and « A (2) » are two, « A » and « A (2) » one), the one the show's catalogue gives; unknown, all
   stay. No stream needs to have been read.
 - **Different content**: chosen as between two folders (`copies.settle`): the configured ranking, no audio language or
   French subtitle lost, never a heavier file deleted, durations within 5 %.
 - **All stay, with the reason said**, when the ranges differ (`S01E01-E02` beside `S01E01`), a name is unsure, a part
-  is named (`part`, `pt`, `cd`, `disc`, `partie`) and not the same on each, different contents bear different titles,
-  a fact is unread (the index alone is read: an unread stream is « facts missing » until a scan enriches it), a file
+  is named (`part`, `pt`, `cd`, `disc`, `partie`) and not the same on each, different contents bear different titles or
+  numbers in brackets (« A » and « A (2) » may be two episodes), a fact is unread (the index alone is read: an unread stream is « facts missing » until a scan enriches it), a file
   differs from the index, or the file that would stay is damaged or unreadable (`core/video_length.damage_of`).
 - A show's folder that owes seeding, or may, keeps every file of it: the deletion authority is asked of the whole
   folder, since an obligation may name it rather than the file.
 
-The deleted video goes with the files named after it and after no video that stays (NFO, subtitles, thumbnail), under
+A video under a bonus folder is not looked at. `--show` refuses a name two shows bear.
+
+The deleted video goes with its own companions only (NFO, subtitles, thumbnail: its exact name, followed by no more
+than a language, a flag or a picture's word, and owned by no other video lying there), read once it is gone, under
 the folder's lock, with no writer running, the sandbox's guard and two journal lines a file; its index row is
 tombstoned and the folder stays the show's.
 

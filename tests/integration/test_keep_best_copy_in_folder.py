@@ -77,9 +77,9 @@ def test_the_lesser_video_and_its_companions_go_only_with_apply(shelf: Shelf) ->
     """The dry run lists and deletes nothing; ``--apply`` takes the lesser one, its NFO, subtitle and thumbnail."""
     release = shelf.show(1)[0]
     best = _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
-    gone = [lesser.with_name(f"S01E01 - A (2){end}") for end in (".nfo", ".en.srt", "-thumb.jpg")]
-    trailer = lesser.with_name("S01E01 - A (2)-trailer.mp4")
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
+    gone = [lesser.with_name(f"Show.S01E01{end}") for end in (".nfo", ".en.srt", "-thumb.jpg")]
+    trailer = lesser.with_name("Show.S01E01-trailer.mp4")
     trailer.write_bytes(b"t")
     stay = [best.with_name(f"S01E01 - A{end}") for end in (".nfo", ".fr.srt")]
     for path in (*gone, *stay):
@@ -189,7 +189,7 @@ def test_a_doubt_keeps_both(shelf: Shelf, lesser: dict[str, Any], reason: str) -
     """Same quality, a fact unread, a length apart, a language or a weight only the other has: both stay."""
     release = shelf.show(1)[0]
     one = _put(shelf, release, "S01E01 - A.mkv", "a")
-    two = _put(shelf, release, "S01E01 - A (2).mkv", "b", **lesser)
+    two = _put(shelf, release, "Show.S01E01.mkv", "b", **lesser)
 
     assert _reasons(_run(shelf, "--apply")) == [reason]
     assert one.exists() and two.exists() and shelf.journal() == []
@@ -199,7 +199,7 @@ def test_french_audio_is_not_lost_for_a_better_picture(shelf: Shelf) -> None:
     """The better picture has no French track: both stay."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a", audio=(("A_TRUEHD", "eng"),))
-    french = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    french = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
 
     [reason] = _reasons(_run(shelf, "--apply"))
 
@@ -225,7 +225,7 @@ def test_a_damaged_video_is_never_the_one_kept(
     """The better scored file is damaged, or cannot be read: both stay."""
     release = shelf.show(1)[0]
     best = _put(shelf, release, "S01E01 - A.mkv", "a")
-    other = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    other = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     damaged[best.name] = damage
 
     assert _reasons(_run(shelf, "--apply")) == [reason]
@@ -250,7 +250,7 @@ def test_two_copies_of_one_episode_go_down_to_one_beside_a_double(shelf: Shelf) 
     release = shelf.show()[0]
     double = _put(shelf, release, "S01E01-E02 - A.mkv", "c")
     best = _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
 
     _run(shelf, "--apply")
 
@@ -287,7 +287,7 @@ def test_a_file_changed_since_the_scan_keeps_both(shelf: Shelf) -> None:
     """The disk is read again before the act."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     lesser.write_bytes(b"replaced")
 
     assert _reasons(_run(shelf, "--apply")) == ["files_differ"]
@@ -299,7 +299,7 @@ def test_a_show_that_owes_seeding_or_may_keeps_every_file(shelf: Shelf, owed: bo
     """A debt on the show's folder keeps its files; an unreadable store refuses the whole run."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     if owed:
         store = build_acquire_store(shelf.config.acquire)
         store.seed.add(
@@ -326,7 +326,7 @@ def test_apply_can_be_limited_to_a_show(shelf: Shelf) -> None:
     """Another show is left, and counted; an unknown name deletes nothing."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
 
     assert shelf.run("library-keep-best-copy", "--in-folder", "--apply", "--show", "Nope").exit_code == 1
     assert shelf.run("library-keep-best-copy", "--apply", "--show", "21").exit_code == 1
@@ -337,7 +337,7 @@ def test_apply_can_be_limited_to_a_show(shelf: Shelf) -> None:
     assert other is not None
     there = "series/Other (2020)/Saison 01"
     _put(shelf, other, "S01E01 - A.mkv", "a", season=there)
-    spared = _put(shelf, other, "S01E01 - A (2).mkv", "b", season=there, video=_HD)
+    spared = _put(shelf, other, "Show.S01E01.mkv", "b", season=there, video=_HD)
 
     done = _run(shelf, "--apply", "--show", "show (2020)")
 
@@ -350,7 +350,7 @@ def test_a_sandbox_deletes_nothing_outside_its_roots(shelf: Shelf, monkeypatch: 
     """The guard stands before the unlink."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
 
     assert _run(shelf, "--apply")["failed"] == 1
@@ -361,7 +361,7 @@ def test_apply_beside_a_running_request_is_refused(shelf: Shelf, monkeypatch: py
     """A writer excludes the deletion."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     _the_maintenance_requests_command(shelf, monkeypatch, named=False)
 
     assert shelf.run("library-keep-best-copy", "--in-folder", "--apply").exit_code == 1
@@ -372,7 +372,7 @@ def test_the_folders_lock_is_held_and_the_judgement_made_again(shelf: Shelf, mon
     """A file replaced while the lock was awaited stays."""
     release = shelf.show(1)[0]
     _put(shelf, release, "S01E01 - A.mkv", "a")
-    lesser = _put(shelf, release, "S01E01 - A (2).mkv", "b", video=_HD)
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
     hold = deleting.LibraryDeletion._hold
     held_folders: list[str] = []
 
@@ -398,3 +398,170 @@ def test_two_files_of_the_very_same_range_are_copies(shelf: Shelf) -> None:
 
     assert _run(shelf, "--apply")["deleted"] == 1
     assert best.exists() and not lesser.exists()
+
+
+def _differ_in_the_middle(path: Path) -> None:
+    """Change one byte neither the size nor the OSHash sees."""
+    modified = path.stat().st_mtime_ns
+    data = bytearray(path.read_bytes())
+    data[len(data) // 2] ^= 1
+    path.write_bytes(bytes(data))
+    os.utime(path, ns=(modified, modified))
+
+
+#: Longer than the two ends the OSHash reads.
+_LONG = 200_000
+
+
+def test_a_twin_of_the_kept_file_is_compared_even_beside_another_content(shelf: Shelf) -> None:
+    """Mixed contents: the file going as « the same as the kept one » is read byte for byte."""
+    release = shelf.show(1)[0]
+    kept = _put(shelf, release, "S01E01 - A.mkv", "a", size=_LONG)
+    twin = _put(shelf, release, "Show.S01E01.mkv", "a", size=_LONG)
+    _differ_in_the_middle(twin)
+    other = _put(shelf, release, "Show.S01E01.HD.mkv", "b", size=_LONG, video=_HD)
+
+    done = _run(shelf, "--apply")
+
+    assert kept.exists() and twin.exists() and not other.exists()
+    assert _verdicts(done["episodes"][0])[twin.name] == "failed"
+
+
+def test_two_of_one_hash_that_neither_stays_are_compared_together(shelf: Shelf) -> None:
+    """The second of two lesser files goes only as the first's twin: it differs, so it stays."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a", size=_LONG)
+    one = _put(shelf, release, "Show.S01E01.mkv", "b", size=_LONG, video=_HD)
+    two = _put(shelf, release, "Show.S01E01.HD.mkv", "b", size=_LONG, video=_HD)
+    _differ_in_the_middle(two)
+
+    done = _run(shelf, "--apply")
+
+    assert done["deleted"] == 1 and done["failed"] == 1
+    assert one.exists() != two.exists()
+
+
+def test_two_true_twins_that_neither_stays_both_go(shelf: Shelf) -> None:
+    """The twin is compared while the file it is the same as is still there."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a")
+    _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
+    _put(shelf, release, "Show.S01E01.HD.mkv", "b", video=_HD)
+
+    assert _run(shelf, "--apply")["deleted"] == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("S01E01 - Storm (1).mkv", "S01E01 - Storm (2).mkv"),
+        ("S01E01 - A.mkv", "S01E01 - A (2).mkv"),
+        ("Show.S01E01.mkv", "Show.S01E01 (2).mkv"),
+    ],
+)
+def test_a_number_in_brackets_may_be_another_short(shelf: Shelf, first: str, second: str) -> None:
+    """Different contents and not the same number: the better picture proves nothing."""
+    release = shelf.show(1)[0]
+    one = _put(shelf, release, first, "a")
+    two = _put(shelf, release, second, "b", video=_HD)
+
+    assert _reasons(_run(shelf, "--apply")) == ["titles_differ"]
+    assert one.exists() and two.exists()
+
+
+def test_of_one_content_a_second_download_goes(shelf: Shelf) -> None:
+    """« A » and « A (2) » byte for byte."""
+    release = shelf.show(1)[0]
+    kept = _put(shelf, release, "S01E01 - A.mkv", "a")
+    again = _put(shelf, release, "S01E01 - A (2).mkv", "a")
+
+    assert _run(shelf, "--apply")["deleted"] == 1
+    assert kept.exists() and not again.exists()
+
+
+def test_of_one_content_two_numbers_are_two_titles(shelf: Shelf) -> None:
+    """« Storm (1) » and « Storm (2) » byte for byte: which number is right is the catalogue's to say."""
+    release = shelf.show(1)[0]
+    one = _put(shelf, release, "S01E01 - Storm (1).mkv", "a")
+    two = _put(shelf, release, "S01E01 - Storm (2).mkv", "a")
+
+    assert _reasons(_run(shelf, "--apply")) == ["title_unknown"]
+    _catalogue(shelf, "Storm (2)")
+    assert _run(shelf, "--apply")["deleted"] == 1
+    assert two.exists() and not one.exists()
+
+
+def test_each_video_that_goes_takes_only_its_own_companions(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A video refused after another went keeps its NFO and subtitle, though their names start alike."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a")
+    short = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
+    long = _put(shelf, release, "Show.S01E01.VO.mkv", "c", video=_HD)
+    theirs = [long.with_suffix(".nfo"), long.with_suffix(".en.srt")]
+    for path in (*theirs, short.with_suffix(".nfo")):
+        path.write_text("1", encoding="utf-8")
+    real = deleting.LibraryDeletion._still_a_copy
+    monkeypatch.setattr(
+        deleting.LibraryDeletion,
+        "_still_a_copy",
+        lambda self, video, *rest: video.path.name != long.name and real(self, video, *rest),
+    )
+
+    done = _run(shelf, "--apply")
+
+    assert (done["deleted"], done["failed"]) == (1, 1)
+    assert not short.exists() and not short.with_suffix(".nfo").exists()
+    assert long.exists() and all(path.exists() for path in theirs)
+
+
+def test_both_that_go_take_each_their_own(shelf: Shelf) -> None:
+    """Two videos go, each with its NFO; one they share the stem of goes once both have gone."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a")
+    goes = [_put(shelf, release, name, name[-3], video=_HD) for name in ("Show.S01E01.mkv", "Show.S01E01.avi")]
+    nfo = goes[0].with_suffix(".nfo")
+    nfo.write_text("1", encoding="utf-8")
+
+    assert _run(shelf, "--apply")["deleted"] == 2
+    assert not nfo.exists()
+
+
+def test_a_file_named_after_another_episode_or_title_stays(shelf: Shelf) -> None:
+    """Only what is named exactly after the video goes, with a language or a picture's word."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "Show.S01E01.BEST.mkv", "a")
+    lesser = _put(shelf, release, "S01E01.mkv", "b", video=_HD)
+    stay = [lesser.with_name(name) for name in ("S01E01-E02.nfo", "S01E01 - Other.nfo", "S01E01 (2).srt")]
+    for path in stay:
+        path.write_text("1", encoding="utf-8")
+
+    assert _run(shelf, "--apply")["deleted"] == 1
+    assert all(path.exists() for path in stay)
+
+
+def test_an_extra_named_after_an_episode_is_left_alone(shelf: Shelf) -> None:
+    """A bonus is no copy of an episode."""
+    release = shelf.show(1)[0]
+    for name, content in (("S01E01.mkv", "a"), ("Show.S01E01.mkv", "b")):
+        _put(shelf, release, name, content, season=f"{_SEASON}/Featurettes")
+
+    assert _run(shelf)["episodes"] == []
+
+
+def test_a_show_named_by_a_name_two_shows_bear_deletes_nothing(shelf: Shelf) -> None:
+    """Two shows of one title: which was meant is not guessed."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a")
+    lesser = _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD)
+    item = shelf._item("show", "Show (2020)", {"tvdb": {"series_id": "31", "episode_id": None}})
+    season = shelf.conn.execute("INSERT INTO season(item_id, number) VALUES (?, 1)", (item,)).lastrowid
+    episode = shelf.conn.execute("INSERT INTO episode(season_id, number) VALUES (?, 1)", (season,)).lastrowid
+    other = shelf.conn.execute("INSERT INTO media_release(episode_id) VALUES (?)", (episode,)).lastrowid
+    assert other is not None
+    there = "series/Show bis (2020)/Saison 01"
+    _put(shelf, other, "S01E01 - A.mkv", "a", season=there)
+    _put(shelf, other, "Show.S01E01.mkv", "b", season=there, video=_HD)
+
+    assert shelf.run("library-keep-best-copy", "--in-folder", "--apply", "--show", "Show (2020)").exit_code == 1
+    assert lesser.exists()
+    assert _run(shelf, "--apply", "--show", "21")["deleted"] == 1

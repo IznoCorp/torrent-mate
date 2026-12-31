@@ -14,8 +14,9 @@ Nothing here deletes: :meth:`LibraryDeletion.delete_lesser_copies
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import product
@@ -318,6 +319,11 @@ _AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("mp4a-40", _AAC),
 )
 
+#: What may follow a video's name in the name of a file of its own: a language, a flag, a picture's word.
+_COMPANION_TAIL: Final = re.compile(
+    r"(?:[._](?:[a-z]{2,8}(?:-[a-z]{2,4})?|\d))*(?:-(?:thumb|poster|fanart|banner|mediainfo))?", re.IGNORECASE
+)
+
 _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
 
 
@@ -576,32 +582,48 @@ def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
     return {video: [*own, *strays] for video, own in found.items()}
 
 
-def companions(directory: Path, video: str, staying: Sequence[str]) -> list[Path]:
-    """The files that go with one video of a folder and with none that stays: its NFO, subtitles, thumbnail.
+def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -> list[Path]:
+    """The files that go with one video of a folder and with no other: its NFO, subtitles, thumbnail.
+
+    Every other video lying there owns what is named after it, one that goes too included: each takes only its own,
+    and only once it is gone or about to. A file is a video's own when it is named exactly after it, followed by
+    no more than a language, a flag or a picture's word: « S01E01-E02.nfo » is not « S01E01 »'s.
 
     Args:
         directory: The folder the video lies in.
-        video: The video's filename.
-        staying: The filenames of the videos that stay.
+        video: The video's filename, there or just removed.
+        ignoring: Videos that are no owners.
 
     Returns:
-        Them, sorted; a file a staying video's name fits as well or better is left.
+        Them, sorted; none while another video of the same stem lies there.
 
     Raises:
         OSError: The folder cannot be listed.
     """
-    stems = {PurePosixPath(one).stem: one for one in staying}
-    own = PurePosixPath(video).stem
-    found = []
-    for path in sorted(directory.iterdir()):
+    listing = sorted(directory.iterdir())
+    name = unicodedata.normalize("NFC", video)
+    own = PurePosixPath(name).stem
+    spared = {unicodedata.normalize("NFC", one) for one in (*ignoring, video)}
+    owners: dict[str, str] = {}
+    files: list[tuple[str, Path]] = []
+    for path in listing:
+        if path.is_dir() or path.name.startswith("."):
+            continue
+        found = unicodedata.normalize("NFC", path.name)
         # No video ever goes unjudged, a trailer or a sample included.
         video_like = path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
-        if path.is_dir() or video_like or not is_disposable(path.name) or path.name.startswith("."):
-            continue
-        stem = unicodedata.normalize("NFC", path.stem)
-        if own not in stems and _owner(stem, {**stems, own: video}) == own:
-            found.append(path)
-    return found
+        if video_like or holds_video(found, path.lstat().st_size):
+            if found not in spared:
+                owners[PurePosixPath(found).stem] = found
+        elif is_disposable(found):
+            files.append((PurePosixPath(found).stem, path))
+    if own in owners:
+        return []
+    return [
+        path
+        for stem, path in files
+        if _owner(stem, {**owners, own: name}) == own and _COMPANION_TAIL.fullmatch(stem[len(own) :])
+    ]
 
 
 def french_subtitle_among(files: Sequence[Path], video: str, kept: Sequence[Path], kept_video: str) -> str | None:
