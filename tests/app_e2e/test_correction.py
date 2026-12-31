@@ -623,10 +623,10 @@ def test_a_sign_out_asked_for_is_never_said_an_expired_session(
 
     page.route("**/api/v1/**", answer)
 
-    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
-    page.locator('[data-part="avatar"]').click()
-    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
-    page.locator('[role="dialog"] [data-signout]').click()
+    # BY THE KEYBOARD, which is never refused: a tap is while the panel slides in, and one lost to a late slide reads as
+    # a sign-out that never ends.
+    page.locator('[data-part="avatar"]').press("Enter")
+    page.locator('[role="dialog"] [data-signout]').press("Enter")
     page.locator('[data-part="login"]').wait_for()
     over.append(True)
     for route in held:
