@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper import indexer
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library import episode_moves
@@ -26,6 +27,9 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.repos import disk_repo
+from personalscraper.indexer.schema import DiskRow
 from personalscraper.lock import library_folder_lock
 from personalscraper.scraper import tv_service_write
 from personalscraper.scraper.artwork import ArtworkDownloader
@@ -242,6 +246,90 @@ def test_the_page_read_removes_no_folder_that_is_held(
     assert not (desk.shelf.root / _NOVA).exists()
 
 
+def _stops_at(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPatch, *, moved: bool) -> None:
+    """Die once the folder is there, or once the video is in it; another file then takes the old name.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+        monkeypatch: Pytest's patcher.
+        moved: Whether the video was renamed before the process died.
+    """
+    seen = desk.preview(file_id, _TARGET).seen
+    real = episode_moves._rename_on_disk
+
+    def dies(source: Path, dest: Path) -> None:
+        """Die before the first rename, or right after it."""
+        if moved:
+            real(source, dest)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        with pytest.raises(KeyboardInterrupt):
+            desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen)
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").write_bytes(b"another one")
+
+
+def _close(desk: Desk) -> None:
+    """Close the one stopped correction.
+
+    Args:
+        desk: The desk.
+    """
+    [left] = desk.corrections.lately(desk.shelf.actor)
+    desk.corrections.dismiss(desk.shelf.actor, left.id, seen=left.seen)
+
+
+def test_closing_removes_the_folder_that_holds_only_what_the_act_made(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing entered it: it goes with the correction, and the index is told."""
+    _stops_at(desk, orbit, monkeypatch, moved=False)
+
+    _close(desk)
+
+    assert not (desk.shelf.root / _NOVA).exists()
+    assert folders.read == [(1, desk.shelf.root / _NOVA)]
+
+
+@pytest.mark.parametrize("holds", ["the_video", "a_file_of_another"])
+def test_closing_keeps_a_folder_that_holds_anything_else(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch, holds: str
+) -> None:
+    """The video, or a file the act did not put there: the folder stays whole."""
+    _stops_at(desk, orbit, monkeypatch, moved=holds == "the_video")
+    if holds == "a_file_of_another":
+        (desk.shelf.root / _NOVA / "mine.jpg").write_bytes(b"mine")
+    before = desk.tree()
+
+    _close(desk)
+
+    assert desk.tree() == before and (desk.shelf.root / _NOVA / "tvshow.nfo").is_file()
+
+
+def test_an_undo_cut_at_its_end_has_the_index_read_the_folder_taken_back(
+    desk: Desk, orbit: int, folders: Folders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files are all back and the folder is still there: the page settles it and says so to the index."""
+    done = _correct(desk, orbit)
+    folders.read.clear()
+
+    def dies(*_args: object) -> None:
+        """Die with every file back, before the folder is taken."""
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as dying:
+        dying.setattr(desk.corrections, "_take_back", dies)
+        with pytest.raises(KeyboardInterrupt):
+            desk.undo(done)
+
+    desk.corrections.lately(desk.shelf.actor)
+
+    assert not (desk.shelf.root / _NOVA).exists()
+    assert folders.read == [(1, desk.shelf.root / _NOVA)]
+
+
 def test_a_show_nothing_can_be_made_for_is_said(desk: Desk, orbit: int, folders: Folders) -> None:
     """A folder of that name, a provider that answers nothing: no folder, and why."""
     (desk.shelf.root / _NOVA).mkdir(parents=True)
@@ -286,11 +374,23 @@ def test_the_real_maker_writes_what_a_first_filing_writes(
     for disk in test_config.disks:
         disk.path.mkdir(parents=True, exist_ok=True)
     index_db = tmp_path / "library.db"
-    with closing(sqlite3.connect(index_db)) as conn, conn:
-        conn.execute("CREATE TABLE disk(id INTEGER PRIMARY KEY, label TEXT, mount_path TEXT)")
-        conn.executemany(
-            "INSERT INTO disk(label, mount_path) VALUES (?, ?)", [(d.id, str(d.path)) for d in test_config.disks]
-        )
+    with closing(sqlite3.connect(index_db)) as conn:
+        apply_migrations(conn, Path(indexer.__file__).parent / "migrations")
+        with conn:
+            for d in test_config.disks:
+                disk_repo.insert(
+                    conn,
+                    DiskRow(
+                        id=0,
+                        uuid=d.id,
+                        label=d.id,
+                        mount_path=str(d.path),
+                        last_seen_at=None,
+                        merkle_root=None,
+                        is_mounted=1,
+                        unreachable_strikes=0,
+                    ),
+                )
     test_config.indexer.db_path = index_db
     test_config.thresholds.min_free_space_disk_gb = 0
 

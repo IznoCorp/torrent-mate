@@ -3263,7 +3263,7 @@
         "dismiss": {
           "act": "Close the correction",
           "heading": "Close this correction?",
-          "effect": "No file is renamed nor deleted. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
+          "effect": "None of your files is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
           "formerNfo": "The former sheet (NFO), kept for the undoing, is lost for good."
         },
         "hideForm": "Hide the form",
