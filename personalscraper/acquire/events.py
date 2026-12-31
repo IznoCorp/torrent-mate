@@ -54,10 +54,11 @@ class SeriesUnfollowed(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class AcquisitionChanged(Event):
-    """A standing follow or request was changed: its pause, its quality floor or who asks for it.
+    """A standing follow or request was changed: its pause, its quality floor, who asks for it, or its search ended.
 
     Emitted once the write is committed, never for a write that changed nothing. A follow made or
-    left is ``SeriesFollowed`` / ``SeriesUnfollowed``.
+    left is ``SeriesFollowed`` / ``SeriesUnfollowed``. A search pass emits one per season or film searched, once it
+    is done with all of it: a search that found nothing changes what the queue says and publishes nothing else.
 
     Attributes:
         media_ref: Provider-ID key of the medium.
