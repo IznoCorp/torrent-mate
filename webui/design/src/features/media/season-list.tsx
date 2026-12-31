@@ -148,8 +148,6 @@ export function SeasonList({
   // WHICH SEASONS ARE WAITING IN THE QUEUE, as their served cards say: read from the queue
   // every screen reads, so the mark holds after a reload and on another device.
   const waiting = [...asked].filter(([, recovery]) => recovery.queued === true).map(([season]) => season);
-  // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
-  // « in flight » any more, not yet counted — neither missing nor offered.
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.

@@ -417,7 +417,6 @@ function SeasonsDrawn({
 }) {
   const { t } = useTranslation();
   const { follow, seasons } = block;
-  // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
   // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
   const requestsUnread = useRequestsUnread();
   // EVERY EPISODE LISTED WITH NO DATE, OR ONE AHEAD, says its own state: the legend names it.
