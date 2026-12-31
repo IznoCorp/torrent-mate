@@ -576,7 +576,8 @@ l'acquisition ; le backend devra le porter.
 **Le SSO Plex s'ajoute, il ne remplace pas.** Seuls les comptes Opérateur peuvent avoir un mot de
 passe sans SSO — la porte de secours quand Plex est injoignable. Un compte créé hors Plex porte un
 **e-mail obligatoire** ; s'il est celui d'un compte Plex, les deux sont **liés** et l'utilisateur se
-connecte par l'un ou l'autre.
+connecte par Plex seul ; le propriétaire garde seul un mot de passe de secours, pour quand Plex est
+injoignable.
 
 **Un utilisateur Plex sans aucun droit ici est admis en lecture seule**, médiathèque uniquement.
 
