@@ -32,7 +32,13 @@ export function SeasonMark({ title, season, recovery, standing, counted }: {
   title: string; season: number; recovery: SeasonRecovery | undefined; standing: SeasonStanding; counted: boolean;
 }): ReactElement {
   const { t } = useTranslation();
-  const { onItsWay, onlyAsked, missing } = standing;
+  const { missing } = standing;
+  // THE REST ASKED JUST NOW, the card read before the figures: what nothing brings yet is what was asked. The row said
+  // « Demandée » then « En file » for half a second, and dropped the « 1 en cours » it had a moment before.
+  const justAsked = standing.underWay && standing.onItsWay > 0 && standing.onlyAsked === 0
+    && (recovery?.queued === true || recovery?.rung === null || recovery?.rung === "searched") ? standing.uncovered : 0;
+  const onItsWay = standing.onItsWay + justAsked;
+  const onlyAsked = standing.onlyAsked + justAsked;
   const figures = counted ? onItsWaySaid(onItsWay, onlyAsked) : null;
   const both = onlyAsked > 0 && onItsWay > onlyAsked;
   const queued = recovery?.queued === true;

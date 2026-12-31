@@ -47,6 +47,8 @@ export type SeasonStanding = {
   onlyAsked: number;
   /** Aired, not held, and nothing brings them. */
   missing: number;
+  /** Aired, not held, and no figure read yet counts them on their way, their season asked or not. */
+  uncovered: number;
   /** Their numbers, where the surface lists them. */
   missingNumbers: readonly number[];
   /** Whether its whole recovery is under way: the row says the step, and offers no second one. */
@@ -81,6 +83,7 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     onItsWay,
     onlyAsked,
     missing: asked ? 0 : lacks - onItsWay,
+    uncovered: lacks - onItsWay,
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
     searching: season.searching === true,
