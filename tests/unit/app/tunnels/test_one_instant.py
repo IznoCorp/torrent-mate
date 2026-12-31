@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ids import AccountId
@@ -279,3 +280,77 @@ def test_a_request_refused_waits_for_nobody_who_paused(screens: Screens) -> None
     assert [one.wanted_id for one in screens.queue(BOB).blocked] == [season]
     (item,) = screens.waiting()
     assert item.askers == {BOB}
+
+
+def _word(screens: Screens) -> set[tuple[int, int]]:
+    """What the screens say of the three episodes season 1 lacks.
+
+    Args:
+        screens: The show.
+
+    Returns:
+        How many are asked and how many missing, by the follow, its season, the sheet and the incomplete list: one pair
+        while they agree.
+    """
+    counted = {one for name, one in screens.asked() if name != "queue"}
+    return {(one, 3 - one) for one in counted}
+
+
+def _found_nothing(screens: Screens, row: int) -> None:
+    """A search of a request ends in vain.
+
+    Args:
+        screens: The show.
+        row: The request.
+    """
+    screens.world.store.wanted.set_status(row, "pending")
+    screens.world.store.wanted.record_search_outcome(row, "no_candidates", 0)
+
+
+@pytest.mark.parametrize("asked", ["season", "episodes"])
+def test_one_word_for_a_season_and_its_episodes_searched_again_and_again(screens: Screens, asked: str) -> None:
+    """A follow's own: asked, then missing once searched in vain, and at each search after; tapped, asked for good."""
+    world = screens.world
+    rows = [world.season_row(1, 1)] if asked == "season" else [world.episode(1, 1, one, "pending") for one in (6, 7, 8)]
+    said = [_word(screens)]
+    for _ in range(2):
+        for row in rows:
+            _found_nothing(screens, row)
+        said.append(_word(screens))
+        world.runs.ask_acquisition(actor(ALICE), prime(1))
+        said.append(_word(screens))
+        assert screens.seasons().searching == (1,), "its season is not to be asked while this search runs"
+        for row in rows:
+            world.store.wanted.set_status(row, "searching")
+        said.append(_word(screens))
+        world.settle_all()
+    assert said == [{(3, 0)}] + [{(0, 3)}] * 6
+
+    for row in rows:
+        _found_nothing(screens, row)
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+    said = [_word(screens)]
+    world.settle_all()
+    for row in rows:
+        _found_nothing(screens, row)
+    said.append(_word(screens))
+    assert said == [{(3, 0)}] * 2
+
+
+def test_an_episode_a_person_asked_stays_theirs_through_the_engines_season(screens: Screens) -> None:
+    """Taken into the season the engine asks in vain, then handed back to its episode: asked throughout, alone."""
+    world = screens.world
+    theirs, own = (world.episode(1, 1, one, "pending") for one in (6, 7))
+    world.store.wanted.ask_by_person((theirs,))
+    season = world.season_row(1, 1)
+    world.store.wanted.absorb_episodes(season, (theirs, own))
+    _found_nothing(screens, season)
+    assert screens.seasons().only_asked == {1: (6,)}
+
+    item = world.store.wanted.get(season)
+    assert item is not None
+    fall_back_to_episodes(world.store, item, now=int(world.clock), event_bus=world.bus, episodes=(6, 7))
+    for row in world.store.wanted.list_pending():
+        assert row.id is not None
+        _found_nothing(screens, row.id)
+    assert screens.seasons().only_asked == {1: (6,)}

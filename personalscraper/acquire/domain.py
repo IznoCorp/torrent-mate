@@ -712,7 +712,7 @@ class WantedItem:
             read the column.
         season_reason: Why the engine asked this season whole, ``None`` for any other row, and for a row read by a
             SELECT that leaves the column out.
-        trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
+        trigger: Whose request it is: ``"manual"`` (a person's, an engine's row they asked since included) or
             ``"automatic"`` (detect, the search conversions). ``None`` is an honest
             "unknown": every row written before migration 027, and v0's frozen season
             route, which writes none.

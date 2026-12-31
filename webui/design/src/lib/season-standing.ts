@@ -11,8 +11,8 @@
 //   said, as « En cours » says it;
 // - ITS REQUEST, which stands after a search that found nothing and has then no card: asked, never missing, and asked
 //   again at a tap;
-// - ITS EPISODES ASKED BY THEMSELVES, each with its card in the queue: asked, never missing, and the season is offered
-//   again until a search waits or runs for it.
+// - ITS EPISODES ASKED BY THEMSELVES: asked, never missing. Asked or missing, the season is offered until a search
+//   waits or runs for it.
 //
 // A SEASON NOT ASKED WHOLE keeps saying what it truly lacks beside what comes: one episode asked alone leaves the
 // others missing, and the season still offers its recovery.
@@ -80,7 +80,7 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
     said: season.recovery !== undefined && (underWay || counted || (waits && (season.aired === null || lacks > 0))),
-    takeable: !underWay && (waits || lacks > onItsWay || (onlyAsked > 0 && season.searching !== true) || season.aired === null || lacks === 0),
+    takeable: !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0),
   };
 }
 

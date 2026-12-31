@@ -1171,14 +1171,19 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def clear_season_reason(self, wanted_id: int) -> None:
-        """Forget why the engine asked a season whole: a person asks it now.
+    def ask_by_person(self, wanted_ids: Collection[int]) -> None:
+        """Make open requests a person's, whoever opened them: they stand until the person's word is answered.
+
+        The engine's reason for asking a season whole goes with it: it is no longer why it comes.
 
         Args:
-            wanted_id: Rowid of the season ``wanted`` row.
+            wanted_ids: Their ``wanted`` rows.
         """
         with self._write_tx(self._conn):
-            self._conn.execute("UPDATE wanted SET season_reason_json = NULL WHERE id = ?", (wanted_id,))
+            self._conn.executemany(
+                "UPDATE wanted SET trigger = 'manual', season_reason_json = NULL WHERE id = ?",
+                [(one,) for one in wanted_ids],
+            )
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
         """Re-open an ``abandoned`` row for a request that is still missing.

@@ -13528,7 +13528,7 @@
       },
       "SeasonCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SeasonCompleteness``.\n\nAttributes:\n    season: Its number.\n    total: Aired episodes.\n    owned: Of those, the ones in the library.\n    queued: Of those, the ones wanted and not yet held.\n    announced: Episodes announced and not yet aired.\n    episodes: Its episodes, by number.\n    set_aside: How many of its episodes a person stopped waiting for; left out when none.\n    on_its_way: Of the aired ones not held, those something brings; left out when none.",
+        "description": "The contract's ``SeasonCompleteness``.\n\nAttributes:\n    season: Its number.\n    total: Aired episodes.\n    owned: Of those, the ones in the library.\n    queued: Of those, the ones wanted and not yet held.\n    announced: Episodes announced and not yet aired.\n    episodes: Its episodes, by number.\n    set_aside: How many of its episodes a person stopped waiting for; left out when none.\n    on_its_way: Of the aired ones not held, those something brings; left out when none.\n    only_asked: Of those, the ones no release is taken for yet; left out when none.",
         "properties": {
           "announced": {
             "title": "Announced",
@@ -13551,6 +13551,17 @@
               }
             ],
             "title": "Onitsway"
+          },
+          "onlyAsked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onlyasked"
           },
           "owned": {
             "title": "Owned",

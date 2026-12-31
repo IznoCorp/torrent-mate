@@ -13,7 +13,7 @@ import { fly } from "../../lib/acts-in-flight";
 import { seasonAskKey } from "./season-ask-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { queueKey } from "../../lib/queue";
-import { completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
+import { asksOf, completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { rendererFor } from "../../ui/panel/contract";
 
@@ -72,8 +72,10 @@ const STAGES: Record<string, Stage> = {
 };
 const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
+type Asks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching">;
+
 /** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
-async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asks: SeasonAsks = {}): Promise<string> {
+async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asks: Asks = {}, stale: Asks = asks): Promise<string> {
   void i18next.changeLanguage("fr");
   const client = new QueryClient();
   const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
@@ -84,7 +86,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
   const completeness = {
     followedId: "tvdb:9001", title: TITLE, kind: "show", source: "cache", providerCatalogEmpty: false,
     seasons: [
-      { season: 3, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}) },
+      { season: 3, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}), ...(only ? { onlyAsked: only } : {}) },
       { season: 2, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "to_grab" })) },
       { season: 1, total: 10, owned: 10, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "in_library" })) },
     ],
@@ -93,7 +95,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
   const seasons: [number, number, number][] = [[3, 10, held], [2, 10, 0], [1, 10, 10]];
   const answer = {
     aired: { 3: 10, 2: 10, 1: 10 }, owned: { 1: NUMBERS }, missing: { 2: NUMBERS, 3: NUMBERS },
-    tally: null, heldAired: {}, onItsWay: only ? asks.onlyAsked : coming ? { 3: NUMBERS } : {}, ...asks,
+    tally: null, heldAired: {}, onItsWay: only ? stale.onlyAsked ?? {} : coming ? { 3: NUMBERS } : {}, ...stale,
   };
   client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status }]);
   client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
@@ -112,7 +114,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
     sheet: { ids: { tvdb: 9001 }, seasons: [], episodes: {} } as never,
     sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: { 1: NUMBERS }, owns: true,
     missing: { 2: NUMBERS, 3: NUMBERS }, offCatalogue: {}, catalog: [],
-    coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks,
+    coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks: asksOf(completeness, answer as never),
   })));
 }
 
@@ -191,6 +193,23 @@ describe("a season on its way", () => {
       expect(row).not.toContain('data-part="season/missing"');
       expect(row.includes("data-grab-season")).toBe(!searching);
     });
+
+  // THE COUNT READ AGAIN BEFORE THE SEASONS, after each search: « 16 en cours » of what was only asked, for 1 to 4 s.
+  it.each(SURFACES)("the seasons read older than the count, the %s says them asked", async (surface) => {
+    const row = rowOf(await drawn(surface, null, "pending", { onlyAsked: { 3: NUMBERS } }, {}), 3);
+
+    expect(row).toContain(i18next.t("common.onlyAsked", { count: 10 }));
+    expect(row).not.toContain(i18next.t("common.onItsWay", { count: 10 }));
+  });
+
+  // SEARCHED IN VAIN, what its follow looks for by itself is missing, and stays so while it is searched again.
+  it.each(SURFACES)("its follow searching it again by itself, the %s says it missing and offers nothing meanwhile", async (surface) => {
+    const card = { ...STAGES.searching.card, trigger: "automatic" as const };
+    const row = rowOf(await drawn(surface, { ...STAGES.searching, card }, "pending", { asked: [], searching: [3] }), 3);
+
+    expect(row).toContain('data-part="season/missing"');
+    expect(row).not.toContain("data-grab-season");
+  });
 
   // FILED AND COUNTED, it still owes its Plex check, as its card in « En cours » says: the row said « 10/10 » alone for 38 s.
   it.each(SURFACES)("filed and counted, the %s says its check in Plex", async (surface) => {

@@ -104,8 +104,8 @@ def test_a_season_asked_and_not_taken_yet_is_missing_on_no_screen(world: FollowW
 
 @pytest.mark.parametrize("outcome", ["no_matching_season", "trackers_unavailable"])
 def test_a_season_searched_in_vain_stays_asked_while_its_request_stands(world: FollowWorld, outcome: str) -> None:
-    """No card stands in the queue, and no screen says it missing: it is counted, as asked, and nothing brings it."""
-    world.searched_row(1, 3, last_search_at=NOW - 60, outcome=outcome)
+    """Asked by a person: no card stands in the queue, no screen says it missing, and nothing brings it."""
+    world.store.wanted.ask_by_person((world.searched_row(1, 3, last_search_at=NOW - 60, outcome=outcome),))
     assert _figures(world) == (2, 2)
     (follow,) = world.follows.read_follows(actor(ALICE))
     assert follow.only_asked == 2

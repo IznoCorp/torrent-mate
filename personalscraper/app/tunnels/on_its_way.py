@@ -16,10 +16,10 @@ Two facts say an episode is on its way, read together:
 A FILM is on its way by the same two facts. THE ENGINE READS THIS TOO, before it asks, searches or takes a release
 (:mod:`personalscraper.acquire.arriving`): a torrent added by hand holds back a second one.
 
-A third says it of the figures alone: what is ASKED (:attr:`Coming.asked`), its release not taken yet. A season asked
-whole, for as long as its request stands, a search that found nothing included; an episode asked by itself, for as long
-as its card stands in the queue. The counts say it apart from what truly comes, so no screen counts it missing. It
-brings no file.
+A third says it of the figures alone: what is ASKED (:attr:`Coming.asked`), its release not taken yet, a season as an
+episode. What a person asked for, for as long as the request stands, a search that found nothing included; what a
+follow looks for by itself, until it was searched in vain. The counts say it apart from what truly comes, so no screen
+counts it missing. It brings no file.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class Coming:
     Attributes:
         units: By show key, the seasons and the episodes a release taken or a journey brings.
         asked: By show key, the seasons asked whole and the episodes asked by themselves, no release taken.
-        searching: Of those, the ones a search or a take waits or runs for now.
+        searching: The ones a search or a take waits or runs for now, those missing it looks for again included.
         films: The keys of the films a release taken or a journey brings. Apart from the shows': one TMDB number
             names a film and a show.
         carriers: What brings each of them.
@@ -341,7 +341,8 @@ class OnItsWay:
                 if reader is not None and one.left_aside_for(reader):
                     continue
                 for key in one.keys:
-                    asked.setdefault(key, set()).add((one.season, one.episode))
+                    if not one.missing:
+                        asked.setdefault(key, set()).add((one.season, one.episode))
                     if one.searching:
                         searching.setdefault(key, set()).add((one.season, one.episode))
         except Exception:

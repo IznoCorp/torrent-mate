@@ -29,6 +29,9 @@ import { useStoreContent } from "../../lib/store-access";
 // The ladder's first rung: a recovery standing there has only been asked for.
 const REQUESTED = "requested";
 
+// The search's rung: past it, a release was found.
+const SEARCHED = "searched";
+
 // A rung the card never lived: « requested » skipped is a tunnel nobody asked for.
 const SKIPPED = "skipped";
 
@@ -57,6 +60,8 @@ export type SeasonRecovery = {
   queued?: boolean;
   /** Filed, its Plex check owed: the recovery ends once the library's count holds the season. */
   filed?: boolean;
+  /** Nobody asked for it but its follow, and no release is found yet. */
+  byItself?: boolean;
   /** Its request stands with no card: its last search ended with nothing, and nothing moves before the next one. */
   waits?: boolean;
 };
@@ -96,6 +101,7 @@ export function askedSeasons(
       allFiltered: card.allFiltered === true,
       ...(card.searchRefusals === undefined ? {} : { searchRefusals: card.searchRefusals }),
       queued: card.searchQueued === true,
+      ...(card.trigger !== "manual" && (standing === REQUESTED || standing === SEARCHED) ? { byItself: true } : {}),
       ...(plexCheckOwed(card) ? { filed: true } : {}),
     });
   }
@@ -112,20 +118,25 @@ export function askedSeasons(
  * @param ids The medium's provider identity, when known.
  * @param key The key its asks are addressed by, null where its act carries none.
  * @param standing The seasons whose request stands, as the seasons read serves them: the queue has no card for one
- *     searched in vain, which read « Demandée » and then missing from one minute to the next.
+ *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until they
+ *     are read.
  * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
 export function useAskedSeasons(
-  title: string, ids: Record<string, unknown> | undefined, key: string | null, standing: readonly number[] = [],
+  title: string, ids: Record<string, unknown> | undefined, key: string | null, standing?: readonly number[],
 ): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
   const flights = useFlights();
   const seasons = askedSeasons(data, title, ids);
+  for (const [season, one] of seasons) {
+    // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search.
+    if (one.byItself && standing !== undefined && !standing.includes(season)) seasons.delete(season);
+  }
   for (const season of seasonsInFlight(flights, key)) {
     if (!seasons.has(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
   }
-  for (const season of standing) {
+  for (const season of standing ?? []) {
     if (!seasons.has(season)) seasons.set(season, { asked: true, rung: "searched", state: "pending", waits: true });
   }
   return seasons;

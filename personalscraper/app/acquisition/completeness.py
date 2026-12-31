@@ -162,6 +162,7 @@ class SeasonCompleteness:
         announced: Episodes whose air date is still ahead.
         episodes: Its episodes, by number.
         on_its_way: Aired episodes not held that something brings: neither held nor missing.
+        only_asked: Of those, the ones only asked, no release taken for them yet.
         set_aside: How many of its episodes a person stopped waiting for: what « Reprendre » takes back.
     """
 
@@ -173,6 +174,7 @@ class SeasonCompleteness:
     episodes: tuple[EpisodeCompleteness, ...]
     set_aside: int = 0
     on_its_way: int = 0
+    only_asked: int = 0
 
 
 @dataclass(frozen=True)
@@ -471,6 +473,7 @@ def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness,
             episodes=tuple(eps),
             set_aside=sum(1 for e in eps if e.set_aside),
             on_its_way=sum(1 for e in eps if e.on_its_way),
+            only_asked=sum(1 for e in eps if e.only_asked),
         )
         for season, eps in sorted(by_season.items(), reverse=True)
     )
