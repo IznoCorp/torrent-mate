@@ -1132,6 +1132,7 @@ def _build_tunnel_services(
         WatchedDownloads,
         queued_follow_passes,
         searches_under_way,
+        takes_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
@@ -1208,6 +1209,7 @@ def _build_tunnel_services(
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
+                takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
                 on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db),
             ),
@@ -1909,7 +1911,12 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     """
     from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import AcquireFacts  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        AcquireTrackers,
+        searches_under_way,
+        takes_under_way,
+    )
     from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
@@ -1920,11 +1927,17 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         open_store=open_store,
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
+        searches=lambda: searches_under_way(app_store.runs),
+        takes=lambda: takes_under_way(app_store.runs),
+        down=AcquireTrackers(
+            open_store=open_store,
+            names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
+        ).unreachable_trackers,
     )
     return OnItsWay(
         app_db=config.app_db_path,
         acquire_db=acquire_db,
-        asked=facts.asked_seasons,
+        asked=facts.asked,
     )
 
 

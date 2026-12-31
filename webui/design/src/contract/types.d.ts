@@ -2971,9 +2971,9 @@ export interface components {
              * @enum {string}
              */
             kind: "show";
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. The figure the follow's own row prints for the same show */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. The figure the follow's own row prints for the same show */
             onItsWay?: number;
-            /** @description of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes */
+            /** @description of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes */
             onlyAsked?: number;
         };
         /** @description What the library holds of ONE medium, named by its provider identity (operator ruling Q5 A: provider ids ARE the identity). */
@@ -3071,9 +3071,9 @@ export interface components {
             refusedByProfile?: number;
             /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody, and for a caller without `acquisition.see.others` */
             keptGoingBy?: components["schemas"]["AccountRef"][];
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Shows only; left out when none */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Shows only; left out when none */
             onItsWay?: number;
-            /** @description of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes. Left out when none */
+            /** @description of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes. Left out when none */
             onlyAsked?: number;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
@@ -4642,7 +4642,7 @@ export interface components {
             episodes: components["schemas"]["EpisodeCompleteness"][];
             /** @description how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none */
             setAside?: number;
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Left out when none */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Left out when none */
             onItsWay?: number;
         };
         FollowCompleteness: {
@@ -6873,10 +6873,16 @@ export interface operations {
                         missing: {
                             [key: string]: number[];
                         };
-                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose request stands, keyed by season number: on their way, never said missing. A season with none is absent. */
+                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or asked and not taken yet, keyed by season number: on their way, never said missing. A season with none is absent. */
                         onItsWay?: {
                             [key: string]: number[];
                         };
+                        /** @description of `onItsWay`, the numbers no release is taken for yet, keyed by season number: a season asked whole, or an episode asked by itself for as long as its card stands in the queue. Counted « demandés », apart from what comes. A season with none is absent. */
+                        onlyAsked?: {
+                            [key: string]: number[];
+                        };
+                        /** @description the seasons a search or a take waits or runs for now, whole or for one of their episodes: what is only asked of the others is searched at the next pass, or at once by the season's own ask. */
+                        searching?: number[];
                         /** @description the seasons asked whole whose request stands, no release taken yet, a search that found nothing included: each reads « Demandée » for as long as it is listed. Their episodes are in `onItsWay`. */
                         asked?: number[];
                     };

@@ -11,7 +11,6 @@ import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeS
 import { EpisodeLegend } from "./episode-legend";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
@@ -21,7 +20,7 @@ import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
-import { heldOverTotal } from "../../lib/season-rows";
+import { askedOf, heldOverTotal, type SeasonAsks } from "../../lib/season-rows";
 import { episodeInSeason, onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
@@ -42,7 +41,7 @@ export function SeasonList({
   missing: servedMissing = {},
   coming,
   comingNumbers,
-  askedNumbers,
+  asks,
   offCatalogue,
   undated = {},
   uncounted = {},
@@ -103,8 +102,8 @@ export function SeasonList({
   coming?: Record<number, number>;
   /** Their numbers, as the seasons read serves them beside `missing`. */
   comingNumbers?: MediaSeasons["onItsWay"];
-  /** The seasons asked whole whose request stands, no release taken yet, as the seasons read serves them. */
-  askedNumbers?: MediaSeasons["asked"];
+  /** What is asked of the show and not taken yet, as the seasons read serves it. */
+  asks?: SeasonAsks;
   /**
    * How many held numbers each season's catalogue does not list, by season
    * number (BK7) — the line under the row, never the fraction.
@@ -145,13 +144,12 @@ export function SeasonList({
   const grabKey = followKeyOf({ ids: sheet?.ids, kind: sheet?.kind });
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
-  const asked = useAskedSeasons(followTitle, sheet?.ids, grabKey, askedNumbers);
+  const asked = useAskedSeasons(followTitle, sheet?.ids, grabKey, asks?.asked);
   // WHICH SEASONS ARE WAITING IN THE QUEUE, as their served cards say: read from the queue
   // every screen reads, so the mark holds after a reload and on another device.
   const waiting = [...asked].filter(([, recovery]) => recovery.queued === true).map(([season]) => season);
   // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
   // « in flight » any more, not yet counted — neither missing nor offered.
-  const settling = useSettlingSeasons(followTitle);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.
@@ -233,9 +231,9 @@ export function SeasonList({
         // WHERE IT STANDS: held, on its way or missing, the one derivation the follow's panel reads too.
         const comes = comingNumbers?.[String(row.n)] ?? [];
         const standing = seasonStanding({
-          aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], coming: comes,
+          aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], ...askedOf(asks, row.n), coming: comes,
           lacking: owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [],
-          recovery: asked.get(row.n), settling: settling.has(row.n),
+          recovery: asked.get(row.n),
         });
         // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
         // owned numbers carry no date. A season that has not aired yet is not
@@ -403,7 +401,7 @@ export function SeasonList({
               {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
               {ownershipKnown && owns && standing.onItsWay > 0 && !asked.has(row.n) ? (
                 <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">
-                  {onItsWaySaid(standing.onItsWay)}
+                  {onItsWaySaid(standing.onItsWay, standing.onlyAsked)}
                 </span>
               ) : (
                 ""

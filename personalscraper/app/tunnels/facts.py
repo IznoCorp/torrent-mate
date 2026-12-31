@@ -25,7 +25,7 @@ import math
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing, nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
@@ -54,6 +54,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
+    stands_in_the_queue,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -76,6 +77,7 @@ __all__ = [
     "AcquireFacts",
     "AcquireRequests",
     "AcquireTrackers",
+    "AskedUnit",
     "NeverTaken",
     "ProvenanceGrabDates",
     "SharedTorrentClient",
@@ -226,14 +228,62 @@ def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
     if item.status == _SEARCHING_ROW:
         # A PASS OVER THE WHOLE QUEUE holds it too; with no pass running, its claim is one a crash left.
         return any(one.job.kind is not JobKind.DETECT for one in running)
-    if item.status != "available":
-        return False
-    takes = (JobKind.PRIME, JobKind.GRAB)
-    return any(
-        one.job.kind in takes and one.job.followed_id == item.followed_id
-        for one in (*running, *runs.queued(Lane.ACQUISITION))
-        if one.kind is RunKind.ACQUISITION and not one.job.wanted_ids and one.job.release is None
-    )
+    return _being_taken(item, takes_under_way(runs))
+
+
+#: The rows a pass takes a release for: a follow, and one of its rows or ``None`` for them all.
+Takes = Collection[tuple[int, int | None]]
+
+
+def takes_under_way(runs: QueueRepository) -> frozenset[tuple[int, int | None]]:
+    """The rows whose found release a pass asked of their follow takes, waiting or running.
+
+    A pass that takes the one release a person picked speaks for no other row.
+
+    Args:
+        runs: The supervisor's queue.
+
+    Returns:
+        Each follow with ``None`` for all its rows, or with each row its pass is held to.
+    """
+    found: set[tuple[int, int | None]] = set()
+    for request in (*runs.running(Lane.ACQUISITION), *runs.queued(Lane.ACQUISITION)):
+        job = request.job
+        if request.kind is not RunKind.ACQUISITION or job.kind not in (JobKind.PRIME, JobKind.GRAB):
+            continue
+        if job.followed_id is not None and job.release is None:
+            found.update((job.followed_id, one) for one in job.wanted_ids or (None,))
+    return frozenset(found)
+
+
+def _being_taken(item: WantedItem, takes: Takes) -> bool:
+    """Whether the release found for a row is one a pass under way takes.
+
+    Args:
+        item: The wanted row.
+        takes: What :func:`takes_under_way` says.
+
+    Returns:
+        It.
+    """
+    return item.status == "available" and bool({(item.followed_id, None), (item.followed_id, item.id)} & set(takes))
+
+
+@dataclass(frozen=True)
+class AskedUnit:
+    """What a show is asked for and no release is taken for yet.
+
+    Attributes:
+        keys: The show's keys.
+        season: The season.
+        episode: The episode asked by itself; ``None`` for the season whole.
+        searching: Whether a search or a take of it waits or runs now.
+    """
+
+    keys: frozenset[str]
+    season: int
+    episode: int | None
+    searching: bool
 
 
 class AcquireFacts:
@@ -251,6 +301,8 @@ class AcquireFacts:
         open_ownership: Callable[[], OwnershipReader] | None = None,
         queued_follows: Callable[[], Collection[int]] | None = None,
         searches: Callable[[], Mapping[int, float]] | None = None,
+        takes: Callable[[], Takes] | None = None,
+        down: Callable[[], Sequence[TrackerDown]] = tuple,
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
         on_its_way: ReadsArriving | None = None,
@@ -274,6 +326,8 @@ class AcquireFacts:
                 queue. Without it no row says so.
             searches: The follows a search was asked of and not ended (:func:`searches_under_way`): a row of
                 one that its pass has not reached yet is being searched. Without it no row says so.
+            takes: The rows whose found release a pass takes (:func:`takes_under_way`). Without it no row says so.
+            down: The trackers that do not answer, which keep the card of a row they left unconcluded (:meth:`asked`).
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
@@ -291,6 +345,8 @@ class AcquireFacts:
         self._clock = clock
         self._queued_follows = queued_follows
         self._searches = searches
+        self._takes = takes
+        self._down = down
 
     def acquisition(self, wanted_id: int) -> Acquisition | None:
         """Read one acquisition by its wanted row, whatever its status.
@@ -303,7 +359,7 @@ class AcquireFacts:
         """
         with closing(self._open_store()) as store:
             item = store.wanted.get(wanted_id)
-            return None if item is None else self._of(store, item, self._queued(), self._searched())
+            return None if item is None else self._of(store, item, self._queued(), self._searched(), self._taken())
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
@@ -349,34 +405,72 @@ class AcquireFacts:
                 if not coming.unread:
                     kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
-            queued, searches = self._queued(), self._searched()
-            return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
+            queued, searches, takes = self._queued(), self._searched(), self._taken()
+            return [replace(self._of(store, item, queued, searches, takes), owned=item.id in owned) for item in kept]
 
-    def asked_seasons(self) -> list[tuple[frozenset[str], int]]:
-        """The seasons asked whole whose request stands, no release taken yet.
+    def asked(self) -> list[AskedUnit]:
+        """What the shows are asked for, no release taken yet: the figures say it asked, and no screen missing.
 
-        FOR AS LONG AS IT STANDS, whatever its last search found: read off the queue's cards, a season searched in vain
-        was « Demandée » one minute and missing the next, once another season was filed (preprod, 2026-12-31).
+        A SEASON ASKED WHOLE, for as long as its request stands, whatever its last search found: read off the queue's
+        cards, it was « Demandée » one minute and missing the next, once another season was filed (preprod, 2026-12-31).
+
+        AN EPISODE ASKED BY ITSELF, for as long as its card stands in the queue, by the queue's own placing
+        (:func:`~personalscraper.app.tunnels.read_model.stands_in_the_queue`): « En cours » drew a card for each episode
+        a pack lacked while its season said them missing. Its search having found nothing, its card leaves and it is
+        missing again.
 
         Returns:
-            Each show's keys, with the season.
+            Each season and each episode.
         """
         with closing(self._open_store()) as store:
             waiting = [
                 item
                 for listing in (store.wanted.list_pending, store.wanted.list_searching, store.wanted.list_available)
                 for item in listing()
-                if item.kind == "season" and item.season is not None and item.grabbed_hash is None
+                if item.kind != "movie" and item.season is not None and item.grabbed_hash is None
             ]
             if not waiting:
                 return []
             follows = {follow.id: follow for follow in store.follow.list_all()}
             stopped = {one.id for one in follows.values() if one.removed_at is not None or not one.active}
-            return [
-                (_asked_keys(item, follows.get(item.followed_id)), item.season)
-                for item in waiting
-                if item.followed_id not in stopped and item.season is not None
-            ]
+            searches, takes = self._searched(), self._taken()
+            down = self._down() if any(item.kind == "episode" for item in waiting) else ()
+            requesters: dict[int, tuple[CardRequester, ...]] = {}
+            found: list[AskedUnit] = []
+            for item in waiting:
+                if item.followed_id in stopped or item.season is None or item.id is None:
+                    continue
+                follow = follows.get(item.followed_id)
+                under_way = searched_since(item, searches.get(item.followed_id))
+                taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
+                if item.kind == "episode":
+                    if item.followed_id not in requesters:
+                        requesters[item.followed_id] = self._requesters(store, follow)
+                    # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
+                    acquisition = Acquisition(
+                        wanted_id=item.id,
+                        title="",
+                        kind=TunnelKind(item.kind),
+                        status=item.status,
+                        enqueued_at=item.enqueued_at,
+                        requesters=requesters[item.followed_id],
+                        last_search_at=item.last_search_at,
+                        last_search_outcome=item.last_search_outcome,
+                        last_search_found=item.last_search_found,
+                        search_under_way=under_way,
+                        take_under_way=taken,
+                    )
+                    if not stands_in_the_queue(acquisition, down):
+                        continue
+                found.append(
+                    AskedUnit(
+                        _asked_keys(item, follow),
+                        item.season,
+                        item.episode if item.kind == "episode" else None,
+                        under_way or taken or item.status == _SEARCHING_ROW,
+                    )
+                )
+            return found
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
@@ -462,12 +556,27 @@ class AcquireFacts:
             log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
             return {}
 
+    def _taken(self) -> Takes:
+        """The rows whose found release a pass takes, read once per call.
+
+        Returns:
+            Them; none when no queue is wired or it cannot be read.
+        """
+        if self._takes is None:
+            return ()
+        try:
+            return self._takes()
+        except Exception:  # an unreadable queue is no reason to lose the cards: no row reads taken
+            log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
+            return ()
+
     def _of(
         self,
         store: AcquireStore,
         item: WantedItem,
         queued: Collection[int] = (),
         searches: Mapping[int, float] = MappingProxyType({}),
+        takes: Takes = (),
     ) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
@@ -476,6 +585,7 @@ class AcquireFacts:
             item: The wanted row, read from the store (its ``id`` set).
             queued: The follows a pass waiting in the supervisor's queue names.
             searches: The follows a search under way names, with the instant their rows are searched since.
+            takes: The rows whose found release a pass takes.
 
         Returns:
             The acquisition; a row whose follow cannot be read is titled by its key and asked by the owner.
@@ -495,6 +605,7 @@ class AcquireFacts:
             poster = book.poster(item.media_ref, follow_kind) or poster
         since = searches.get(item.followed_id)
         under_way = awaited is None and searched_since(item, since)
+        held = store.wanted.grab_reason(item.id)
         return Acquisition(
             wanted_id=item.id,
             title=title,
@@ -529,7 +640,7 @@ class AcquireFacts:
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
             subtitles_accepted=follow is not None and accepts_subtitles(follow.quality_profile_json),
-            last_grab_reason=store.wanted.grab_reason(item.id),
+            last_grab_reason=held,
             # A paused follow is tried by no pass: the card says the pause, never a next try.
             grab_failed=grab_failure_of(store.wanted.grab_failure(item.id))
             if follow is not None and follow.active
@@ -537,6 +648,8 @@ class AcquireFacts:
             last_search_refusals=item.last_search_refusals,
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
             search_under_way=under_way,
+            # A ROW HELD FOR A PERSON'S PICK is passed over by every pass.
+            take_under_way=held not in HOLD_REASONS and _being_taken(item, takes),
         )
 
     def _whole_season(self, store: AcquireStore, item: WantedItem) -> WholeSeason | None:

@@ -14,9 +14,10 @@ Two facts say an episode is on its way, read together:
 A FILM is on its way by the same two facts. THE ENGINE READS THIS TOO, before it asks, searches or takes a release
 (:mod:`personalscraper.acquire.arriving`): a torrent added by hand holds back a second one.
 
-A third says it of the figures alone: a season ASKED WHOLE (:attr:`Coming.asked`), its release not taken yet, for as
-long as its request stands, a search that found nothing included. Its row reads « Demandée » on the sheet and the panel,
-and the counts say it apart from what truly comes, so no screen counts it missing. It brings no file.
+A third says it of the figures alone: what is ASKED (:attr:`Coming.asked`), its release not taken yet. A season asked
+whole, for as long as its request stands, a search that found nothing included; an episode asked by itself, for as long
+as its card stands in the queue. The counts say it apart from what truly comes, so no screen counts it missing. It
+brings no file.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.core.identity import MediaRef
 
 __all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought", "show_keys"]
@@ -87,7 +89,8 @@ class Coming:
 
     Attributes:
         units: By show key, the seasons and the episodes a release taken or a journey brings.
-        asked: By show key, the seasons asked whole whose request stands, no release taken.
+        asked: By show key, the seasons asked whole and the episodes asked by themselves, no release taken.
+        searching: Of those, the ones a search or a take waits or runs for now.
         films: The keys of the films a release taken or a journey brings. Apart from the shows': one TMDB number
             names a film and a show.
         carriers: What brings each of them.
@@ -95,6 +98,7 @@ class Coming:
 
     units: Mapping[str, frozenset[Unit]]
     asked: Mapping[str, frozenset[Unit]] = MappingProxyType({})
+    searching: Mapping[str, frozenset[Unit]] = MappingProxyType({})
     films: frozenset[str] = frozenset()
     carriers: tuple[Carrier, ...] = ()
 
@@ -159,8 +163,19 @@ class Coming:
         """
         return self.taken(ids) | _units_of(self.asked, ids)
 
-    def only_asked(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[int]:
-        """The seasons of one show asked whole that no release taken nor journey brings.
+    def only_asked(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
+        """The units of one show asked that no release taken nor journey brings.
+
+        Args:
+            ids: The show's ids, or its reference.
+
+        Returns:
+            Them.
+        """
+        return _units_of(self.asked, ids) - self.taken(ids)
+
+    def searched(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[int]:
+        """The seasons of one show a search or a take waits or runs for, whole or for one of their episodes.
 
         Args:
             ids: The show's ids, or its reference.
@@ -168,7 +183,7 @@ class Coming:
         Returns:
             Their numbers.
         """
-        return frozenset(season for season, _ in _units_of(self.asked, ids) - self.taken(ids))
+        return frozenset(season for season, _ in _units_of(self.searching, ids))
 
     def taken(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
         """The units of one show a release taken or a journey brings.
@@ -235,14 +250,14 @@ class OnItsWay:
         *,
         app_db: Path,
         acquire_db: Path,
-        asked: Callable[[], Iterable[tuple[frozenset[str], int]]] = tuple,
+        asked: Callable[[], Iterable[AskedUnit]] = tuple,
     ) -> None:
         """Hold where both are; nothing is opened until a read.
 
         Args:
             app_db: ``app.db``.
             acquire_db: ``acquire.db``.
-            asked: Reads the seasons asked whole whose request stands, each with its show's keys.
+            asked: Reads what the shows are asked for, no release taken yet.
         """
         self._app_db = app_db
         self._acquire_db = acquire_db
@@ -261,29 +276,34 @@ class OnItsWay:
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
-        return replace(taken, asked=self._asked_now())
+        asked, searching = self._asked_now()
+        return replace(taken, asked=asked, searching=searching)
 
-    def _asked_now(self) -> Mapping[str, frozenset[Unit]]:
-        """Read the seasons asked whole: what fails here costs no screen its answer.
+    def _asked_now(self) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:
+        """Read what is asked: what fails here costs no screen its answer.
 
         Returns:
-            Them by show key; none when ``acquire.db`` is absent, or when they cannot be read (logged once, until
-            they are read again).
+            It by show key, then what of it is searched or taken now; none when ``acquire.db`` is absent, or when it
+            cannot be read (logged once, until it is read again).
         """
         if not self._acquire_db.is_file():
-            return {}
+            return {}, {}
         asked: dict[str, set[Unit]] = {}
+        searching: dict[str, set[Unit]] = {}
         try:
-            for keys, number in self._asked():
-                for key in keys:
-                    asked.setdefault(key, set()).add((number, None))
+            for one in self._asked():
+                for key in one.keys:
+                    asked.setdefault(key, set()).add((one.season, one.episode))
+                    if one.searching:
+                        searching.setdefault(key, set()).add((one.season, one.episode))
         except Exception:
             if not self._asked_unread:
                 log.warning("app.tunnels.asked_seasons_unreadable", exc_info=True)
             self._asked_unread = True
-            return {}
+            return {}, {}
         self._asked_unread = False
-        return {key: frozenset(held) for key, held in asked.items()}
+        kept, looked = ({key: frozenset(held) for key, held in one.items()} for one in (asked, searching))
+        return kept, looked
 
     def taken_now(self) -> Coming:
         """Read what a release or a journey brings, for an ask and for the engine: unread, a second release is taken.
