@@ -301,6 +301,20 @@ class WrittenFiles:
         media, category_by_person = self._recorded(sheet)
         return bool(media) and not category_by_person
 
+    def chosen_by_person(self, sheet: Path) -> bool:
+        """Whether a person chose the category a sheet holds, and it has not been written since.
+
+        Args:
+            sheet: The sheet.
+
+        Returns:
+            Whether they did.
+
+        Raises:
+            OSError: The sheet or the record cannot be read.
+        """
+        return self._recorded(sheet)[1]
+
     def remove_own(self, path: Path, journal: DestructionPort, *, actor: str, detail: str) -> bool:
         """Remove a file that no longer serves, only when it is the application's own, journaled first.
 

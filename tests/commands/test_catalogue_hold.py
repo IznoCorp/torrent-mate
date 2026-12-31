@@ -149,6 +149,11 @@ def test_typed_options_are_the_registrys_flags_that_differ_from_the_default() ->
     assert typed_options(
         GUARDED["library-clean"], clean.callback, {"apply": True, "only": "junk", "disk": None, "category": None}
     ) == {"only": "junk"}
+    # A repeated option travels as one comma-separated value: a request's options hold no list.
+    move = _command("library-recategorize")
+    assert typed_options(
+        GUARDED["library-recategorize"], move.callback, {"only": ["tvdb:1", "tmdb:2"], "apply": True, "undo": False}
+    ) == {"only": "tvdb:1,tmdb:2"}
 
 
 # --- What the guard does to a typed command -----------------------------------------------------------------------

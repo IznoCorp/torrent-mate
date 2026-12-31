@@ -71,6 +71,7 @@ def test_the_only_clients_of_the_plex_server_are_built_where_the_switch_is_read(
         "app/tunnels/kernels.py",
         "app/tunnels/show_ending.py",
         "commands/library/name_subtitles.py",
+        "commands/library/recategorize.py",
         "commands/plex_guard.py",
         "commands/supervise.py",
         "maintenance/rescraper.py",

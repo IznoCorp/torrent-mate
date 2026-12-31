@@ -214,7 +214,7 @@ def test_a_refused_move_owes_nothing_at_the_new_place(desk: Desk, orbit: int, mo
     may = _owe(desk, desk.shelf.root / _SHOW)
     before = desk.tree()
     seen = desk.preview(orbit, _TARGET).seen
-    real = episode_moves._rename_on_disk
+    real = episode_moves.rename_on_disk
 
     def fails(source: Path, dest: Path) -> None:
         """Refuse the NFO's rename."""
@@ -222,7 +222,7 @@ def test_a_refused_move_owes_nothing_at_the_new_place(desk: Desk, orbit: int, mo
             raise OSError("no")
         real(source, dest)
 
-    monkeypatch.setattr(episode_moves, "_rename_on_disk", fails)
+    monkeypatch.setattr(episode_moves, "rename_on_disk", fails)
 
     code, reason = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen))
 
@@ -361,7 +361,7 @@ def test_a_cut_between_two_disks_leaves_one_file_after_the_undo(
     """Dead while it copies, once the copy is named, or once the original is gone: the undo ends with one of each."""
     before, there = desk.tree(), _files(second)
     seen = desk.preview(orbit, _TARGET).seen
-    named = episode_moves._rename_on_disk
+    named = episode_moves.rename_on_disk
     real_copy = shutil.copyfile
     removed = episode_moves._carry_across
 
@@ -389,7 +389,7 @@ def test_a_cut_between_two_disks_leaves_one_file_after_the_undo(
         if cut == "copying":
             dying.setattr(shutil, "copyfile", dies_copying)
         elif cut == "named":
-            dying.setattr(episode_moves, "_rename_on_disk", dies_named)
+            dying.setattr(episode_moves, "rename_on_disk", dies_named)
         else:
             dying.setattr(episode_moves, "_carry_across", dies_removed)
         with pytest.raises(_Cut):
@@ -413,7 +413,7 @@ def _dies_after_the_video(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPa
         monkeypatch: Pytest's patcher.
     """
     seen = desk.preview(file_id, _TARGET).seen
-    real = episode_moves._rename_on_disk
+    real = episode_moves.rename_on_disk
 
     def dies(source: Path, dest: Path) -> None:
         """Rename, then stop the process."""
@@ -421,7 +421,7 @@ def _dies_after_the_video(desk: Desk, file_id: int, monkeypatch: pytest.MonkeyPa
         raise KeyboardInterrupt
 
     with monkeypatch.context() as dying:
-        dying.setattr(episode_moves, "_rename_on_disk", dies)
+        dying.setattr(episode_moves, "rename_on_disk", dies)
         with pytest.raises(KeyboardInterrupt):
             desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen)
 

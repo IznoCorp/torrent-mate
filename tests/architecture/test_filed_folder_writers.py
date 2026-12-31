@@ -103,6 +103,10 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
         (f"{_CORRECTION}._follow_where_left", "follow_moves"),
         (f"{_CORRECTION}.dismiss", "_read_folder"),
     ),
+    # A folder moved to another category of its disk: its rows follow, in the same step.
+    "app/library/refiling.py::Refiling._hold": (
+        ("personalscraper.app.library.refiling:Refiling._carry_out", "rebase_folder"),
+    ),
     # A deletion.
     **{
         f"app/library/deleting.py::LibraryDeletion.{act}": ((f"{_DELETION}.{act}", "_drain_outbox"),)
