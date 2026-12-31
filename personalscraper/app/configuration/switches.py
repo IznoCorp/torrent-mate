@@ -39,6 +39,7 @@ _READ_BY_EACH_PASS: Final = (
     "max_film_size_gb",
     "max_season_size_gb",
     "freeleech_only_trackers",
+    "prefer_low_ratio_cost",
     "accepted_audio",
     "bandwidth",
 )

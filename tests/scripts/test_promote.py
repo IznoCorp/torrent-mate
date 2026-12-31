@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1139,3 +1140,35 @@ def test_a_red_develop_run_is_never_replaced_by_the_pull_requests(flow: Flow) ->
     assert done.returncode == 1, _out(done)
     assert "test-shard (2): failure" in done.stderr
     assert flow.tip("main") == flow.base
+
+
+_NIGHTLY = "repos/{owner}/{repo}/actions/workflows/nightly.yml/runs?branch=develop&status=completed&per_page=1"
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "hours", "said"),
+    [
+        ("success", 2, "green: success, 2 h ago"),
+        ("failure", 2, "TO READ: failure"),
+        ("success", 50, "TO READ: success"),
+    ],
+)
+def test_the_last_nightly_is_said_and_refuses_nothing(flow: Flow, conclusion: str, hours: int, said: str) -> None:
+    """A promotion prints the last nightly run; a red or old one is to read, never a refusal."""
+    sha = flow.merged_pr("0.1.1")
+    flow.suite(sha)
+    ended = datetime.now(UTC) - timedelta(hours=hours)
+    run = {"conclusion": conclusion, "updated_at": ended.strftime("%Y-%m-%dT%H:%M:%SZ"), "html_url": "https://n.test/1"}
+    flow.answers[_NIGHTLY] = {"workflow_runs": [run]}
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+    assert f"last nightly run of every test: {said}" in done.stdout
+
+
+def test_a_missing_nightly_is_said(flow: Flow) -> None:
+    """No run to read is itself to read."""
+    sha = flow.merged_pr("0.1.1")
+    flow.suite(sha)
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+    assert "last nightly run of every test: TO READ: none could be read" in done.stdout

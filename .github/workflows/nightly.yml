@@ -1,0 +1,138 @@
+name: Nightly, every test
+
+# Every Python test and the browser lane, once a night on develop, whatever the day's pull requests
+# ran. Its seconds, kept over five nights, deal every plan's shards, and it names what became slow
+# (docs/reference/testing.md, « The nightly run »). This workflow alone writes them.
+on:
+  schedule:
+    # 01:17 in Paris in winter, 02:17 in summer: clear of the machine's Monday 05:00 reboot.
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  PERSONALSCRAPER_ENV: prod
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: test-times.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
+      - id: plan
+        run: python3 scripts/choose-tests.py plan --out test-plan --event schedule --times test-times.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-plan
+          path: test-plan
+
+  shard:
+    name: shard
+    runs-on: ubuntu-latest
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: unar ffmpeg
+      - uses: ./.github/actions/locked-install
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-plan
+          path: test-plan
+      - env:
+          TMDB_API_KEY: dummy
+          TVDB_API_KEY: dummy
+          SHARD: ${{ matrix.shard }}
+        run: python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto --junitxml=junit.xml
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: junit-${{ matrix.shard }}
+          path: junit.xml
+
+  app-e2e:
+    name: app-e2e
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/design/package-lock.json
+      - run: npm ci
+        working-directory: webui/design
+      - run: npm run build:app
+        working-directory: webui/design
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/locked-install
+      - run: uv sync --locked --python 3.12 --extra dev --extra e2e
+      - uses: ./.github/actions/apt-mirror
+      - run: python -m playwright install --with-deps chromium
+        timeout-minutes: 10
+      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15 --junitxml=junit.xml
+        env:
+          APP_E2E_SHARD: ${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: junit-app-e2e-${{ matrix.shard }}
+          path: junit.xml
+
+  # What became slow, in the job's summary, and this night's seconds kept for the next plans. Red for
+  # a test over 60 s that scripts/slow-tests.json does not name.
+  times:
+    name: times
+    runs-on: ubuntu-latest
+    needs: [shard, app-e2e]
+    if: "!cancelled()"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: test-times.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: junit-*
+          path: times
+      - run: python3 scripts/choose-tests.py times --history test-times.json $(find times -name '*.xml')
+      # Kept even when a test was too slow: the night was measured.
+      - uses: actions/cache/save@v6
+        if: "!cancelled()"
+        with:
+          path: test-times.json
+          key: test-times-${{ github.run_id }}-${{ github.run_attempt }}

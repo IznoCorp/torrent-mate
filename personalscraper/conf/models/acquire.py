@@ -196,6 +196,9 @@ class AcquireConfig(_StrictModel):
             only a release the tracker states freeleech is taken; a release it states counted,
             or says nothing of, is refused. Empty by default. A name that is no configured
             tracker is refused when the whole configuration loads.
+        prefer_low_ratio_cost: Whether, among releases of one quality for the profile, the pick takes freeleech
+            first, then the lightest; the tracker's comfort decides between releases of one weight and copies of one
+            release (``acquire/cost_order.py``). Never a lesser quality for its cost. Off by default.
 
     Raises:
         ValueError: If ``db_path`` resolves to a WAL-unsafe filesystem
@@ -245,6 +248,14 @@ class AcquireConfig(_StrictModel):
         description=(
             "The trackers (their tracker.providers name) of which only a freeleech release is taken. "
             "A release the tracker does not state freeleech is refused: unknown is never free."
+        ),
+    )
+
+    prefer_low_ratio_cost: bool = Field(
+        default=False,
+        description=(
+            "Among releases of one quality, take freeleech first, then the lightest; at one weight, the most "
+            "comfortable tracker's. A lesser quality is never taken for its cost."
         ),
     )
 

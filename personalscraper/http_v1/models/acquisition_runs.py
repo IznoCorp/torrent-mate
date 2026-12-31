@@ -5,6 +5,7 @@ Every pass asked is queued in the supervisor: an answer names the request (``run
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
@@ -106,6 +107,38 @@ class SeasonGrabbed(ContractModel):
         )
 
 
+class SearchCounts(ContractModel):
+    """The contract's ``SearchCounts``: what a run's search counted and its grab took.
+
+    Attributes:
+        available: Items found with a release to take.
+        waiting: Items left waiting.
+        waiting_tried: Those that found only releases already tried.
+        waiting_removed: Those that found only releases somebody removed.
+        unverified: Items whose search did not conclude.
+        unverified_no_seeders: Of those, releases nobody shares.
+        unverified_key_refused: Of those, a tracker refused the key.
+        unverified_not_asked: Of those, no tracker was asked.
+        unverified_silent: Of those, no tracker answered.
+        unverified_partly: Of those, a tracker did not answer.
+        unverified_failed: Of those, the search failed.
+        grabbed: Releases the grab took.
+    """
+
+    available: int
+    waiting: int
+    waiting_tried: int
+    waiting_removed: int
+    unverified: int
+    unverified_no_seeders: int
+    unverified_key_refused: int
+    unverified_not_asked: int
+    unverified_silent: int
+    unverified_partly: int
+    unverified_failed: int
+    grabbed: int
+
+
 class AcquisitionStatusModel(ContractModel):
     """The contract's ``readAcquisitionStatus`` answer.
 
@@ -115,15 +148,21 @@ class AcquisitionStatusModel(ContractModel):
             schedules none.
         run_state: Where the acquisition run asked about stands; ``None`` when none is.
         run_error: Why that run, once settled, did not do what it was asked; ``None`` when it did.
+        search_counts: What that run's search counted, once settled; ``None`` when it searched nothing.
     """
 
     cadence: str = Field(description="the cron expression the scheduler runs on")
     next_search: str | None = Field(description="when the next search runs")
     run_state: _RunState = Field(
         description="where the acquisition run named by `runUid` stands; null with no `runUid`, or when it names none"
+        " the account may hear of"
     )
     run_error: RunErrorCode | None = Field(
         description="why the settled run named by `runUid` did not do what it was asked; null otherwise"
+    )
+    search_counts: SearchCounts | None = Field(
+        description="what the search of the settled run named by `runUid` counted; null when it searched nothing, or"
+        " is not over"
     )
 
     @classmethod
@@ -141,4 +180,5 @@ class AcquisitionStatusModel(ContractModel):
             next_search=schedule.next_search,
             run_state=None if schedule.run_state is None else schedule.run_state.value,
             run_error=schedule.run_error,
+            search_counts=None if schedule.search_counts is None else SearchCounts(**asdict(schedule.search_counts)),
         )

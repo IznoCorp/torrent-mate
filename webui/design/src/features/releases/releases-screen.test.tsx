@@ -412,6 +412,26 @@ describe("a release's row", () => {
   });
 });
 
+// The ratio's setting (`acquire.prefer_low_ratio_cost`): when cost decided which release comes first, its row says why.
+describe("the first release's line", () => {
+  const drawn = async (firstForCost: Release["firstForCost"]) => {
+    reads.releases = [{ ...candidate("Dune.2021.1080p.WEB-DL"), firstForCost }];
+    const { ReleasesScreen } = await import("./releases-screen");
+    return renderToStaticMarkup(createElement(ReleasesScreen));
+  };
+
+  it("says it is freeleech, or that the ratio stands better on its tracker", async () => {
+    expect(await drawn("freeleech")).toContain("elle est en freeleech et n"); // french-ok: the rendered words
+    expect(await drawn("tracker")).toContain("votre ratio se porte mieux sur ce tracker"); // french-ok: the rendered words
+  });
+
+  it("keeps its usual words when cost decided nothing", async () => {
+    const html = await drawn(null);
+    expect(html).not.toContain("pour le ratio"); // french-ok: the rendered words
+    expect(html).toContain("la plus légère"); // french-ok: the rendered words
+  });
+});
+
 // A medium whose follow was removed after a release was grabbed (preprod reading of 2026-12-26, « Avatar 5 »): the
 // server answers no candidate by construction, and the screen blamed the quality profile because the title's card
 // counted as an acquisition under way.

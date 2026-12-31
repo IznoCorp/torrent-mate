@@ -296,6 +296,9 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
     openNamed = namedBy(kind, subject, { held });
     if (addressed) openPanelOnCurrentEntry(() => openPanel(landed, { kind, subject }));
     else openPanel(landed, { kind, subject });
+    // ITS NEEDS WERE JUST READ, what it draws beyond them was not: an event that had marked it left a season's figures
+    // of before the search on the panel for as long as it stayed open.
+    readStaleNeeds(kind, subject);
   });
 }
 

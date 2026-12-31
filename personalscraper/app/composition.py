@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.held_films import HeldFilm
+    from personalscraper.app.acquisition.triggers import SearchCounts
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -1059,6 +1060,38 @@ def _failure_of_run(app_db: Path, uid: RunUid) -> RunErrorCode | None:
     return None if row is None else error_code_of(row.error_code)
 
 
+def _search_counts_of_run(app_db: Path, uid: RunUid) -> SearchCounts | None:
+    """What a settled run's search counted and its grab took, as its history says.
+
+    Args:
+        app_db: The application store.
+        uid: The run.
+
+    Returns:
+        The counts; ``None`` for a run that counted no search.
+
+    Raises:
+        AppUnavailable: ``library.unavailable`` when the history cannot be read.
+    """
+    from personalscraper.app.acquisition.triggers import SearchCounts  # noqa: PLC0415 — loaded with the acquisition
+    from personalscraper.app.errors import AppUnavailable, RefusalCode  # noqa: PLC0415 — loaded with the acquisition
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — the history loads on first use
+
+    try:
+        with RunHistoryIndex(app_db).reader() as reader:
+            row = reader.run(uid)
+    except RunHistoryUnavailable as exc:
+        # Never « nothing counted »: the reader would drop for good what it can still be told a second later.
+        raise AppUnavailable("the run history does not answer", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
+    steps = () if row is None else tuple(step.counts or {} for step in row.steps)
+    searched = next((counts for counts in steps if "waiting" in counts), None)
+    if searched is None:
+        return None
+    grabbed = next((counts["grabbed"] for counts in steps if "grabbed" in counts), 0)
+    named = {one.name: searched.get(one.name, 0) for one in fields(SearchCounts) if one.name != "grabbed"}
+    return SearchCounts(**named, grabbed=grabbed)
+
+
 def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
     """Build the pipeline's levers (K4b P21), inert: the run history is opened only to read the last run.
 
@@ -1785,6 +1818,7 @@ def _build_acquisition_services(
             owner=owner,
             schedules=schedules,
             failure_of=partial(_failure_of_run, config.app_db_path),
+            search_counts_of=partial(_search_counts_of_run, config.app_db_path),
             open_ownership=open_ownership,
             removed=removed,
             on_its_way=on_its_way.taken_now,

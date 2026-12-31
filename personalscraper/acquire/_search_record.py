@@ -90,6 +90,7 @@ class SearchRecordMixin:
                     searched_at=searched_at,
                     freeleech=result.freeleech,
                     download_factor=result.download_factor,
+                    first_for_cost=result.first_for_cost,
                 )
             )
         try:

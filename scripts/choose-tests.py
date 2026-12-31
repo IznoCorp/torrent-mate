@@ -5,8 +5,8 @@
 the tests in relation with the change; on a push to develop, on a pull request into `prod` or
 `main`, on a pull request carrying the `full-suite` label, or whenever it cannot tell, it runs
 the whole suite, split into shards balanced on measured times
-(`scripts/test-durations.json`, written by the `durations` command from the shards' junit
-reports). Its plan is one line in the log, saying which folders ran and why, or
+(the nightly run's mean seconds, kept by the `times` command; `scripts/test-durations.json`
+for a file no night has measured). Its plan is one line in the log, saying which folders ran and why, or
 « whole suite: <the path that forced it> ».
 
 The map, from a touched path to test files:
@@ -75,6 +75,14 @@ WHOLE_SHARDS = 8
 NEAR_CAP = 6
 # A related run longer than this many measured seconds is split too, up to WHOLE_SHARDS.
 SHARD_SECONDS = 240.0
+# How many nights a file's seconds are averaged over: a runner may be twice as slow as another.
+NIGHTS = 5
+# A test slower than this is named; slower than the second, it needs a reason in `SLOW_TESTS`.
+SLOW_SECONDS = 30.0
+TOO_SLOW_SECONDS = 60.0
+# A file is named when it takes more than twice its mean, by at least this much.
+DOUBLED_BY_SECONDS = 5.0
+SLOW_TESTS = Path(__file__).with_name("slow-tests.json")
 FULL_SUITE_LABEL = "full-suite"
 # The repository variable that puts the whole suite back on every run, without a pull request.
 WHOLE_SUITE_VARIABLE = "CI_WHOLE_SUITE"
@@ -843,6 +851,19 @@ def shards_for(plan: Plan, index: dict[str, Reach], durations: dict[str, float])
     return split(weights, count)
 
 
+def index_paths(root: Path = ROOT) -> dict[str, Reach]:
+    """The test files, unread: enough to split a whole suite, which reads no import.
+
+    Args:
+        root: The repository.
+
+    Returns:
+        Each test file with an empty reach.
+    """
+    empty = Reach(frozenset(), frozenset())
+    return {path.relative_to(root).as_posix(): empty for path in _walk(root / "tests") if _is_test_file(path)}
+
+
 # ── The diff ──────────────────────────────────────────────────────────────────
 
 
@@ -903,6 +924,37 @@ def load_durations(path: Path = DURATIONS) -> dict[str, float]:
         return {}
 
 
+def load_history(path: str) -> dict[str, list[float]]:
+    """Each test file's seconds over the last nights.
+
+    Args:
+        path: The history the nightly run keeps, empty for none.
+
+    Returns:
+        File to seconds, one per night; nothing when it is missing or unreadable.
+    """
+    if not path:
+        return {}
+    try:
+        table = json.loads(Path(path).read_text(encoding="utf-8"))["files"]
+        return {str(key): [float(one) for one in nights] for key, nights in table.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def measured_durations(history: str) -> dict[str, float]:
+    """The committed table, each file a night has measured taken at its mean.
+
+    Args:
+        history: The nights' history, empty for none.
+
+    Returns:
+        File to seconds.
+    """
+    means = {path: sum(nights) / len(nights) for path, nights in load_history(history).items() if nights}
+    return {**load_durations(), **means}
+
+
 def write_plan(out: Path, plan: Plan, shards: list[list[str]]) -> dict[str, str]:
     """Write each shard's argument file and the plan, and return the step outputs.
 
@@ -935,23 +987,28 @@ def plan_command(args: argparse.Namespace) -> int:
     out = Path(args.out)
     index: dict[str, Reach] = {}
     try:
-        index = build_index(ROOT)
         labels = [label for label in args.labels.split(",") if label]
-        changes: list[Change] = []
-        if args.event == "pull_request" and args.base_ref not in WHOLE_BASES and FULL_SUITE_LABEL not in labels:
-            changes = read_diff(args.base, args.head)
         switch = os.environ.get(WHOLE_SUITE_VARIABLE, "")
+        narrowed = (
+            args.event == "pull_request"
+            and args.base_ref not in WHOLE_BASES
+            and FULL_SUITE_LABEL not in labels
+            and switch.strip().lower() != "true"
+        )
+        # Only a narrowed plan reads what the test files import: a whole one needs their names alone.
+        index = build_index(ROOT) if narrowed else index_paths(ROOT)
+        changes = read_diff(args.base, args.head) if narrowed else []
         plan = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
-        shards = shards_for(plan, index, load_durations())
+        shards = shards_for(plan, index, measured_durations(args.times))
     except Exception as error:  # noqa: BLE001 — fail-closed on itself: any failure runs everything
         plan = Plan("whole", f"the chooser failed ({type(error).__name__}: {error})")
         try:
-            shards = shards_for(plan, index or build_index(ROOT, strict=False), load_durations())
+            shards = shards_for(plan, index or index_paths(ROOT), measured_durations(args.times))
         except Exception:  # noqa: BLE001 — even the split failed: one shard, the whole tree
             shards = [["tests/"]]
     outputs = write_plan(out, plan, shards)
     print(outputs["line"])
-    measured = load_durations()
+    measured = measured_durations(args.times)
     unmeasured = len(set(index) - set(measured))
     if unmeasured * 10 > len(index):
         print(
@@ -966,6 +1023,28 @@ def plan_command(args: argparse.Namespace) -> int:
             for key, value in outputs.items():
                 handle.write(f"{key}={value}\n")
     return 0
+
+
+def _test_file(classname: str, root: Path, found: dict[str, str | None]) -> str | None:
+    """The test file a junit class name points into.
+
+    Args:
+        classname: Dotted, the module and any test class.
+        root: The repository.
+        found: What former calls resolved.
+
+    Returns:
+        The file's path, or None.
+    """
+    if classname not in found:
+        parts = classname.split(".")
+        found[classname] = None
+        for end in range(len(parts), 0, -1):
+            candidate = "/".join(parts[:end]) + ".py"
+            if (root / candidate).is_file():
+                found[classname] = candidate
+                break
+    return found[classname]
 
 
 def junit_durations(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
@@ -987,16 +1066,7 @@ def junit_durations(reports: Iterable[Path], root: Path = ROOT) -> dict[str, flo
     for report in reports:
         held: set[str] = set()
         for case in ET.parse(report).getroot().iter("testcase"):
-            classname = case.get("classname", "")
-            if classname not in found:
-                parts = classname.split(".")
-                found[classname] = None
-                for end in range(len(parts), 0, -1):
-                    candidate = "/".join(parts[:end]) + ".py"
-                    if (root / candidate).is_file():
-                        found[classname] = candidate
-                        break
-            path = found[classname]
+            path = _test_file(case.get("classname", ""), root, found)
             if path:
                 totals[path] = totals.get(path, 0.0) + float(case.get("time") or 0.0)
                 held.add(path)
@@ -1021,6 +1091,103 @@ def durations_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def seconds_per_test(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
+    """Each test's seconds in one run's junit reports.
+
+    Args:
+        reports: The shards' reports.
+        root: The repository.
+
+    Returns:
+        `<file>::<name>` to seconds; a missing or cut report is left out.
+    """
+    seconds: dict[str, float] = {}
+    found: dict[str, str | None] = {}
+    for report in reports:
+        try:
+            cases = list(ET.parse(report).getroot().iter("testcase"))
+        except (OSError, ET.ParseError):
+            continue
+        for case in cases:
+            classname = case.get("classname", "")
+            path = _test_file(classname, root, found)
+            if path:
+                inside = classname.split(".")[len(path.split("/")) :]
+                name = "::".join([path, *inside, case.get("name", "")])
+                seconds[name] = seconds.get(name, 0.0) + float(case.get("time") or 0.0)
+    return seconds
+
+
+def slowness(
+    tests: dict[str, float], history: dict[str, list[float]], allowed: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    """What a run's times say.
+
+    Args:
+        tests: `<file>::<name>` to seconds, this run.
+        history: The former nights of each file.
+        allowed: The tests allowed past `TOO_SLOW_SECONDS`, with their reasons.
+
+    Returns:
+        The lines to say (slow tests, files that doubled), and the tests too slow and not allowed.
+    """
+    said: list[str] = []
+    too_slow: list[str] = []
+    files: dict[str, float] = {}
+    for name, seconds in sorted(tests.items(), key=lambda item: (-item[1], item[0])):
+        path = name.partition("::")[0]
+        files[path] = files.get(path, 0.0) + seconds
+        if seconds > SLOW_SECONDS:
+            reason = f" (allowed: {allowed[name]})" if name in allowed else ""
+            said.append(f"slow test: {name} took {seconds:.0f} s{reason}")
+            if seconds > TOO_SLOW_SECONDS and name not in allowed:
+                too_slow.append(name)
+    for path, seconds in sorted(files.items()):
+        nights = history.get(path)
+        if not nights:
+            continue
+        mean = sum(nights) / len(nights)
+        if seconds > 2 * mean and seconds - mean >= DOUBLED_BY_SECONDS:
+            said.append(f"slower file: {path} took {seconds:.0f} s, its mean was {mean:.0f} s")
+    return said, too_slow
+
+
+def times_command(args: argparse.Namespace) -> int:
+    """Name what is slow in a run and, save under `--warn`, keep this night's seconds.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        1 when a test not listed took over `TOO_SLOW_SECONDS`, save under `--warn`; else 0.
+    """
+    history = load_history(args.history)
+    tests = seconds_per_test(Path(report) for report in args.reports)
+    try:
+        allowed = json.loads(SLOW_TESTS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        allowed = {}
+    said, too_slow = slowness(tests, history, allowed)
+    said += [f"TOO SLOW: {name}: over {TOO_SLOW_SECONDS:.0f} s, not in {SLOW_TESTS.name}" for name in too_slow]
+    for line in said:
+        print(f"::warning::{line}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary and (said or not args.warn):
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write("## Test times\n\n" + "".join(f"- {line}\n" for line in said or ["Nothing became slow."]))
+    if args.warn:
+        return 0
+    files: dict[str, float] = {}
+    for name, seconds in tests.items():
+        path = name.partition("::")[0]
+        files[path] = files.get(path, 0.0) + seconds
+    kept = {path: nights for path, nights in history.items() if (ROOT / path).is_file()}
+    for path, seconds in files.items():
+        kept[path] = [*kept.get(path, []), round(seconds, 2)][-NIGHTS:]
+    Path(args.history).write_text(json.dumps({"files": kept}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return 1 if too_slow else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse the command line and run the command.
 
@@ -1039,12 +1206,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan.add_argument("--labels", default="")
     plan.add_argument("--base", default="")
     plan.add_argument("--head", default="")
+    plan.add_argument("--times", default="", help="the nights' seconds, when the nightly run has kept some")
     plan.set_defaults(handler=plan_command)
     durations = commands.add_parser("durations", help="write the durations table from junit reports")
     durations.add_argument("--out", required=True)
     durations.add_argument("--source", default="")
     durations.add_argument("reports", nargs="+")
     durations.set_defaults(handler=durations_command)
+    times = commands.add_parser("times", help="name what is slow and keep a night's seconds")
+    times.add_argument("--history", required=True)
+    times.add_argument("--warn", action="store_true", help="say it, keep nothing, stay green")
+    times.add_argument("reports", nargs="*")
+    times.set_defaults(handler=times_command)
     closest = commands.add_parser("near", help="the few tests of this checkout's diff")
     closest.add_argument("--base", default="origin/develop")
     closest.add_argument("--run", action="store_true")

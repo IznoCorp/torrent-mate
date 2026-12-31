@@ -322,7 +322,12 @@ export function ReleasesScreen() {
               </span>{" "}
               {/* « Retenue » is never said of a release the recovery covers. */}
               {index === 0 && covered[index] === null && !undecided && !light[index] ? (
-                <p className={qualityHint()}>{t("screens.releases.qhint")}</p>
+                // WHEN THE RATIO'S COST PUT IT FIRST, the row says so: « la plus légère » would not be why.
+                <p className={qualityHint()}>
+                  {t(release.firstForCost === "freeleech"
+                    ? "screens.releases.firstForFreeleech"
+                    : release.firstForCost === "tracker" ? "screens.releases.firstForTracker" : "screens.releases.qhint")}
+                </p>
               ) : (
                 ""
               )}

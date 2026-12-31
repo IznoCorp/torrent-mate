@@ -172,3 +172,24 @@ describe("The follow panel's seasons while the queue could not be read", () => {
     expect(await drawn(null)).toContain("data-grab-season=");
   });
 });
+
+// A SEASON JUST FILED, the panel still waiting for the slowest of its reads: its row crossed the count of its last
+// drawing (none held) with a « coming » of now (none), and said the whole season missing (a copy, 2026-12-31).
+describe("the row of a season filed since the panel was last drawn", () => {
+  it("counts what is held from the answer that says nothing comes", async () => {
+    await import("./panel-seasons");
+    const client = new QueryClient();
+    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: true } as never);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, {
+      ...COMPLETENESS, seasons: [{ season: 1, total: 3, owned: 3, queued: 0, announced: 0, onItsWay: 0, episodes: [] }],
+    } as never);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons",
+      follow: { title: TITLE, kind: "show", status: "acquiring", ids: { tvdb: 77041 } },
+      seasons: [[1, 3, 0]],
+    })));
+    expect(html).toContain("3/3");
+    expect(html).not.toContain('data-part="season/missing"');
+  });
+});

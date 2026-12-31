@@ -24,9 +24,11 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   useServerStateVersion: () => 0,
 }));
+// WHAT THE SEASONS READ ANSWERS: the rows are counted from it, so each case serves its own.
+const served = vi.hoisted(() => ({ seasons: {} as unknown }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
-  useMediaSeasons: () => ({ data: { seasons: [], owned: { "1": [1, 2, 3, 4, 5] }, aired: { "1": null }, offCatalogue: [] } }),
+  useMediaSeasons: () => ({ data: served.seasons }),
   useMediaSheet: () => ({ data: { owned: true, episodes: {} } }),
 }));
 
@@ -35,6 +37,12 @@ const TITLE = "Chernobyl";
 /** The text of the follow panel's season rows for these seasons, `[number, aired, held]`. */
 async function panelText(seasons: [number, number | null, number][]): Promise<string> {
   await import("./panel-seasons");
+  served.seasons = {
+    seasons: seasons.map(([number]) => ({ number, offCatalogue: [] })),
+    owned: Object.fromEntries(seasons.map(([number, , held]) => [number, Array.from({ length: held }, (_, at) => at + 1)])),
+    aired: Object.fromEntries(seasons.map(([number, aired]) => [number, aired])),
+    heldAired: Object.fromEntries(seasons.map(([number, aired, held]) => [number, aired === null ? null : held])),
+  };
   const render = rendererFor("saisons");
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });

@@ -3261,6 +3261,11 @@ export interface components {
             episode: number | null;
             /** @description the release's name states no year, though it is a film's or a show's whose title carries its year: which one of that title it is, the name does not tell; false for any other show's */
             yearUnsaid: boolean;
+            /**
+             * @description why what it costs in ratio put the release first, where the ranking alone put another of the same quality: `freeleech`, it spends no ratio; `tracker`, the account of its tracker stands better; null, cost did not decide (always so while `acquire.prefer_low_ratio_cost` is off)
+             * @enum {string|null}
+             */
+            firstForCost: "freeleech" | "tracker" | null;
         };
         /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {
@@ -6003,6 +6008,33 @@ export interface components {
             /** @description the correction's `seen`, as it was shown: its number alone does not say of what file it is */
             seen: string;
         };
+        /** @description WHAT A SEARCH COUNTED, and what its grab took. */
+        SearchCounts: {
+            /** @description items found with a release to take */
+            available: number;
+            /** @description items left waiting */
+            waiting: number;
+            /** @description of those, the ones that found only releases already tried */
+            waitingTried: number;
+            /** @description of those, the ones that found only releases somebody removed */
+            waitingRemoved: number;
+            /** @description items whose search did not conclude */
+            unverified: number;
+            /** @description of those, releases nobody shares */
+            unverifiedNoSeeders: number;
+            /** @description of those, a tracker refused the key */
+            unverifiedKeyRefused: number;
+            /** @description of those, no tracker was asked */
+            unverifiedNotAsked: number;
+            /** @description of those, no tracker answered */
+            unverifiedSilent: number;
+            /** @description of those, a tracker did not answer */
+            unverifiedPartly: number;
+            /** @description of those, the search failed */
+            unverifiedFailed: number;
+            /** @description releases the grab took */
+            grabbed: number;
+        };
         /** @description WHAT A SEARCH ASKED FOR A PERSON WAS ANSWERED: its run, or the refusal that kept it from starting. One of the two */
         SearchAsked: {
             /** @description the search's run, followed as the one `searchForFollow` answers; null when it was refused */
@@ -7879,12 +7911,14 @@ export interface operations {
                         /** @description when the next search runs */
                         nextSearch: string | null;
                         /**
-                         * @description where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, or when no acquisition request answers to it
+                         * @description where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, when no acquisition request answers to it, and for another account's ask, unless the account sees others' acquisitions
                          * @enum {string|null}
                          */
                         runState: "queued" | "running" | "settled" | null;
                         /** @description why the acquisition run named by `runUid`, once `settled`, did not do what it was asked, for the page that asked it: an account that may not read the runs learns there that the release it picked was not taken; null while it is not over, and when it did what it was asked */
                         runError: components["schemas"]["RunErrorCode"] | null;
+                        /** @description what the search of the run named by `runUid`, once `settled`, counted, for the account that asked it, so it hears how it ended without reading the runs; null while it is not over, when it searched nothing, and wherever `runState` is null */
+                        searchCounts: components["schemas"]["SearchCounts"] | null;
                     };
                 };
             };

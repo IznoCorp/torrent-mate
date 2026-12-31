@@ -166,6 +166,32 @@ class QueueRepository:
         return None if row is None else _request(row)
 
     @serialised
+    def add_joiner(self, uid: RunUid, account_id: AccountId) -> None:
+        """Keep that an account asked a request somebody else had asked first.
+
+        Args:
+            uid: The request.
+            account_id: The account that joined it.
+        """
+        self._conn.execute("INSERT OR IGNORE INTO run_joiner (uid, account_id) VALUES (?, ?)", (uid, account_id))
+
+    @serialised
+    def joined(self, uid: RunUid, account_id: AccountId) -> bool:
+        """Whether an account joined a request.
+
+        Args:
+            uid: The request.
+            account_id: The account.
+
+        Returns:
+            ``True`` when it did.
+        """
+        row = self._conn.execute(
+            "SELECT 1 FROM run_joiner WHERE uid = ? AND account_id = ?", (uid, account_id)
+        ).fetchone()
+        return row is not None
+
+    @serialised
     def first_queued(self, lane: Lane | None = None) -> RunRequest | None:
         """The head of the queue: the oldest request still queued.
 

@@ -255,6 +255,18 @@ def test_a_concluded_search_stores_its_ranked_survivors(store: ConcreteAcquireSt
     )
 
 
+def test_the_reason_cost_put_a_release_first_is_kept_with_the_set(store: ConcreteAcquireStore) -> None:
+    """The picker asks no tracker: what cost decided at the search is read from the stored candidate."""
+    wid = _add(store, kind="episode", season=2, episode=5)
+    first = dataclasses.replace(
+        _result("Severance S02E05 MULTi 1080p WEB-DL", info_hash="aaa"), first_for_cost="tracker"
+    )
+
+    _search(store, _available((first, 90), (_result("Severance S02E05 VOSTFR 720p WEB", info_hash="bbb"), 40)))
+
+    assert [c.first_for_cost for c in _stored(store, wid)] == ["tracker", None]
+
+
 def test_a_concluded_search_replaces_the_previous_set(store: ConcreteAcquireStore) -> None:
     """The new set stands alone: the earlier candidates are gone."""
     wid = _add(store, kind="episode", season=2, episode=5)
