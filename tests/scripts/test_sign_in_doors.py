@@ -188,7 +188,6 @@ def test_every_refusal_of_the_plex_door_has_its_words_on_the_page(language: str)
     said = json.loads(html.unescape(re.search(r'data-refusals="([^"]*)"', tag.group(0)).group(1)))  # type: ignore[union-attr]
     refusals = CATALOGUES[language]["refusals"]
     codes = (
-        "auth.refused",
         "auth.access_disabled",
         "auth.rate_limited",
         "plex.unreachable",
@@ -206,6 +205,8 @@ def test_every_refusal_of_the_plex_door_has_its_words_on_the_page(language: str)
             word = word[step]  # type: ignore[index]
         assert said[code] == word, code
     assert said[""] == CATALOGUES[language]["screens"]["gate"]["invalid"]
+    # The code is both doors', and the catalogue's words for it speak of a password: Plex's door has its own.
+    assert said["auth.refused"] == CATALOGUES[language]["screens"]["gate"]["plexRefused"]
 
 
 def test_the_doors_script_calls_public_operations_only() -> None:
