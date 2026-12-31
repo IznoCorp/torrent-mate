@@ -102,7 +102,8 @@ export function filingLine(filing: FilingProgress, now: number = Date.now()): st
 }
 
 /**
- * The same copy on one line of a card, at a phone's width: the disk's name and the whole sentence are its journey's.
+ * The same copy on one line, at a phone's width: a card's, and its journey's under the ladder. The whole sentence is its
+ * run's to say.
  *
  * @param filing The copy.
  * @param now The instant it is read at, in milliseconds.

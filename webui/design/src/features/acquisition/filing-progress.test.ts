@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
-import { filingDetails, filingLine } from "../../lib/filing-progress";
+import { filingCardLine, filingLine } from "../../lib/filing-progress";
 import type { PanelCache } from "../../ui/panel/contract";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
@@ -39,7 +39,7 @@ function ladder(filing: Schemas["FilingProgress"] | null) {
   }));
 }
 
-/** The lines of the journey sheet over a ladder. */
+/** The lines of the journey sheet over a ladder, each with its value, then its note. */
 function linesOver(stages: unknown[]): string[] {
   const card = { title: "An Invented Title", acquisitionId: ID, journeyId: null, ids: { tmdb: 41 }, kind: "movie" };
   const cache: PanelCache = {
@@ -51,8 +51,9 @@ function linesOver(stages: unknown[]): string[] {
     },
   };
   const blocks = producerFor("ladder")!(ID, cache)?.blocs ?? [];
-  const facts = blocks.find((block) => block?.type === "faits") as { lignes: { c: string }[] } | undefined;
-  return (facts?.lignes ?? []).map((line) => line.c);
+  const facts = blocks.find((block) => block?.type === "faits") as { lignes: { c: string; v: string }[] } | undefined;
+  const note = blocks.find((block) => block?.type === "note") as { text: string } | undefined;
+  return [...(facts?.lignes ?? []).map((line) => `${line.c} ${line.v}`), note?.text ?? ""];
 }
 
 const card = (filing: Schemas["FilingProgress"] | null) => mediumCardMarkup({
@@ -64,13 +65,13 @@ beforeEach(async () => {
 });
 
 describe("the journey sheet over a medium being copied", () => {
-  it("says the copy and its folder under the whole ladder: it comes while the sheet is read, and moves no rung", () => {
+  it("says the copy in places already there: its disk beside the move, its figures in the note, no line added", () => {
     const lines = linesOver(ladder(FILING));
-    expect(lines).toEqual([...linesOver(ladder(null)), filingLine(FILING), ...filingDetails(FILING)]);
-  });
-
-  it("adds no line without a copy", () => {
-    expect(linesOver(ladder(null))).toHaveLength(linesOver(ladder(FILING)).length - 2);
+    const move = i18next.t("surfaces.ladder.step", { name: i18next.t("surfaces.ladder.steps.shelved") });
+    const toward = `${move} ${i18next.t("surfaces.filing.toward", { disk: FILING.disk })}`;
+    const without = linesOver(ladder(null));
+    expect(without.at(-1)).toBe(i18next.t("panels.journey.provenanceNote"));
+    expect(lines).toEqual([...without.slice(0, -1).map((line) => (line.startsWith(move) ? toward : line)), filingCardLine(FILING)]);
   });
 });
 
