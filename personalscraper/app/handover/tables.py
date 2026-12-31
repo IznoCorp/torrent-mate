@@ -93,6 +93,7 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "role": (LEFT, _ENVIRONMENT),
     "role_right": (LEFT, _ENVIRONMENT),
     "role_start": (LEFT, _ENVIRONMENT),
+    "run_joiner": (LEFT, _JOURNEY),
     "run_lease": (LEFT, _ENVIRONMENT),
     "run_request": (LEFT, _JOURNEY),
     "schedule_state": (LEFT, _ENVIRONMENT),
