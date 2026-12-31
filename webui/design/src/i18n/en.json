@@ -4456,6 +4456,7 @@
     "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
     "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelSubjectGone": "This panel closed: what it showed is no longer in progress, or no longer exists.",
+    "journeyOver": "This is no longer under way: it reached its end, or somebody settled it.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",

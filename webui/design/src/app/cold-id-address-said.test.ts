@@ -106,7 +106,8 @@ describe("an id address typed or reloaded cold", () => {
       expect(reopenAddressedPanel("?panel=" + address, false)).toBe(true);
       await settle();
       // A FOLLOW'S ADDRESS OF AN ID NOBODY FOLLOWS ANY MORE says the follow was removed.
-      const said = address.startsWith("follow:") ? "navigation.followRemoved" : "navigation.panelNotReopened";
+      const over = address.startsWith("journey:") || address.startsWith("acquisition:");
+      const said = address.startsWith("follow:") ? "navigation.followRemoved" : over ? "navigation.journeyOver" : "navigation.panelNotReopened";
       expect(shown.messages).toEqual([i18next.t(said)]);
       expect(shown.messages[0]).not.toBe(said);
     });
@@ -153,7 +154,7 @@ describe("an id served after a first open that found nothing", () => {
   it("opens its panel once its card is served", async () => {
     doors.panel?.produce("acquisition", "wanted-late");
     await settle();
-    expect(shown.messages).toEqual([i18next.t("navigation.panelNotReopened")]);
+    expect(shown.messages).toEqual([i18next.t("navigation.journeyOver")]);
     const late = { title: "Late", kind: "movie", ids: { tmdb: 4 }, poster: null, season: null, episode: null,
       journeyId: null, acquisitionId: "wanted-late", mediaId: null, ladder: [{ rung: "wanted", state: "current", reason: null, at: 1 }] };
     (client.value as QueryClient).setQueryData(currentQueueQuery().queryKey,
@@ -168,7 +169,7 @@ describe("a tap whose id is gone", () => {
   it("says it, the panel's reads answered without its subject", async () => {
     doors.panel?.produce("journey", "tunnel-gone");
     await settle();
-    expect(shown.messages).toEqual([i18next.t("navigation.panelNotReopened")]);
+    expect(shown.messages).toEqual([i18next.t("navigation.journeyOver")]);
   });
 
   it("closes an open panel whose subject left, and says it once, no act having said its own", async () => {
