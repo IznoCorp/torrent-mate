@@ -26,6 +26,11 @@ vi.mock("../../lib/query-client", async (original) => ({
   read: async () => ({ results: [SERIES, FILM] }),
   onceHeldSent: (listener: () => void) => void outbox.sent.push(listener),
 }));
+// THE ACCOUNT MAY ASK FOR A MEDIUM: what an add is offered to.
+vi.mock("../../lib/account", async (original) => ({
+  ...(await original<typeof import("../../lib/account")>()),
+  heldRights: () => ({ id: "ada", holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => unknown) => void verbs.set(name, run),
 }));

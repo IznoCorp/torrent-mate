@@ -22,7 +22,7 @@ import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { isWithoutEvents } from "../lib/live-exemptions";
 import { LIVE_EVERY_MS, type LiveRule } from "../lib/live-rule";
 import { subscribeToEvents, subscribeToGaps, type RelayEvent } from "../lib/relay-events";
-import { panel } from "../lib/shell-doors";
+import { dialog, panel } from "../lib/shell-doors";
 
 // ONE LINE PER FEATURE — the frame naming its features, which is what
 // `router-tree.tsx` does with its pages. What each line brings is the feature's
@@ -200,7 +200,10 @@ export function installLiveUpdates(queryClient: QueryClient): void {
       }
     }
     askTogether([...unspaced.values()]);
-    if (forgets) panel?.standAgain();
+    if (forgets) {
+      panel?.standAgain();
+      dialog?.standAgain?.();
+    }
     if (event.replay === true && replayed.size > 0) {
       if (quiet !== null) clearTimeout(quiet);
       quiet = setTimeout(settleReplay, REPLAY_QUIET_MS);

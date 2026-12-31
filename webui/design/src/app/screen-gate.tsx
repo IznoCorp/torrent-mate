@@ -22,14 +22,13 @@ import { NotFoundPage } from "./not-found";
 /**
  * What stands in a screen's place for an account that does not open its page.
  *
- * @param props.page The page the screen hangs under.
  * @returns The screen's frame, holding what an address nobody serves answers.
  */
-function ScreenRefused({ page }: { page: string }): ReactElement {
+function ScreenRefused(): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   return (
-    <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`refused:${page}`}>
+    <section className={screen({ open: true })} data-part="screen" data-open="" data-key="not-found">
       <div className={screenBar()} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
           <Icon paths={icons.left} />
@@ -74,6 +73,6 @@ export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: 
     useDay();
     const page = pageOf();
     if (!rights.known && rowFor(page)?.opens !== undefined) return null;
-    return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused page={page} />;
+    return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused />;
   };
 }

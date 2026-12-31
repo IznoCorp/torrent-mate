@@ -2793,7 +2793,7 @@
         },
         "local": {
           "value": "Password",
-          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below. If this address joins the Plex server, you will sign in with Plex and this password will no longer work."
+          "line": "Local account: your e-mail address is not a user of the Plex server. Your password is changed below. If this address joins the Plex server, your first sign-in with Plex will link this account: you will then sign in with Plex only, this password will be deleted and your role will go back to the starting one."
         }
       },
       "password": {
@@ -3428,7 +3428,7 @@
       "plexPending": "Waiting for Plex: confirm the sign-in in the Plex page that has just opened.",
       "plexReopen": "Reopen the Plex page",
       "plexCancel": "Cancel",
-      "doors": "Account linked to Plex: come in with Plex. Local account: come in with your e-mail address and password."
+      "doors": "Account linked to Plex: come in with Plex. Local account: come in with your e-mail address and password. Beware: if your Plex account has the same address, coming in with Plex links the two. From then on you come in with Plex only: your password is deleted and your role goes back to the starting one. Only the owner of the Plex server keeps theirs."
     },
     "accounts": {
       "accounts": "Accounts",
@@ -4427,6 +4427,7 @@
     "followEndedHeld": "This medium is no longer followed: your library holds it.",
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
+    "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
     "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {

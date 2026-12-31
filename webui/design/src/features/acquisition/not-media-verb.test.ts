@@ -25,6 +25,8 @@ let queued: unknown[] = [];
 let parts: FolderPart[] = [];
 // Whether the folder holds files of accounts this one does not see.
 let others = false;
+// What the account may do.
+let rights = ["pipeline.control"];
 /** What each write carried. */
 const bodies: unknown[] = [];
 const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
@@ -52,6 +54,7 @@ vi.mock("../../lib/query-client", () => ({
     getQueriesData: () => [[[], { arrivals: queued }]],
   },
 }));
+vi.mock("../../lib/account", () => ({ heldRights: () => ({ holds: (right: string) => rights.includes(right) }) }));
 vi.mock("../../lib/queued-acts", () => ({ sayQueued: (...said: unknown[]) => void waiting.push(said) }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: (toast: Shown) => shown.push(toast) },
@@ -267,5 +270,16 @@ describe("« ce n'est pas un média »", () => {
     expect(shown.at(-1)?.message).toBe(i18next.t("verbs.acquisition.reclassifyPartUndone", { title: "Folder", count: 2 }));
     expect(shown.at(-1)?.undo).toBeTypeOf("function");
     expect(invalidated).toHaveLength(4);
+  });
+});
+
+describe("the choice left open", () => {
+  it("has nothing left to offer once the right to decide for the pipeline is gone", () => {
+    // ITS PANEL CLOSES ON NOTHING TO DRAW: it went on offering destinations the server refused.
+    const choice = () => producers.get("not-media")?.produce(`${STAGED}|Folder`);
+    expect(choice()).not.toBeNull();
+    rights = [];
+    expect(choice()).toBeNull();
+    rights = ["pipeline.control"];
   });
 });
