@@ -107,7 +107,8 @@ class ArrivingRead:
         """Say whether a request must neither be opened, searched nor taken now: what it asks is coming.
 
         A season is held back when every aired episode the library does not hold comes: one that nothing brings is
-        enough to ask it. Those are read HERE, so that no reader can answer another thing than the engine.
+        enough to ask it. Those are read HERE, so that no reader can answer another thing than the engine. While
+        something of the season comes and nobody can say what it lacks, it is held back: a doubt spends no ratio.
 
         Args:
             item: The request, written or about to be.
@@ -130,7 +131,7 @@ class ArrivingRead:
         if all(one != season for one, _ in coming.taken(ref)):
             return False  # nothing of it comes: the library is not asked
         lacking = missing_of_season(self.store, self.ownership, item)
-        return bool(lacking) and all(coming.brings(ref, season, one) for one in lacking or ())
+        return lacking is None or (bool(lacking) and all(coming.brings(ref, season, one) for one in lacking))
 
 
 def read_arriving(

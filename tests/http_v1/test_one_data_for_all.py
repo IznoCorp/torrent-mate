@@ -38,6 +38,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.scraper.decision_writer import DecisionWriter
+from tests._aired import seed_show
 
 _CONTRACT: Final = Path(__file__).parents[2] / "contract" / "openapi.json"
 
@@ -447,7 +448,8 @@ def test_a_member_who_paused_reads_no_search_made_for_another(
         store.wanted.add(
             WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=shared.id, season=2)
         )
-        store.aired.replace_for_followed(shared.id or 0, [(2, 1, None, "2020-01-01")], now=1)
+    assert test_config.acquire.db_path is not None
+    seed_show(test_config.acquire.db_path, 9003, [(2, 1)])
 
     def said(name: str) -> tuple[list[int], int]:
         """The seasons « En cours » lists of what is asked, and how many episodes its follow says so."""

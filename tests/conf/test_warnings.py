@@ -205,7 +205,7 @@ class TestDiskUnmountedWarning:
 
 
 class TestLegacyTorrentEnvWarning:
-    """Tests for the legacy QBIT_HOST/PORT, TRANSMISSION_HOST/PORT deprecation warning.
+    """Tests for the legacy QBIT_HOST/PORT deprecation warning.
 
     These env vars existed pre-api-unify (read by Settings(BaseSettings)). After
     api-unify (0.11.0), host/port live in config/torrent.json5 and the env vars
@@ -216,8 +216,6 @@ class TestLegacyTorrentEnvWarning:
         """QBIT_HOST set in env must produce a legacy-env-vars warning."""
         monkeypatch.setenv("QBIT_HOST", "localhost")
         monkeypatch.delenv("QBIT_PORT", raising=False)
-        monkeypatch.delenv("TRANSMISSION_HOST", raising=False)
-        monkeypatch.delenv("TRANSMISSION_PORT", raising=False)
         cfg = _base_config(tmp_path)
         warnings = collect_warnings(cfg)
         assert any("QBIT_HOST" in w and "legacy env vars ignored" in w for w in warnings)
@@ -226,8 +224,6 @@ class TestLegacyTorrentEnvWarning:
         """QBIT_PORT set in env must produce a legacy-env-vars warning."""
         monkeypatch.delenv("QBIT_HOST", raising=False)
         monkeypatch.setenv("QBIT_PORT", "8081")
-        monkeypatch.delenv("TRANSMISSION_HOST", raising=False)
-        monkeypatch.delenv("TRANSMISSION_PORT", raising=False)
         cfg = _base_config(tmp_path)
         warnings = collect_warnings(cfg)
         assert any("QBIT_PORT" in w and "legacy env vars ignored" in w for w in warnings)
@@ -236,22 +232,17 @@ class TestLegacyTorrentEnvWarning:
         """Multiple legacy env vars must produce a single warning listing all of them."""
         monkeypatch.setenv("QBIT_HOST", "localhost")
         monkeypatch.setenv("QBIT_PORT", "8081")
-        monkeypatch.setenv("TRANSMISSION_HOST", "localhost")
-        monkeypatch.delenv("TRANSMISSION_PORT", raising=False)
         cfg = _base_config(tmp_path)
         warnings = collect_warnings(cfg)
         legacy = [w for w in warnings if "legacy env vars ignored" in w]
         assert len(legacy) == 1
         assert "QBIT_HOST" in legacy[0]
         assert "QBIT_PORT" in legacy[0]
-        assert "TRANSMISSION_HOST" in legacy[0]
 
     def test_no_legacy_env_no_warning(self, tmp_path, monkeypatch):
         """Clean env (no legacy vars) must not produce the warning."""
         monkeypatch.delenv("QBIT_HOST", raising=False)
         monkeypatch.delenv("QBIT_PORT", raising=False)
-        monkeypatch.delenv("TRANSMISSION_HOST", raising=False)
-        monkeypatch.delenv("TRANSMISSION_PORT", raising=False)
         cfg = _base_config(tmp_path)
         warnings = collect_warnings(cfg)
         assert not any("legacy env vars ignored" in w for w in warnings)

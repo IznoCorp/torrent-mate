@@ -46,7 +46,7 @@ const { queueKey, stagingKey } = await import("../lib/queue");
 const { incompleteShowsQuery } = await import("../features/acquisition/queries");
 await import("../features/acquisition/panel-follow");
 await import("../features/trackers/panel-tracker");
-const { trackersKey } = await import("../features/trackers/queries");
+const { TRACKERS_KEY } = await import("../lib/query-keys");
 const { reopenAddressedPanel } = await import("./addressed-panels");
 
 const flying = {
@@ -112,7 +112,7 @@ describe("a card named in a typed address", () => {
 
 // Preprod reading, 2026-12-27: a reload brought a torrent's panel back, never a tracker's, which had no address.
 describe("a tracker named in an address", () => {
-  beforeEach(() => void (client.value as QueryClient).setQueryData(trackersKey, [{ name: "quietshelf.example" }]));
+  beforeEach(() => void (client.value as QueryClient).setQueryData(TRACKERS_KEY, [{ name: "quietshelf.example" }]));
 
   it("opens by the name the roster serves", () => {
     expect(reopenAddressedPanel("?panel=tracker:quietshelf.example", true)).toBe(true);

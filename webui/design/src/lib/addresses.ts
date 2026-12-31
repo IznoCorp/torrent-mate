@@ -151,6 +151,14 @@ export const LIBRARY_CATEGORIES: readonly string[] = [
   "all", "movies", "tv", "anim", "standup", "doc", "anime", "tvprog", "theater",
 ];
 
+/** The sections of Système, by id — what its `section` dial may say, in the order its index lists them. */
+export const SYSTEM_SECTIONS = [
+  "services", "schedulers", "pipeline", "acts", "runs", "disks", "index", "dependencies", "errors",
+] as const;
+
+/** One section of Système. */
+export type SystemSection = (typeof SYSTEM_SECTIONS)[number];
+
 // Every dial: the query parameter that carries it, the store field it writes,
 // and the value at which it is ABSENT from the address.
 //
@@ -174,6 +182,7 @@ const DIALS = [
   { parameter: "mode", field: "libMode", default: "grid", of: "lib", values: ["grid", "list"] },
   { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES },
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
+  { parameter: "section", field: "sysSection", default: "", of: "sys", values: SYSTEM_SECTIONS },
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
   { parameter: "tracker", field: "trackersFilter", default: "", of: "trackers" },
   { parameter: "obligation", field: "trackersObligation", default: "", of: "trackers", values: ["done", "open"] },

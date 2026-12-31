@@ -10,13 +10,12 @@ file that is already there.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_filename, is_trailer_filename
 from personalscraper.core.video_length import outlasted_short_of, played_minutes, video_minutes
-from personalscraper.core.whole_work import doubt_of
+from personalscraper.core.whole_work import doubt_of, parts_said
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_merge_landing
@@ -27,9 +26,6 @@ if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
-
-#: A part of a film split over several files: ``CD1``, ``part2``, ``pt.1``, ``Disc 2``.
-PART_RE = re.compile(r"(?<![a-z])(?:cd|dis[ck]|part|pt)[ ._-]*\d{1,2}(?!\d)", re.IGNORECASE)
 
 #: What the destructive journal says of a root video removed after a proven merge.
 _DUPLICATE_DETAIL = "older root video removed after a proven merge"
@@ -134,7 +130,7 @@ def settle_root_videos(
         if video != newest
     ):
         newest = None  # a bonus, or one disc of two, of the same ids: the longer one may be the only whole copy
-    if newest is None or any(PART_RE.search(video.stem) for video in videos):
+    if newest is None or any(parts_said(video.stem) for video in videos):
         log.warning("movie_root_videos_kept", directory=movie_dir.name, files=[video.name for video in videos])
         result.reasons.append(StepReason(StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, {"count": len(videos)}))
         return False

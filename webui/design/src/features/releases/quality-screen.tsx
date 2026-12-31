@@ -41,6 +41,7 @@ import { useRights } from "../../lib/account";
 import { isOwn, isRequester } from "../../lib/rights";
 import { followKeyOf } from "../../lib/follow-key";
 import {
+  FOLLOW_KEY_ADDRESS,
   defaultProfileSaid,
   saveAcceptedAudio,
   saveProfile,
@@ -66,9 +67,6 @@ const GLOBAL_PROFILE = "global";
 // The audio tiers the default profile may accept: the values `acquire.accepted_audio` takes. The sentence
 // describing each is the interface's (`screens.profile.audioOptions`).
 const AUDIO_OPTIONS = ["VF", "VOSTFR", "VO"];
-
-// A medium's key, as a follow's operations take it: `<provider>:<providerId>`.
-const FOLLOW_KEY = /^[a-z]+:[^:\s]+$/;
 
 /** Nothing picked: the stored values are drawn. */
 const UNTOUCHED: ProfileDraft = {};
@@ -176,7 +174,8 @@ export function SaveAction({
 }
 
 /**
- * One follow's profile: the caller's own resolution floor, and whether this acquisition takes a VOSTFR release.
+ * One follow's profile, or that of a season asked once: the caller's own resolution floor, what the acquisition keeps
+ * to, and whether it takes a VOSTFR release.
  *
  * @param props.subject The address: the follow's key, or a title one follow carries.
  */
@@ -184,10 +183,10 @@ function FollowProfile({ subject }: { subject: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const rights = useRights();
-  const { follow, ambiguous, read: followsRead, failure: followsFailure } = useFollowAt(subject);
+  const { follow, ambiguous, request, read: followsRead, failure: followsFailure } = useFollowAt(subject);
   const key = follow === undefined ? null : followKeyOf(follow);
   // A KEY NAMES NO MEDIUM TO A READER: the bar says the follow's title, and nothing until it is read.
-  const title = follow?.title ?? (FOLLOW_KEY.test(subject) ? "" : subject);
+  const title = follow?.title ?? (FOLLOW_KEY_ADDRESS.test(subject) ? "" : subject);
   // WHAT IS IN FORCE is the server's: the highest floor among the requesters whose role holds the right.
   const settable =
     follow !== undefined &&
@@ -275,7 +274,7 @@ function FollowProfile({ subject }: { subject: string }) {
     // unfollowed medium read « Média non suivi » by key and its name by title.
     <ProfileFrame id={subject} label={unfollowed ? t("screens.profile.unknownMedium") : title ? baseTitle(title) : ""}>
       {/* A FOLLOW'S NOTE NEEDS A FOLLOW: « Ce suivi règle… » stood above « Ce média n'est pas suivi ». */}
-      {unfollowed ? null : <p className={qualityHint()}>{t("screens.profile.followNote")}</p>}
+      {unfollowed ? null : <p className={qualityHint()}>{t(request ? "screens.profile.requestNote" : "screens.profile.followNote")}</p>}
 
       {follow ? (
         <p className={qualityHint()} data-part="quality/in-force">
@@ -294,7 +293,7 @@ function FollowProfile({ subject }: { subject: string }) {
           {ownFloor ? (
             <FloorChoice floor={chosen} onChoose={(next) => choose({ ...draft, floor: next, ...(underFloor(override, next) === override ? {} : { override: underFloor(override, next) }) })} />
           ) : (
-            <p className={ruleNote()} data-part="profile/floor-not-own">{t("screens.profile.floorNotOwn")}</p>
+            <p className={ruleNote()} data-part="profile/floor-not-own">{t(request ? "screens.profile.requestFloorNotOwn" : "screens.profile.floorNotOwn")}</p>
           )}
           <p className={qualityHint()} data-part="profile/shared">{t("screens.profile.shared")}</p>
           <OverrideChoices override={override} floor={ownFloor ? chosen : null} onChange={(next) => choose({ ...draft, override: next })} />
@@ -321,7 +320,7 @@ function FollowProfile({ subject }: { subject: string }) {
               ? "screens.profile.ambiguous"
               : follow === undefined
                 ? "screens.profile.notFollowed"
-                : "screens.profile.notOwn",
+                : request ? "screens.profile.requestNotOwn" : "screens.profile.notOwn",
           )}
         </p>
       )}
@@ -352,11 +351,11 @@ function FollowProfile({ subject }: { subject: string }) {
         </div>
         <div className={keyValueRow()} data-part="key-value">
           <span>{t("screens.profile.scope")}</span>
-          <span>{t("screens.profile.scopeThisFollow")}</span>
+          <span>{t(request ? "screens.profile.scopeThisRequest" : "screens.profile.scopeThisFollow")}</span>
         </div>
       </div>}
 
-      {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
+      {unfollowed ? null : <p className={ruleNote()}>{t(request ? "screens.profile.requestRulenote" : "screens.profile.rulenote")}</p>}
 
       {/* A REPLACEMENT TAKES A BETTER VERSION, or any where the one in place was never read: the title's profile only narrows that. */}
       {follow?.replacing === true ? (
@@ -501,6 +500,9 @@ function DefaultProfile() {
 /**
  * A medium's profile: its follow's, or the one it is about to be added with.
  *
+ * A SEASON ASKED ONCE FOLLOWS NOTHING: at the add address the form that follows stays, for whoever reaches it, over
+ * the request's choices when they are its asker. The request's own page is the one its card opens.
+ *
  * THE ADDRESS NAMES THE MEDIUM TO ADD (`?title=&kind=`) where the act came from what is not followed yet. Once its
  * follow is read back, the same address is the follow's own page.
  *
@@ -509,11 +511,20 @@ function DefaultProfile() {
  * @param props.kind Its kind.
  */
 function MediumProfile({ subject, title, kind }: { subject: string; title?: string; kind?: MediaKind }) {
-  const { follow, read } = useFollowAt(subject);
+  const { follow, request, read } = useFollowAt(subject, kind);
+  const rights = useRights();
+  // THE REQUEST'S CHOICES ARE SHOWN AS THEIRS to who made it alone: another member's follow starts from the profile.
+  const held = request === true && follow !== undefined && isRequester(follow, rights)
+    ? {
+      floor: (follow.ownQuality ?? null) as Resolution | null,
+      exception: follow.subtitlesAccepted === true,
+      override: follow.profileOverride ?? NOTHING,
+    }
+    : undefined;
   // A FOLLOW THE CACHE HOLDS FROM THE TAP carries no date: the server has not answered it yet.
-  const served = follow?.addedAt !== undefined;
-  return title !== undefined && kind !== undefined && read && !served && FOLLOW_KEY.test(subject)
-    ? <AddProfile medium={{ key: subject, title, kind }} listed={follow !== undefined} />
+  const served = request !== true && follow?.addedAt !== undefined;
+  return title !== undefined && kind !== undefined && read && !served && FOLLOW_KEY_ADDRESS.test(subject)
+    ? <AddProfile medium={{ key: subject, title, kind }} listed={request !== true && follow !== undefined} held={held} />
     : <FollowProfile subject={subject} />;
 }
 

@@ -40,7 +40,6 @@ from personalscraper.app.reprise.target import (
     tried_hashes,
 )
 from personalscraper.app.supervisor import hold
-from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolationError, read_marker
 from personalscraper.conf.models.config import Config
@@ -48,6 +47,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import OP_CLOSED, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_OVERWRITE
 from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
+from personalscraper.run_reaper import pid_alive
 
 log = get_logger("app.reprise")
 

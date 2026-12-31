@@ -140,7 +140,7 @@ class TrackerResult:
             (``acquire/standing.py``), so a ranking criterion
             ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
             ``provider`` is scored. ``None`` everywhere until a criterion names it,
-            and for a tracker with no ``ratio_state`` row.
+            and for a tracker with no ratio read.
     """
 
     provider: str

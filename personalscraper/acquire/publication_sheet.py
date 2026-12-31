@@ -29,7 +29,8 @@ from personalscraper.api.tracker._language import parse_language
 from personalscraper.api.tracker._publish import AudioTrack, Publication, ReleaseNamer
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
 from personalscraper.conf import ids
-from personalscraper.core.languages import language_code
+from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, file_words, language_code
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -58,9 +59,8 @@ log = get_logger("acquire.publication_sheet")
 #: said by the publication, not by the sheet.
 UPLOAD_ISSUES: Final[tuple[CrossSeedUploadIssue, ...]] = get_args(CrossSeedUploadIssue)
 
-_VIDEO_EXTENSIONS: Final = frozenset(
-    {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".iso", ".vob", ".mov", ".wmv", ".mpg", ".mpeg"}
-)
+#: A video's extensions, and a disc image's, which holds one.
+_VIDEO_EXTENSIONS: Final = VIDEO_EXTENSIONS | {"iso"}
 #: What a draft may lack: it is what one fills in on the site (O-4). The name's missing audio codec is
 #: one: the title is edited there, and the draft keeps the source and resolution the sheet read.
 _FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
@@ -70,7 +70,6 @@ _FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
 IDENTITY_ISSUES: Final[frozenset[CrossSeedUploadIssue]] = frozenset({"correction_unfinished", "other_medium_named"})
 #: An episode's number, which no film's release bears.
 _EPISODE: Final = re.compile(r"(?<![0-9A-Za-z])S\d{1,2}E\d{1,4}(?!\d)", re.IGNORECASE)
-_SUBTITLE_EXTENSIONS: Final = frozenset({".srt", ".ass", ".ssa", ".sub", ".vtt"})
 _ARCHIVE: Final = re.compile(r"\.(?:rar|r\d{2,3}|zip|z\d{2}|7z|tar|tgz|gz|bz2|xz)$|\.(?:7z|zip)\.\d{3}$", re.IGNORECASE)
 #: Name tokens of a camera, telesync, telecine or screener copy.
 _FORBIDDEN_SOURCES: Final = frozenset(
@@ -81,10 +80,8 @@ _FORBIDDEN_SOURCES: Final = frozenset(
 _FRENCH_AUDIO_TAGS: Final = frozenset({"VFF", "VFQ", "VFI", "VOF", "TRUEFRENCH", "FRENCH"})
 #: Name tags that promise French subtitles over another audio.
 _FRENCH_SUBTITLE_TAGS: Final = frozenset({"VOSTFR", "SUBFRENCH"})
-#: Tokens of a subtitle file's name that say it is French.
-_FRENCH_FILE_TOKENS: Final = frozenset({"fr", "fre", "fra", "french", "vostfr", "vff", "vfq"})
 #: Tokens of a subtitle file's name that say it holds the forced lines only.
-_FORCED_TOKENS: Final = frozenset({"forced", "forces", "forc\u00e9", "forc\u00e9s"})  # french-ok: names of files
+_FORCED_TOKENS: Final = frozenset({"forced", "force", "forces"})  # french-ok: names of files, without accents
 #: The codec each codec tag of a name promises.
 _NAMED_CODECS: Final = {
     "x264": "avc",
@@ -293,14 +290,16 @@ def release_layout(files: Sequence[tuple[str, int]]) -> tuple[str, tuple[tuple[s
         return parts[0][0], tuple((split[1], size) for split, (_name, size) in zip(parts, files, strict=True))
     if len(files) == 1:
         name = PurePosixPath(files[0][0])
-        title = name.stem if name.suffix.lower() in _VIDEO_EXTENSIONS else name.name
+        title = name.stem if name.suffix.lower().lstrip(".") in _VIDEO_EXTENSIONS else name.name
         return title, tuple(files)
     return "", tuple(files)
 
 
 def _videos(files: Sequence[tuple[str, int]]) -> list[tuple[str, int]]:
     """Return the release's videos, its samples left out when there is anything else."""
-    videos = [(entry, size) for entry, size in files if PurePosixPath(entry).suffix.lower() in _VIDEO_EXTENSIONS]
+    videos = [
+        (entry, size) for entry, size in files if PurePosixPath(entry).suffix.lower().lstrip(".") in _VIDEO_EXTENSIONS
+    ]
     kept = [(entry, size) for entry, size in videos if "sample" not in _tokens(entry.lower())]
     return kept or videos
 
@@ -408,7 +407,7 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
     subtitled: set[str] = set()
     for name, _size in files:
         path = PurePosixPath(name)
-        if path.suffix.lower() not in _SUBTITLE_EXTENSIONS:
+        if path.suffix.lower().lstrip(".") not in SUBTITLE_EXTENSIONS:
             continue
         if "sample" in _tokens(name.lower()) - _tokens(title.lower()):
             continue
@@ -421,7 +420,8 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
         known = (stems[owner], unicodedata.normalize("NFC", title.lower()))
         prefix = max((before for before in known if _starts_with(stem, before)), key=len, default=None)
         added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
-        if not added & _FORCED_TOKENS and added & _FRENCH_FILE_TOKENS:
+        words = {word for token in added for word in file_words(token)}
+        if not words & _FORCED_TOKENS and words & FRENCH_SUBTITLE_WORDS:
             subtitled.add(owner)
     return subtitled
 

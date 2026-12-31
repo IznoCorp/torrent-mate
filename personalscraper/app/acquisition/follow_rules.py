@@ -58,8 +58,8 @@ from personalscraper.acquire.follow_rules import (
     RuleMatch,
     RuleRequest,
     find_matches,
-    holds_off,
     kinds_of,
+    stops_every_ask,
     title_words,
 )
 from personalscraper.app.accounts.authorise import requires
@@ -76,8 +76,8 @@ from personalscraper.app.errors import (
     AppUnavailable,
     RefusalCode,
     provider_refusal,
-    refuses_key,
 )
+from personalscraper.core import refuses_key
 from personalscraper.core.ownership import LiveTitles
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.logger import get_logger
@@ -1785,7 +1785,7 @@ def _stops_every_ask(failure: BaseException) -> bool:
     Returns:
         ``True`` for a refused key, a rate limit, an open circuit, or a client that is not built.
     """
-    return refuses_key(failure) or isinstance(failure, AppUnavailable) or holds_off(failure)
+    return isinstance(failure, AppUnavailable) or stops_every_ask(failure)
 
 
 def _edited(rule: FollowRule, change: RuleChange) -> RuleDraft:

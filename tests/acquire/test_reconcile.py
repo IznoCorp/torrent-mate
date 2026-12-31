@@ -26,6 +26,7 @@ from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired
 from tests._follows import follow_of
 from tests.fixtures.acquire_rows import file_journey
 
@@ -602,7 +603,8 @@ def test_grabbed_season_all_aired_owned_closes_done(store: ConcreteAcquireStore)
     season pack was dispatched to the library.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -621,7 +623,8 @@ def test_grabbed_season_all_aired_owned_closes_done(store: ConcreteAcquireStore)
 def test_grabbed_season_partially_owned_stays_in_flight(store: ConcreteAcquireStore) -> None:
     """Half the season owned + torrent still in the client → left in flight."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -643,7 +646,8 @@ def test_grabbed_season_vanished_torrent_requeues_pending(store: ConcreteAcquire
     grab was never sent back to ``pending``, so the season was never retried.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -663,7 +667,8 @@ def test_grabbed_season_vanished_torrent_requeues_pending(store: ConcreteAcquire
 def test_searching_season_with_hash_in_client_is_confirmed(store: ConcreteAcquireStore) -> None:
     """A §11(d) crash-window SEASON row (searching + hash in client) is confirmed."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -749,7 +754,8 @@ def test_landed_season_pack_missing_an_episode_falls_back_to_episodes(
     pack did not carry must be re-enqueued so it is searched for on its own.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08"), (3, 3, None, "2026-01-15")],
         now=1_750_000_000,
@@ -775,7 +781,8 @@ def test_the_fallback_re_enqueues_ONLY_the_episodes_the_pack_did_not_carry(
 ) -> None:
     """The owned episodes get no row — only the missing one is queued again."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08"), (3, 3, None, "2026-01-15")],
         now=1_750_000_000,
@@ -799,7 +806,8 @@ def test_the_fallback_announces_itself(store: ConcreteAcquireStore) -> None:
     bus = EventBus()
     seen = _capture(bus, SeasonFellBackToEpisodes)
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -828,7 +836,8 @@ def test_a_season_still_in_the_pipeline_is_left_alone(store: ConcreteAcquireStor
     dispatch is about to shelve.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -860,7 +869,8 @@ def test_a_season_still_in_the_pipeline_is_left_alone(store: ConcreteAcquireStor
 def test_a_landed_season_with_no_journey_at_all_is_left_alone(store: ConcreteAcquireStore) -> None:
     """A missing provenance row is absence of knowledge — never a licence to close."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -902,7 +912,8 @@ def test_a_landed_season_with_an_empty_catalog_is_left_alone(store: ConcreteAcqu
 def test_a_fully_owned_landed_season_still_closes_done(store: ConcreteAcquireStore) -> None:
     """Ownership outranks the fallback: a complete pack closes, it does not fall back."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -928,7 +939,8 @@ def test_the_fallback_never_duplicates_an_episode_row_that_is_already_open(
 ) -> None:
     """A live episode row is reused as-is — a duplicate would double-search and double-grab."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -964,7 +976,8 @@ def test_the_fallback_never_duplicates_an_episode_row_that_is_already_open(
 def test_the_landed_season_leaves_the_sweep_for_good(store: ConcreteAcquireStore) -> None:
     """Idempotence: a second pass finds a terminal row and queues nothing more."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -1005,7 +1018,8 @@ def test_a_landed_season_the_library_answers_NOTHING_for_is_left_alone(
     and the row stays put where the operator can see it.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -1032,7 +1046,8 @@ def test_a_landed_season_whose_ownership_lookup_raises_is_left_alone(
 ) -> None:
     """The third blind spot, on a SEASON row: a raise is no answer at all."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -1066,7 +1081,8 @@ def test_a_crash_window_season_is_CONFIRMED_before_it_may_fall_back(
     disk cleaner would be free to delete media still owed to the tracker.
     """
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -1096,7 +1112,8 @@ def test_the_confirmed_season_falls_back_on_the_very_next_pass(
 ) -> None:
     """Deferring the fallback by one pass costs a pass, not the exit."""
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,
@@ -1127,7 +1144,8 @@ def test_only_the_pass_that_WINS_the_transition_announces_it(store: ConcreteAcqu
     bus = EventBus()
     seen = _capture(bus, SeasonFellBackToEpisodes)
     followed_id = _followed_show(store)
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         followed_id,
         [(3, 1, None, "2026-01-01"), (3, 2, None, "2026-01-08")],
         now=1_750_000_000,

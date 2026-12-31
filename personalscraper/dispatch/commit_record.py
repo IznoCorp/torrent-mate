@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder
 from personalscraper.core.sqlite import SqliteLockError, is_mounted
+from personalscraper.episode_names import covered_episodes
 from personalscraper.io_utils import sync_folder
 from personalscraper.lock import library_folder_lock
 from personalscraper.logger import get_logger
@@ -885,7 +886,6 @@ def is_filed(commit: Commit, precedence: FilingPrecedencePort | None) -> bool:
     Raises:
         OSError: The disk cannot say.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — only a cut one is read again
 
     def replaced(rel: str) -> bool:
         """Whether a later choice holds the place of a video, or of every episode of it."""

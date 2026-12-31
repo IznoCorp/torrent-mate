@@ -25,6 +25,7 @@ import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
 import type { Action } from "../../ui/panel/contract";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** The act's verb: `data-episode-set-aside` on a foot, `episode-set-aside` in a panel's target. */
 export const EPISODE_SET_ASIDE = "episode-set-aside";
@@ -37,7 +38,7 @@ const EPISODE = "set-aside-episode";
 const ASKED_ONCE = "request";
 
 /** The reads the act moves: the queue its card stood in, the follows, and every follow's completeness. */
-const MOVED = [["/api/v1/acquisition/to-handle"], ["/api/v1/acquisition/followed"]];
+const MOVED = [QUEUE_KEY, FOLLOWS_KEY];
 
 /** What the derivation reads of a card. */
 type EpisodeCard = {

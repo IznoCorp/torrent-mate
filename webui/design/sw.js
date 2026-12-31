@@ -365,19 +365,46 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
-// The click focuses a window of the application already open — sent to the
-// message's page — or opens one there. `navigate()` rejects on a window this
-// worker does not control: the link is never lost, a window is opened at it.
+// HOW LONG AN OPEN WINDOW HAS TO TAKE A TAP, and how long after it the answer may still travel: a page a phone froze
+// needs a moment to wake, and nobody waits longer than this for a tap to do something.
+const TAP_WAIT_MS = 2000;
+const TAP_ANSWER_MS = 300;
+
+// Hands a tap to an open window, which goes there by its own router and asks before it leaves what is not saved
+// (`app/notification-tap.ts`). False when it says no, or nothing in time: an older page, a frozen one, the sign-in
+// screen. A page that wakes after that time leaves the tap alone, so the two never both act.
+const takenByPage = (client, id, link) =>
+  new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const late = setTimeout(() => resolve(false), TAP_WAIT_MS + TAP_ANSWER_MS);
+    port1.onmessage = (said) => {
+      clearTimeout(late);
+      port1.close();
+      resolve(said.data === true);
+    };
+    client.postMessage({ type: "notification-tap", id, link, until: Date.now() + TAP_WAIT_MS }, [port2]);
+  });
+
+// The click focuses a window of the application already open — which goes to the
+// message's page, or is loaded there when it does not take the tap — or opens
+// one there. `navigate()` rejects on a window this worker does not control: the
+// link is never lost, a window is opened at it.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const link = safeLink(event.notification.data && event.notification.data.link);
+  // ONE NOTIFICATION IS ONE TAP, however often the browser says it: known by its instant where the browser gives one.
+  const { timestamp } = event.notification;
+  const id = typeof timestamp === "number" ? `${timestamp} ${link}` : `${Date.now()} ${Math.random()}`;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
       if (!open) return self.clients.openWindow(link);
       return open
         .focus()
-        .then((client) => (client || open).navigate(link))
+        .then(async (client) => {
+          const window = client || open;
+          if (!(await takenByPage(window, id, link).catch(() => false))) await window.navigate(link);
+        })
         .catch(() => self.clients.openWindow(link));
     }),
   );

@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -87,7 +86,7 @@ class AppContext:
     settings: Settings
     event_bus: EventBus
     provider_registry: ProviderRegistry
-    torrent_client: QBitClient | TransmissionClient | None = None
+    torrent_client: QBitClient | None = None
     acquire: AcquireContext | None = None  # RP5c — acquisition lobe handle
     tracker_health: TrackerHealth | None = None  # K5 — tracker health record
     run_history: RunHistoryPort | None = None  # k9 P17a — the run history's writer

@@ -97,8 +97,8 @@ def run(
                 now=now,
                 max_seeds=max_seeds,
                 force=force,
-                cards=_card_reader(app_context.provider_registry),
-                show_titles=_show_titles(app_context.provider_registry),
+                cards=card_reader(app_context.provider_registry),
+                show_titles=show_titles(app_context.provider_registry),
                 max_details=max_details,
             )
             synopses_stored, synopses_remaining = complete_synopses(
@@ -200,7 +200,7 @@ def lacks_first_fill(config: Config) -> bool:
     )
 
 
-def _card_reader(registry: ProviderRegistry) -> CardReader | None:
+def card_reader(registry: ProviderRegistry) -> CardReader | None:
     """Return the client a card's title and poster are read from: the registry's TMDB (rows 941, 942).
 
     Args:
@@ -216,7 +216,7 @@ def _card_reader(registry: ProviderRegistry) -> CardReader | None:
     return cast("CardReader", tmdb) if callable(getattr(tmdb, "get_title_card", None)) else None
 
 
-def _show_titles(registry: ProviderRegistry) -> SheetTitleReader | None:
+def show_titles(registry: ProviderRegistry) -> SheetTitleReader | None:
     """Return the client a suggested show's title is read from, as its sheet reads it: the registry's TVDB.
 
     Args:

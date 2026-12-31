@@ -142,7 +142,7 @@ def test_a_right_given_draws_its_page_and_withdrawn_takes_it_away(app_server: Ap
     _answer(page, app_server.origin, "/system")
     member.move(*_MEMBER, "system.view")
     page.locator('[data-part="empty-state"]').wait_for(state="detached", timeout=2_000)
-    page.locator('[data-part="levers/watch"]').wait_for()
+    page.locator('[data-part="system/index"]').wait_for()
     member.move(*_MEMBER)
     page.locator('[data-part="empty-state"]').wait_for(timeout=2_000)
 

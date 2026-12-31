@@ -820,6 +820,7 @@ class TestReadSuggestions:
             "ids": {"tmdb": 1},
             "poster": "https://img/p.jpg",
             "posterHighDefinition": None,
+            "standing": None,
         }
 
     def test_a_year_and_a_rating_the_deck_lacks_are_null(

@@ -55,6 +55,7 @@ from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
 from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.unidentified_repo import list_all
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
@@ -92,8 +93,6 @@ _BUSY_TIMEOUT_MS: Final[int] = 5000
 _DEFAULTED_LANGUAGE: Final = "en"
 _DEFAULTING_CONTAINERS: Final[frozenset[str]] = frozenset({".mkv", ".webm"})
 
-# Placeholder ids historical scrapes leaked into NFOs; they name no medium.
-_PLACEHOLDER_IDS: Final[frozenset[str]] = frozenset({"", "0", "none"})
 
 # The order a row's ids are written in: TVDB first for a show, TMDB for a movie,
 # IMDb last — the order the wire's ``ids`` object is read in.
@@ -420,7 +419,7 @@ def parse_ids(external_ids_json: str | None) -> dict[str, int | str]:
     for provider in _ID_PROVIDERS:
         entry = raw.get(provider)
         value = entry.get("series_id") if isinstance(entry, dict) else None
-        if value is None or str(value).strip().lower() in _PLACEHOLDER_IDS:
+        if value is None or str(value).strip().lower() in INVALID_UNIQUEID_VALUES:
             continue
         text = str(value).strip()
         if provider == "imdb":

@@ -229,7 +229,6 @@
       "c411": "C411",
       "lacale": "LaCale",
       "qbittorrent": "qBittorrent",
-      "transmission": "Transmission",
       "tmdb": "TMDB",
       "tvdb": "TVDB",
       "omdb": "OMDb",
@@ -405,8 +404,6 @@
     "secrets": {
       "QBIT_USERNAME": "qBittorrent user name",
       "QBIT_PASSWORD": "qBittorrent password",
-      "TRANSMISSION_USERNAME": "Transmission user name",
-      "TRANSMISSION_PASSWORD": "Transmission password",
       "TMDB_API_KEY": "TMDB API key",
       "TVDB_API_KEY": "TVDB API key",
       "TRAKT_CLIENT_ID": "Trakt client ID",
@@ -514,7 +511,8 @@
       "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
       "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
       "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search.",
-      "schedules.jobs.owed-retry.cron": "What the filed media miss (trailer, episode titles) is asked for again."
+      "schedules.jobs.owed-retry.cron": "What the filed media miss (trailer, episode titles) is asked for again.",
+      "schedules.jobs.plex-watchlist-refresh.cron": "Each account's Plex watchlist is read again: its titles are offered, nothing is downloaded."
     },
     "invalidReasons": {
       "isolation": "This setting was not saved: it points at something that belongs to another environment.",
@@ -560,6 +558,7 @@
       "name_spaces": "This setting was not saved: a name starts or ends with a space.",
       "tag_required": "This setting was not saved: it needs at least one tag.",
       "tag_reserved": "This setting was not saved: this tag is reserved for sorting torrents.",
+      "client_removed": "This setting was not saved: this torrent client was removed, qBittorrent is the only client.",
       "scope_conflict": "This setting was not saved: this client belongs to production or to a test environment, never to both.",
       "tiers_empty": "This setting was not saved: it needs at least one search tier.",
       "tier_not_positive": "This setting was not saved: a search tier lasts zero or less.",
@@ -1160,6 +1159,7 @@
       "unread": "not read",
       "unreadFeminine": "not read",
       "seasonWaitingOnPipeline": "Queued — pipeline running",
+      "seasonQueued": "queued",
       "seasonRequested": "Requested",
       "seasonOnItsWay": "On its way",
       "seasonStopped": "Stopped",
@@ -1212,6 +1212,12 @@
       "askAgain": "Search again"
     },
     "profile": {
+      "joinedChoices": "This title is already asked for: you choose your own minimum resolution only, and the highest asked applies. The sources, codecs, tracks and VOSTFR above are those in force.",
+      "requestNote": "This request starts from the default profile and changes only what you choose here, for itself alone. If you follow the show, these choices stay; otherwise they end with the request.",
+      "scopeThisRequest": "this request only",
+      "requestRulenote": "If this profile no longer accepts any torrent, the request reports it once the queued search has run.",
+      "requestNotOwn": "You do not set this request's quality: only an account that made it, whose role chooses its quality, can.",
+      "requestFloorNotOwn": "You did not make this request: its minimum resolution is set by the accounts that did.",
       "back": "Back",
       "defaultProfile": "default profile",
       "defaultProfileHeading": "Default profile",
@@ -1484,6 +1490,7 @@
       }
     },
     "system": {
+      "noActs": "No action waiting.",
       "errorSubject": "the machine's state",
       "attention": "To look at",
       "services": "Services",
@@ -1814,7 +1821,8 @@
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Refresh the aired catalogue",
         "cross-seed-sweep": "Cross-seed catch-up",
-        "owed-retry": "Catching up what the media miss"
+        "owed-retry": "Catching up what the media miss",
+        "plex-watchlist-refresh": "Reading the Plex watchlists"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} in 7 days · last: {{last}} — {{what}}",
@@ -1985,6 +1993,11 @@
         "found": "missing things found",
         "tried": "tries",
         "obtained": "obtained",
+        "accounts": "accounts read",
+        "refused": "access refused by Plex",
+        "unreachable": "left unanswered",
+        "titles": "titles on the lists",
+        "unidentified": "titles with no identifier",
         "still_owed": "still awaited",
         "plex_told_again": "told to Plex again",
         "plex_still_lists": "still shown by Plex",
@@ -3211,7 +3224,11 @@
           "several_one": "This file holds {{count}} episode.",
           "several_other": "This file holds {{count}} episodes in a row: give the first.",
           "act": "Rename",
-          "sameShowOnly": "The file changes number within its show. A file that belongs to another show is not handled here."
+          "show": "Show",
+          "showSame": "The same show: {{title}}",
+          "search": "Search another show",
+          "notHeld": "{{title}} · new",
+          "searchNone": "No show bears that title."
         },
         "lately": "Recent corrections",
         "was": "{{title}} · before: {{name}}",
@@ -3235,7 +3252,10 @@
           "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
           "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
           "name_too_long": "The new name is too long for a disk.",
-          "number_unreadable": "A number of 10000 or more is not read back from a file name."
+          "number_unreadable": "A number of 10000 or more is not read back from a file name.",
+          "unknown_show": "That show is not held by the library with its catalogue.",
+          "no_folder": "That show's folder cannot be made: the provider does not answer, no disk has room, or a folder bears that name already.",
+          "no_space": "That show's disk has not the room."
         },
         "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
         "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",
@@ -3247,7 +3267,7 @@
         "dismiss": {
           "act": "Close the correction",
           "heading": "Close this correction?",
-          "effect": "No file is renamed nor deleted. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
+          "effect": "None of your files is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
           "formerNfo": "The former sheet (NFO), kept for the undoing, is lost for good."
         },
         "hideForm": "Hide the form",
@@ -3260,7 +3280,10 @@
         "undoneLeaves": "Left in place, since it describes the corrected episode: {{names}}.",
         "takenBy": "“{{name}}” already bears one of these names: that file is never overwritten.",
         "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
-        "stoppedNext": "Undo it to put everything back, then correct the file again."
+        "stoppedNext": "Undo it to put everything back, then correct the file again.",
+        "newFolder": "The library does not hold that show: its folder “{{folder}}” is made on {{disk}}, with its sheet and images. It goes through the queue.",
+        "copies": "That folder is on another disk ({{disk}}): the files are copied there, checked, then removed from here. It takes the time of the copy, in the queue.",
+        "holds": "Already at that episode, and never replaced: {{names}}."
       },
       "owed": {
         "heading_one": "{{count}} medium missing something, here or in Plex",
@@ -3404,6 +3427,7 @@
       "showPassword": "Show password",
       "usePassword": "Use a password",
       "invalid": "Invalid credentials",
+      "plexRefused": "Plex does not open this application to this account: ask the Plex server's owner for access, or come in by your account's e-mail address.",
       "noAnswer": "The server did not answer: your credentials were not checked. Try again.",
       "email": "E-mail address",
       "plexPending": "Waiting for Plex: confirm the sign-in in the Plex page that has just opened.",
@@ -4186,7 +4210,8 @@
       "finishing": "Copy to {{disk}} done ({{total}}), being put in place",
       "unread": "Copying to {{disk}}: {{total}} to copy, progress cannot be measured",
       "turn": "“{{item}}”, medium {{position}} of {{queue}} in this run",
-      "destination": "Destination: {{disk}}, folder {{folder}}"
+      "destination": "Destination: {{disk}}, folder {{folder}}",
+      "toward": "to {{disk}}"
     },
     "download": {
       "chip": {
@@ -5816,6 +5841,7 @@
     "cancelRefused": "The cancellation was refused."
   },
   "discover": {
+    "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
     "notInterested": "Not interested",
     "skip": "Skip",
     "onTmdb": " on TMDB",
@@ -5830,6 +5856,7 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
+      "watchlist": "The titles of your Plex watchlist come first. Nothing is downloaded until you ask, and nothing is changed at Plex.",
       "from": "These titles resemble what you follow and what your library holds.",
       "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds.",
       "rebuilt": "The list is rebuilt {{schedule}}.",
@@ -5852,6 +5879,9 @@
       "show": "Series"
     },
     "reason": {
+      "on_plex_watchlist": {
+        "unnamed": "On your Plex watchlist."
+      },
       "similar_to_owned": {
         "named": "Because you have {{titles}}.",
         "unnamed": "Suggested from your library, when the suggestions were last updated.",

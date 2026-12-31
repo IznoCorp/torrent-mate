@@ -33,8 +33,9 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import FilmAcquired
 from personalscraper.app.tunnels.events import TunnelDone
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import OPEN_STATES, Rung, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.remarks import keep_follow_remark
+from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -48,9 +49,6 @@ if TYPE_CHECKING:
 __all__ = ["FollowEnding", "FilmJourneys"]
 
 log = get_logger("app.tunnels.film_ending")
-
-#: The states a journey is still on its way in.
-_OPEN = (TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
 
 
 class ReadsTunnels(Protocol):
@@ -66,20 +64,6 @@ class ReadsTunnels(Protocol):
             The tunnel, or ``None``.
         """
         ...
-
-
-def _keys(film: FollowedSeries) -> frozenset[str]:
-    """The keys a journey may name a film by.
-
-    Args:
-        film: The film's follow.
-
-    Returns:
-        ``"<provider>:<id>"`` for each id the follow holds.
-    """
-    ref = film.media_ref
-    ids = (("tmdb", ref.tmdb_id), ("tvdb", ref.tvdb_id), ("imdb", ref.imdb_id))
-    return frozenset(f"{provider}:{value}" for provider, value in ids if value is not None)
 
 
 class FilmJourneys:
@@ -107,9 +91,9 @@ class FilmJourneys:
         Returns:
             Whether one does.
         """
-        marks = ", ".join("?" for _ in _OPEN)
+        marks = ", ".join("?" for _ in OPEN_STATES)
         query = f"SELECT followed_id, media_key, kind, 1 FROM tunnel WHERE state IN ({marks})"  # noqa: S608 — marks only
-        return bool(self._of(film, query, tuple(state.value for state in _OPEN)))
+        return bool(self._of(film, query, tuple(state.value for state in OPEN_STATES)))
 
     def torrents_on_their_way(self) -> frozenset[str]:
         """Name the torrents an open journey still carries.
@@ -119,10 +103,10 @@ class FilmJourneys:
         """
         if not self._app_db.is_file():
             return frozenset()
-        marks = ", ".join("?" for _ in _OPEN)
+        marks = ", ".join("?" for _ in OPEN_STATES)
         query = f"SELECT lower(info_hash) FROM tunnel WHERE info_hash IS NOT NULL AND state IN ({marks})"  # noqa: S608
         with closing(connect_read_only(self._app_db)) as conn:
-            return frozenset(row[0] for row in conn.execute(query, tuple(state.value for state in _OPEN)))
+            return frozenset(row[0] for row in conn.execute(query, tuple(state.value for state in OPEN_STATES)))
 
     def filed_at(self, film: FollowedSeries) -> int | None:
         """Say when a journey last filed a film into the library.
@@ -156,7 +140,7 @@ class FilmJourneys:
             The other film's title, as its library folder is named; ``None`` when the last one filed is the film
             asked for, when nothing was filed, or while a correction has not been scraped yet.
         """
-        return None if film.id is None else self._brought(film.id, _keys(film))
+        return None if film.id is None else self._brought(film.id, keys_of(film.media_ref))
 
     def answered_ids(self, acquire_db: Path, ids: Mapping[str, int | str]) -> str | None:
         """Name the same for the film a sheet names by its ids, its follow standing or removed.
@@ -225,7 +209,7 @@ class FilmJourneys:
             return []
         with closing(connect_read_only(self._app_db)) as conn:
             rows = conn.execute(query, values).fetchall()
-        keys = _keys(film)
+        keys = keys_of(film.media_ref)
         return [
             int(figure)
             for followed_id, media_key, kind, figure in rows
@@ -331,7 +315,7 @@ def _film_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:
         film = store.follow.get(tunnel.followed_id)
     else:
         films = (one for one in store.follow.list_active() if one.kind == "movie")
-        film = next((one for one in films if tunnel.media_key in _keys(one)), None)
+        film = next((one for one in films if tunnel.media_key in keys_of(one.media_ref)), None)
     if film is None or film.id is None or film.kind != "movie" or film.removed_at is not None:
         return None
     rows = store.wanted.list_for_followed(film.id, kind="movie")
@@ -354,4 +338,4 @@ def _show_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:
     if tunnel.kind is TunnelKind.MOVIE:
         return None
     shows = (one for one in store.follow.list_active() if one.kind == "show")
-    return next((one for one in shows if tunnel.media_key in _keys(one)), None)
+    return next((one for one in shows if tunnel.media_key in keys_of(one.media_ref)), None)

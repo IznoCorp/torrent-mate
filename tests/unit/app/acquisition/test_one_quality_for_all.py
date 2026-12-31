@@ -42,6 +42,7 @@ from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_show
 from tests.fixtures.acquire_rows import file_journey
 from tests.unit.app.acquisition.follow_world import (
     ALICE,
@@ -229,17 +230,14 @@ def _open(world: FollowWorld, followed_id: int) -> list[WantedItem]:
     ]
 
 
-def _catalogued(world: FollowWorld, followed_id: int, episodes: int) -> None:
-    """The show's cache lists season 1's aired episodes.
+def _catalogued(world: FollowWorld, episodes: int) -> None:
+    """The catalogue lists season 1's aired episodes of the show.
 
     Args:
         world: The world.
-        followed_id: The follow.
         episodes: How many.
     """
-    world.store.aired.replace_for_followed(
-        followed_id, [(1, one, "Ep", "2000-01-01") for one in range(1, episodes + 1)], now=NOW
-    )
+    seed_show(world.acquire_db, int(SHOW.provider_id), [(1, one) for one in range(1, episodes + 1)])
 
 
 class TestOneSearchAtTheHighestQualityAsked:
@@ -366,7 +364,7 @@ class TestWhatIsHeldIsNotTakenAgain:
     def test_a_release_is_not_picked_for_what_is_held(self, world: FollowWorld, key: AcquisitionKey, kind: str) -> None:
         """A row the sweep has not closed yet takes no pick; under a replacement it does."""
         followed = _follow(world, ALICE, key)
-        _catalogued(world, followed, 1) if kind == "season" else None
+        _catalogued(world, 1) if kind == "season" else None
         wanted = _want(world, followed, kind, "available")
         candidate = WantedCandidate(
             rank=1, provider="c411", title="Title.1080p", info_hash="b" * 40, size_bytes=1, seeders=1, resolution=None,
@@ -393,7 +391,7 @@ class TestWhatIsHeldIsNotTakenAgain:
     def test_a_season_mostly_held_is_asked_for_what_it_lacks(self, world: FollowWorld) -> None:
         """Four of six held: two episodes asked, no pack; asked twice, nothing more is written."""
         followed = _follow(world, ALICE, SHOW)
-        _catalogued(world, followed, 6)
+        _catalogued(world, 6)
         world.ownership.pairs = {(1, 1), (1, 2), (1, 3), (1, 4)}
 
         first = world.seasons.ask(actor(ALICE), SHOW, 1)
@@ -408,7 +406,7 @@ class TestWhatIsHeldIsNotTakenAgain:
     def test_a_season_held_whole_is_asked_for_nothing(self, world: FollowWorld) -> None:
         """No row, no search, the count says it."""
         followed = _follow(world, ALICE, SHOW)
-        _catalogued(world, followed, 2)
+        _catalogued(world, 2)
         world.ownership.pairs = {(1, 1), (1, 2)}
 
         answer = world.seasons.ask(actor(ALICE), SHOW, 1)
@@ -769,13 +767,12 @@ class TestASeasonOthersAskFor:
             The follow.
         """
         followed = _follow(world, ALICE, SHOW)
-        _catalogued(world, followed, 3)
+        _catalogued(world, 3)
         world.ownership.pairs = owned
         world.shows.shows["tvdb:81189"] = HeldShow(
             title="Title",
             year=1999,
             ref=MediaRef(tvdb_id=81189),
-            aired=frozenset({(1, 1), (1, 2), (1, 3)}),
             owned=frozenset(owned),
         )
         return followed
@@ -816,7 +813,7 @@ class TestASeasonOthersAskFor:
         """The season's pack downloads and no list says what aired: joined, never searched again."""
         followed = _follow(world, ALICE, SHOW)
         world.shows.shows["tvdb:81189"] = HeldShow(
-            title="Title", year=1999, ref=MediaRef(tvdb_id=81189), aired=frozenset(), owned=frozenset()
+            title="Title", year=1999, ref=MediaRef(tvdb_id=81189), owned=frozenset()
         )
         coming = Coming({SHOW.wire: frozenset({(1, None)})})
         world.seasons._on_its_way = lambda: coming  # noqa: SLF001 — a journey's pack, no row of the follow

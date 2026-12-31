@@ -14,7 +14,6 @@ Nothing here deletes: :meth:`LibraryDeletion.delete_lesser_copies
 from __future__ import annotations
 
 import os
-import re
 import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -26,8 +25,9 @@ from typing import Final
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
 from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.core.clips import Kind, judge_videos
-from personalscraper.core.languages import LANGUAGE_ALIASES, language_code
+from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES, file_words, language_code
 from personalscraper.core.media_types import (
+    SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
     is_sample_path,
     is_trailer_path,
@@ -238,12 +238,9 @@ _DURATION_TOLERANCE_PERCENT: Final[int] = 5
 #: What is missing of a file one of whose audio tracks names no language.
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
 
-#: Subtitle files that may sit beside a video.
-_SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
-
 #: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
 #: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
-_DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = _SUBTITLE_EXTENSIONS | frozenset(
+_DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = SUBTITLE_EXTENSIONS | frozenset(
     {"nfo", "txt", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn"}
 )
 
@@ -304,12 +301,7 @@ _AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("mp4a-40", _AAC),
 )
 
-#: What a subtitle file's name writes for French.
-_FRENCH_MARKS: Final[frozenset[str]] = frozenset(
-    {"fr", "fre", "fra", "french", "vf", "vff", "vfq", "vostfr", "subfrench", "truefrench"}
-)
 _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
-_NOT_A_WORD: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
 
 
 def _is_extra(path: PurePosixPath) -> bool:
@@ -423,7 +415,7 @@ def read_folder(directory: Path) -> FolderContent | None:
                 if path.is_symlink():
                     return None
                 videos[relative], modified[relative] = files[relative]
-            elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
+            elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
             elif not is_disposable(relative):
                 others.append(relative)
@@ -520,12 +512,12 @@ def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
     Returns:
         ``(language, forced)``; the language ``None`` when the name states none.
     """
-    words = [word for word in _NOT_A_WORD.split(text.casefold()) if word]
+    words = file_words(text)
     forced = "forced" in words
     words = [word for word in words if word not in _SUBTITLE_FLAGS and not word.isdigit()]
     if not attached:
         words = words[-1:]
-    if any(word in _FRENCH_MARKS for word in words):
+    if not FRENCH_SUBTITLE_WORDS.isdisjoint(words):
         return "fr", forced
     known = [LANGUAGE_ALIASES[word] for word in words if word in LANGUAGE_ALIASES]
     return (known[-1] if known else None), forced

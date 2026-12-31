@@ -31,6 +31,8 @@ const INITIAL_STATE = {
      rather than refused. */
   /* Maintenance: which rubric is open. */
   maintTopic: null,
+  /* Système: which section is open; its index where none is. */
+  sysSection: "",
   /* Shows the SIMULATED fault on Système. Everything on this machine is green,
      and a screen that can only be green cannot be judged. */
   fault: false,
@@ -300,7 +302,7 @@ export function installArrival(store: Store): void {
  *     onCurrentEntry: Whether the panel goes on the entry one stands on (a
  *         restored layer entry) rather than pushing its own (a cold arrival).
  */
-function reopenPanelWhenReady(search: string, onCurrentEntry: boolean): void {
+export function reopenPanelWhenReady(search: string, onCurrentEntry: boolean): void {
   let framesLeft = 60;
   const reopenWhenTheSubjectIsThere = () => {
     const answer = reopenAddressedPanel(search, onCurrentEntry, framesLeft > 1);

@@ -81,6 +81,8 @@ from personalscraper.app.tunnels.events import (
     identity_of,
 )
 from personalscraper.app.tunnels.model import (
+    ENDED_STATES,
+    MOVING_STATES,
     BlockDetails,
     BlockReason,
     ClosureReason,
@@ -100,6 +102,7 @@ from personalscraper.dispatch.filing_signal import (
     listening_for_complete_filing,
     stoppable_before_the_copy,
 )
+from personalscraper.episode_names import covered_episodes
 from personalscraper.lock import (
     FolderBusy,
     acquire_tunnel_lock,
@@ -135,8 +138,6 @@ _LADDER: Final = tuple(Rung)
 #: The sort's place on the ladder: past it, the medium is in its category's folder, which tunnels share.
 _AFTER_SORT: Final = _LADDER.index(Rung.SORT)
 
-#: The states a tunnel never leaves: its medium filed, or its release gone.
-_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 #: The rungs a tunnel whose medium is filed still climbs: a scrape in place (a filed medium's
 #: correction, ruling O-11 A) and the Plex check; the staging's rungs are behind its medium.
@@ -833,8 +834,6 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
         The release line in place for the lowest episode the tunnel's release carries, when a tunnel
         on its folder filed it and a later choice holds every such episode; ``None`` otherwise.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
     if tunnel.filed or tunnel.staging_path is None or tunnel.chosen_at is None:
         return None
     if not isinstance(ctx.tunnels, FiledRecords):
@@ -1170,7 +1169,7 @@ def run_tunnel(
         # This execution holds the tunnel: the folder an earlier one was refused at is tried again.
         clear_tunnel_wait(tunnel_id, locks_dir)
         tunnel = ctx.tunnels.get(tunnel_id)
-        if tunnel is not None and action is TunnelAction.RESCRAPE and (tunnel.state in _ENDED or tunnel.filed):
+        if tunnel is not None and action is TunnelAction.RESCRAPE and (tunnel.state in ENDED_STATES or tunnel.filed):
             # Asked while a run ran, and that run filed the medium (or it vanished): nothing to rescrape,
             # a filed medium left the staging. A block the filed tunnel is under is kept.
             log.warning("tunnel.rescrape_not_run", tunnel_id=tunnel_id, state=tunnel.state, rung=tunnel.rung)
@@ -1182,7 +1181,7 @@ def run_tunnel(
             ctx.tunnels.save(tunnel)
             if lifted is not None:
                 ctx.event_bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
-        if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+        if tunnel is None or tunnel.state not in MOVING_STATES:
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
         _pass_filed_dispatch(tunnel, ctx)
@@ -1236,7 +1235,7 @@ def block_failed_execution(
         return False
     try:
         tunnel = ctx.tunnels.get(tunnel_id)
-        if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+        if tunnel is None or tunnel.state not in MOVING_STATES:
             return False
         _pass_filed_dispatch(tunnel, ctx)
         now = ctx.now()

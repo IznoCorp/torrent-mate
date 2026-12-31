@@ -166,15 +166,12 @@ moves to v1 on his word, once these are delivered:
 ### What is left before the switchover
 
 What the session still finishes before it proposes the switchover to him. His own
-conditions are the four above; items 1 to 5 are of the groups he ordered after the switchover (below),
+conditions are the four above; items 1 and 2 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. The correction of an episode file that belongs to another show.
-2. The profile page of a season asked once, of a show nobody follows.
-3. The Système index page.
-4. The Plex watchlist.
-5. The 22 duplicate groups of production's library.
-6. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+1. The play of the correction of an episode to another show, on tm-design (torrent-mate#1796).
+2. The 22 duplicate groups of production's library.
+3. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
    deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
@@ -199,14 +196,12 @@ He ticked the four groups; none is dropped (detail in § 5):
 
 - **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
 - **B** — follow rules by criterion and the quality profile per acquisition: delivered
-  (torrent-mate#1594, torrent-mate#1593). Owed: a season asked once, of a show nobody follows, has no
-  profile page, so no floor, exception nor override of its own; its card offers the request's own act
-  instead (`todo-tab.tsx`).
+  (torrent-mate#1594, torrent-mate#1593), for a season asked once included.
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
-  (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the Système index page, the 22 duplicate
-  groups, the Plex watchlist, the correction of an off-catalogue episode to another show.
+  (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the 22 duplicate
+  groups.
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -263,7 +258,6 @@ of his replaced, is not here.
   Missing: the journey played with an account that is not Admin.
 - **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
   for one acquisition on its quality screen, French releases still ranked first; its card says it.
-  Missing: a one-off season request of a show nobody follows has no profile page, so no exception (§ 4, B).
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
@@ -379,23 +373,18 @@ are still open.
 
 ### After the switchover — D: finishing
 
-- **Système as an index page**, like a phone's settings: one line per section with its badge, each
-  opening its page. Missing: the page; the split of the sections is his to give.
-- **The correction of an off-catalogue episode to another show**: the queue is built (Maintenance,
-  « Épisodes hors catalogue »: the list, « C'est juste », the renaming within the show and its undo);
-  missing: a file that belongs to another show, which asks two folders, two locks, one disk and a
-  seeding record that follows from one show to the other. The page says it is not handled there.
+- **The correction of an off-catalogue episode to another show**: built (Maintenance, « Épisodes hors
+  catalogue »), to a show the library holds or one it does not (its folder made by the filing's own
+  functions), with its undo. Missing: its play on tm-design and the preprod.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
   dessus en supprimant ce qui respecte le moins les critères de récupération de TorrentMate (format,
   qualité, langue, piste audio, encodage, ...) » (2026-10-03). The tool is built
   (`library-keep-best-copy`, a Maintenance action); missing: the pass on production's library.
-- **The Plex watchlist** (and Plex sharing): the user's Plex token is kept, encrypted, for it.
-  Missing: the function; nothing reads a kept token.
+- **Plex sharing**: the user's Plex token is kept, encrypted, for it. The watchlist is read and offered in the
+  account's suggestions; following it by itself is not built.
 
 ### After the switchover — his earlier rulings and the rest
 
-- **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
-  petite PR de suppression après la bascule ».
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
   existed; missing: a measurement on a normal day, and of the preprod.

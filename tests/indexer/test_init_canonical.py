@@ -177,11 +177,11 @@ def test_parse_default_imdb_no_supported_sibling_returns_unsupported(tmp_path: P
 
 
 def test_parse_malformed_xml_returns_parse_error(tmp_path: Path) -> None:
-    """The production NFO bug: URL after </tvshow> → ET.ParseError → ('parse_error', {})."""
+    """A sheet cut in its middle is said unread; an address after its end, once refused, is read past."""
     nfo = _write_nfo(
         tmp_path,
         "show",
-        "<?xml version='1.0'?><tvshow><title>X</title></tvshow>\nhttps://www.thetvdb.com/?id=1\n",
+        "<?xml version='1.0'?><tvshow><title>X</title><uniqueid",
     )
     provider, outcome, ids = _parse_canonical_from_nfo(nfo)
     assert provider is None
@@ -297,7 +297,7 @@ def test_init_canonical_counts_parse_error_visibly(tmp_path: Path) -> None:
     _write_nfo(
         folder,
         "show",
-        "<?xml version='1.0'?><tvshow><title>X</title></tvshow>\nhttps://www.thetvdb.com/?id=1\n",
+        "<?xml version='1.0'?><tvshow><title>X</title><uniqueid",
     )
     _seed_show(conn, title="BrokenShow", dispatch_path=str(folder))
     conn.commit()

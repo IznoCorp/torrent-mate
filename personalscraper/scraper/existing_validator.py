@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper._fs_utils import name_key
 from personalscraper.core.image_file import image_state
+from personalscraper.episode_names import covered_episodes, episode_span, first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import (
     SEASON_DIR_RE,
@@ -70,9 +71,7 @@ from personalscraper.scraper._other_works import left_for_another_show
 from personalscraper.scraper._pieces import episode_pieces, in_parts, piece_reason, whole_copies
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
-    _extract_season_episode,
     create_season_dirs,
-    episode_name_span,
     is_untitled_special,
     match_episode_files,
     may_be_another_special,
@@ -83,7 +82,6 @@ from personalscraper.scraper.existing_validator_drift import (
     _episode_nfo_has_canonical_uniqueid,
     _infer_year_from_child_names,
     _local_show_seasons,
-    _read_canonical_provider,
     _seasons_to_request,
     verify_tvshow_scrape_drift,
 )
@@ -142,7 +140,6 @@ __all__ = [
     "_fetch_season_episodes_tvdb",
     "_infer_year_from_child_names",
     "_local_show_seasons",
-    "_read_canonical_provider",
     "verify_tvshow_scrape_drift",
 ]
 
@@ -284,8 +281,8 @@ class ExistingValidatorMixin:
                     beside = alike if parted else [one for one in alike if one in pieces.parts]
                     said = {one: piece_reason(None, one, Piece.BESIDE, played(one), length) for one in beside}
                     said = pieces.held | said
-                    covered = episode_name_span(filed.name)
-                    alike = [one for one in alike if one not in said and episode_name_span(one.name) == covered]
+                    covered = episode_span(filed.name)
+                    alike = [one for one in alike if one not in said and episode_span(one.name) == covered]
                     alike, shorter = whole_copies(alike, filed)
                     if reasons is not None:
                         reasons.extend(one for one in (*said.values(), *shorter) if one not in reasons)
@@ -576,7 +573,7 @@ class ExistingValidatorMixin:
                 api_episodes = _fetch_season_episodes(tmdb_client, tmdb_id, season_nums, failed)
 
             _say_unread(failed, reasons)
-            unorganized = [f for f in unorganized if _extract_season_episode(f.name)[0] not in failed]
+            unorganized = [f for f in unorganized if first_episode(f.name)[0] not in failed]
             foreign = left_for_another_show(show_dir, unorganized, api_episodes, reasons)
             unorganized = [f for f in unorganized if f not in foreign]
             if not api_episodes:
@@ -971,10 +968,9 @@ def _replace_organised_episode(
     Returns:
         Whether the organised episode was (or would be) replaced.
     """
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the dispatch's own reading
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
-    old_covered, root_covered = _covered_episodes(old_file.name), _covered_episodes(root_file.name)
+    old_covered, root_covered = covered_episodes(old_file.name), covered_episodes(root_file.name)
     if _another_special(old_file, root_file):
         log.warning("special_kept_beside_another", kept=old_file.name, filed=root_file.name)
         return False

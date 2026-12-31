@@ -5,15 +5,12 @@ import { panel, toast } from "../../lib/shell-doors";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { holdingOf } from "../../lib/write-holding";
 import { refusalCode, refusalWords } from "../../lib/refusal";
-import { downloadsKey, mediaCrossSeedKey, obligationsKey, trackersKey } from "./queries";
 import type { Schemas } from "../../lib/contract-schemas";
 import { whileTaken } from "../../lib/act-taken";
-
-/** The settings catalogue's key. */
-export const CATALOGUE_KEY = ["/api/v1/config/schema"];
+import { DOWNLOADS_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, SETTINGS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 /** Every read a cross-seed write moves: the summary, the entries, their obligations, the sheets, the settings. */
-const MOVED = [trackersKey, downloadsKey, obligationsKey, mediaCrossSeedKey, CATALOGUE_KEY];
+const MOVED = [TRACKERS_KEY, DOWNLOADS_KEY, OBLIGATIONS_KEY, MEDIA_CROSS_SEED_KEY, SETTINGS_KEY];
 
 /**
  * The words of the cross-seed's confirmations, in the interface's language.

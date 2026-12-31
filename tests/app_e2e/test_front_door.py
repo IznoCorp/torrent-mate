@@ -43,9 +43,9 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.app_e2e
 
-_REFUSALS: Final = json.loads(
+_PLEX_REFUSED: Final = json.loads(
     (Path(__file__).resolve().parents[2] / "webui" / "design" / "src" / "i18n" / "en.json").read_text("utf-8")
-)["refusals"]
+)["screens"]["gate"]["plexRefused"]
 
 
 @dataclass(frozen=True)
@@ -173,7 +173,7 @@ def test_a_plex_identity_without_access_is_refused_in_words(production: PlexDoor
 
     refusal = page.locator('[data-part="login/plex-refusal"]')
     refusal.wait_for()
-    assert refusal.inner_text() == _REFUSALS["auth"]["refused"]
+    assert refusal.inner_text() == _PLEX_REFUSED
     assert page.locator('[data-part="login/plex-pending"]').is_hidden()
     assert not any(cookie["name"] == SESSION_COOKIE for cookie in context.cookies())
 

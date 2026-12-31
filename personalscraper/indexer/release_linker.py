@@ -25,6 +25,7 @@ import sqlite3
 from collections.abc import Collection
 from pathlib import Path
 
+from personalscraper.episode_names import episodes_read
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_PATH,
     _canonical_title,
@@ -39,60 +40,24 @@ from personalscraper.logger import get_logger
 log = get_logger("indexer.release_linker")
 
 
-from personalscraper.naming_patterns import MAX_BARE_SPAN  # noqa: E402
 from personalscraper.naming_patterns import season_number_from_dir as parse_season_dir  # noqa: E402
-
-# Match ``S01E02`` / ``s1e2`` / ``1x02`` style markers anywhere in the filename.
-# The SxxEyy form optionally carries a span suffix (``S09E23-24`` / ``S01E01-E22``,
-# hyphen or en-dash) that must follow the start number IMMEDIATELY — a spaced
-# `` - `` separates the episode marker from the title, never a span
-# (``S09E23 - 24 heures chrono`` is episode 23, not 23–24).
-# The SxxEyy season is one or two digits, or four for a show numbered by year
-# (``Saison 1934/S1934E06``, Looney Tunes); the ``1x02`` form stays at two, and each of
-# its numbers is read whole (no digit before, none after): the tail of a resolution
-# (``1920x1080`` held a ``20x108``) is no marker, and a whole one never fits.
-# Every number is read whole, four digits at most: ``S01E1015`` is no episode 101. A bare end that a ``p`` or an
-# ``i`` follows is a resolution. The episodes chained after the first (``S01E01E02``) come before the span.
-_EPISODE_RE = re.compile(
-    r"[sS](?P<season>\d{1,2}|\d{4})[eE](?P<start>\d{1,4})(?!\d)(?P<chained>(?:[eE]\d{1,4}(?!\d))*)"
-    r"(?:[-–](?:[eE](?P<marked>\d{1,4})(?!\d)|(?P<bare>\d{1,4})(?![\dpiPI])))?"
-    r"|(?<!\d)(?P<x_season>\d{1,2})x(?P<x_start>\d{1,3})(?!\d)"
-)
 
 
 def parse_episode_span(filename: str) -> tuple[int, int] | None:
-    """Extract the full ``(start, end)`` episode coverage from a filename.
-
-    Recognises ``SxxEyy`` (with the episodes chained after it, ``S01E01E02``, and an optional
-    ``-zz`` / ``-Ezz`` span suffix) and ``xxXyy`` markers. A single-episode file returns ``(n, n)``.
-    A reversed span, or an absurdly long one no ``E`` marks, is title noise: the episodes written before
-    it are always real. Chained episodes that do not follow one another (``S01E01E03``) degrade to
-    ``(start, start)``: a span would say held an episode the file does not hold.
+    """The episodes a file holds, as the index writes them: a first and a last one.
 
     Args:
         filename: Bare filename (no directory component).
 
     Returns:
-        ``(start, end)`` episode numbers, or ``None`` when no marker is found.
+        ``(start, end)``, or ``None`` when the name says no episode. Episodes that do not follow one another
+        (``S01E01E03``) give the first alone: a span would say held an episode the file does not hold.
     """
-    match = _EPISODE_RE.search(filename)
-    if match is None:
+    read = episodes_read(filename)
+    if read is None:
         return None
-    start_str = match["start"] or match["x_start"]
-    if start_str is None:
-        return None
-    start = int(start_str)
-    numbers = sorted({start, *(int(one) for one in re.findall(r"\d+", match["chained"] or ""))})
-    first, last = numbers[0], numbers[-1]
-    if last - first != len(numbers) - 1:
-        return (start, start)
-    end_str = match["marked"] or match["bare"]
-    end = last if end_str is None else int(end_str)
-    # An ``-Ezz`` end names the last episode of a season held in one file, however long; one of four digits far past
-    # its start is a year (``S01E01-E2023``).
-    if end <= last or (end - last > MAX_BARE_SPAN and (match["marked"] is None or end > 999)):
-        return (first, last)
-    return (first, end)
+    first, last = read.numbers[0], read.numbers[-1]
+    return (first, last) if last - first == len(read.numbers) - 1 else (first, first)
 
 
 def parse_episode_number(filename: str) -> int | None:

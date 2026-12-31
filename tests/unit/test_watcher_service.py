@@ -886,7 +886,7 @@ class TestActiveDownloadPredicate:
     def test_an_unfinished_active_torrent_counts(self, state: str) -> None:
         """With its speed unknown (``None``), an unfinished non-inert torrent still counts.
 
-        ``None`` is what a client that does not report a speed (Transmission) gives: the
+        ``None`` is what a client that does not report a speed gives: the
         predicate cannot tell it is stalled, so it keeps the old count.
         """
         from personalscraper.app.supervisor.watching import _is_actively_downloading

@@ -53,6 +53,8 @@ export type SeasonStanding = {
   underWay: boolean;
   /** Whether the row says where its recovery stands: under way, at its Plex check, or asked and waiting for a search. */
   said: boolean;
+  /** Whether a search or a take waits or runs now, for it or for one of its episodes. */
+  searching: boolean;
   /** Whether « Récupérer la saison » has something to do: something missing, or asked with no search under way. */
   takeable: boolean;
 };
@@ -81,6 +83,7 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     missing: asked ? 0 : lacks - onItsWay,
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
+    searching: season.searching === true,
     said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
     takeable: !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0),
   };

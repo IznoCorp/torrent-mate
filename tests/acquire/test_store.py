@@ -30,7 +30,6 @@ import pytest
 from personalscraper.acquire._ports import AcquireStore as AcquireStoreProtocol
 from personalscraper.acquire.domain import (
     FollowedSeries,
-    RatioState,
     SeedObligation,
     WantedItem,
 )
@@ -128,7 +127,6 @@ def test_all_tables_exist(store: ConcreteAcquireStore, tmp_path: Path) -> None:
         "followed_series",
         "wanted",
         "seed_obligation",
-        "ratio_state",
         "cross_seed_history",
         "cross_seed_quota",
         "watch_state",
@@ -145,8 +143,8 @@ def test_build_requires_resolved_db_path() -> None:
 def test_store_satisfies_protocol(store: ConcreteAcquireStore) -> None:
     """ConcreteAcquireStore is a runtime instance of the AcquireStore Protocol."""
     assert isinstance(store, AcquireStoreProtocol)
-    # All four sub-store namespaces are present (as ensure-open properties).
-    assert all(hasattr(store, ns) for ns in ("follow", "wanted", "seed", "ratio"))
+    # The first sub-store namespaces are present (as ensure-open properties).
+    assert all(hasattr(store, ns) for ns in ("follow", "wanted", "seed", "tracker_observations"))
 
 
 # ---------------------------------------------------------------------------
@@ -1275,35 +1273,6 @@ def test_find_active_under_returns_multiple_descendants(store: ConcreteAcquireSt
     assert len(results) == 3
     info_hashes = {r.info_hash for r in results}
     assert info_hashes == {"eee1", "eee2", "eee3"}
-
-
-def test_ratio_upsert_round_trip(store: ConcreteAcquireStore) -> None:
-    """ratio.upsert inserts then updates the same PK row (data-carrier)."""
-    initial = RatioState(
-        tracker_name="draupnirr",
-        observed_ratio=1.2,
-        accumulated_seed_time_s=3600,
-        hnr_count=0,
-        updated_at=1000,
-    )
-    store.ratio.upsert(initial)
-    assert store.ratio.get("draupnirr") == initial
-
-    # Upsert again on the same PK must REPLACE, not duplicate.
-    updated = RatioState(
-        tracker_name="draupnirr",
-        observed_ratio=1.9,
-        accumulated_seed_time_s=7200,
-        hnr_count=1,
-        updated_at=2000,
-    )
-    store.ratio.upsert(updated)
-    assert store.ratio.get("draupnirr") == updated
-
-
-def test_ratio_get_missing_returns_none(store: ConcreteAcquireStore) -> None:
-    """ratio.get on an unknown tracker returns None."""
-    assert store.ratio.get("nonexistent") is None
 
 
 # ---------------------------------------------------------------------------

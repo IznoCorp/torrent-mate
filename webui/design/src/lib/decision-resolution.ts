@@ -6,6 +6,7 @@ import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
 import { IDENTITY_ADDRESS, identityName, shownIdentity, type IdentityTarget } from "./library-identity";
 import { isRequestFailure, read } from "./query-client";
+import { DECISIONS_KEY } from "./query-keys";
 
 /** How an identity was reached: one the decision offered, or one a search found (`resolveDecision`'s `via`). */
 type IdentityRoute = Schemas["DecisionRoute"];
@@ -50,9 +51,6 @@ export function subjectName(subject: Subject): string {
   if (subject === null || typeof subject === "string") return subject ?? "";
   return "identity" in subject ? identityName(subject.identity) : subject.decisionId;
 }
-
-/** The key the decisions are cached under (the address, deliberately: `features/acquisition/decision-queries.ts`). */
-export const DECISIONS_KEY = ["/api/v1/decisions/"];
 
 /** The state of a decision whose folder a person left as it is, the contract's own token. */
 const LEFT: Schemas["DecisionState"] = "dismissed";

@@ -37,11 +37,9 @@ import { rankingCriterion, readAgainAction, weightField, weightInput } from "./v
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
 import { SETTINGS_STATE } from "./state";
 import { onceAGesture } from "../../lib/one-gesture";
+import { RANKING_FILE_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 type Criterion = Schemas["RankingCriterion"];
-
-/** The key of the ranking file's content. */
-export const rankingFileKey = ["/api/v1/config/files/ranking.json5"];
 
 /**
  * The ranking the file holds.
@@ -50,8 +48,8 @@ export const rankingFileKey = ["/api/v1/config/files/ranking.json5"];
  */
 function useRankingFile() {
   return useQuery({
-    queryKey: rankingFileKey,
-    queryFn: async () => read<Schemas["ConfigurationFileContent"]>(rankingFileKey[0]),
+    queryKey: RANKING_FILE_KEY,
+    queryFn: async () => read<Schemas["ConfigurationFileContent"]>(RANKING_FILE_KEY[0]),
   });
 }
 
@@ -84,9 +82,6 @@ const TRACKER_CRITERION = "provider";
  */
 const SIZE_CRITERION = "size";
 
-/** The key of the configured trackers, the one the « Trackers » page reads them under. */
-const configuredTrackersKey = ["/api/v1/trackers"];
-
 /**
  * The names of the configured trackers.
  *
@@ -94,8 +89,8 @@ const configuredTrackersKey = ["/api/v1/trackers"];
  */
 function useConfiguredTrackers(): ReadonlySet<string> | undefined {
   const { data } = useQuery({
-    queryKey: configuredTrackersKey,
-    queryFn: async () => read<Schemas["Tracker"][]>(configuredTrackersKey[0]),
+    queryKey: TRACKERS_KEY,
+    queryFn: async () => read<Schemas["Tracker"][]>(TRACKERS_KEY[0]),
   });
   return data === undefined ? undefined : new Set(data.map((tracker) => tracker.name));
 }
@@ -217,7 +212,7 @@ export function RankingScreen(): ReactElement {
     setTyped(Object.fromEntries(Object.entries(nowTyped.current).filter(([field, value]) => typed[field] !== value)));
     // SAID AT THE ANSWER: a page left while the file is read again took the sentence with it.
     toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
-    await client.invalidateQueries({ queryKey: rankingFileKey });
+    await client.invalidateQueries({ queryKey: RANKING_FILE_KEY });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
     return true;
   };
@@ -226,7 +221,7 @@ export function RankingScreen(): ReactElement {
   const readAgain = () => {
     setConflict(false);
     setTyped(UNTYPED);
-    void client.invalidateQueries({ queryKey: rankingFileKey });
+    void client.invalidateQueries({ queryKey: RANKING_FILE_KEY });
   };
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key="ranking"

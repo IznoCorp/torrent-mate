@@ -187,5 +187,8 @@ def doors_script(catalogue: dict[str, object]) -> str:
         for step in code.split("."):
             node = node[step]  # type: ignore[index]
         words[code] = str(node)
+    # THE CODE OF A REFUSED SIGN-IN IS BOTH DOORS' and its words speak of a password: nobody typed one at Plex's
+    # (`gate.ts`'s `plexRefused`, the same words).
+    words["auth.refused"] = catalogue["screens"]["gate"]["plexRefused"]  # type: ignore[index]
     said = html.escape(json.dumps(words, ensure_ascii=False), quote=True)
     return f'<script src="/boot/doors.js" data-refusals="{said}"></script>'

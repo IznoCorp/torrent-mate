@@ -39,6 +39,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 
 _NOW = 1_700_003_600
 _DAY = 86_400
@@ -113,7 +114,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """A store with a followed show whose third season has six aired episodes."""
     opened = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     opened.follow.add(FollowedSeries(media_ref=_REF, title="Test Show", added_at=1))
-    opened.aired.replace_for_followed(1, [(3, n, f"E{n}", f"2023-01-0{n}") for n in range(1, 7)], now=1)
+    seed_aired(opened, 1, [(3, n, f"E{n}", f"2023-01-0{n}") for n in range(1, 7)], now=1)
     try:
         yield opened
     finally:

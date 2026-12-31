@@ -30,7 +30,7 @@ from personalscraper.core.media_types import (
     is_trailer_filename,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.naming_patterns import MAX_BARE_SPAN
+from personalscraper.episode_names import episodes_said
 
 __all__ = [
     "FolderVideos",
@@ -50,12 +50,6 @@ TRAILER_MAX_BYTES: Final = 500 * 1024 * 1024
 _MARKERS: Final = frozenset({"trailer", "sample", "teaser", "extra"})
 #: What the version before this one wrote: « {folder} - trailer #1 -trailer ».
 _NUMBERED: Final = re.compile(r"(.+) - trailer #\d+ -trailer")
-#: The episodes a name gives: « S01E02 », « S01E02E03 », « S01E02-E04 », « S01E02-04 », « 1x02 » (a frame size is
-#: none, nor is the « -1080p » after an episode).
-_EPISODES: Final = re.compile(
-    r"(?<![a-z0-9])s(\d{1,4})[ ._]?e(\d{1,4})((?:-?e\d{1,4})*)(?:[-–](\d{1,4})(?![\dpi]))?", re.IGNORECASE
-)
-_CROSSED: Final = re.compile(r"(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)")
 
 
 class Kind(Enum):
@@ -92,20 +86,6 @@ def _words(text: str) -> tuple[str, ...]:
 def _names_of(folder: str) -> set[tuple[str, ...]]:
     """The words a medium's files start from: its folder's name, with its year and without."""
     return {_words(folder), _words(re.sub(r" \(\d{4}\)$", "", folder))}
-
-
-def _episodes(name: str) -> frozenset[tuple[int, int]]:
-    """The episodes a name gives, none for a name that gives none."""
-    found = _EPISODES.search(name)
-    if found is None:
-        crossed = _CROSSED.search(name)
-        return frozenset() if crossed is None else frozenset({(int(crossed[1]), int(crossed[2]))})
-    season, numbers = int(found[1]), [int(found[2]), *map(int, re.findall(r"\d+", found[3]))]
-    if "-" in found[3]:
-        numbers = list(range(min(numbers), max(numbers) + 1))
-    if found[4] and 0 < int(found[4]) - max(numbers) <= MAX_BARE_SPAN:
-        numbers += range(max(numbers) + 1, int(found[4]) + 1)
-    return frozenset((season, number) for number in numbers)
 
 
 def _lies_in(below: PurePath, folders: frozenset[str]) -> bool:
@@ -222,13 +202,13 @@ def judge_videos(
     own = {one for one in (*_names_of(folder), *map(_words, names)) if one}
     kinds = {one: _by_itself(one, size, own) if named(one) else Kind.MEDIUM for one, size in videos.items()}
     media = [one for one, kind in kinds.items() if kind is Kind.MEDIUM]
-    held = frozenset(episode for one in media for episode in _episodes(one.name))
+    held = frozenset(episode for one in media for episode in episodes_said(one.name))
     films = {_words(one.stem) for one in media}
     judged: dict[PurePath, Kind] = {}
     for one, kind in kinds.items():
         if kind is not None:
             judged[one] = kind
-        elif (episodes := _episodes(one.name)) and not film_beside and held.isdisjoint(episodes):
+        elif (episodes := episodes_said(one.name)) and not film_beside and held.isdisjoint(episodes):
             judged[one] = Kind.MEDIUM
         else:
             clip = _is_clip(one, videos[one] or 0, own, films, film_beside=film_beside)

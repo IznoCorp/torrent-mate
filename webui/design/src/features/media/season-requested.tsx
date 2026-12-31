@@ -15,6 +15,8 @@ import type { SeasonRecovery } from "./asked-seasons";
  * ITS ASK WAITING FOR THE PIPELINE, « En file », as its served card says: a queued ask is never refused, and the row
  * says so after the message of the tap is gone, after a reload and on another device. THEN WHERE ITS RECOVERY STANDS.
  * WITH NEITHER, how many of its episodes come: one asked alone, a pack added by hand, a request the reader may not see.
+ * AND THAT THEY ARE BEING SEARCHED: « Chercher ce qui manque » looks for each episode, and none of them is the season's
+ * own recovery; for the 34 s it lasted, nothing on the row said that anything ran.
  *
  * SOME COME WHILE OTHERS ARE ASKED: « 1 en cours · 4 demandés », the figures of the head, in the place of
  * « Demandée », which said the four and hid the one. A season whole under one recovery has one word, and no figure.
@@ -37,16 +39,25 @@ export function SeasonMark({ title, season, recovery, standing, counted }: {
   const requested = !queued && recovery !== undefined && standing.said ? recovery : null;
   // STOPPED OR REMOVED, the mark says that: the figures stand beside it, where they say more than it does.
   const ownWord = requested?.stopped === true || requested?.removed === true;
-  const apart = queued || ownWord ? both || (requested?.removed === true && missing > 0) : requested === null;
+  const apart = ownWord ? both || (requested.removed === true && missing > 0) : requested === null && !queued;
+  const looked = requested === null && !queued && standing.searching;
   return (
     <>
       {queued ? (
-        <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">{t("screens.media.seasonWaitingOnPipeline")}</span>
+        <span className={seasonLeadMark()} data-before-count data-part="season/queued">
+          <span className={chip({ tone: "info" })} data-tone="info">{both && figures !== null ? figures : t("screens.media.seasonWaitingOnPipeline")}</span>
+          {both && figures !== null ? <>{" "}<span className={besideFiguresMark()}>{t("screens.media.seasonQueued")}</span></> : null}
+        </span>
       ) : null}{" "}
       {requested === null ? null : (
         <SeasonRequested title={title} season={season} recovery={requested} figures={both && !ownWord ? figures : null} />
       )}{" "}
-      {apart && figures !== null ? (
+      {looked ? (
+        <span className={seasonLeadMark()} data-before-count>
+          {figures === null ? null : <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{figures}</span>}{" "}
+          <span className={besideFiguresMark()} data-part="season/searching">{rungStanding({ rung: "searched", state: "now" })}</span>
+        </span>
+      ) : apart && figures !== null ? (
         <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{figures}</span>
       ) : null}
     </>

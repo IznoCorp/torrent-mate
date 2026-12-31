@@ -30,7 +30,6 @@ captured, so an answer that is not understood is never taken for a refusal.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from typing import Any, Final
@@ -42,9 +41,12 @@ from personalscraper.api.tracker._publish import (
     Publication,
     PublicationRules,
     Published,
-    Refused,
-    Unanswered,
-    clean_words,
+    answered_json,
+    info_hash_of,
+    nfo_text,
+    not_taken,
+    ready_to_send,
+    said_words,
 )
 from personalscraper.api.tracker._quality import after_title
 from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR
@@ -119,7 +121,6 @@ _SOURCES: Final = {
 }
 _REMUXABLE: Final = frozenset({"Bluray", "UHD.Bluray"})
 _GROUP: Final = re.compile(r"-([A-Za-z0-9]+)$")
-_INFO_HASH: Final = re.compile(r"[0-9a-fA-F]{40}")
 #: What a sheet's identifier is: the opaque public sqid, letters and digits, one path segment, never an integer.
 _SQID: Final = re.compile(r"[A-Za-z0-9]{1,64}")
 #: The ``status`` of a sheet a person can see on the site: published, or waiting for a moderator.
@@ -128,51 +129,17 @@ _LISTED: Final = frozenset({"approved", "pending"})
 _WORD_KEYS: Final = ("error", "message")
 
 
-def _decoded(body: str) -> Any:
-    """Decode an answer's JSON, ``None`` when it is not JSON."""
-    try:
-        return json.loads(body)
-    except ValueError:
-        return None
-
-
 def _identifier(value: Any) -> str | None:
     """Return a sheet's identifier, ``None`` when it is not a sqid: a number is never one."""
     return value if isinstance(value, str) and _SQID.fullmatch(value) else None
 
 
-def _hash_of(value: Any) -> str | None:
-    """Return an answer's info-hash in lower case, ``None`` when it is not 40 hexadecimal digits."""
-    return value.lower() if isinstance(value, str) and _INFO_HASH.fullmatch(value) else None
-
-
 def _published(body: str) -> Published:
     """Read what a 2xx says of the sheet: its ``id`` and its ``infohash``; what is not understood is ``None``."""
-    answer = _decoded(body)
+    answer = answered_json(body)
     if not isinstance(answer, dict):
         return Published()
-    return Published(site_id=_identifier(answer.get("id")), info_hash=_hash_of(answer.get("infohash")))
-
-
-def _words(body: str) -> str:
-    """Return what a refusal says: its ``error``, else its ``message``, else its body."""
-    answer = _decoded(body)
-    if isinstance(answer, str) and answer:
-        return answer
-    if isinstance(answer, dict):
-        for key in _WORD_KEYS:
-            said = answer.get(key)
-            if isinstance(said, str) and said:
-                return said
-    return body
-
-
-def _text(data: bytes) -> str:
-    """Read an NFO as text: UTF-8, else the DOS code page the scene's banners are drawn in."""
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("cp437", "replace")
+    return Published(site_id=_identifier(answer.get("id")), info_hash=info_hash_of(answer.get("infohash")))
 
 
 class DraupnirrPublisher:
@@ -283,19 +250,15 @@ class DraupnirrPublisher:
             NotSent: Nothing left.
             Unanswered: No usable answer came back, a 3xx or a 5xx included.
         """
-        if publication.torrent is None:
-            raise ValueError("the torrent is not built")
-        issues = self._issues(publication)
-        if issues or self._transport is None:
-            raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
+        ready_to_send(_PROVIDER, publication, self._issues(publication))
+        if self._transport is None:
+            raise NotSent(f"{_PROVIDER}: upload_key_missing")
         answer = self._transport.post_form_once(
             _UPLOAD_PATH, self._fields(publication), self._files(publication), header=_KEY_HEADER, prefix=""
         )
         if 200 <= answer.status < 300:
             return _published(answer.body)
-        if 400 <= answer.status < 500:
-            raise Refused(clean_words(_words(answer.body), (self._api_key or "",)))
-        raise Unanswered(f"{_PROVIDER}: status {answer.status}")
+        raise not_taken(_PROVIDER, answer, said_words(answer.body, _WORD_KEYS), (self._api_key,))
 
     def ask_by_hash(self, info_hash: str) -> Published | None:
         """Ask draupnirr whether it lists a torrent, by its hash: ``GET /api/torrents/{infohash}``.
@@ -312,11 +275,11 @@ class DraupnirrPublisher:
             NotSent: There is no key.
             ApiError: The site refused the key, was busy or failed.
         """
-        if not _INFO_HASH.fullmatch(info_hash):
+        asked = info_hash_of(info_hash)
+        if asked is None:
             raise ValueError("an info-hash is 40 hexadecimal digits")
         if self._transport is None:
             raise NotSent(f"{_PROVIDER}: upload_key_missing")
-        asked = info_hash.lower()
         try:
             answer = self._transport.get_json_with_header_key(
                 _SHEET_PATH.format(ident=asked), header=_KEY_HEADER, prefix=""
@@ -439,7 +402,7 @@ class DraupnirrPublisher:
         """
         assert publication.torrent is not None  # noqa: S101 — send() refuses a publication without one
         files = {"torrent": (f"{publication.title}.torrent", publication.torrent, "application/x-bittorrent")}
-        nfo = _text(publication.nfo)
+        nfo = nfo_text(publication.nfo)
         if (
             nfo.strip()
             and nfo.strip() != publication.mediainfo.strip()

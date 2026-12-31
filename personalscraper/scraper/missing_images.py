@@ -16,6 +16,7 @@ from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
+from personalscraper.episode_names import episode_span
 from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
@@ -24,7 +25,7 @@ from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
 from personalscraper.scraper.artwork import ArtworkDownloader
-from personalscraper.scraper.episode_manager import episode_name_span, own_special_title
+from personalscraper.scraper.episode_manager import own_special_title
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
 from personalscraper.scraper.held_images import episode_file, held_state, without_part
 from personalscraper.written_files import WrittenFiles
@@ -349,7 +350,7 @@ def _same_special(video: Path, named: dict[str, Any]) -> bool:
     Returns:
         Whether the file says nothing else than its title.
     """
-    span = episode_name_span(video.name)
+    span = episode_span(video.name)
     if not named or span is None:
         return False
     return any(

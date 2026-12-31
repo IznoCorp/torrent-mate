@@ -38,6 +38,7 @@ import pytest
 
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.query import QueryError, execute
+from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.schema import MediaItemRow
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
@@ -337,6 +338,18 @@ def _ids(rows: list[MediaItemRow]) -> set[int]:
 
 class TestFieldKind:
     """FIELD_REGISTRY path: ``kind`` → media_item.kind (str equality)."""
+
+    def test_a_row_is_the_one_the_index_reads(self, conn: sqlite3.Connection) -> None:
+        """Whole. Before, a query's row lost its plot, its poster's address and the day its provider was read."""
+        _insert_item_on_disk(conn, _insert_disk(conn, "Disk1"), title="A Movie", kind="movie")
+        conn.execute(
+            "UPDATE media_item SET overview = 'A plot', poster_url = '/p.jpg', date_provider_read = 1700000000"
+        )
+
+        rows = execute(conn, "kind:movie")
+
+        assert rows and all(row == item_repo.get_by_id(conn, row.id) for row in rows)
+        assert {row.overview for row in rows} == {"A plot"}
 
     def test_kind_movie_returns_movies(self, conn: sqlite3.Connection) -> None:
         """kind:movie filters to movie items only."""

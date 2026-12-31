@@ -648,7 +648,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
     from personalscraper.acquire._factory import build_acquire_context
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.desired import QualityProfile
-    from personalscraper.acquire.domain import RatioState
+    from personalscraper.acquire.domain import TrackerObservation
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
     from personalscraper.commands.search import _build_search_service
@@ -704,15 +704,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
         )
     try:
         for tracker, ratio in (("c411", 0.3), ("draupnirr", 3.0)):
-            grab_ctx.store.ratio.upsert(
-                RatioState(
-                    tracker_name=tracker,
-                    observed_ratio=ratio,
-                    accumulated_seed_time_s=0,
-                    hnr_count=0,
-                    updated_at=1_700_000_000,
-                )
-            )
+            grab_ctx.store.tracker_observations.append(TrackerObservation(tracker, 1_700_000_000, 0, 0, ratio=ratio))
         assert grab_ctx.grab is not None
         search_service = _build_search_service(
             AcquireContext(tracker_registry=registry, store=grab_ctx.store), config, EventBus()

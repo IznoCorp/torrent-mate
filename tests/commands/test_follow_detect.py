@@ -671,11 +671,11 @@ def test_detect_writes_aired_catalog_cache() -> None:
 
     _run_detect(app_context, eps)
 
-    store.aired.replace_for_followed.assert_called_once()
-    args, kwargs = store.aired.replace_for_followed.call_args
-    assert args[0] == 1
-    assert [(s, e) for (s, e, _t, _d) in args[1]] == [(1, 1), (1, 2)]
-    assert "now" in kwargs
+    store.catalogue.record_reading.assert_called_once()
+    args, kwargs = store.catalogue.record_reading.call_args
+    assert args[:2] == ("tvdb", "99")
+    assert [(one.season, one.episode) for one in args[3]] == [(1, 1), (1, 2)]
+    assert kwargs["specials_read"] is False
 
 
 def test_detect_dry_run_does_not_write_cache() -> None:
@@ -685,7 +685,8 @@ def test_detect_dry_run_does_not_write_cache() -> None:
 
     _run_detect(app_context, [_ep(tvdb_id=99)], dry_run=True)
 
-    store.aired.replace_for_followed.assert_not_called()
+    store.catalogue.record_reading.assert_not_called()
+    store.catalogue.note_status.assert_not_called()
 
 
 def test_the_table_says_a_show_that_is_over_left_the_follows() -> None:

@@ -50,6 +50,7 @@ import {
 } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 import { accountQuery } from "./queries";
+import { PUSH_CONFIGURATION_KEY } from "../../lib/query-keys";
 
 /** What the device's line says. */
 export type DeviceSupport =
@@ -465,7 +466,7 @@ async function revoke(channel: PushChannel, device: () => PushEnvironment, signa
   if ((await registration.pushManager.getSubscription()) === null) return;
   signal.throwIfAborted();
   const web =
-    sharedQueryClient?.getQueryData<components["schemas"]["PushConfiguration"]>(["/api/v1/notifications/web-config"])?.web ??
+    sharedQueryClient?.getQueryData<components["schemas"]["PushConfiguration"]>(PUSH_CONFIGURATION_KEY)?.web ??
     (await servedWebConfiguration(signal));
   if (!web) return;
   const deps: PushDeps = {

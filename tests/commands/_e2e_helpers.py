@@ -455,23 +455,6 @@ def mock_boundary_torrent_client(monkeypatch: Any, client: Any) -> Any:
     return client
 
 
-def mock_transmission_client(monkeypatch: Any) -> Any:
-    """Mock Transmission client.
-
-    Returns the mock instance for caller customization.
-    """
-    from unittest.mock import MagicMock  # noqa: PLC0415
-
-    mock = MagicMock()
-    mock.list_torrents.return_value = []
-
-    monkeypatch.setattr(
-        "personalscraper.api.torrent.transmission.TransmissionClient",
-        MagicMock(return_value=mock),
-    )
-    return mock
-
-
 def mock_tmdb_client(monkeypatch: Any) -> Any:
     """Mock TMDB API client returning realistic payloads by default.
 

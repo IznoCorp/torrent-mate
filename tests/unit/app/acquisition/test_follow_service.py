@@ -46,10 +46,13 @@ from personalscraper.app.acquisition.follows import (
     RefusedSearch,
     SearchRefusals,
     account_rights,
+    reproject_before_detection,
 )
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
-from personalscraper.app.supervisor.model import RunTrigger
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
+from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -383,6 +386,22 @@ class TestSettings:
         assert world.profile_floor(row) is None
         assert world.requesters(row)[ALICE][1] == 2160  # the setting itself is kept
 
+    def test_a_detection_projects_the_rights_in_force_first(
+        self, world: FollowWorld, test_config: Config, tmp_path: Path
+    ) -> None:
+        """A role's change whose event was lost left the engine on the old settings until a maintenance by hand."""
+        row = _create(world, ALICE)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
+        world.app_store.roles.update_role(
+            MEMBER, name=None, rights=MEMBER_RIGHTS - {Right.ACQUISITION_QUALITY_OWN}, now=2.0
+        )
+        assert world.profile_floor(row) == 1080
+
+        with patch("personalscraper.app.store.store.build_app_store", return_value=AppStore(tmp_path / "app.db")):
+            reproject_before_detection(test_config, world.store)
+
+        assert world.profile_floor(row) is None
+
     def test_the_maintenance_reprojection_covers_every_follow(self, world: FollowWorld) -> None:
         """``acquisition-follows-reproject`` re-saves every follow with requesters, legacy ones left alone."""
         row = _create(world, ALICE)
@@ -486,6 +505,29 @@ class TestReads:
 
         assert view.status == "verifying"
 
+    def test_a_search_asked_reads_verifying_and_says_no_later_date(self, world: FollowWorld) -> None:
+        """« Chercher maintenant » said nothing on « Suivis »: the old date stood while the queue said it searched."""
+        row = _create(world, ALICE)
+        world.settle_all()
+        world.searched_row(row, 1, last_search_at=NOW - 3_600)
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.SEARCH, followed_id=row))
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert (view.status, view.next_search_at) == ("verifying", None)
+
+    def test_a_search_held_to_other_rows_leaves_the_follow_its_state(self, world: FollowWorld) -> None:
+        """A profile changed asks again the rows it made due, and those alone: the rest of the show keeps its date."""
+        row = _create(world, ALICE)
+        world.settle_all()
+        held = world.searched_row(row, 1, last_search_at=NOW - 3_600)
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held,)))
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.status != "verifying"
+        assert view.next_search_at is not None
+
     def test_a_paused_follow_reads_paused_while_its_prime_is_queued(self, world: FollowWorld) -> None:
         """A prime verifies nothing of a paused follow (no pass takes its rows): its card says paused."""
         world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
@@ -510,6 +552,7 @@ class TestNextSearch:
     def test_it_is_the_earliest_back_off_of_its_waiting_rows(self, world: FollowWorld) -> None:
         """Two searched rows, five days old (the day-apart tier): the follow is searched at the sooner."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 3_600)
         world.searched_row(row, 2, last_search_at=NOW - 7_200)
 
@@ -520,6 +563,7 @@ class TestNextSearch:
     def test_the_date_said_is_the_pass_that_finds_it_due(self, world: FollowWorld) -> None:
         """The due time is handed to the schedule: the follow says the pass, as the queue's card does."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 7_200)
         due = NOW - 7_200 + 86_400 - EARLY
         world.search_fire = lambda asked: int(asked) + 500
@@ -531,6 +575,7 @@ class TestNextSearch:
     def test_a_paused_follow_names_no_date(self, world: FollowWorld) -> None:
         """No pass takes a paused follow's rows: its card promises no search."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 7_200)
         world.follows.set_pause(actor(ALICE), SHOW, PAUSED_STATUS)
 
@@ -541,6 +586,7 @@ class TestNextSearch:
     def test_the_follows_own_cadence_overrides_the_global_policy(self, world: FollowWorld) -> None:
         """A follow with a ``cadence_json`` is searched by its own tier: a week apart here, a day for the global one."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         weekly = Cadence(tiers=(CadenceTier(86_400 * 30, 7 * 86_400),), cutoff_s=86_400 * 30)
         world.store._ensure_open().execute(  # noqa: SLF001 — no store verb writes a follow's cadence
             "UPDATE followed_series SET cadence_json = ? WHERE id = ?", (cadence_json(weekly), row)
@@ -554,6 +600,7 @@ class TestNextSearch:
     def test_a_film_just_out_is_named_for_the_day_after_its_last_search(self, world: FollowWorld) -> None:
         """Whatever its own cadence: the queue's card reads the same two facts, and says the same date."""
         world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+        world.settle_all()
         (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
         row = film.id
         assert row is not None
@@ -583,6 +630,7 @@ class TestNextSearch:
     def test_a_row_an_outage_left_unsearched_is_named_one_hot_interval_later(self, world: FollowWorld) -> None:
         """The served hour says the truth: an outage is retried an hour later here, not a day."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_unavailable")
 
         (view,) = world.follows.read_follows(actor(ALICE))
@@ -592,6 +640,7 @@ class TestNextSearch:
     def test_a_row_whose_outage_retries_are_spent_is_named_at_its_tier(self, world: FollowWorld) -> None:
         """An outage that lasts stops being retried hourly: the served hour is the row's own tier again."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_unavailable", outage_streak=4)
 
         (view,) = world.follows.read_follows(actor(ALICE))
@@ -601,6 +650,7 @@ class TestNextSearch:
     def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
         """Nothing is later than the next pass for a row never searched: no date is named."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 3_600)
         world.searched_row(row, 2, last_search_at=None)
 
@@ -611,6 +661,7 @@ class TestNextSearch:
     def test_a_row_waiting_on_no_search_names_none(self, world: FollowWorld) -> None:
         """A grabbed row waits on its download: the follow has no search due."""
         row = _create(world, ALICE)
+        world.settle_all()  # its first pass ended: a follow being searched says no date
         world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed")
 
         (view,) = world.follows.read_follows(actor(ALICE))
@@ -708,13 +759,6 @@ class TestInconclusiveSearch:
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.search_inconclusive is False
-
-    def test_the_verdicts_that_concluded_are_the_queues(self) -> None:
-        """The follow and the queue card name the same conclusions, so a verdict never reads two ways."""
-        from personalscraper.app.acquisition.follows import _CONCLUDED_OUTCOMES
-        from personalscraper.app.tunnels.read_model import _FILTERED_OUTCOME, _NOT_FOUND_OUTCOMES
-
-        assert _CONCLUDED_OUTCOMES == _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME}
 
 
 class TestAskCounts:

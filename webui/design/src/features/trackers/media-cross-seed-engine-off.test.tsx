@@ -10,14 +10,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { MediaCrossSeed } from "./media-cross-seed";
-import { trackersKey } from "./queries";
+import { TRACKERS_KEY } from "../../lib/query-keys";
 
 const held = vi.hoisted(() => ({ torrents: [] as unknown[], engineEnabled: false, sees: true }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
-    data: queryKey[0] === trackersKey[0]
+    data: queryKey[0] === TRACKERS_KEY[0]
       ? [{ name: "c411", crossSeed: { engineEnabled: held.engineEnabled } }]
       : { torrents: held.torrents, clientOff: false },
     error: null,

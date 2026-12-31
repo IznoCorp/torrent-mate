@@ -9,6 +9,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { DeletionJournal, MaintenanceAction } from "./types";
+import { DESTRUCTIVE_LOG_KEY, MAINTENANCE_ACTIONS_KEY, OWED_KEY, QUARANTINE_KEY } from "../../lib/query-keys";
 
 /**
  * The actions maintenance offers, as a query DEFINITION.
@@ -20,7 +21,7 @@ import type { DeletionJournal, MaintenanceAction } from "./types";
  * drifting into two shapes of one answer (§13).
  */
 export const maintenanceActionsQuery = {
-  queryKey: ["/api/v1/maintenance/actions"],
+  queryKey: MAINTENANCE_ACTIONS_KEY,
   queryFn: async () =>
     read<MaintenanceAction[]>("/api/v1/maintenance/actions"),
 };
@@ -32,7 +33,7 @@ export function useMaintenanceActions() {
 
 /** What the staging's quarantine holds, as a query DEFINITION: the act reads it again. */
 export const quarantineQuery = {
-  queryKey: ["/api/v1/staging/quarantine"],
+  queryKey: QUARANTINE_KEY,
   queryFn: async () => read<{ entries: Schemas["QuarantinedEntry"][]; disksAway: string[] }>("/api/v1/staging/quarantine"),
 };
 
@@ -44,7 +45,7 @@ export function useQuarantine() {
 /** What the filed media still miss, and the deleted ones Plex still lists. */
 export function useOwedMedia() {
   return useQuery({
-    queryKey: ["/api/v1/maintenance/owed"],
+    queryKey: OWED_KEY,
     queryFn: async () => read<{ media: Schemas["OwedMedium"][]; stillInPlex: Schemas["StillInPlex"][] }>("/api/v1/maintenance/owed"),
   });
 }
@@ -54,7 +55,7 @@ const JOURNAL_PAGE = 50;
 
 /** The journal, one page at a time, as a query DEFINITION. */
 export const deletionJournalQuery = {
-  queryKey: ["/api/v1/maintenance/destructive-log"],
+  queryKey: DESTRUCTIVE_LOG_KEY,
   initialPageParam: 0,
   queryFn: async ({ pageParam }: { pageParam: number }) =>
     read<DeletionJournal>(

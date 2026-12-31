@@ -215,9 +215,11 @@ def test_apply_writes_what_v0_held(rich: World) -> None:
 
     assert _acquire(
         rich,
-        "SELECT title, active, added_at, year, original_title, poster_url, overview, series_status"
+        "SELECT title, active, added_at, year, original_title, poster_url, overview"
         " FROM followed_series WHERE title = 'Paused Show'",
-    ) == [("Paused Show", 0, V0_TIME, 2019, "Original", "http://invented/poster.jpg", "Invented.", "Ended")]
+    ) == [("Paused Show", 0, V0_TIME, 2019, "Original", "http://invented/poster.jpg", "Invented.")]
+    # v1 keeps a show's status on its one catalogue, not on the follow.
+    assert _acquire(rich, "SELECT status FROM catalogue_show WHERE provider_id = '300'") == [("Ended",)]
     ((paused,),) = _acquire(rich, "SELECT id FROM followed_series WHERE title = 'Paused Show'")
     assert _acquire(rich, f"SELECT floor, paused, since FROM acquisition_requester WHERE followed_id = {paused}") == [
         (1080, 1, V0_TIME)
@@ -504,7 +506,7 @@ def test_a_refused_apply_writes_no_store(ready: World, tmp_path: Path, upto: int
 #: The columns of a v0 table the reprise does not copy as they are: v1's own keys, and what no
 #: carried write holds.
 _NOT_COPIED = {
-    "followed_series": {"id", "season_count"},
+    "followed_series": {"series_status", "id", "season_count"},
     "wanted": {"id", "followed_id", "absorbed_by", "last_grab_reason", "last_grab_at", "last_search_best_json"},
     "seed_obligation": {"id"},
     "cross_seed_history": set[str](),
@@ -627,6 +629,7 @@ def test_every_carried_column_arrives_as_v0_held_it(ready: World) -> None:
         copied = set(theirs) - left_out
         assert not [name for name in copied if theirs[name] is None], f"{table}: a column the test left empty"
         assert {name: ours[name] for name in copied} == {name: theirs[name] for name in copied}, table
+    assert _acquire(ready, "SELECT status FROM catalogue_show WHERE provider_id = '300'") == [("Ended",)]
     ((followed_id,),) = _acquire(ready, "SELECT id FROM followed_series")
     assert _named(ready.config.acquire.db_path, "wanted")["followed_id"] == followed_id
     assert _named(ready.config.acquire.db_path, "staging_provenance")["followed_id"] == followed_id

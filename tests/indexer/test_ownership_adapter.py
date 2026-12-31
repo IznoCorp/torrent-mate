@@ -204,6 +204,7 @@ class TestLiveTitles:
         _seed_library_db(tmp_path / "library.db")
         checker = IndexerOwnershipChecker(tmp_path / "library.db")
         read = checker.live_titles()
+        assert checker.why_unknown() == "never_scanned"
         checker.close()
         assert read.holds("movie", MediaRef(tvdb_id=9001))
         assert not read.holds("show", MediaRef(tvdb_id=9001))

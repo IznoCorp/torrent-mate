@@ -26,7 +26,7 @@ export type LiveRule = {
   /** The event types, spelled as the backend's own class names. */
   types: readonly string[];
   /** What to invalidate, each a prefix. */
-  keys: readonly unknown[][];
+  readonly keys: readonly (readonly unknown[])[];
   /**
    * Which of those events this rule is about, when the type is not enough.
    *
@@ -99,7 +99,7 @@ export const LIVE_EVERY_MS = 1_000;
  * @param key The read that says the figures, a prefix.
  * @returns Its rules.
  */
-export function showFiguresRules(key: unknown[]): readonly LiveRule[] {
+export function showFiguresRules(key: readonly unknown[]): readonly LiveRule[] {
   return [
     {
       types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved",

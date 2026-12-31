@@ -28,6 +28,7 @@ import { heldAcquisition } from "./act-rights";
 import { requesterName } from "../../lib/co-followers";
 import { followsQuery } from "./queries";
 import type { Follow } from "./types";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 // What separates the parts of the verb's value: a title may carry a colon, never this.
 const PART = "|";
@@ -214,8 +215,8 @@ export function installReassignVerb(client: QueryClient): void {
       const name = roster?.accounts.find((one) => one.id === to)?.name ?? to;
       closePanelOf(tappedIn);
       toast?.show({ message: i18next.t("verbs.reassign.done", { name }) });
-      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
-      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
+      await client.refetchQueries({ queryKey: QUEUE_KEY });
+      await client.refetchQueries({ queryKey: FOLLOWS_KEY });
     })();
   });
 }

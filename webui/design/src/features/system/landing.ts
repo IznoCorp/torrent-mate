@@ -1,76 +1,62 @@
-// Système's landing door (maquette-blocked § 1.3, ADAPTED): a block's door
-// names the section where its cause is settled — « Voir les disques »
-// (`data-dial="disks"`), « Voir les dépendances » (`data-dial="dependencies"`)
-// — and the landing brings that section's heading into view and focuses it.
+// Système's doors onto its sections, each a page of its own under the index.
 //
-// THE TRACKERS DOOR'S SHAPE, for a page without tabs: no dial is stored, the
-// page has none to keep; the section is found once the page has drawn it.
-import { fillLandingDoor } from "../../lib/shell-doors";
+// A LINE OF THE INDEX (or a row of « À regarder ») enters its section, which PUSHES an entry: Retour gives the index
+// back where it was read, the scroll following the entry. A BLOCK'S DOOR elsewhere (« Voir les disques »,
+// `data-dial="disks"`) lands on the section through the page switch, and Retour returns where it was tapped.
+import { addressSeam } from "../../lib/addresses";
+import { navigationState } from "../../lib/navigation-entry";
+import { bridge, fillLandingDoor, redraw, replaceAddress } from "../../lib/shell-doors";
+import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
 
 // The page this door answers for.
 const SYSTEM_PAGE = "sys";
-// How long the landing watches the page once it is asked — its reads may still
-// be answering — and how often.
-const LOOK_FOR = 3000;
-const LOOK_EVERY = 100;
 
-// What says the reader took the page back: a finger, a wheel, a key.
-const READER_MOVES = ["touchstart", "wheel", "keydown", "mousedown"] as const;
+/** What a section's entry carries when the index pushed it: the way back to the index is one step back. */
+const FROM_INDEX = "sysFromIndex";
 
 /**
- * Brings one section of Système into view once the page has drawn it, and
- * focuses its heading — and keeps it so while the page is still settling.
- *
- * THE PAGE REDRAWS AS ITS READS ANSWER: the heading's node may be replaced and
- * the sections above it grow, pushing it down. So the heading is looked up
- * again on every round, focused again when a redraw dropped the focus, and
- * centred again when it moved. A reader who touches the page meanwhile keeps
- * it: the landing stops at their first gesture — never at a change of offset,
- * which the browser's own scroll anchoring makes as the page grows.
- *
- * AND IT STOPS THE MOMENT THE PAGE IS LEFT: a Retour within its watch found
- * Système's heading still in the port for a frame, centred it, and the page
- * given back — « À traiter » — kept Système's offset instead of its own (R502,
- * the scroll kept after Retour).
- *
- * @param section The section's name, as its heading's `data-section` carries it.
+ * Puts the port at its top: a section and the index are read from their start.
  */
-function landOnSection(section: string): void {
-  const started = Date.now();
-  // The address Système was landed on, once its section is drawn there.
-  let address: string | undefined;
-  let top: number | undefined;
-  let taken = false;
-  const take = () => {
-    taken = true;
-  };
-  for (const move of READER_MOVES) document.addEventListener(move, take, { once: true, capture: true });
-  const round = () => {
-    if (address !== undefined && location.href !== address) taken = true;
-    const heading = document.querySelector<HTMLElement>(`#view [data-section="${CSS.escape(section)}"]`);
-    if (heading !== null) address ??= location.href;
-    if (!taken && heading !== null) {
-      if (document.activeElement === null || document.activeElement === document.body)
-        heading.focus({ preventScroll: true });
-      if (heading.getBoundingClientRect().top !== top) {
-        heading.scrollIntoView({ block: "center", behavior: "instant" });
-        top = heading.getBoundingClientRect().top;
-      }
-    }
-    if (!taken && Date.now() - started < LOOK_FOR) window.setTimeout(round, LOOK_EVERY);
-    else for (const move of READER_MOVES) document.removeEventListener(move, take, { capture: true });
-  };
-  window.setTimeout(round, 0);
+function toTop(): void {
+  const port = document.getElementById("port");
+  if (port !== null) port.scrollTop = 0;
 }
 
-/* A ROW OF « À REGARDER » goes down to its section, on the page itself: no entry, Retour still leaves the page. */
-registerVerb("system-section", (section) => {
+/**
+ * Enters one section from the index.
+ *
+ * THE ENTRY IS WRITTEN BEFORE THE DRAWING: the scroll of the index is read as the entry is left.
+ *
+ * @param section The section's id.
+ */
+function openSection(section: string): void {
+  if (!section) return;
   (document.activeElement as HTMLElement | null)?.blur();
-  landOnSection(section);
-});
+  store.write({ sysSection: section });
+  bridge.record({ ...navigationState(), [FROM_INDEX]: true }, addressSeam.compose(store.read().state));
+  redraw();
+  toTop();
+}
+
+/**
+ * Goes back to the index: one step back where the index pushed the section, else — a typed address, a door from
+ * another page — the index takes the entry's place.
+ */
+function openIndex(): void {
+  if ((history.state as Record<string, unknown> | null)?.[FROM_INDEX] === true) {
+    bridge.back();
+    return;
+  }
+  store.write({ sysSection: "" });
+  replaceAddress?.();
+  redraw();
+  toTop();
+}
+
+registerVerb("system-section", openSection);
+registerVerb("system-index", openIndex);
 
 fillLandingDoor((page, dial) => {
-  if (page !== SYSTEM_PAGE || !dial) return;
-  landOnSection(dial);
+  if (page === SYSTEM_PAGE) store.write({ sysSection: dial ?? "" });
 });

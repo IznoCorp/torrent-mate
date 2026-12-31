@@ -65,6 +65,7 @@ import { installUpdateDiscipline } from "./worker-registration";
 import { ConnectionMark, ConnectionNotice } from "./connection-notice";
 import { Frame } from "./frame";
 import { installArrival } from "./arrival";
+import { installNotificationTap } from "./notification-tap";
 import { installNavigation } from "../lib/navigate";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -282,6 +283,8 @@ if (port)
 // can be raised, which is why they sit here and not inside a component.
 installVerbs();
 installFeatureVerbs(queryClient);
+// A NOTIFICATION TAPPED OVER THE OPEN PAGE is a link too: heard as soon as a landing can be made.
+installNotificationTap();
 installReleasesLookup(queryClient);
 installSearchLookup(queryClient);
 installByIdLookup(queryClient);

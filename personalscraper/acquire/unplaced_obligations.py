@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import os
 import re
-import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -25,6 +24,7 @@ from pathlib import Path, PurePath
 from typing import Any, Final
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.letters import without_accents
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.naming_patterns import release_key
@@ -203,8 +203,7 @@ def _words(name: str) -> list[str]:
     Returns:
         Its letters and digits, word by word; an apostrophe separates, as a release's dots do.
     """
-    plain = unicodedata.normalize("NFKD", name).casefold()
-    return re.findall(r"[^\W_]+", "".join(one for one in plain if not unicodedata.combining(one)))
+    return re.findall(r"[^\W_]+", without_accents(name).casefold())
 
 
 def _names_title(name: str, folder: str, *, film: bool) -> bool:

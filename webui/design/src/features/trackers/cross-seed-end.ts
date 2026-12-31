@@ -9,7 +9,7 @@ import { looks } from "../../lib/ended-run";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { say } from "./cross-seed-gesture";
 import { isDraft, isUnanswered, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
-import { downloadsKey } from "./queries";
+import { DOWNLOADS_KEY } from "../../lib/query-keys";
 
 /**
  * What one pair came to, its cause where it failed.
@@ -35,7 +35,7 @@ function pairWords(pair: CrossSeedPair): string {
  */
 export function watchCrossSeed(infoHash: string, trackers: string[]): void {
   if (trackers.length === 0) return;
-  const held = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(downloadsKey);
+  const held = sharedQueryClient?.getQueryData<Schemas["Downloads"]>(DOWNLOADS_KEY);
   const title = held?.downloads.find((entry) => entry.infoHash === infoHash)?.title ?? "";
   const key = `cross-seed:${infoHash}:${[...trackers].sort().join(",")}`;
   const asked: AskedCrossSeed = { kind: "cross-seed", title, infoHash, trackers };
@@ -60,13 +60,13 @@ async function follow(key: string, { infoHash, trackers, title }: AskedCrossSeed
     // SAID ALREADY, by another tab or by a second following of the same ask.
     if (askedOutcomes()[key] === undefined) return;
     try {
-      const { downloads } = await read<Schemas["Downloads"]>(downloadsKey[0]);
+      const { downloads } = await read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]);
       const origin = downloads.find((entry) => entry.infoHash === infoHash);
       const pairs = origin?.crossSeed?.pairs.filter((pair) => trackers.includes(pair.tracker)) ?? [];
       // THE TORRENT LEFT THE CLIENT: nothing is left to say of its cross-seed.
       if (pairs.length === 0) return void takeAsked(key);
       if (pairs.some((pair) => pair.searching || pair.uploading)) continue;
-      void sharedQueryClient?.invalidateQueries({ queryKey: downloadsKey });
+      void sharedQueryClient?.invalidateQueries({ queryKey: DOWNLOADS_KEY });
       return sayAsked(key, () => say("end", { title: origin?.title ?? title, pairs: pairs.map(pairWords).join(" ") }));
     } catch (failure) {
       if (neverRead(failure)) return void takeAsked(key);

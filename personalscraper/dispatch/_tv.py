@@ -11,13 +11,7 @@ from typing import TYPE_CHECKING
 from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import merge_identity_conflict
-from personalscraper.dispatch._item import (
-    DispatchSpec,
-    _covered_episodes,
-    _dispatch_item,
-    canonical_name_from_destination,
-    merge_transfer,
-)
+from personalscraper.dispatch._item import DispatchSpec, _dispatch_item, canonical_name_from_destination, merge_transfer
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch._whole import shorter_merge
 from personalscraper.dispatch.commit_record import (
@@ -46,6 +40,7 @@ from personalscraper.dispatch.real_images import (
     settle_image_backup,
 )
 from personalscraper.dispatch.specials import goes_with, replaced_by, videos_of
+from personalscraper.episode_names import covered_episodes, first_episode
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.io_utils import sync_folder
@@ -618,7 +613,6 @@ def purge_episode_conflicts(
     """
     # Lazy-import to avoid circular module load between dispatcher
     # and scraper at package init.
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415
 
     if not dest.is_dir():
         return
@@ -634,7 +628,7 @@ def purge_episode_conflicts(
         for f in season_dir.iterdir():
             if not f.is_file() or is_unplaced(f.relative_to(source), leave):
                 continue
-            season, episode = _extract_season_episode(f.name)
+            season, episode = first_episode(f.name)
             if season is None or episode is None:
                 continue
             source_keys.add((season, episode, season_dir.name))
@@ -664,8 +658,8 @@ def purge_episode_conflicts(
         for f in src_season.iterdir():
             if not f.is_file() or is_unplaced(f.relative_to(source), leave):
                 continue
-            src_covered.update(_covered_episodes(f.name) or ())
-            s, e = _extract_season_episode(f.name)
+            src_covered.update(covered_episodes(f.name) or ())
+            s, e = first_episode(f.name)
             if s is None or e is None:
                 continue
             if (s, e) in keys:
@@ -680,7 +674,7 @@ def purge_episode_conflicts(
                 # An interrupted merge's landing may hold the only copy: said, never moved aside (wave 3, W3).
                 log.warning("dispatch.merge_landing_kept", path=str(f))
                 continue
-            s, e = _extract_season_episode(f.name)
+            s, e = first_episode(f.name)
             if s is None or e is None:
                 continue
             if ((s, e) not in keys and not singles.go(f)) or f in singles.apart:
@@ -697,7 +691,7 @@ def purge_episode_conflicts(
                 if its_video is None or not replaced_by(its_video, staged_videos):
                     log.info("merge_special_kept", show=dest.name, season=season_dir_name, kept=f.name)
                     continue
-            covered = _covered_episodes(f.name)
+            covered = covered_episodes(f.name)
             if covered is None or not set(covered) <= src_covered:
                 # The file also holds episodes the staged show does not bring, or may (its coverage is
                 # unknown): it stays.

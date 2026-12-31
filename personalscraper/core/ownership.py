@@ -126,6 +126,19 @@ class OwnershipChecker(Protocol):
         ...
 
 
+@runtime_checkable
+class TellsUnknown(Protocol):
+    """A checker that answers « not owned » for a library it cannot read, and tells it apart when asked."""
+
+    def why_unknown(self) -> str | None:
+        """Say why the library cannot answer now.
+
+        Returns:
+            One of :class:`OwnershipUnknown`'s reasons; ``None`` when it can.
+        """
+        ...
+
+
 class NullOwnershipChecker:
     """Fail-open no-op OwnershipChecker — always returns False.
 
@@ -203,5 +216,6 @@ __all__ = [
     "UnconfiguredOwnershipChecker",
     "OwnershipChecker",
     "OwnershipUnknown",
+    "TellsUnknown",
     "reason_of",
 ]

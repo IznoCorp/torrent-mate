@@ -1,7 +1,7 @@
-// A season asked once stands behind no follow: its card opens no profile page, which could only say « Média non suivi ».
+// A season asked once has the quality page a follow has: its card and its panel open it, beside the request's own act.
 //
-// WHAT MAKES THIS NON-VACUOUS. `/acquisition/followed` lists the standing follows alone, and the card, its panel and the
-// releases screen all offered « Ouvrir le profil » on a request made once from a sheet.
+// WHAT MAKES THIS NON-VACUOUS. A one-off request is never listed among the follows, and the card offered « Abandonner la
+// demande » alone: every release refused by the profile left nothing to change for that season.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -62,19 +62,20 @@ function refused(via: string): QueueCard {
 }
 
 describe("the profile's door on what no follow holds", () => {
-  it("stands on a followed show's card and not on a season asked once, which offers its own way out", async () => {
+  it("stands on a followed show's card and on a season asked once, which keeps its own way out beside it", async () => {
     const { TodoTab } = await import("./todo-tab");
     held.blocked = [refused("follow")];
     expect(renderToStaticMarkup(createElement(TodoTab))).toContain("data-profile=");
 
     held.blocked = [refused("request")];
     const once = renderToStaticMarkup(createElement(TodoTab));
-    expect(once).not.toContain("data-profile=");
+    expect(once).toContain('data-profile="Severance"');
+    expect(once).toContain('data-follow-key="tvdb:371980"');
     expect(once).not.toContain("data-resolution=");
     expect(once).toContain("data-request-drop=");
   });
 
-  it("leads the panel of a follow alone", async () => {
+  it("leads the panel of a follow and of a request, never of a medium nothing asks for", async () => {
     const { primaryAction } = await import("./follow-actions");
     const facts = (isFollowed: boolean) => ({
       follow: { title: "Severance", kind: "show", status: "pending", ids: { tvdb: 371980 } },
@@ -84,5 +85,7 @@ describe("the profile's door on what no follow holds", () => {
 
     expect(primaryAction(facts(true))?.target).toEqual({ profile: "Severance", "follow-key": "tvdb:371980" });
     expect(primaryAction(facts(false))?.target).toEqual({ mediasheet: "Severance" });
+    expect(primaryAction({ ...facts(false), askedOnce: true })?.target)
+      .toEqual({ profile: "Severance", "follow-key": "tvdb:371980" });
   });
 });

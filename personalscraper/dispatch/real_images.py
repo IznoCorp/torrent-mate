@@ -29,9 +29,10 @@ from personalscraper.core.image_file import (
 )
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.dispatch._transfer import list_tree_entries, remove_emptied_tree
+from personalscraper.episode_names import episode_span
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing, season_number_from_dir
-from personalscraper.scraper.episode_manager import episode_name_span, may_be_another_special
+from personalscraper.scraper.episode_manager import may_be_another_special
 from personalscraper.scraper.held_images import (
     best_of,
     episode_images,
@@ -157,7 +158,7 @@ def keep_real_images(source: Path, dest: Path, leave: frozenset[Path] = frozense
         if is_unplaced(image.relative_to(source), leave):
             continue
         theirs = dest / image.relative_to(source)
-        if _season_dir_of(image, source) is None or episode_name_span(image.name) is None:
+        if _season_dir_of(image, source) is None or episode_span(image.name) is None:
             known = judged(image, image_state)
             alike = _shown_alike(image, source, dest) or ([theirs] if os.path.lexists(theirs) else [])
             held, state = best_of(alike, decode=True)
@@ -191,7 +192,7 @@ def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay
     for video in entries:
         if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS or is_trailer_filename(video.name):
             continue
-        span = episode_name_span(video.name)
+        span = episode_span(video.name)
         theirs = [
             one
             for held in library
@@ -401,7 +402,7 @@ def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:
     Raises:
         OSError: A folder could not be listed.
     """
-    span = episode_name_span(image.name) if SEASON_DIR_RE.match(image.parent.name) else None
+    span = episode_span(image.name) if SEASON_DIR_RE.match(image.parent.name) else None
     if span is None:
         return dest / image.relative_to(backup)
     season = dest / image.parent.relative_to(backup)
@@ -412,7 +413,7 @@ def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:
         for video in sorted(season.iterdir())
         if video.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         and not is_trailer_filename(video.name)
-        and episode_name_span(video.name) == span
+        and episode_span(video.name) == span
     ]
     for video in videos:
         if not may_be_another_special(video.name, _named_as_video(image, video.suffix)):
@@ -507,7 +508,7 @@ def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
         kind = next((kind for kind in ARTWORK_KIND_RES if image.name in artwork_names([image.name], kind)), None)
         return [dest / name for name in _named(dest, kind)] if kind is not None else []
     season = _season_dir_of(image, source)
-    span = episode_name_span(image.name)
+    span = episode_span(image.name)
     if season is None or span is None:
         return []
     return [

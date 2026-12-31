@@ -6,8 +6,8 @@ import i18next from "i18next";
 import TRACKERS from "../../mocks/seeds/trackers.json";
 import { producerFor, type FactLine, type PanelDescriptor } from "../../ui/panel/contract";
 import "./panel-tracker";
-import { trackersKey } from "./queries";
 import type { Tracker } from "./queries";
+import { TRACKERS_KEY } from "../../lib/query-keys";
 
 const seeded = TRACKERS[0] as unknown as Tracker;
 const noClient: Tracker = { ...seeded, name: "lacale", enabled: true, disabled: { by: "noClient", reason: null, since: null } };
@@ -19,7 +19,7 @@ const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la c
 
 /** The tracker's panel, built over one tracker the cache holds. */
 function panelOf(tracker: Tracker): PanelDescriptor {
-  const cache = { held: (key: readonly unknown[]) => (key === trackersKey ? ([tracker] as never) : undefined) };
+  const cache = { held: (key: readonly unknown[]) => (key === TRACKERS_KEY ? ([tracker] as never) : undefined) };
   const descriptor = producerFor("tracker")!(tracker.name, cache);
   expect(descriptor).not.toBeNull();
   return descriptor!;

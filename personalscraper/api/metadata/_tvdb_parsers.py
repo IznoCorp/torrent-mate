@@ -329,7 +329,7 @@ def parse_artwork(raw: dict[str, Any], *, season: int | None = None) -> ArtworkI
     type_id = raw.get("type", 0)
     # TVDB exposes a popularity score on artworks (``score`` field).
     # Surface it via ArtworkItem.vote_average so the unified selector
-    # (artwork.select_best_image) can use the same tie-breaker for
+    # (artwork.order_images) can use the same tie-breaker for
     # both providers.
     score_raw = raw.get("score")
     try:

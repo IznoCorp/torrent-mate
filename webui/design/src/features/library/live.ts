@@ -3,27 +3,14 @@
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
 import { LIBRARY_EVERY_MS, showFiguresRules, type LiveRule } from "../../lib/live-rule";
-
-/** The listing. Its query, category, sort and reversal follow in the key. */
-const ITEMS_KEY = ["/api/v1/library/items"];
-/** Where each letter or month starts in that listing: the listing's own question, so its own refreshes. */
-const INDEX_KEY = ["/api/v1/library/index"];
-/** The categories, with their counts. */
-const CATEGORIES_KEY = ["/api/v1/library/categories"];
-/** What is owned but incomplete. */
-const INCOMPLETE_KEY = ["/api/v1/library/incomplete"];
-/** Whether one title is held — every title asked about, under one prefix. */
-const MEMBERSHIP_KEY = ["/api/v1/library/membership"];
-
-/** The identifiers several folders hold. */
-const SAME_ID_KEY = ["/api/v1/library/duplicates"];
+import { CATEGORIES_KEY, INCOMPLETE_KEY, LIBRARY_INDEX_KEY, LIBRARY_ITEMS_KEY, MEMBERSHIP_KEY, SAME_ID_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on the library. */
 export const libraryLiveRules: readonly LiveRule[] = [
   ...showFiguresRules(INCOMPLETE_KEY),
   {
     types: ["LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted"],
-    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [LIBRARY_ITEMS_KEY, LIBRARY_INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     everyMs: LIBRARY_EVERY_MS,
     because:
       "the index holds something new: a scan ended, a medium was filed, corrected into another, given its images, "
@@ -32,14 +19,14 @@ export const libraryLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["LibraryItemsDeleted"],
-    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [LIBRARY_ITEMS_KEY, LIBRARY_INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     because:
       "a deleted medium leaves the listing, its category's count and what is "
       + "owned, with no scan to say so",
   },
   {
     types: ["RunSettled"],
-    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [LIBRARY_ITEMS_KEY, LIBRARY_INDEX_KEY, CATEGORIES_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     when: (data) => data.kind === "rescrape" || data.kind === "maintenance",
     sample: { kind: "rescrape" },
     because:

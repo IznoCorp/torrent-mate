@@ -23,6 +23,7 @@ import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
 import type { Action } from "../../ui/panel/contract";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** The act's verb: `data-request-drop` on a foot, `request-drop` in a panel's target. */
 export const REQUEST_DROP = "request-drop";
@@ -61,7 +62,7 @@ const TAKEN_RUNGS: ReadonlySet<string> = new Set(["grabbed", "downloading", "arr
 const UNREACHED: ReadonlySet<string> = new Set(["pending", "skipped"]);
 
 /** The reads a dropped request leaves: the queue its card stood in, and the follows. */
-const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/acquisition/followed"]];
+const LEFT = [QUEUE_KEY, FOLLOWS_KEY];
 
 /** What the derivation reads of a card. */
 type RequestCard = {

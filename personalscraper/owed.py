@@ -18,6 +18,7 @@ from typing import Any, Final
 
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 
 __all__ = [
@@ -143,10 +144,8 @@ def episodes_in(show_dir: Path) -> set[tuple[int, int]]:
     Returns:
         ``(season, episode)`` of each.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — it imports this module
-
     videos = (one for one in show_dir.rglob("*") if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS)
-    numbers = (_extract_season_episode(one.name) for one in videos)
+    numbers = (first_episode(one.name) for one in videos)
     return {(season, episode) for season, episode in numbers if season is not None and episode is not None}
 
 

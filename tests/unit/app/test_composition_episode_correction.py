@@ -71,7 +71,7 @@ def _reading(config: Config, *, enabled: bool) -> Callable[[], Sequence[TorrentI
     """
     torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry(enabled=enabled)})
     config = config.model_copy(update={"torrent": torrent})
-    _, corrections = _build_off_catalogue(config, MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    _, corrections = _build_off_catalogue(config, MagicMock(), MagicMock(), MagicMock(), MagicMock(), MagicMock())
     return corrections._torrents
 
 

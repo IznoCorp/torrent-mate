@@ -528,6 +528,22 @@ def test_a_library_full_block_lifts_on_the_current_floor_not_the_one_recorded_at
     assert watch.tick(probes, _NOW) == ["movie-1"]
 
 
+def test_a_wait_for_room_counts_what_is_copied_already(store: AppStore, watch: LiftWatch) -> None:
+    """150 GB needed, 90 copied: 60 GB free lets the filing go on, where 160 was asked again before."""
+    details: BlockDetails = {
+        **{"size_gb": 100.0, "needed_gb": 150.0, "disk": None, "category": "movies"},
+        **{"copied_gb": 90.0, "copied_disk": "disk_a"},
+    }
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    disks = ("disk_a", "disk_b")
+    for free, lifted in (({"disk_a": 50.0, "disk_b": 60.0}, []), ({"disk_a": 60.0, "disk_b": 0.0}, ["movie-1"])):
+        probes.reading = SpaceReading(
+            staging_free_bytes=0, disk_free_gb=free, category_disks={"movies": disks}, min_free_disk_gb=10.0
+        )
+        assert watch.tick(probes, _NOW) == lifted
+
+
 def test_a_library_full_block_holds_while_the_current_floor_is_still_above_the_room(
     store: AppStore, watch: LiftWatch
 ) -> None:

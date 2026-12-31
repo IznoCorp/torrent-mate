@@ -28,6 +28,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 from tests._follows import seeded
 from tests.conftest import LoggedEvents
 
@@ -288,7 +289,8 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
     store.wanted.add(item)
 
     # Seed the aired catalog so _aired_episodes_for_season returns live eps.
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         1,
         [
             (3, 1, "E01", "2023-01-01"),
@@ -414,7 +416,8 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
     from personalscraper.acquire.domain import FollowedSeries
 
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         1,
         [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,
@@ -495,7 +498,8 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
     from personalscraper.acquire.domain import FollowedSeries
 
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
-    store.aired.replace_for_followed(
+    seed_aired(
+        store,
         1,
         [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,

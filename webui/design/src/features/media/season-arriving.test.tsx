@@ -91,7 +91,7 @@ async function drawn(
   const listed = stage?.listed ?? { coming: coming !== undefined, held };
   const state = (number: number) => ({ episode: number, state: held > 0 ? "in_library" : stage?.coming ? "acquiring" : "to_grab" });
   const completeness = {
-    followedId: "tvdb:9001", title: TITLE, kind: "show", source: "cache", providerCatalogEmpty: false,
+    followedId: "tvdb:9001", title: TITLE, kind: "show", source: "catalogue", providerCatalogEmpty: false,
     seasons: [
       { season: 3, total: 10, owned: held, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}), ...(only ? { onlyAsked: only } : {}) },
       { season: 2, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "to_grab" })) },
@@ -220,6 +220,8 @@ describe("a season on its way", () => {
       expect(row).toContain(i18next.t("common.onlyAsked", { count: 10 }));
       expect(row).not.toContain('data-part="season/missing"');
       expect(row.includes("data-grab-season")).toBe(!searching);
+      // « CHERCHER CE QUI MANQUE » RAN FOR 34 s and no row said it: each episode is searched, none is the season's recovery. // french-ok: the UI's words
+      expect(row.includes(`data-part="season/searching">${said("searched", "now")}<`)).toBe(searching);
     });
 
   // READ BY WHO MAY NOT SEE OTHERS, no card is served: the count alone says it comes, and a show the library holds
@@ -273,6 +275,7 @@ describe("a season on its way", () => {
 
     expect(row).toContain('data-part="season/missing"');
     expect(row).not.toContain("data-grab-season");
+    expect(row).toContain(`data-part="season/searching">${said("searched", "now")}<`);
   });
 
   // THE RELEASE OF A SEASON ITS FOLLOW ASKED IS TAKEN: the queue, the count and the seasons read are three answers, and
@@ -295,13 +298,13 @@ describe("a season on its way", () => {
   // ONE EPISODE COPIED, FOUR ASKED AGAIN: the head said « 1 en cours · 4 demandés » and the row « Demandée » alone. // french-ok: operator's screen
   const waiting = { bucket: "inFlight" as const, coming: false, says: "", held: 5, brings: 5 };
   const asked4 = { asked: [3], onlyAsked: { 3: [7, 8, 9, 10] } };
-  it.each(SURFACES.flatMap((surface) => [["waits for a search", null], ["is searched", STAGES.searching.card], ["is stopped", STAGES["stopped at the filing"].card]]
+  it.each(SURFACES.flatMap((surface) => [["waits for a search", null], ["is queued", { ...STAGES.searching.card!, searchQueued: true }], ["is searched", STAGES.searching.card], ["is stopped", STAGES["stopped at the filing"].card]]
     .map(([how, card]) => [surface, how as string, card as QueueCard | null] as const)))("one episode comes and four are asked, the %s says both once while the season %s", async (surface, how, card) => {
     const row = rowOf(await drawn(surface, { ...waiting, card }, "pending", asked4), 3);
     const figures = `${i18next.t("common.onItsWay", { count: 1 })} · ${i18next.t("common.onlyAsked", { count: 4 })}`;
 
     expect(row.split(`>${figures}<`)).toHaveLength(2);
-    expect(row).toContain('data-part="season/standing"');
+    expect(row).toContain(how === "is queued" ? `>${i18next.t("screens.media.seasonQueued")}<` : 'data-part="season/standing"');
     expect(row).not.toContain(`>${i18next.t("screens.media.seasonRequested")}<`);
     expect(row.includes(`>${i18next.t("screens.media.seasonStopped")}<`)).toBe(how === "is stopped");
     expect(row).not.toContain('data-part="season/missing"');

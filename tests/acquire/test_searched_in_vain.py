@@ -36,6 +36,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._aired import listed, seed_aired
 
 _ANSWERS: dict[str, dict[str, list[list[Any]]]] = json.loads(
     (Path(__file__).parent.parent / "fixtures/acquire/searched_in_vain.json").read_text(encoding="utf-8")
@@ -139,7 +140,7 @@ def _asked(store: ConcreteAcquireStore, follow: FollowedSeries) -> int:
         for season, count, first, last in _AIRED[follow.title]
         for number in range(1, count + 1)
     ]
-    store.aired.replace_for_followed(followed_id, aired, now=1)
+    seed_aired(store, followed_id, aired, now=1)
     assert store.wanted.fallback_season(store.wanted.add(replace(row, kind="season", season=1)))
     for season, number, *_ in aired:
         if season == 1:
@@ -170,9 +171,7 @@ def _pass(
         original_title_resolver=lambda _i: follow.original_title,
         original_language_resolver=lambda _i: follow.original_language,
         season_years_resolver=lambda item: (
-            season_year_window(store.aired.list_for_followed(followed_id), item.season)
-            if item.season is not None
-            else None
+            season_year_window(listed(store, followed_id), item.season) if item.season is not None else None
         ),
         bandwidth=BandwidthConfig(),
         cost_limits=CostLimits(15, 15, 15),

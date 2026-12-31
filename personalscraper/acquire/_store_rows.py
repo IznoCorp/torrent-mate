@@ -17,7 +17,6 @@ from personalscraper.acquire.domain import (
     FollowRequester,
     FollowScope,
     ObligationRecord,
-    RatioState,
     RequesterVia,
     SeasonReason,
     SeedObligation,
@@ -330,22 +329,4 @@ def _row_to_obligation_record(row: sqlite3.Row) -> ObligationRecord:
         breach_seen_at=row["breach_seen_at"],
         observed_ratio=row["observed_ratio"],
         observed_seed_time_s=row["observed_seed_time_s"],
-    )
-
-
-def _row_to_ratio(row: sqlite3.Row) -> RatioState:
-    """Map a ``ratio_state`` row to a :class:`RatioState`.
-
-    Args:
-        row: A :class:`sqlite3.Row` from a ``ratio_state`` SELECT.
-
-    Returns:
-        The frozen :class:`RatioState` value object.
-    """
-    return RatioState(
-        tracker_name=row["tracker_name"],
-        observed_ratio=row["observed_ratio"],
-        accumulated_seed_time_s=row["accumulated_seed_time_s"],
-        hnr_count=row["hnr_count"],
-        updated_at=row["updated_at"],
     )

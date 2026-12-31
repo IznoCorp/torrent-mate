@@ -25,9 +25,10 @@ import {
 } from "../../lib/staged-removal";
 import { leftInFolder } from "../../lib/arrival-slots";
 import type { Schemas } from "../../lib/contract-schemas";
+import { QUEUE_KEY, RELEASES_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
-const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/api/v1/acquisition/releases"]];
+const LEFT = [QUEUE_KEY, STAGING_KEY, RELEASES_KEY];
 
 // The requester token of a card a follow asked for.
 const ASKED_BY_FOLLOW = "follow";
@@ -35,7 +36,7 @@ const ASKED_BY_FOLLOW = "follow";
 /** The cards on their way and those that wait for a hand, in the queue as read. */
 export function heldCards(): Schemas["QueueCard"][] {
   const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
-    queryKey: ["/api/v1/acquisition/to-handle"],
+    queryKey: QUEUE_KEY,
   }) ?? [];
   return held.flatMap(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.inFlight ?? []), ...(queue?.blocked ?? [])]);
 }

@@ -25,6 +25,28 @@ OUTAGE_OUTCOMES: frozenset[str] = frozenset(
     {"trackers_unavailable", "trackers_degraded", "circuit_open", "search_api_error"}
 )
 
+#: The verdicts of a search that concluded no release is there yet: the next search lifts them, no
+#: intervention does.
+NOT_FOUND_OUTCOMES: frozenset[str] = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
+
+#: The verdict of a search that found releases and whose quality profile rejected every one of them.
+ALL_FILTERED = "all_filtered"
+
+#: The verdicts of a search that CONCLUDED with nothing to take: nothing found, or releases found and all rejected.
+#: Any other verdict (an outage, a broken key, an API error) says nothing about what the trackers hold.
+CONCLUDED_OUTCOMES: frozenset[str] = NOT_FOUND_OUTCOMES | {ALL_FILTERED}
+
+#: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
+#: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
+REFUSAL_OUTCOMES: frozenset[str] = CONCLUDED_OUTCOMES | {"no_seeders"}
+
+#: The verdicts of a search that chose a release: the search pass's, and the grab's own.
+KEPT_OUTCOMES: frozenset[str] = frozenset({"available", "grabbed"})
+
+#: The verdict of a search every tracker refused for the identifier it gave: no wait repairs it, the trackers'
+#: settings do.
+KEY_REFUSED_OUTCOME = "tracker_auth"
+
 #: How many times in a row a row is retried at the hot interval after an outage. Past it the outage is no
 #: passing one: the row falls back to its own tier until a search every tracker answered (which ends the streak).
 MAX_OUTAGE_RETRIES = 3
@@ -322,6 +344,12 @@ __all__ = [
     "FILM_RELEASE_WINDOW_S",
     "MAX_OUTAGE_RETRIES",
     "OUTAGE_OUTCOMES",
+    "NOT_FOUND_OUTCOMES",
+    "ALL_FILTERED",
+    "CONCLUDED_OUTCOMES",
+    "REFUSAL_OUTCOMES",
+    "KEPT_OUTCOMES",
+    "KEY_REFUSED_OUTCOME",
     "Cadence",
     "CadenceTier",
     "is_due_by_cadence",

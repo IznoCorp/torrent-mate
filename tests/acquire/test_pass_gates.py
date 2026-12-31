@@ -20,6 +20,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -104,7 +105,7 @@ def test_season_cutoff_falls_back_to_episodes(store: ConcreteAcquireStore) -> No
 
     # Seed the aired catalog with 8 episodes in season 3.
     episodes = [(3, i, f"E{i:02d}", f"1970-01-{i:02d}") for i in range(1, 9)]
-    store.aired.replace_for_followed(1, episodes, now=_NOW)
+    seed_aired(store, 1, episodes, now=_NOW)
 
     # Add the season wanted item and capture the real SQLite-assigned rowid.
     season_wid = store.wanted.add(_season_item())
@@ -159,7 +160,7 @@ def test_season_fallback_reenqueues_exact_missing_count(store: ConcreteAcquireSt
 
     # Only 5 aired episodes in season 2.
     episodes = [(2, i, f"E{i:02d}", f"1970-01-{i:02d}") for i in range(1, 6)]
-    store.aired.replace_for_followed(1, episodes, now=_NOW)
+    seed_aired(store, 1, episodes, now=_NOW)
 
     store.wanted.add(_season_item(season=2))
 
@@ -210,7 +211,7 @@ def test_season_fallback_skips_episode_with_open_row(store: ConcreteAcquireStore
 
     # 5 aired episodes in season 2.
     episodes = [(2, i, f"E{i:02d}", f"1970-01-{i:02d}") for i in range(1, 6)]
-    store.aired.replace_for_followed(1, episodes, now=_NOW)
+    seed_aired(store, 1, episodes, now=_NOW)
 
     store.wanted.add(_season_item(season=2))
     # Episode 2 already has a LIVE pending row (recent — not past cutoff itself).
@@ -404,7 +405,7 @@ def test_a_season_fallback_that_requeues_nothing_leaves_its_season_row(store: Co
     """No aired episode known for the season: the season row is not closed over nothing, and nothing is announced."""
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     # The cache holds another season only: the fallback of season 3 has no episode to queue.
-    store.aired.replace_for_followed(1, [(2, 1, "E01", "1970-01-01")], now=_NOW)
+    seed_aired(store, 1, [(2, 1, "E01", "1970-01-01")], now=_NOW)
     season_wid = store.wanted.add(_season_item())
     config = MagicMock()
     config.acquire = AcquireConfig()
@@ -431,7 +432,7 @@ def test_a_season_fallback_that_requeues_nothing_leaves_its_season_row(store: Co
 def test_a_season_fallback_whose_episodes_all_hold_an_open_row_still_closes(store: ConcreteAcquireStore) -> None:
     """A re-run after a crash queues nothing new, yet the request is carried by its open episode rows."""
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
-    store.aired.replace_for_followed(1, [(3, 1, "E01", "1970-01-01")], now=_NOW)
+    seed_aired(store, 1, [(3, 1, "E01", "1970-01-01")], now=_NOW)
     store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=99),

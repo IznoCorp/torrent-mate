@@ -24,14 +24,13 @@ import { IN_FLIGHT, fly, useFlights } from "../../lib/acts-in-flight";
 export const WATCH_NOW = "watch-now";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { components } from "../../contract/types";
+import { LOCKS_KEY } from "../../lib/query-keys";
 
 type RunDetail = components["schemas"]["RunDetail"];
 
 /** The history, and the run the veille last launched inside it. */
 const HISTORY = "/api/v1/pipeline/history";
 const LAUNCHED = ["veille/launched"];
-/** What holds the pipeline, which a veille takes while it runs. */
-const LOCKS = ["/api/v1/maintenance/locks"];
 
 /** What the interface holds about the run it asked for. */
 type Launched = { runUid?: string; failed?: boolean };
@@ -68,7 +67,7 @@ async function launchTheWatch(refused?: (failure: unknown) => void): Promise<boo
   // AND THE LOCKS: a veille is a maintenance run, and it takes the pipeline's
   // lock for its whole run — the block saying « Libre » over it would be the
   // same disagreement a pass started from Arrivées once caused.
-  await sharedQueryClient?.invalidateQueries({ queryKey: LOCKS });
+  await sharedQueryClient?.invalidateQueries({ queryKey: LOCKS_KEY });
   return true;
 }
 

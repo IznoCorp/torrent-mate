@@ -34,10 +34,12 @@ from personalscraper.app.library.poster import poster_of_medium
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
     from personalscraper.indexer.library_view import IndexItem
 
-__all__ = ["NO_LIBRARY_TITLES", "MediumKind", "OneTitle", "TitleBook"]
+__all__ = ["NO_LIBRARY_TITLES", "MediumKind", "OneTitle", "TitleBook", "titles_of"]
 
 log = get_logger("app.library.one_title")
 
@@ -208,6 +210,17 @@ class OneTitle:
             self._kept = (now, book)
         return book
 
+    def of_follow(self, follow: FollowedSeries) -> str:
+        """The one title a followed medium is said with.
+
+        Args:
+            follow: Its follow.
+
+        Returns:
+            The library's title when it holds the medium, else the follow's.
+        """
+        return self.book().of(follow.media_ref, follow.kind, follow.shown_title)
+
     def _read(self) -> TitleBook:
         """Read the library's titles from the index.
 
@@ -236,3 +249,18 @@ class OneTitle:
                 if item.year is not None:
                     years.setdefault(key, item.year)
         return TitleBook(titles, posters, years)
+
+
+def titles_of(config: Config) -> OneTitle:
+    """Give the reader of the titles an environment's library says; its index is opened at the first read.
+
+    Args:
+        config: The typed configuration; ``config.indexer`` names ``library.db``.
+
+    Returns:
+        The reader; every title reads its fallback where no index is configured.
+    """
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — loaded with the first read
+
+    index_db = config.indexer.db_path
+    return OneTitle(None if index_db is None else LibraryIndex(index_db))

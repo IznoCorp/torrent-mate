@@ -197,6 +197,22 @@ def _owed_retry(config: Config, settings: Settings, event_bus: EventBus) -> JobR
     return owed_retry.run(config, settings, event_bus=event_bus, row=None)
 
 
+def _plex_watchlist(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
+    """Read the accounts' Plex watchlists.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the job emits.
+
+    Returns:
+        The reading's result.
+    """
+    from personalscraper.app.jobs import plex_watchlist  # noqa: PLC0415
+
+    return plex_watchlist.run(config, settings, event_bus=event_bus, row=None)
+
+
 #: Every job the worker runs, by id: all but the acquisition passes.
 SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
     {
@@ -210,5 +226,6 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.CATALOGUE_REFRESH: ScheduledBody("library-catalogue-refresh", _catalogue),
         JobId.CROSS_SEED_SWEEP: ScheduledBody("cross-seed-sweep", _cross_seed_sweep),
         JobId.OWED_RETRY: ScheduledBody("owed-retry", _owed_retry),
+        JobId.PLEX_WATCHLIST: ScheduledBody("plex-watchlist-refresh", _plex_watchlist),
     }
 )

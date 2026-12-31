@@ -10,7 +10,6 @@ import pytest
 from personalscraper.nfo_utils import (
     episode_nfo_usable_or_unreadable,
     extract_legacy_movie_ids,
-    extract_nfo_ids,
     extract_nfo_metadata,
     glob_nfo_candidates,
     is_nfo_complete,
@@ -130,45 +129,13 @@ def test_parse_title_year(dirname: str, expected_title: str, expected_year: int 
     assert year == expected_year
 
 
-# --- extract_nfo_ids ---
+# --- extract_nfo_metadata: the ids ---
 
 
 def _write_nfo(tmp_path: Path, content: str) -> Path:
     nfo = tmp_path / "movie.nfo"
     nfo.write_text(textwrap.dedent(content), encoding="utf-8")
     return nfo
-
-
-def test_extract_nfo_ids_tmdb_and_imdb(tmp_path: Path) -> None:
-    """extract_nfo_ids returns (tmdb_id, imdb_id) from a well-formed NFO."""
-    # extract_nfo_ids returns (tmdb_id, imdb_id) — not (tvdb_id, tmdb_id).
-    nfo = _write_nfo(
-        tmp_path,
-        """\
-        <?xml version="1.0" encoding="UTF-8"?>
-        <movie>
-          <uniqueid type="tmdb" default="true">67890</uniqueid>
-          <uniqueid type="imdb">tt0012345</uniqueid>
-        </movie>
-    """,
-    )
-    tmdb_id, imdb_id = extract_nfo_ids(nfo)
-    assert tmdb_id == "67890"
-    assert imdb_id == "tt0012345"
-
-
-def test_extract_nfo_ids_missing(tmp_path: Path) -> None:
-    """extract_nfo_ids returns (None, None) when no uniqueid elements are present."""
-    nfo = _write_nfo(
-        tmp_path,
-        """\
-        <?xml version="1.0" encoding="UTF-8"?>
-        <movie><title>No IDs</title></movie>
-    """,
-    )
-    tmdb_id, imdb_id = extract_nfo_ids(nfo)
-    assert tmdb_id is None
-    assert imdb_id is None
 
 
 # --- extract_nfo_metadata ---
@@ -198,7 +165,7 @@ def test_extract_nfo_metadata_returns_dict(tmp_path: Path) -> None:
 
 
 def test_extract_nfo_metadata_extracts_tvdb_id(tmp_path: Path) -> None:
-    """TVDB uniqueid is read (legacy extract_nfo_ids silently dropped it)."""
+    """TVDB uniqueid is read (the legacy reader silently dropped it)."""
     nfo = tmp_path / "tvshow.nfo"
     nfo.write_text('<tvshow><uniqueid type="tvdb">73141</uniqueid></tvshow>')
 
@@ -310,51 +277,16 @@ def test_extract_nfo_metadata_corrupt_xml_returns_blank_dict(tmp_path: Path) -> 
     }
 
 
-# --- extract_nfo_ids: unique cases not yet covered in this file
-#     (migrated from tests/library/test_scanner.TestExtractNfoIds). ---
-
-
-def test_extract_nfo_ids_empty_uniqueid_text(tmp_path: Path) -> None:
-    """NFO with empty uniqueid text returns (None, None)."""
+@pytest.mark.parametrize("text", ['<movie><uniqueid type="tmdb"></uniqueid></movie>', "<movie><broken", None])
+def test_a_sheet_that_says_no_id_gives_none(tmp_path: Path, text: str | None) -> None:
+    """An empty id, a broken sheet, no sheet at all: no id, and nothing raised."""
     nfo = tmp_path / "movie.nfo"
-    nfo.write_text('<movie><uniqueid type="tmdb"></uniqueid></movie>')
-    tmdb, imdb = extract_nfo_ids(nfo)
-    assert tmdb is None
-    assert imdb is None
+    if text is not None:
+        nfo.write_text(text)
 
+    said = extract_nfo_metadata(nfo)
 
-def test_extract_nfo_ids_corrupt_xml(tmp_path: Path) -> None:
-    """Corrupt XML returns (None, None)."""
-    nfo = tmp_path / "movie.nfo"
-    nfo.write_text("<movie><broken")
-    tmdb, imdb = extract_nfo_ids(nfo)
-    assert tmdb is None
-    assert imdb is None
-
-
-def test_extract_nfo_ids_nonexistent_file(tmp_path: Path) -> None:
-    """Missing file returns (None, None)."""
-    tmdb, imdb = extract_nfo_ids(tmp_path / "missing.nfo")
-    assert tmdb is None
-    assert imdb is None
-
-
-def test_extract_nfo_ids_backward_compatible_with_three_ids(tmp_path: Path) -> None:
-    """The legacy 2-tuple shape is preserved even when tvdb is also present.
-
-    Migrated from
-    ``test_scanner.TestExtractNfoMetadata.test_extract_nfo_ids_remains_backward_compatible``:
-    extract_nfo_ids returns ``(tmdb, imdb)`` and hides the tvdb id (read only by
-    extract_nfo_metadata) for compatibility with trailers / rescraper callers.
-    """
-    nfo = tmp_path / "movie.nfo"
-    nfo.write_text(
-        '<movie><uniqueid type="tvdb">99999</uniqueid>'
-        '<uniqueid type="tmdb">603</uniqueid>'
-        '<uniqueid type="imdb">tt0133093</uniqueid></movie>'
-    )
-
-    assert extract_nfo_ids(nfo) == ("603", "tt0133093")
+    assert (said["tmdb_id"], said["imdb_id"], said["tvdb_id"]) == (None, None, None)
 
 
 class TestIsEpisodeNfoUsable:

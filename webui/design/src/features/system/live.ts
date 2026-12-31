@@ -5,27 +5,12 @@
 // make every event refetch seven resources, which is a reload under another
 // name.
 import { DISKS_EVERY_MS, type LiveRule } from "../../lib/live-rule";
+import { DEPENDENCIES_KEY, DISKS_KEY, HISTORY_KEY, INDEX_HEALTH_KEY, LOCKS_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SERVICES_KEY } from "../../lib/query-keys";
 
-/** The schedulers, and when each next runs. */
-const SCHEDULERS_KEY = ["/api/v1/maintenance/schedulers"];
-/** The disks, and what is left on them. */
-const DISKS_KEY = ["/api/v1/maintenance/disks"];
-/** The index's health. */
-const INDEX_HEALTH_KEY = ["/api/v1/maintenance/index-health"];
-/** Whether each external provider answers. */
-const DEPENDENCIES_KEY = ["/api/v1/system/dependencies"];
-/** The services, and whether each answers. */
-const SERVICES_KEY = ["/api/v1/system/services"];
 /** What the code has been complaining about. */
 const ERRORS_KEY = ["/api/v1/system/errors"];
-/** The runs, and how each ended. */
-const HISTORY_KEY = ["/api/v1/pipeline/history"];
-/** What holds the pipeline, and what a crash left behind. */
-const LOCKS_KEY = ["/api/v1/maintenance/locks"];
 /** The acts asked by hand that wait their turn, and what became of them. */
 const ACTS_KEY = ["/api/v1/acts"];
-/** The pipeline's own state, which the levers draw. */
-const PIPELINE_KEY = ["/api/v1/pipeline/status"];
 
 /** How the last suggestions refresh's ask of each source ended. */
 const SOURCES_KEY = ["/api/v1/acquisition/recommendation-sources"];
