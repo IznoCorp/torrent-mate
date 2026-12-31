@@ -2079,6 +2079,36 @@ def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_doe
     assert ALICE in hers and ALICE not in owners
 
 
+@pytest.mark.parametrize("stands", ["blocked", "set aside"])
+def test_the_journeys_a_folder_holds_are_named_to_who_sees_them(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders, stands: str
+) -> None:
+    """Alice's season and one of the owner's at rest on it: her card is silent on it; the Admin's names both."""
+    acquisitions.add(_acquisition(1, ALICE))
+    at_rest = {"state": TunnelState.DONE} if stands == "set aside" else {"state": TunnelState.BLOCKED}
+    theirs = _tunnel(
+        "t-early",
+        info_hash="d" * 40,
+        wanted_id=None,
+        season=2,
+        rung=Rung.SCRAPE,
+        block_reason=BlockReason.IDENTITY_PENDING,
+        **at_rest,
+    )
+    mine = replace(_beside(theirs, "Silo.S01"), info_hash="e" * 40, wanted_id=1, season=1)
+    repository.save(theirs)
+    repository.save(mine)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+
+    def named(actor: Actor) -> tuple[str, ...]:
+        """The journeys the latest one's card names."""
+        [card] = [one for one in reads.queue(actor).arrivals if one.journey_id == "t-late"]
+        return tuple(one.journey_id for one in card.folder_journeys)
+
+    assert named(_actor(ALICE)) == ()
+    assert named(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)) == ("t-early", "t-late")
+
+
 def test_a_folder_is_asked_for_by_whoever_its_downloads_were_grabbed_for(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
 ) -> None:

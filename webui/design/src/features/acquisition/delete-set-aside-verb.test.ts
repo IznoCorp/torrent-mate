@@ -29,6 +29,8 @@ const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VID
 let copies: unknown = folderOf("Lucky");
 /** What each write carried. */
 const bodies: unknown[] = [];
+/** The queue as read. */
+const queues: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
@@ -45,7 +47,7 @@ vi.mock("../../lib/query-client", () => ({
     return answer;
   },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
-  sharedQueryClient: { invalidateQueries: async (filters: unknown) => void invalidated.push(filters) },
+  sharedQueryClient: { getQueriesData: () => queues, invalidateQueries: async (filters: unknown) => void invalidated.push(filters) },
 }));
 vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
@@ -135,6 +137,17 @@ describe("deleting a folder set aside", () => {
     answering = null;
     await vi.waitFor(() => expect(said).toHaveLength(2));
     expect(said[1]).toBe(i18next.t("verbs.acquisition.deleteStaged.done", { title: "Lucky" }));
+  });
+
+  it("names the season that stays in the folder its card stood for", async () => {
+    const folderJourneys = [{ journeyId: "tunnel-1", season: 1, episode: null }, { journeyId: "tunnel-2", season: 2, episode: null }];
+    queues.push([[], { arrivals: [{ title: "Owl", mediaId: "staged-Owl", journeyId: "tunnel-2", season: 2, folderJourneys }] }]);
+    copies = { ...folderOf("Owl · S02E01"), staying: [] };
+    tap("Owl", "staged-Owl", "tunnel-2");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(JSON.stringify(opened[0]?.body)).toContain(i18next.t("verbs.acquisition.deleteStaged.bodyLeft", { left: "S01" }));
+    queues.length = 0;
+    copies = folderOf("Lucky");
   });
 
   it("says the folder is deleted when the layer accepts", async () => {

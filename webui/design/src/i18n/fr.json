@@ -5308,6 +5308,7 @@
         "bodyAfter": " sera supprimé du disque et la suppression journalisée. ",
         "ownBefore": "Les fichiers de ",
         "ownAfter": " seront supprimés du disque et la suppression journalisée. Les autres fichiers du dossier y restent. ",
+        "bodyLeft": "Reste dans ce dossier : {{left}}. ",
         "caseKeepsOwn": "Le torrent garde ses fichiers dans qBittorrent : ceux-ci n'en sont qu'une copie.",
         "caseOnlyOwn": "C'est le seul exemplaire : aucun torrent ne garde ces fichiers.",
         "bodyNone": "Aucun fichier du dossier n'est sûrement à ce parcours : rien ne sera supprimé, et il sera fermé.",

@@ -228,6 +228,21 @@ class CardRequester:
 
 
 @dataclass(frozen=True, slots=True)
+class FolderJourney:
+    """One journey at rest on a staged folder, as its card names it.
+
+    Attributes:
+        journey_id: The tunnel.
+        season: Its season; ``None`` for a film, or one not known.
+        episode: Its episode, if it is of one alone.
+    """
+
+    journey_id: TunnelId
+    season: int | None
+    episode: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class SheetMedium:
     """The medium a folder's own sheet (its NFO) names.
 
@@ -805,6 +820,8 @@ class Card:
     tracker_key_refused: bool = False
     #: Every episode or video its folder holds, when the folder holds more than the card's release; empty else.
     folder_holds: tuple[str, ...] = ()
+    #: Every journey at rest on its folder as it is, itself among them, the oldest first; empty for one alone there.
+    folder_journeys: tuple[FolderJourney, ...] = ()
     #: What its scrape, though it passed, left for a person: a subtitle whose video cannot be told.
     remarks: tuple[StepReason, ...] = ()
 
@@ -1069,6 +1086,24 @@ def ended_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, 
 
 #: A library media folder's name, ``Title (Year)``: the title is what stands before the year.
 _FILED_FOLDER: Final = re.compile(r"^(?P<title>.*\S)\s+\((?:19|20)\d{2}\)$")
+
+
+def _stopped_alike(tunnel: Tunnel, other: Tunnel) -> bool:
+    """Whether two journeys of one folder are stopped on one answer: the folder's identity, or the same stop.
+
+    Args:
+        tunnel: A journey.
+        other: Another, whose staging path is the same.
+
+    Returns:
+        Whether they are.
+    """
+    return same_stop(tunnel, other) or all(
+        one.carries_staged_folder
+        and one.state is TunnelState.BLOCKED
+        and one.block_reason is BlockReason.IDENTITY_PENDING
+        for one in (tunnel, other)
+    )
 
 
 def _filed_title(filed_path: str | None) -> str | None:
@@ -2347,15 +2382,7 @@ class CardReads:
         owner = None if owns or media_id is None else self._tunnels.get(TunnelId((owners or {}).get(media_id, "")))
         # ONE FOLDER, ONE ANSWER: each journey stopped alike on it names the folder, or it is answered from the latest
         # one's card only. The path alone does not say they share it: a folder of that name can have come since.
-        shares = owner is not None and (
-            same_stop(tunnel, owner)
-            or all(
-                one.carries_staged_folder
-                and one.state is TunnelState.BLOCKED
-                and one.block_reason is BlockReason.IDENTITY_PENDING
-                for one in (tunnel, owner)
-            )
-        )
+        shares = owner is not None and _stopped_alike(tunnel, owner)
         # STOPPED ELSEWHERE THAN THE FOLDER'S LATEST, it is removed from its own card all the same: the act takes its
         # own files alone (``StagedMedia.discard``). Every other act on the folder stays with the latest.
         removable = (
@@ -2419,8 +2446,11 @@ class CardReads:
         season = grabbed.season if grabbed is not None else tunnel.season
         episode = grabbed.episode if grabbed is not None else tunnel.episode
         holds = self._shared_holds(tunnel, reader, episode) if (owns or shares) and series else ()
-        if holds and named is None and tunnel.staging_path is not None:
-            # THE FOLDER IS THE SHOW'S, never one release's: its card names the show, and every episode it holds.
+        journeys = self._at_rest_with(tunnel, reader)
+        read_title = holds or (series and owns and (tunnel.holds_set_aside or tunnel.state is TunnelState.BLOCKED))
+        if read_title and named is None and tunnel.staging_path is not None:
+            # THE FOLDER IS THE SHOW'S, never one release's: its card names the show, and every episode it holds. So
+            # does the card of the one journey left at rest there, once the others went.
             title = _filed_title(tunnel.staging_path) or title
         return Card(
             journey_id=tunnel.id,
@@ -2442,6 +2472,7 @@ class CardReads:
             season=season,
             episode=episode,
             folder_holds=holds,
+            folder_journeys=journeys,
             remarks=() if self._remarks is None else self._remarks(tunnel.id),
             release=tunnel.release_name,
             asked_for=acquisition.title if other is not None and acquisition is not None else None,
@@ -2511,6 +2542,38 @@ class CardReads:
         attached = self._acquisitions.acquisitions_in(staging_path)
         asked = [*(card.requesters for card in cards), *(one.requesters for one in attached)]
         return [frozenset(asker.account_id for asker in one or (self._owner,)) for one in asked]
+
+    def _at_rest_with(self, tunnel: Tunnel, reader: Actor | None) -> tuple[FolderJourney, ...]:
+        """The journeys at rest on a tunnel's folder as it is: stopped on one answer, or left there by a person.
+
+        ONE CARD STANDS FOR THEM ALL, and names each: the server alone counts them, for a folder that waits as for one
+        set aside.
+
+        Args:
+            tunnel: The tunnel whose card it is.
+            reader: Who reads: one it does not see is not named; ``None`` asks nothing.
+
+        Returns:
+            Them, itself among them, the oldest first; none when it is alone there.
+        """
+        if reader is None or tunnel.staging_path is None:
+            return ()
+        if tunnel.state is not TunnelState.BLOCKED and not tunnel.holds_set_aside:
+            return ()
+        alike = [
+            one
+            for one in journeys_on(self._tunnels.on_staging_path(tunnel.staging_path))
+            if (one.holds_set_aside if tunnel.holds_set_aside else _stopped_alike(one, tunnel))
+        ]
+        if len(alike) < 2:
+            return ()
+        cards = [(one, self._tunnel_card(one, settled=True)) for one in alike]
+        named = [
+            (one.created_at, FolderJourney(one.id, card.season, card.episode))
+            for one, card in cards
+            if self._readable(reader, card)
+        ]
+        return tuple(journey for _, journey in sorted(named, key=lambda pair: pair[0])) if len(named) > 1 else ()
 
     def _shared_holds(self, tunnel: Tunnel, reader: Actor | None, episode: int | None) -> tuple[str, ...]:
         """What a show's staged folder holds, when it is more than the release of the card says: an act takes it all.

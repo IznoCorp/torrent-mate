@@ -5308,6 +5308,7 @@
         "bodyAfter": " will be deleted from disk and the deletion logged. ",
         "ownBefore": "The files of ",
         "ownAfter": " will be deleted from disk and the deletion logged. The folder's other files stay in it. ",
+        "bodyLeft": "Still in this folder: {{left}}. ",
         "caseKeepsOwn": "The torrent keeps its files in qBittorrent: these are only a copy of them.",
         "caseOnlyOwn": "This is the only copy: no torrent keeps these files.",
         "bodyNone": "No file of the folder is surely this journey's: nothing will be deleted, and it will be closed.",
