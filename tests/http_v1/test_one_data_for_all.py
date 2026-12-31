@@ -329,7 +329,10 @@ def test_a_closure_settled_by_one_is_gone_for_all(house: dict[str, TestClient], 
         queue = house[one].get("/acquisition/to-handle").json()
         assert journey not in {card["journeyId"] for card in queue["arrivals"]}
         [card] = [card for card in queue["closed"] if card["journeyId"] == journey]
-        assert card["closure"]["seenBy"]["id"] == by
+        # WHO MARKED IT is told to who may see others, and to oneself: any other reads when, with no name.
+        named = by if one in (ADMIN, SEER, by) else None
+        assert card["closure"].get("seenBy", {"id": None})["id"] == named
+        assert card["closure"]["seenAt"] is not None
         assert house[one].get(f"/acquisition/journeys/{journey}").status_code == 200
     # Another tap, a moment later, is told it is done.
     assert house[ADMIN].post(f"/acquisition/journeys/{journey}/closure/seen").status_code == 200

@@ -815,7 +815,7 @@
       },
       "ClosureModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.\n    seen_by: Who marked it seen, for everybody; left out while it is still to read.\n    seen_at: When, epoch seconds; left out alike.",
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.\n    seen_by: Who marked it seen, for everybody; left out while it is still to read, and for a reader who may not\n        see others, unless it is itself.\n    seen_at: When, epoch seconds; left out while it is still to read.",
         "properties": {
           "at": {
             "title": "At",

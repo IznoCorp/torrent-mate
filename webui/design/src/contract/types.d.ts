@@ -5005,9 +5005,9 @@ export interface components {
             folderGone?: boolean;
             /** @description with `folderGone`, served when true: the folder that left was the library's, where the medium was filed, never the staging's. A DELETION of the library closes the identification that waits on the folder it deletes */
             libraryFolder?: boolean;
-            /** @description who marked it seen, for everybody; absent while it is still to read */
+            /** @description who marked it seen, for everybody; absent while it is still to read, and for a reader who may not see others, unless it is itself */
             seenBy?: components["schemas"]["CardAccount"];
-            /** @description when it was marked seen, epoch seconds; absent alike */
+            /** @description when it was marked seen, epoch seconds; absent while it is still to read */
             seenAt?: number;
         };
         /** @description A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2) */

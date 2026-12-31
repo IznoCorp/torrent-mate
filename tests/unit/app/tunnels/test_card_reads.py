@@ -704,10 +704,11 @@ def test_a_closure_seen_by_one_account_is_absent_for_every_other(
         assert _only(reads.queue(_actor(reader)).arrivals).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None)
     repository.mark_seen(closed.id, ALICE, now=310)
 
-    seen = ClosureSeen(ALICE, str(ALICE), False, 310)
     for reader in (ALICE, BOB):
         queue = reads.queue(_actor(reader))
         assert queue.arrivals == ()
+        # BOB MAY NOT SEE OTHERS: seen, and when, never by whom.
+        seen = ClosureSeen(ALICE, str(ALICE), False, 310) if reader == ALICE else ClosureSeen(None, "", False, 310)
         assert _only(queue.closed).closure == Closure(ClosureReason.TORRENT_REMOVED, 300, None, seen=seen)
     # Listed for whoever may read it, as any other card: nobody else.
     assert reads.queue(_actor(OWNER)).closed == ()
