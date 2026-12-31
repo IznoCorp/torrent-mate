@@ -185,6 +185,6 @@ function maintenancePanel(
 registerProducer("action", {
   followsEvents: true,
   produce: maintenancePanel,
-  needs: [maintenanceActionsQuery, accountQuery],
+  needs: () => [maintenanceActionsQuery, accountQuery],
   holds: (identifier, cache) => actionOf(identifier, cache) !== null,
 });
