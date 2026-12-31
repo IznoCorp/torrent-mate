@@ -25,6 +25,7 @@ from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.app.tunnels import corrected_index, filed_index
 from personalscraper.app.tunnels.corrected_index import OwedIndex
 from personalscraper.app.tunnels.filed_index import (
+    index_owed,
     overdue,
     owe_again,
     owe_written,
@@ -290,6 +291,22 @@ def test_a_filing_told_whole_takes_its_own_record_away(config: Config, parts: di
         _settle(config, folder, parts)
 
     assert _records(config) == []
+
+
+def test_a_second_filing_of_a_folder_is_owed_since_the_first(config: Config, parts: dict[str, MagicMock]) -> None:
+    """Two seasons of one show filed while a scan holds the index: what the first put there is not known either."""
+    folder = _film(config)
+    parts["index"].side_effect = OSError("held")
+    since = []
+    for _ in range(2):
+        with owing_filings(config):
+            announce_filing_begins(config.disks[0].id, folder)
+            _settle(config, folder, parts)
+        since.append(index_owed(config.paths.data_dir))
+        time.sleep(0.01)
+
+    assert since[0].keys() == {str(folder)}
+    assert since[1] == since[0]
 
 
 def test_a_filing_cut_short_whose_folder_is_not_there_is_waited_for_a_day(config: Config) -> None:
