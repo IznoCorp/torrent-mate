@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
-from personalscraper.conf.ids import TV_PROGRAMS, TV_SHOWS_ANIMATION
+from personalscraper.conf.ids import TV_PROGRAMS, TV_SHOWS_ANIMATION, one_category
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -114,9 +114,10 @@ def doubt_of(config: Config, answer: GenreAnswer) -> Doubt | None:
         return Doubt.MISSING
     by_tvdb = answer.provider == "tvdb"
     table = config.genre_mapping.tvdb if by_tvdb else config.genre_mapping.tmdb_tv
-    named = {table[genre] for genre in answer.ids if genre in table}
+    named = {one_category(table[genre]) for genre in answer.ids if genre in table}
     rule = config.anime_rule
-    if rule.enabled and rule.applies_to in ("tv", "both"):
+    # A rule naming the cartoons' own category tells nothing apart: no country is in question.
+    if rule.enabled and rule.applies_to in ("tv", "both") and one_category(rule.maps_to) != TV_SHOWS_ANIMATION:
         animation = _TVDB_ANIMATION if by_tvdb else rule.requires_genre_id
         animated = animation in answer.ids
         if rule.maps_to in named:

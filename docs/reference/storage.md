@@ -24,6 +24,8 @@ accepts. Nothing in the code knows a disk's name, its size or its brand.
 - A category is one of the eleven built-in ids (`movies`, `movies_animation`, `movies_documentary`, `tv_shows`,
   `tv_shows_animation`, `tv_shows_documentary`, `anime`, `audiobooks`, `standup`, `theater`, `tv_programs`) or a custom
   id declared in `config/categories.json5`, which also carries each category's folder name on the disks.
+- `tv_shows_animation` and `anime` are one for the reader and the rules: a new animated series takes the first, a show
+  held under the second stays there ([ruling of 2026-12-31](rulings/one-animated-category-2026-12-31.md)).
 - A medium already held joins its folder, whatever category it would take today: a show is never split between two
   categories, and the index keeps the category of the folder. No scrape, rescrape nor correction moves a folder
   from one category to another.

@@ -12,7 +12,7 @@ from typing import Any, Final
 
 #: The TVDB genres that name a category, by the key a file gives them. Their order settles a series holding several.
 SHIPPED_TVDB_TABLE: Final[dict[str, str]] = {
-    "27": "anime",  # Anime
+    "27": "tv_shows_animation",  # Anime
     "17": "tv_shows_animation",  # Animation
     "13": "tv_shows_documentary",  # Documentary
     "3": "tv_programs",  # Reality

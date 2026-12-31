@@ -10,6 +10,8 @@ folder is removed, and no _tmp_dispatch_* or .merge_backup residue remains.
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import find_by_file_type, folder_name
@@ -214,3 +216,41 @@ def test_dispatch_merges_tvshow_new_episodes(
     )
     assert entry.disk == "disk1", f"Index entry for '{folder}' should point to disk1. Got: {entry.disk!r}"
     assert entry.path == str(dest_dir), f"Index entry path for '{folder}' should be '{dest_dir}'. Got: {entry.path!r}"
+
+
+@pytest.mark.parametrize("disk", [0, 1], ids=["the-disk-that-takes-new-ones", "another-disk"])
+def test_a_show_held_under_anime_gets_its_episodes_there(
+    staging_tree: Path,
+    fake_disks: list[Path],
+    integration_config: Config,
+    rsync_available: None,
+    disk: int,
+) -> None:
+    """A show filed in « anime », classified today in the animated series, stays in its one folder."""
+    config = integration_config
+    folder = "Fallout (2024)"
+    held = fake_disks[disk] / config.category(CID.ANIME).folder_name / folder
+    (held / "Saison 01").mkdir(parents=True)
+    (held / "Saison 01" / "episode1.mkv").write_bytes(_SMALL_BYTES)
+    write_id_nfo(held, "show", "327417")
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    index_path = config.paths.data_dir / "library.db"
+    MediaIndex(index_path, event_bus=EventBus()).add(
+        IndexEntry(name=folder, disk=f"disk{disk + 1}", category=CID.ANIME, path=str(held), media_type="tvshow")
+    )
+    staged = staging_tree / folder_name(find_by_file_type(config, FileType.TVSHOW))
+    show = _build_verified_tvshow_dir(staged, title="Fallout", year=2024, episodes=["S01E02 - The Target.mkv"])
+    (show / "tvshow.nfo").write_text(
+        (show / "tvshow.nfo")
+        .read_text(encoding="utf-8")
+        .replace("</tvshow>", "<category>tv_shows_animation</category></tvshow>"),
+        encoding="utf-8",
+    )
+
+    report, _ = run_dispatch(_make_settings(), config, dry_run=False, verified=None, event_bus=EventBus())
+
+    assert report.error_count == 0 and report.success_count == 1, report.details
+    assert (held / "Saison 01" / "S01E02 - The Target.mkv").exists()
+    assert [one for root in fake_disks for one in root.glob(f"*/{folder}")] == [held]
+    entry = MediaIndex(index_path, event_bus=EventBus()).find(folder, "tvshow")
+    assert entry is not None and (entry.category, entry.path) == (CID.ANIME, str(held))

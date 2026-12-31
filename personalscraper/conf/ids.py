@@ -65,6 +65,21 @@ CATEGORY_IDS_IN_ORDER: Final[tuple[str, ...]] = (
 BUILTIN_CATEGORY_IDS: Final[frozenset[str]] = frozenset(CATEGORY_IDS_IN_ORDER)
 
 
+def one_category(category_id: str) -> str:
+    """Return the category a reader and the rules take *category_id* for.
+
+    Anime and animated series are one (``docs/reference/rulings/one-animated-category-2026-12-31.md``). ``anime`` stays
+    declared, since folders on disk carry it: a show held there stays there, and is judged as an animated series.
+
+    Args:
+        category_id: A builtin or custom category ID string.
+
+    Returns:
+        ``tv_shows_animation`` for ``anime``, any other ID unchanged.
+    """
+    return TV_SHOWS_ANIMATION if category_id == ANIME else category_id
+
+
 def default_label(category_id: str) -> str:
     """Return the default human-readable label for a category ID.
 

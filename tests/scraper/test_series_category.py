@@ -29,6 +29,7 @@ from personalscraper.scraper._tvdb_convert import _tvdb_series_to_show_data
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.scraper import ScrapeResult
+from personalscraper.scraper.series_category import GenreAnswer, doubt_of
 from tests._destruction_journal import RecordingJournal
 
 _RECORDED = Path(__file__).parents[1] / "fixtures" / "series_categories"
@@ -73,7 +74,14 @@ def installed(test_config: Config) -> Config:
     Returns:
         The configuration without them.
     """
-    return test_config.model_copy(update={"category_rules": []})
+    mapping = test_config.genre_mapping
+    return test_config.model_copy(
+        update={
+            "category_rules": [],
+            "genre_mapping": mapping.model_copy(update={"tvdb": {**mapping.tvdb, 27: CID.TV_SHOWS_ANIMATION}}),
+            "anime_rule": test_config.anime_rule.model_copy(update={"maps_to": CID.TV_SHOWS_ANIMATION}),
+        }
+    )
 
 
 @pytest.fixture
@@ -199,7 +207,6 @@ def test_the_corpus_covers_every_category_of_a_series() -> None:
     """The corpus holds at least three series of each category."""
     held = [row["category"] for row in _CORPUS]
     for category in (
-        CID.ANIME,
         CID.TV_SHOWS_ANIMATION,
         CID.TV_SHOWS_DOCUMENTARY,
         CID.TV_PROGRAMS,
@@ -211,7 +218,7 @@ def test_the_corpus_covers_every_category_of_a_series() -> None:
 @pytest.mark.parametrize(
     ("genre", "category"),
     [
-        ("Anime", CID.ANIME),
+        ("Anime", CID.TV_SHOWS_ANIMATION),
         ("Animation", CID.TV_SHOWS_ANIMATION),
         ("Documentary", CID.TV_SHOWS_DOCUMENTARY),
         ("Reality", CID.TV_PROGRAMS),
@@ -264,15 +271,24 @@ def test_missing_genres_are_asked_of_the_other_provider(scraper: Scraper, tmp_pa
     assert "step.scrape.category_defaulted" not in _codes(result)
 
 
-def test_an_animation_of_no_known_country_is_asked_of_the_other_provider(scraper: Scraper, tmp_path: Path) -> None:
-    """Without a country nothing tells an anime from a cartoon: the other provider says it."""
+def test_an_animation_of_no_known_country_asks_nobody(scraper: Scraper, tmp_path: Path) -> None:
+    """Anime and cartoon are one category: the country decides nothing, the other provider is not asked."""
     row = _BY_TITLE["Cowboy Bebop"]
     bare = _tvdb(row, originalCountry=None, genres=[{"id": 17, "name": "Animation"}])
-    _answers(scraper, bare, _tmdb(row))
+    _answers(scraper, bare, RuntimeError("never asked"))
 
     result = _scrape(scraper, _staged(tmp_path, "Cowboy Bebop"), "tvdb", row["tvdb"]["id"], by_hand=True)
 
-    assert result.category_id == CID.ANIME
+    assert result.category_id == CID.TV_SHOWS_ANIMATION
+    scraper._registry.get("tmdb").get_tv.assert_not_called()
+
+
+@pytest.mark.parametrize("maps_to", [CID.ANIME, CID.TV_SHOWS_ANIMATION])
+def test_a_western_cartoon_is_in_no_doubt(installed: Config, maps_to: str) -> None:
+    """A country outside the rule's contradicts nothing, whichever of the two categories the rule names."""
+    config = installed.model_copy(update={"anime_rule": installed.anime_rule.model_copy(update={"maps_to": maps_to})})
+
+    assert doubt_of(config, GenreAnswer("tvdb", ("Animation",), (17,), ("US",))) is None
 
 
 def test_genres_that_contradict_each_other_are_settled_by_the_other_provider(scraper: Scraper, tmp_path: Path) -> None:
@@ -372,7 +388,7 @@ def test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons(
 
     again = _scrape(scraper, first.media_path, "tvdb", row["tvdb"]["id"], by_hand=True)
 
-    assert again.category_id == (CID.ANIME if own else CID.TV_SHOWS)
+    assert again.category_id == (CID.TV_SHOWS_ANIMATION if own else CID.TV_SHOWS)
 
 
 @pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])
@@ -409,9 +425,9 @@ def test_a_category_a_person_wrote_outlives_every_rescrape(
 @pytest.mark.parametrize(
     ("genres", "country", "category"),
     [
-        (["Drama", "Anime"], None, CID.ANIME),
+        (["Drama", "Anime"], None, CID.TV_SHOWS_ANIMATION),
         (["Animation"], "Japan", CID.TV_SHOWS_ANIMATION),
-        (["Animation"], "JP", CID.ANIME),
+        (["Animation"], "JP", CID.TV_SHOWS_ANIMATION),
         (["Documentaire"], None, CID.TV_SHOWS_DOCUMENTARY),  # french-ok: TMDB's own genre name
         (["Reality"], None, CID.TV_PROGRAMS),
         (["Drama", "Fantasy"], None, CID.TV_SHOWS),

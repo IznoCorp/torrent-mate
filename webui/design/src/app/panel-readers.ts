@@ -85,11 +85,15 @@ function followEndedWords(queryClient: QueryClient | undefined, ref: MediaRef): 
   return i18next.t(membership.inLibrary ? "navigation.followEndedHeld" : "navigation.followRemoved");
 }
 
+/** The kinds whose subject lives as long as it is under way: a notification tapped late names one that ended. */
+const UNDER_WAY: ReadonlySet<string> = new Set(["journey", "acquisition"]);
+
 /**
  * Says why an address whose subject no read serves opens nothing.
  *
  * A FOLLOW'S ADDRESS IS WRITTEN ONLY BY A FOLLOW THAT STOOD (`follow:<provider>:<id>`): the reads answered and none
- * carries it, so it ended since. « Open it from its card » sent the reader to a card that no longer exists.
+ * carries it, so it ended since. « Open it from its card » sent the reader to a card that no longer exists. A journey's
+ * and an acquisition's likewise: a notification of « À traiter » tapped once its journey ended names one no card shows.
  *
  * @param queryClient The cache a producer reads.
  * @param kind The panel's kind.
@@ -97,6 +101,7 @@ function followEndedWords(queryClient: QueryClient | undefined, ref: MediaRef): 
  * @returns The sentence the toast shows.
  */
 export function notReopenedWords(queryClient: QueryClient | undefined, kind: string, subject: string): string {
+  if (UNDER_WAY.has(kind)) return i18next.t("navigation.journeyOver");
   const ref = kind === "follow" ? refOfKey(subject) : null;
   return ref === null ? i18next.t("navigation.panelNotReopened") : followEndedWords(queryClient, ref);
 }

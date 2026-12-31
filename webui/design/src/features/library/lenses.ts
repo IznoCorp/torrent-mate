@@ -7,6 +7,7 @@
 // leaves', so the figure a pill prints is what the engine counted.
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
+import { ANIMATED_SERIES } from "../../lib/animated-series";
 
 /** One engine leaf category and its count, as served. */
 export type LeafCategory = Schemas["LibraryCategory"];
@@ -24,10 +25,9 @@ const LENSES: readonly { id: string; includes: readonly string[] | null }[] = [
   { id: "all", includes: null },
   { id: "movies", includes: ["movies"] },
   { id: "tv", includes: ["tv_shows"] },
-  { id: "anim", includes: ["movies_animation", "tv_shows_animation"] },
+  { id: "anim", includes: ["movies_animation", ...ANIMATED_SERIES] },
   { id: "standup", includes: ["standup"] },
   { id: "doc", includes: ["movies_documentary", "tv_shows_documentary"] },
-  { id: "anime", includes: ["anime"] },
   { id: "tvprog", includes: ["tv_programs"] },
   { id: "theater", includes: ["theater"] },
 ];

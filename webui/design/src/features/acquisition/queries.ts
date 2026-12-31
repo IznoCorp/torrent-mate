@@ -537,7 +537,10 @@ export function installFollowActions(queryClient: QueryClient): void {
       // JOINED, NOT REPLACED, WHERE OTHERS FOLLOW IT: its row stays what it is, with one follower more.
       const theirs = before.find((one) => one.answeredBy === undefined && isSameMedium(one, follow));
       const me = queryClient.getQueryData<Account>(accountQuery.queryKey);
-      const drawn = theirs === undefined || me === undefined || followedByOthers(theirs, heldRights()) === null ? follow as Follow
+      // A SHOW FOLLOWED ANEW IS VERIFIED BY THE SERVER AT ONCE: drawn « Non vérifié » until it answered, its sheet offered // french-ok: the UI's words
+      // a season's take while « Suivis » elsewhere already said « Vérification en cours ». // french-ok: the UI's words
+      const fresh = (follow.kind === "show" ? { ...follow, status: "verifying" } : follow) as Follow;
+      const drawn = theirs === undefined || me === undefined || followedByOthers(theirs, heldRights()) === null ? fresh
         : { ...theirs, requesters: [...(theirs.requesters ?? []), { id: me.id, name: me.name }] };
       write([drawn, ...before.filter((one) => !isSameMedium(one, follow))]);
       // THE IDENTITY IS SENT when the act carried one: the layer joins the
@@ -548,6 +551,10 @@ export function installFollowActions(queryClient: QueryClient): void {
         title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids), ...(profile === undefined ? {} : { profile }),
       })
         .then((outcome) => {
+          // KEPT BY THE DEVICE, nothing verifies it yet.
+          if (outcome === HELD && drawn === fresh) {
+            write(held().map((one) => isSameMedium(one, follow) ? follow as Follow : one));
+          }
           if (outcome !== HELD) {
             // THE FOLLOW AS THE SERVER HOLDS IT TAKES THE PLACE OF THE ONE DRAWN AT THE TAP, before the add is over: that
             // one says nobody asked for it, and its sheet offered two pauses to its only requester until the next read.

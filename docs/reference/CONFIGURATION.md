@@ -124,11 +124,14 @@ absolute in a deployed environment.
 | `anime_rule.enabled` | bool | true | Whether the anime rule runs. |
 | `anime_rule.requires_genre_id` | int | 16 | The TMDB Animation genre. |
 | `anime_rule.requires_origin_country` | list of string | `["JP"]` | ISO origin-country codes. |
-| `anime_rule.maps_to` | string | `anime` | The category it gives. |
+| `anime_rule.maps_to` | string | `tv_shows_animation` | The category it gives. |
 | `anime_rule.applies_to` | `movie`, `tv`, `both` | `tv` | The media types it covers. |
 | `genre_mapping.tmdb_movies`, `.tmdb_tv`, `.tvdb` | map of genre id → category | `{}` | The category of a genre, per provider. For a series holding several genres of `.tvdb`, the table's first line wins. The table seeded before 2026-12-29 misnumbered TVDB's genres (`personalscraper/conf/genre_table.py`): the loader and the settings screen both read it under the right ids, the lines a person changed kept, with the warning `tvdb_genre_table_renumbered`; the next save writes it so. Any other table is read as written. |
 | `genre_mapping.default_movies_category` | string | `movies` | The fallback when no movie genre matches. |
 | `genre_mapping.default_tv_category` | string | `tv_shows` | The fallback when no show genre matches. |
+
+`anime` is a declared category for the folders that carry it; it is named and judged as `tv_shows_animation`
+([ruling of 2026-12-31](rulings/one-animated-category-2026-12-31.md)).
 
 The category ids and the move rules each family follows are in [`storage.md`](storage.md#move-rules-dispatch).
 
