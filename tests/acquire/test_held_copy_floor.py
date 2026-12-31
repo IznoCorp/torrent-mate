@@ -21,6 +21,7 @@ import pytest
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.desired import (
     QualityProfile,
+    Resolution,
     SourceCriteria,
     source_criteria_from_json,
     source_criteria_to_json,
@@ -119,12 +120,25 @@ class _Registry:
         return {}
 
 
-def _orchestrator(results: list[TrackerResult], min_seeders: int = 0) -> GrabOrchestrator:
+#: A ranking that puts 1080p before 2160p, for its weight: the preference of whoever keeps a light library.
+LIGHT_RANKING = RankingConfig(
+    min_seeders=0,
+    criteria=[
+        RankingCriterion(field="resolution", weight=4, values={"2160p": 8, "1080p": 20, "720p": 12}),
+        RankingCriterion(field="source", weight=2, values={"BluRay": 15, "WEB-DL": 10}),
+    ],
+)
+
+
+def _orchestrator(
+    results: list[TrackerResult], min_seeders: int = 0, ranking: RankingConfig = RANKING
+) -> GrabOrchestrator:
     """An orchestrator over a tracker that answers *results*.
 
     Args:
         results: What the fake tracker answers.
         min_seeders: The ranking's seeders minimum.
+        ranking: The operator's ranking.
 
     Returns:
         The orchestrator, with no torrent client.
@@ -133,7 +147,7 @@ def _orchestrator(results: list[TrackerResult], min_seeders: int = 0) -> GrabOrc
         tracker_registry=_Registry(results),  # type: ignore[arg-type]
         torrent_client=None,
         event_bus=EventBus(),
-        ranking=RANKING.model_copy(update={"min_seeders": min_seeders}),
+        ranking=ranking.model_copy(update={"min_seeders": min_seeders}),
         title_resolver=lambda _item: "Quiet Harbour",
         year_resolver=lambda _item: 2021,
         original_language_resolver=lambda _item: "en",
@@ -142,11 +156,12 @@ def _orchestrator(results: list[TrackerResult], min_seeders: int = 0) -> GrabOrc
     )
 
 
-def _want(held: HeldCopy | None) -> WantedItem:
+def _want(held: HeldCopy | None, asked: Resolution | None = None) -> WantedItem:
     """The film's want, carrying the held copy's facts when it is a replacement's.
 
     Args:
         held: The held copy, ``None`` for an ordinary want.
+        asked: The quality the replacement asks for, ``None`` for whatever the ranking puts above the copy.
 
     Returns:
         The want.
@@ -158,7 +173,9 @@ def _want(held: HeldCopy | None) -> WantedItem:
         enqueued_at=0,
         followed_id=1,
         id=7,
-        criteria_json=None if held is None else source_criteria_to_json(SourceCriteria(held_copy=held)),
+        criteria_json=None
+        if held is None
+        else source_criteria_to_json(SourceCriteria(held_copy=held, preferred_resolution=asked)),
     )
 
 
@@ -200,7 +217,7 @@ class TestAboveHeld:
         Returns:
             ``(tracker ids kept, refused count)``.
         """
-        kept, refused = above_held([(one, 0) for one in releases], held, RANKING)
+        kept, refused = above_held([(one, 0) for one in releases], held, RANKING, asked=None)
         return [one.tracker_id for one, _score in kept], refused
 
     def test_a_higher_resolution_is_kept(self) -> None:
@@ -353,6 +370,27 @@ class TestTheSearch:
 
 class TestTheGrab:
     """The grab re-searches: it meets the same floor."""
+
+    def test_a_higher_quality_asked_for_is_better_whatever_the_ranking_prefers(self) -> None:
+        """A 2160p asked over a 1080p, 1080p ranked first: found and kept, where it was refused as no better."""
+        wanted, found = _want(HELD_1080_WEB, Resolution.R2160P), [_release("1080p", "BluRay"), _release("2160p")]
+        profile = QualityProfile(min_resolution=Resolution.R2160P)  # the floor its want sets (`effective_quality`)
+
+        verdict = _orchestrator(found, ranking=LIGHT_RANKING).search(wanted, profile)
+
+        assert (verdict.outcome, [one.resolution for one, _score in verdict.ranked]) == ("available", ["2160p"])
+
+    def test_the_ranking_alone_decides_where_no_quality_was_asked(self) -> None:
+        """The same ranking, nothing asked by name: a 2160p is no better than the 1080p it puts first."""
+        kept, refused = above_held([(_release("2160p"), 0)], HELD_1080_WEB, LIGHT_RANKING, asked=None)
+
+        assert (kept, refused) == ([], 1)
+
+    def test_a_quality_asked_that_the_copy_already_has_lifts_nothing(self) -> None:
+        """A 1080p asked over a 1080p: another one of the same quality replaces nothing."""
+        kept, refused = above_held([(_release("1080p"), 0)], HELD_1080_WEB, LIGHT_RANKING, asked=Resolution.R1080P)
+
+        assert (kept, refused) == ([], 1)
 
     def test_the_grab_takes_nothing_when_nothing_is_better(self) -> None:
         """A release that became the best since the search is refused at the grab too."""

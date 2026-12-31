@@ -256,7 +256,7 @@ def _run_dry(
 
     from personalscraper.acquire._filters import screen, takeable_films  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
-    from personalscraper.acquire.desired import held_copy_of  # noqa: PLC0415
+    from personalscraper.acquire.desired import asked_resolution_of, held_copy_of  # noqa: PLC0415
     from personalscraper.acquire.held_copy import is_held_release, serving_trackers  # noqa: PLC0415
     from personalscraper.acquire.namesake_shows import ShowJudge  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
@@ -464,6 +464,7 @@ def _run_dry(
                     ).survivors,
                     held_copy_of(item.criteria_json),
                     registry.ranking,
+                    asked=asked_resolution_of(item.criteria_json),
                     exclude_hashes=tried,
                 )
         if circuit_open:
