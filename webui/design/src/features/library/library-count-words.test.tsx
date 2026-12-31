@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
-const held = vi.hoisted(() => ({ items: 0, total: 12, libCat: "all" }));
+const held = vi.hoisted(() => ({ items: 0, total: 12, libCat: "all", unread: false }));
 const PILLS = [
   { id: "all", label: "Tout", count: 12, includes: null },
   { id: "anim", label: "Animation", count: 0, includes: ["movies_animation"] },
@@ -20,7 +20,7 @@ vi.mock("../../lib/store-access", () => ({
 }));
 vi.mock("./queries", () => ({
   useLibraryCategories: () => ({ data: PILLS }),
-  useLibraryListing: () => ({
+  useLibraryListing: () => held.unread ? { data: undefined } : ({
     data: { pages: [{ total: held.total, items: Array.from({ length: held.items }, (_, index) => ({ index })) }] },
   }),
 }));
@@ -46,7 +46,13 @@ function countLine(): string {
 describe("the library's count line", () => {
   beforeEach(async () => {
     await i18next.changeLanguage("fr");
-    Object.assign(held, { items: 0, total: 12, libCat: "all" });
+    Object.assign(held, { items: 0, total: 12, libCat: "all", unread: false });
+  });
+
+  // Empty, the line was 14 px lower, and the list went down when its figure came (dev, 2026-12-31).
+  it("keeps its room before the first read, with no figure", () => {
+    held.unread = true;
+    expect(countLine()).toBe("\u00a0");
   });
 
   it.each([0, 1])("says %i in the singular", (items) => {

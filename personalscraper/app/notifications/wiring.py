@@ -16,7 +16,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.notifications.askers import askers_of
+from personalscraper.app.notifications.askers import askers_of, better_copy_of
 from personalscraper.app.notifications.push_events import (
     AppStoreAccounts,
     AppStoreNotices,
@@ -161,6 +161,7 @@ def build_push_relay(
         disk_name_of=partial(disk_name, config),
         notices=AppStoreNotices(store, bus=bus),
         asked_by=partial(askers_of, lambda: build_acquire_store(config.acquire)),
+        better_copy_of=partial(better_copy_of, lambda: build_acquire_store(config.acquire), store),
         shown_title=partial(shown_title, titles),
     )
 

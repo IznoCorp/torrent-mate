@@ -574,11 +574,23 @@ jobs:
         run: |
           echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
-      # The whole history: the diff is read from the merge base of the base and the head.
+      # A narrowed plan reads the diff from the merge base of the base and the head, so it needs the
+      # history (its commits and trees alone); every other plan is whole and needs one commit.
       - uses: actions/checkout@v7
         if: needs.changes.outputs.relied == ''
         with:
-          fetch-depth: 0
+          fetch-depth: >-
+            ${{ (github.event_name != 'pull_request' || github.base_ref == 'prod' || github.base_ref == 'main' ||
+            contains(github.event.pull_request.labels.*.name, 'full-suite')) && 1 || 0 }}
+          filter: blob:none
+      # The seconds the nightly run measured, to deal the shards on; without them, the committed table.
+      - uses: actions/cache/restore@v6
+        if: needs.changes.outputs.relied == ''
+        continue-on-error: true
+        with:
+          path: test-times.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
       # What this run tests, for « One run per tree »: a pull request checks out its merge
       # commit, so the head's tree is not it. The step after records it in its name.
       - id: tree
@@ -602,6 +614,7 @@ jobs:
         run: >-
           python3 scripts/choose-tests.py plan --out test-plan --event "$EVENT"
           --base-ref "$BASE_REF" --labels "$LABELS" --base "$BASE_SHA" --head "$HEAD_SHA"
+          --times test-times.json
       # Its name records the mode, read back by scripts/promote.sh (« Plan mode whole »).
       - name: Plan mode ${{ steps.plan.outputs.mode }}
         if: needs.changes.outputs.relied == ''
@@ -705,6 +718,18 @@ jobs:
         with:
           name: junit-${{ matrix.shard }}
           path: junit.xml
+      # A slow test, or a file that doubled, is warned about here; the nightly run alone is red for it
+      # and keeps the seconds (.github/workflows/nightly.yml).
+      - uses: actions/cache/restore@v6
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && !cancelled()
+        continue-on-error: true
+        with:
+          path: test-times.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
+      - run: python3 scripts/choose-tests.py times --history test-times.json --warn junit.xml
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && !cancelled()
+        continue-on-error: true
 
   # THE REQUIRED CHECK. It runs whatever its dependencies ended (`always()`): a skipped
   # `test` would satisfy the branch rule, so it is red unless every shard the plan asked

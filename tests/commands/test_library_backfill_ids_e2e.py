@@ -19,6 +19,7 @@ from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.indexer.scanner._modes.backfill_ids import BackfillStats
 from tests.commands._e2e_helpers import (
+    assert_ended_by_itself,
     assert_json_schema,
     assert_no_python_traceback,
     capture_event_bus,
@@ -377,7 +378,7 @@ def test_backfill_corrupt_db_exits_gracefully(tmp_path, test_config) -> None:
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
         result = run_cli(["library-backfill-ids"])
     assert result.exit_code != 0
-    assert_no_python_traceback(result)
+    assert_ended_by_itself(result)
 
 
 # ── 6. Output ──

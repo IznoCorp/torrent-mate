@@ -633,6 +633,16 @@ def assert_no_python_traceback(result: Any) -> None:
     assert "Traceback (most recent call last):" not in output, f"Raw traceback found in output:\n{output}"
 
 
+def assert_ended_by_itself(result: Any) -> None:
+    """Assert that a command ended on its own exit code, no exception left uncaught.
+
+    Args:
+        result: What the CLI runner answered.
+    """
+    crash = getattr(result, "exception", None)
+    assert crash is None or isinstance(crash, SystemExit), f"The command crashed: {crash!r}\n{result.output}"
+
+
 def assert_json_schema(
     result: Any,
     required_keys: list[str] | None = None,

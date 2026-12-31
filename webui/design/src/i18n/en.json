@@ -1162,7 +1162,7 @@
       "creditUnread": "Credit not read",
       "unread": "not read",
       "unreadFeminine": "not read",
-      "seasonWaitingOnPipeline": "Queued — pipeline running",
+      "seasonWaitingOnPipeline": "In the queue",
       "seasonQueued": "queued",
       "seasonRequested": "Requested",
       "seasonOnItsWay": "On its way",
@@ -5217,9 +5217,12 @@
     },
     "acquisition": {
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
-      "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
-      "searchDone_one": "“{{title}}”: {{count}} search made, {{found}} with a release to take.",
-      "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release to take.",
+      "searchQueued": "“{{title}}”: search queued — a release that suits is downloaded at once.",
+      "searchDone_one": "“{{title}}”: {{count}} search made, {{found}} with a release that suits.",
+      "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release that suits.",
+      "searchTaken_one": "Download started.",
+      "searchTaken_other": "{{count}} downloads started.",
+      "searchNotTaken": "No download has started for now.",
       "searchOnlyTried_one": "“{{title}}”: {{count}} search found only releases already tried, which are not taken again automatically.",
       "searchOnlyTried_other": "“{{title}}”: {{count}} searches found only releases already tried, which are not taken again automatically.",
       "searchOnlyRemoved_one": "“{{title}}”: {{count}} search found only releases whose download was removed, which are not taken again automatically.",
@@ -5388,7 +5391,7 @@
       "seasonAskedNone": "Season {{season}} of “{{title}}” requested — no episode to download.",
       "seasonAskedOneOff": "Season {{season}} of “{{title}}” requested — follow it in “In progress”.",
       "seasonAlreadyAsked": "Season {{season}} of “{{title}}” already requested — it is being downloaded.",
-      "seasonQueued": "Season {{season}} of “{{title}}” queued — pipeline running.",
+      "seasonQueued": "Season {{season}} of “{{title}}” added to the queue.",
       "seasonHeld": "Season {{season}} of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "seasonRefused": "Season {{season}} of “{{title}}”: the request did not go through.",
       "rescrapeAsked": "Metadata for “{{title}}” requested again from the providers.",
@@ -6347,6 +6350,14 @@
       "arrived": {
         "title": "Filed in the library",
         "body": "{{title}} is available.",
+        "better": {
+          "title": "Better version filed",
+          "body": "A better version of {{title}} has arrived."
+        },
+        "better_quality": {
+          "title": "Better version filed",
+          "body": "{{title}} is now in {{quality}}."
+        },
         "follows_ended": {
           "title": "Follows completed",
           "body": "Complete in your library, removed from your follows: {{titles}}."

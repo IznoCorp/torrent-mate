@@ -153,6 +153,8 @@ describe("the worker's push listener", () => {
     expect(await said("episode", { title, episode: "S02E03" })).toBe(`${title} — S02E03 est disponible.`); // french-ok: rendered
     expect(await said("episodes", { title, first: "S02E03", last: "E06" })).toBe(`${title} — S02E03 à E06 sont disponibles.`); // french-ok: rendered
     expect(await said("episode_count", { title, count: 9 })).toBe(`${title} — 9 épisodes sont disponibles.`); // french-ok: rendered
+    expect(await said("better", { title })).toBe(`Une meilleure version de ${title} est arrivée.`); // french-ok: rendered
+    expect(await said("better_quality", { title, quality: "2160p" })).toBe(`${title} est maintenant en 2160p.`); // french-ok: rendered
     expect(await said("follows_ended_more", { titles: "Alpha, Beta, Gamma", others: 6 })).toMatch(/: Alpha, Beta, Gamma et 6 autres\.$/); // french-ok: rendered
   });
 

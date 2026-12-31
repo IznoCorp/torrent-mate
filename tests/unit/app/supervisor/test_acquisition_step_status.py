@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import cast
 
+import pytest
+
+from personalscraper.acquire.service import RunSummary
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine, run_acquisition_job
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
 
@@ -54,6 +58,26 @@ class _Search:
         return self._searched
 
 
+class _Grab:
+    """A grab pass that says it was called, and for which follow."""
+
+    def __init__(self) -> None:
+        """Hold no call yet."""
+        self.asked: list[int | None] = []
+
+    def run(self, **asked: object) -> RunSummary:
+        """Take one release.
+
+        Args:
+            asked: What the job asked.
+
+        Returns:
+            One release taken.
+        """
+        self.asked.append(cast("int | None", asked.get("followed_id")))
+        return RunSummary(grabbed=1)
+
+
 def _steps(searched: _Searched) -> tuple[int, list[tuple[str, str]]]:
     """Run one search job and return its exit code and the steps it recorded.
 
@@ -84,7 +108,7 @@ def _steps(searched: _Searched) -> tuple[int, list[tuple[str, str]]]:
         """
         recorded.append((command, status))
 
-    engine = AcquisitionEngine(search=_Search(searched))  # type: ignore[arg-type]
+    engine = AcquisitionEngine(search=_Search(searched), grab=_Grab())  # type: ignore[arg-type]
     code = run_acquisition_job(AcquisitionJob(JobKind.SEARCH, followed_id=1), engine, run_uid="uid", record=record)  # type: ignore[arg-type]
     return code, recorded
 
@@ -98,11 +122,28 @@ def test_a_search_that_concluded_nothing_records_its_step_failed() -> None:
 
 
 def test_a_search_that_concluded_records_its_step_done() -> None:
-    """A row found and another unverified: the search concluded, the job and its step succeed."""
+    """A row found and another unverified: the search concluded, the job and its steps succeed."""
     code, steps = _steps(_Searched(available=1, unverified=1))
 
     assert code == 0
-    assert steps == [("search", "success")]
+    assert steps == [("search", "success"), ("grab", "success")]
+
+
+@pytest.mark.parametrize(
+    ("followed_id", "available", "taken"),
+    [(1, 1, [1]), (1, 0, []), (None, 1, [])],
+    ids=["asked by hand", "asked by hand, nothing found", "the schedule's"],
+)
+def test_a_search_asked_by_hand_takes_at_once_what_it_found(
+    followed_id: int | None, available: int, taken: list[int | None]
+) -> None:
+    """The operator, 2026-12-31: the release found no longer waits for the next scheduled pass, up to twelve hours."""
+    grab = _Grab()
+    engine = AcquisitionEngine(search=_Search(_Searched(available=available)), grab=grab)  # type: ignore[arg-type]
+
+    code = run_acquisition_job(AcquisitionJob(JobKind.SEARCH, followed_id=followed_id), engine, run_uid="uid")  # type: ignore[arg-type]
+
+    assert (code, grab.asked) == (0, taken)
 
 
 def test_a_search_that_concluded_nothing_names_its_cause() -> None:

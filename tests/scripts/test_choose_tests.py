@@ -330,6 +330,7 @@ def test_an_index_that_cannot_be_built_still_runs_the_whole_tree(
         raise OSError("unreadable")
 
     monkeypatch.setattr(CHOOSER, "build_index", crash)
+    monkeypatch.setattr(CHOOSER, "index_paths", crash)
     outputs = _plan(tmp_path, monkeypatch, base="a", head="b")
     assert outputs["mode"] == "whole" and json.loads(outputs["shards"]) == ["1"]
     assert (tmp_path / "plan" / "shard-1.txt").read_text(encoding="utf-8") == "tests/\n"
@@ -735,7 +736,79 @@ def test_the_plan_says_how_many_test_files_have_no_measured_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A table gone stale unbalances the shards without a word: past a tenth unmeasured, a CI warning."""
-    monkeypatch.setattr(CHOOSER, "build_index", lambda root: dict(INDEX))
+    monkeypatch.setattr(CHOOSER, "index_paths", lambda root: dict(INDEX))
     monkeypatch.setattr(CHOOSER, "load_durations", lambda: {})
     _plan(tmp_path, monkeypatch, event="push")
     assert f"::warning::{len(INDEX)} of {len(INDEX)} test files have no measured time" in capsys.readouterr().out
+
+
+# ── The nights' seconds ───────────────────────────────────────────────────────
+
+
+def _report(path: Path, *cases: tuple[str, str, float]) -> Path:
+    """A junit report.
+
+    Args:
+        path: Where to write it.
+        *cases: (class name, test name, seconds).
+
+    Returns:
+        The path.
+    """
+    body = "".join(f'<testcase classname="{c}" name="{n}" time="{t}"/>' for c, n, t in cases)
+    path.write_text(f"<testsuites><testsuite>{body}</testsuite></testsuites>", encoding="utf-8")
+    return path
+
+
+def test_a_night_keeps_five_nights_and_is_red_for_an_unlisted_test_over_a_minute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Five nights per file are kept; slow tests and doubled files are said; the list excuses one."""
+    history = tmp_path / "test-times.json"
+    history.write_text(json.dumps({"files": {"tests/scripts/test_choose_tests.py": [20.0] * 5}}), encoding="utf-8")
+    name = "tests.scripts.test_choose_tests"
+    report = _report(tmp_path / "junit.xml", (name, "test_a", 70), (name + ".TestIt", "test_b", 31))
+    listed = tmp_path / "slow-tests.json"
+    listed.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(CHOOSER, "SLOW_TESTS", listed)
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    argv = ["times", "--history", str(history), str(report), str(tmp_path / "missing.xml")]
+
+    assert CHOOSER.main([*argv[:3], "--warn", *argv[3:]]) == 0
+    assert json.loads(history.read_text())["files"]["tests/scripts/test_choose_tests.py"] == [20.0] * 5
+    assert CHOOSER.main(argv) == 1
+    said = summary.read_text(encoding="utf-8")
+    assert "slow test: tests/scripts/test_choose_tests.py::test_a took 70 s" in said
+    assert "tests/scripts/test_choose_tests.py::TestIt::test_b took 31 s" in said
+    assert "slower file: tests/scripts/test_choose_tests.py took 101 s, its mean was 20 s" in said
+    assert "TOO SLOW: tests/scripts/test_choose_tests.py::test_a" in capsys.readouterr().out
+    assert json.loads(history.read_text())["files"]["tests/scripts/test_choose_tests.py"] == [20.0] * 4 + [101.0]
+    listed.write_text(json.dumps({"tests/scripts/test_choose_tests.py::test_a": "a real disk"}), encoding="utf-8")
+    assert CHOOSER.main(argv) == 0
+
+
+def test_the_plan_deals_the_files_on_the_nights_mean_the_table_being_the_fallback(tmp_path: Path) -> None:
+    """A measured file weighs its mean; another keeps the committed time; no history, the table alone."""
+    history = tmp_path / "test-times.json"
+    history.write_text(json.dumps({"files": {"tests/a.py": [10.0, 20.0], "tests/b.py": []}}), encoding="utf-8")
+    table = CHOOSER.load_durations()
+    assert CHOOSER.measured_durations(str(history)) == {**table, "tests/a.py": 15.0}
+    assert CHOOSER.measured_durations("") == table
+    history.write_text("not json", encoding="utf-8")
+    assert CHOOSER.measured_durations(str(history)) == table
+
+
+def test_a_whole_plan_reads_no_test_file_and_no_diff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only a narrowed plan reads imports: a whole one needs the names of the test files alone."""
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a whole plan read the test files")
+
+    monkeypatch.setattr(CHOOSER, "build_index", refused)
+    monkeypatch.setattr(CHOOSER, "read_diff", refused)
+    assert CHOOSER.main(["plan", "--out", str(tmp_path), "--event", "schedule"]) == 0
+    record = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert record["mode"] == "whole" and "schedule" in record["line"]
+    assert len(record["shards"]) == CHOOSER.WHOLE_SHARDS
+    assert not any("failed" in path for path in record["line"].split())

@@ -63,8 +63,9 @@ function PageHeading({ page }: { page: string }): ReactElement | null {
 }
 
 export function PageHost(): ReactElement | null {
-  const page = useUiState().page as string | undefined;
-  const phase = useUiState().phase as string | undefined;
+  const state = useUiState();
+  const page = state.page as string | undefined;
+  const phase = state.phase as string | undefined;
   const migrated = rowFor(page);
   const rights = useRights();
   const account = useAccount();
@@ -97,7 +98,8 @@ export function PageHost(): ReactElement | null {
   if (migrated.opens && !rights.known) {
     if (account.isError && isRequestFailure(account.error) && account.error.status === SIGNED_OUT) return null;
     return createPortal(
-      <div className={body()} data-part="page/opening" aria-busy={account.isError ? undefined : "true"}>
+      // AS WIDE AS THE PAGE IT WAITS FOR: opened in the column, a gallery's page widened under the eye on a desktop.
+      <div className={body()} data-part="page/opening" data-wide={migrated.gallery?.(state) || undefined} aria-busy={account.isError ? undefined : "true"}>
         {account.isError ? (
           <SurfaceError subject={t("navigation.accountSubject")} failure={account.error}
             onRetry={() => void account.refetch()} />

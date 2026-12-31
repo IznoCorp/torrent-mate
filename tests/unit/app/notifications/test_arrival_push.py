@@ -16,6 +16,7 @@ from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.askers import BetterCopy
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import PushMemory
 from personalscraper.app.store.store import AppStore
@@ -396,6 +397,45 @@ def test_a_film_replacing_its_own_filed_copy_pushes_nothing(bus: EventBus, push:
     bus.emit(_film(action="replaced", adds_media=False))
 
     assert _arrivals(push) == []
+
+
+@pytest.mark.parametrize(
+    ("quality", "code", "params"),
+    [
+        ("2160p", "acquisition.arrived.better_quality", {"title": _FILM_SAID, "quality": "2160p"}),
+        (None, "acquisition.arrived.better", {"title": _FILM_SAID}),
+    ],
+)
+def test_the_better_copy_asked_for_is_told_once_to_who_asked(
+    store: AppStore, push: _Push, quality: str | None, code: str, params: dict[str, str]
+) -> None:
+    """The operator, 2026-12-31: the asker alone, not who follows the film nor who reads every acquisition."""
+    store.roles.insert_role(
+        Role(
+            id=RoleId("role-reader"),
+            name="reader",
+            kind=RoleKind.ORDINARY,
+            rights=frozenset({Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS}),
+        ),
+        now=1.0,
+    )
+    store.accounts.insert_account(_account(_ADMIN, "role-reader"))
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        asked_by=_asked_by_the_follower,
+        better_copy_of=lambda ref, folder: BetterCopy(frozenset({_NEIGHBOUR}), quality),
+    )
+    bus = EventBus()
+    relay.subscribe(bus)
+
+    bus.emit(_film(action="replaced", adds_media=False))
+    bus.emit(_film(action="replaced", adds_media=False))
+
+    [(account, message)] = push.sent
+    assert (account, message.code, message.params) == (_NEIGHBOUR, code, params)
 
 
 def test_a_merge_that_brings_no_new_episode_pushes_nothing(
