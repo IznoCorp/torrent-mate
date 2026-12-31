@@ -227,7 +227,7 @@ export function whatToOffer(
   // file says so forty lines down («  A mutation can be held while the stream is
   // perfectly healthy »). The reason is that a dead relay is the thing the
   // operator can act on, and reconnecting reaches the queue anyway — the
-  // connected edge is what `departOnReconnection` waits for.
+  // connected edge is what `onReconnection` waits for.
   if (owed) {
     return {
       name: "retry",

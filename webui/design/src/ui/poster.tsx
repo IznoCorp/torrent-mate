@@ -15,7 +15,12 @@
 // component does it with `onError`; the markup cannot carry a handler (the policy has no
 // `'unsafe-inline'`), so one `error` listener on the document — the event does not bubble, hence
 // the capture phase — swaps the failed `<img>` for the fallback its artwork was given.
-import { useState, type ReactElement } from "react";
+//
+// A FAILURE LASTS UNTIL THE LINK IS BACK (`lib/picture-rounds.ts`), for both spellings: each address that failed and is
+// still drawn is then asked beside the page, and its picture takes the fallback's place once it is here. The fallback
+// stays meanwhile, and for good where the address truly serves nothing: no blink, no loop.
+import { useState, useSyncExternalStore, type ReactElement } from "react";
+import { subscribeToPictureRounds } from "../lib/picture-rounds";
 import { Icon } from "./icon";
 import { escapeMarkup } from "./markup";
 import { posterFallback } from "./variants";
@@ -39,6 +44,45 @@ function wordOf(label: string): "short" | "long" | "longest" {
   return letters <= SHORT_WORD ? "short" : letters <= LONG_WORD ? "long" : "longest";
 }
 
+/** How many times each failed address was found again: a component that saw it fail before draws it anew. */
+const foundAgain = new Map<string, number>();
+/** The addresses a component saw fail, and the components that draw one: told when theirs is found again. */
+const failedInReact = new Set<string>();
+const drawing = new Set<() => void>();
+
+/**
+ * Whether a picture a component draws failed, until its address is found again.
+ *
+ * @param source The picture's address.
+ * @returns Whether to draw the fallback, and what to call when the picture fails.
+ */
+export function useFailedPicture(source: string | undefined): [boolean, () => void] {
+  const [failed, setFailed] = useState<{ source: string; found: number } | undefined>(undefined);
+  const found = () => (source === undefined ? 0 : foundAgain.get(source) ?? 0);
+  const now = useSyncExternalStore(listenToFound, found, found);
+  return [
+    source !== undefined && failed?.source === source && failed.found === now,
+    () => {
+      if (source === undefined) return;
+      failedInReact.add(source);
+      setFailed({ source, found: found() });
+    },
+  ];
+}
+
+/**
+ * Tells a component when an address is found again.
+ *
+ * @param listener What to call.
+ * @returns The unsubscribe.
+ */
+function listenToFound(listener: () => void): () => void {
+  drawing.add(listener);
+  return () => {
+    drawing.delete(listener);
+  };
+}
+
 /**
  * A poster's artwork, as an element.
  *
@@ -46,10 +90,10 @@ function wordOf(label: string): "short" | "long" | "longest" {
  * @returns The picture, or the fallback.
  */
 export function PosterArtwork({ artwork }: { artwork: Artwork }): ReactElement {
-  const [failed, setFailed] = useState<string | undefined>(undefined);
   const source = artwork.source;
-  if (source && failed !== source) {
-    return <img src={source} alt="" loading="lazy" data-poster-owner="react" onError={() => setFailed(source)} />;
+  const [failed, fail] = useFailedPicture(source);
+  if (source && !failed) {
+    return <img src={source} alt="" loading="lazy" data-poster-owner="react" onError={fail} />;
   }
   return (
     <span className={posterFallback({ word: wordOf(artwork.label) })} data-part="card/poster-fallback">
@@ -69,10 +113,23 @@ export function posterArtworkMarkup(artwork: Artwork): string {
   if (artwork.source) {
     fallbackBySource.set(artwork.source, fallbackMarkup(artwork));
     listenForFailedPosters();
-    return `<img src="${escapeMarkup(artwork.source)}" alt="" loading="lazy">`;
+    return pictureMarkup(artwork.source);
   }
   return fallbackMarkup(artwork);
 }
+
+/**
+ * The picture, as markup.
+ *
+ * @param source Its address.
+ * @returns The `<img>`.
+ */
+function pictureMarkup(source: string): string {
+  return `<img src="${escapeMarkup(source)}" alt="" loading="lazy">`;
+}
+
+/** What a fallback drawn in a failed picture's place carries: the address, to be asked again. */
+const FAILED_SOURCE = "data-failed-source";
 
 /**
  * The fallback, as markup.
@@ -114,8 +171,44 @@ export function replaceFailedPoster(target: FailedImage | null): void {
   if (target?.tagName !== "IMG" || target.getAttribute(REACT_OWNER) !== null) return;
   const source = target.getAttribute("src");
   const fallback = source === null ? undefined : fallbackBySource.get(source);
-  if (fallback !== undefined) target.outerHTML = fallback;
+  if (source === null || fallback === undefined) return;
+  target.outerHTML = fallback.replace("<span ", `<span ${FAILED_SOURCE}="${escapeMarkup(source)}" `);
 }
+
+/** The addresses being asked again: a round that opens meanwhile waits for their answer. */
+const asked = new Set<string>();
+
+/** Asks again each address that failed and is still drawn, and draws those found. */
+function askFailedPostersAgain(): void {
+  const swapped = [...document.querySelectorAll(`[${FAILED_SOURCE}]`)].map((node) => node.getAttribute(FAILED_SOURCE));
+  for (const source of new Set([...swapped, ...failedInReact])) {
+    if (source === null || asked.has(source)) continue;
+    asked.add(source);
+    const image = new Image();
+    image.onload = () => {
+      asked.delete(source);
+      drawFound(source);
+    };
+    image.onerror = () => void asked.delete(source);
+    image.src = source;
+  }
+}
+
+/**
+ * Draws a picture found again wherever its fallback stands.
+ *
+ * @param source Its address.
+ */
+function drawFound(source: string): void {
+  for (const node of document.querySelectorAll(`[${FAILED_SOURCE}]`)) {
+    if (node.getAttribute(FAILED_SOURCE) === source) node.outerHTML = pictureMarkup(source);
+  }
+  failedInReact.delete(source);
+  foundAgain.set(source, (foundAgain.get(source) ?? 0) + 1);
+  for (const listener of [...drawing]) listener();
+}
+
+subscribeToPictureRounds(askFailedPostersAgain);
 
 let listening = false;
 

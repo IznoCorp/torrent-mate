@@ -20,10 +20,10 @@
 //
 // Prose — anything a reader reads as a sentence — goes through `t()`, so this
 // component re-renders when the language changes.
-import { Fragment, useState, type JSX } from "react";
+import { Fragment, type JSX } from "react";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { Chip } from "../chip";
-import { PosterArtwork } from "../poster";
+import { PosterArtwork, useFailedPicture } from "../poster";
 import { Icon } from "../../ui/icon";
 import { AFTER_A_DOT, Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
@@ -250,8 +250,8 @@ export function PanelContent({
   // and a Gravatar asked with `d=404` answers no image for an e-mail that has
   // none. The panel then reads as one with no avatar — keyed by the address, so
   // a descriptor carrying another one is given its own chance.
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-  const avatar = descriptor.avatar && descriptor.avatar !== failedAvatar ? descriptor.avatar : null;
+  const [avatarFailed, failAvatar] = useFailedPicture(descriptor.avatar);
+  const avatar = descriptor.avatar && !avatarFailed ? descriptor.avatar : null;
   const identity = (
     <>
       <h2 className={sheetTitle()} data-part="sheet/title">
@@ -277,7 +277,7 @@ export function PanelContent({
     </span>
   ) : avatar ? (
     <span className={`avatar ${sheetAvatar()}`} data-part="avatar" aria-hidden="true">
-      <img className={avatarImage()} src={avatar} alt="" referrerPolicy="no-referrer" onError={() => setFailedAvatar(avatar)} />
+      <img className={avatarImage()} src={avatar} alt="" referrerPolicy="no-referrer" onError={failAvatar} />
     </span>
   ) : null;
 

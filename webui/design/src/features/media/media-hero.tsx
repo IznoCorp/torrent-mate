@@ -1,7 +1,7 @@
 // The hero of a media sheet — the banner, the title, the metadata line, the
 // rating — and the trailer row beneath it, or the sentence that says there is
 // none. The element carrying `data-part="hero"` is this one and no other.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
@@ -12,6 +12,7 @@ import { type MediaSheet, type Trailer } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
 import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWide, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 import { chip } from "../../ui/variants";
+import { pictureRound, subscribeToPictureRounds } from "../../lib/picture-rounds";
 import { ratingOf } from "../../lib/byte-size";
 import { owedWords } from "../../lib/owed-words";
 import { marksUnbroken } from "../../lib/unbroken";
@@ -32,6 +33,8 @@ type WideStanding = "none" | "coming" | "first" | "arrived" | "failed";
 function useWidePicture(address: string | null): WideStanding {
   const [first] = useState(() => (address !== null && wideArrived(address) ? address : null));
   const [seen, setSeen] = useState<{ address: string; standing: "arrived" | "failed" } | null>(null);
+  // A PICTURE THAT FAILED IS ASKED AGAIN when the link is back; the poster stays until it is here.
+  const round = useSyncExternalStore(subscribeToPictureRounds, pictureRound, pictureRound);
   useEffect(() => {
     if (address === null || address === first) return undefined;
     let left = false;
@@ -42,7 +45,7 @@ function useWidePicture(address: string | null): WideStanding {
     return () => {
       left = true;
     };
-  }, [address, first]);
+  }, [address, first, round]);
   if (address === null) return "none";
   if (address === first) return "first";
   return seen?.address === address ? seen.standing : "coming";

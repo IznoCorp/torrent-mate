@@ -60,7 +60,7 @@ type Refresh = (path: string) => void;
  * 503 from a restarting backend is an answer; so is a 429, so is a 502 whose
  * HTML body this layer turns into a named failure. Dropping the envelope on any
  * of them destroys the operator's action in exactly the case
- * `departOnReconnection` exists for — a server coming back behind perfectly
+ * `onReconnection` exists for — a server coming back behind perfectly
  * good wifi. And a 401 after a session expires would destroy every queued
  * mutation the moment the page next thinks it is online.
  *
@@ -692,33 +692,6 @@ export function installOutbox(): void {
   // wifi. `navigator.onLine` never moves, so nothing departs until the next
   // full reload, which on an installed application kept open can be never.
   globalThis.addEventListener("online", () => void departAll());
-}
-
-/**
- * Sends what is waiting whenever the live connection comes back.
- *
- * SEPARATE FROM `installOutbox` because it needs the relay, and the outbox may
- * not import it: a queue that knew about a socket would be a queue with a
- * second subject. The boot wires the two together, which is what the boot is
- * for.
- *
- * @param subscribe The relay's own subscription.
- * @param condition Reads what the connection is doing.
- * @returns The unsubscribe.
- */
-export function departOnReconnection(
-  subscribe: (listener: () => void) => () => void,
-  condition: () => { condition: string },
-): () => void {
-  let wasConnected = condition().condition === "connected";
-  return subscribe(() => {
-    const connected = condition().condition === "connected";
-    // ON THE EDGE, not on the state: a subscription that fired on every read of
-    // « connected » would ask for a departure on every event the relay
-    // delivers.
-    if (connected && !wasConnected) void departAll();
-    wasConnected = connected;
-  });
 }
 
 /**
