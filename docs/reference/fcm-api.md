@@ -222,8 +222,10 @@ Source: `https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/`
 language; the build refuses a catalogue without `push.generic` and a worker where a placeholder
 survived — `worker-source.mjs`): the catalogue the message's `language` names, else English
 (`PUSH_DEFAULT_LANGUAGE`); the code looked up in it as a dotted path, `{{param}}` filled from the
-JSON-encoded `params`, that language's generic line for anything it cannot word. `notificationclick` focuses an open window of the application and sends it
-to the message's link, or opens one there; any link that is not a same-origin path opens `/`.
+JSON-encoded `params`, that language's generic line for anything it cannot word. `notificationclick` focuses an open window of the application and hands it
+the message's link, or opens one there; any link that is not a same-origin path opens `/`. The page goes there by its
+own router and asks first about what is not saved (`src/app/notification-tap.ts`); a window that says no (the sign-in
+screen) or nothing within about two seconds (an older version, a frozen page) is loaded at the link by the worker.
 
 ## The dispatcher
 

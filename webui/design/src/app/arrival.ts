@@ -302,7 +302,7 @@ export function installArrival(store: Store): void {
  *     onCurrentEntry: Whether the panel goes on the entry one stands on (a
  *         restored layer entry) rather than pushing its own (a cold arrival).
  */
-function reopenPanelWhenReady(search: string, onCurrentEntry: boolean): void {
+export function reopenPanelWhenReady(search: string, onCurrentEntry: boolean): void {
   let framesLeft = 60;
   const reopenWhenTheSubjectIsThere = () => {
     const answer = reopenAddressedPanel(search, onCurrentEntry, framesLeft > 1);

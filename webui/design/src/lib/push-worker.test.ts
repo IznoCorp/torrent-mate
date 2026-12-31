@@ -240,6 +240,31 @@ describe("the worker's notificationclick listener", () => {
     expect(worker.opened).toEqual(["/trackers"]);
   });
 
+  // A LOAD LOSES WHAT IS NOT SAVED: the page goes there by its router, and the worker loads it only where it does not.
+  it.each([
+    ["takes the tap", true, []],
+    ["says no: the sign-in screen", false, ["/trackers"]],
+    ["says nothing: an older page, or a frozen one", undefined, ["/trackers"]],
+  ])("a window that %s", async (_label, answer, navigated) => {
+    vi.useFakeTimers();
+    const worker = bootWorker();
+    const open = {
+      url: `${ORIGIN}/settings/ranking`, focus: vi.fn(), navigate: vi.fn(() => Promise.resolve()),
+      postMessage: vi.fn((_said: object, [port]: MessagePort[]) => {
+        if (answer !== undefined) port!.postMessage(answer);
+      }),
+    };
+    open.focus.mockImplementation(() => Promise.resolve(open));
+    worker.windows.push(open);
+    const done = worker.click("/trackers");
+    if (answer === undefined) await vi.advanceTimersByTimeAsync(3_000);
+    await done;
+    vi.useRealTimers();
+    expect(open.postMessage.mock.calls[0]![0]).toMatchObject({ type: "notification-tap", link: "/trackers" });
+    expect(open.navigate.mock.calls.flat()).toEqual(navigated);
+    expect(worker.opened).toEqual([]);
+  });
+
   it("never follows a link off the application", async () => {
     const worker = bootWorker();
     await worker.click("https://evil.example/");
