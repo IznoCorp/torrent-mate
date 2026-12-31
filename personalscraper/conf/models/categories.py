@@ -240,5 +240,7 @@ class AnimeRule(_StrictModel):
     enabled: bool = Field(default=True)
     requires_genre_id: int = Field(default=16, description="TMDB Animation genre ID.")
     requires_origin_country: list[str] = Field(default_factory=lambda: ["JP"], description="Codes ISO origin_country.")
-    maps_to: str = Field(default="anime", description="Resulting category_id.", json_schema_extra=_NAMES_A_CATEGORY)
+    maps_to: str = Field(
+        default="tv_shows_animation", description="Resulting category_id.", json_schema_extra=_NAMES_A_CATEGORY
+    )
     applies_to: Literal["movie", "tv", "both"] = Field(default="tv", description="Media types the rule applies to.")

@@ -34,6 +34,8 @@ _RIGHT = {
     "23": "tv_programs",
     "36": "tv_programs",
 }
+#: The table ``config.example/`` holds today: « anime » and the animated series are one there.
+_EXAMPLE = {**_RIGHT, "27": "tv_shows_animation"}
 
 _ADDED_BY_A_SYNC = '"13": "tv_shows_documentary", "4": "tv_programs", "23": "tv_programs", "36": "tv_programs",'
 
@@ -134,7 +136,7 @@ def test_family_and_fantasy_chosen_beside_documentary_are_kept(config_dir: Path)
     line = '"13": "tv_shows_documentary",'
     path.write_text(text.replace(line, f'{line} "10": "tv_programs", "11": "tv_programs",'), encoding="utf-8")
 
-    assert _shown(config_dir) == {**_RIGHT, "10": "tv_programs", "11": "tv_programs"} == _applied(config_dir)
+    assert _shown(config_dir) == {**_EXAMPLE, "10": "tv_programs", "11": "tv_programs"} == _applied(config_dir)
 
 
 def test_a_table_of_ones_own_is_read_as_written(config_dir: Path) -> None:
@@ -143,5 +145,5 @@ def test_a_table_of_ones_own_is_read_as_written(config_dir: Path) -> None:
     text = path.read_text(encoding="utf-8").replace('"13": "tv_shows_documentary",', '"10": "tv_programs",')
     path.write_text(text, encoding="utf-8")
 
-    own = {**{k: v for k, v in _RIGHT.items() if k != "13"}, "10": "tv_programs"}
+    own = {**{k: v for k, v in _EXAMPLE.items() if k != "13"}, "10": "tv_programs"}
     assert _shown(config_dir) == own == load_json5_file(path)["genre_mapping"]["tvdb"]

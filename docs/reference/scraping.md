@@ -403,8 +403,9 @@ with the reason `step.scrape.failed` whose `cause` is `question_unwritten`. The 
 application or chosen by a person, by `genre_mapping` and `anime_rule` (`conf/classifier.py`). TVDB's genre ids travel
 apart (`tvdb_genre_ids`): the two providers number other genres alike.
 
-- **The other provider is asked** when these genres are missing (none at all, or an animation of no known country) or
-  contradictory (a documentary that is also reality TV, reality TV that is also a drama, an « Anime » made outside the anime rule's countries). Its
+- **The other provider is asked** when these genres are missing (none at all, or, where the anime rule names a category of its own, an
+  animation of no known country) or
+  contradictory (a documentary that is also reality TV, reality TV that is also a drama, under such a rule, an « Anime » made outside its countries). Its
   answer is taken when it is clearer.
 - **No genre at either**: the default category, with the reason `step.scrape.category_defaulted` in the step's report.
   Genres none of which names a category (a drama) are an answer: the default category is theirs, and nothing is said.

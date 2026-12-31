@@ -15,6 +15,7 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
 import { drawnValue } from "./pending-edits";
+import { offeredChoices } from "../../lib/animated-series";
 import { SETTINGS_STATE } from "./state";
 import { fileName } from "./state";
 import { settingIdentifier } from "./catalog";
@@ -104,7 +105,8 @@ function structureValue(name: string, value: unknown): string {
     ? i18next.t(`settings.structure.values.${name}.${member}`, { defaultValue: member })
     : member;
   if (Array.isArray(value) && value.every((member) => member === null || typeof member !== "object"))
-    return settingInWords("list", value.map(word), undefined, true);
+    // A list of values is one of names: the two animated series categories are one name, said once.
+    return settingInWords("list", offeredChoices(value as string[], "").map(word), undefined, true);
   if (value !== null && typeof value === "object") return JSON.stringify(value);
   const unit = COUNTED_IN.find(([ending]) => name.endsWith(ending))?.[1];
   if (unit !== undefined && typeof value === "number") return durationSaid(unit, value);
@@ -265,7 +267,8 @@ function FieldBlock({
   // reading, 2026-12-27). One the file holds and the catalogue does not know stays drawn, as the file writes it.
   if (setting.type === "text" && setting.choices !== undefined) {
     const held = empty ? "" : String(v);
-    const offered = setting.choices.includes(held) ? setting.choices : [held, ...setting.choices];
+    const choices = offeredChoices(setting.choices, held);
+    const offered = choices.includes(held) ? choices : [held, ...choices];
     return (
       <div className={panelField({ wraps: refusal !== null })} data-part="field">
         <select key={id} className={formControl()} data-part="field/input" data-field={id} defaultValue={held}

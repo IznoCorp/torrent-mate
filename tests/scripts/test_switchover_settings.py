@@ -476,6 +476,16 @@ def test_a_genre_line_he_changed_is_never_overwritten(machine: Machine) -> None:
     assert machine.run("--verify") == 0
 
 
+def test_the_former_anime_line_is_carried(machine: Machine) -> None:
+    """The preprod's animated category replaces production's « anime »: the two are one, nobody chose between them."""
+    _genres(machine.staging, {"27": "tv_shows_animation", "17": "tv_shows_animation", "13": "tv_shows_documentary"})
+    _genres(machine.prod, {"27": "anime", "17": "tv_shows_animation", "13": "tv_shows_documentary"})
+
+    assert machine.run("--apply", "--day", _TODAY) == 0
+
+    assert _tvdb(machine.prod)["27"] == "tv_shows_animation"
+
+
 def test_a_genre_table_put_back_is_said(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     """``--verify`` reads production's file, not what was said."""
     for folder in (machine.staging, machine.prod):

@@ -38,7 +38,8 @@
     // { title_regex: "(?i)\\bspectacle\\b", category: "standup" },
   ],
 
-  // Anime detection rule (TMDB has no dedicated Anime genre unlike TVDB).
+  // Anime detection rule (TMDB has no dedicated Anime genre unlike TVDB). Anime and animated series are one category;
+  // `anime` stays declared above for the folders that carry it.
   // Disable by setting enabled: false.
   anime_rule: {
     enabled: true,
@@ -47,7 +48,7 @@
     // ISO origin_country codes that trigger the rule
     requires_origin_country: ["JP"],
     // Result category_id
-    maps_to: "anime",
+    maps_to: "tv_shows_animation",
     // Media types to apply the rule to: "movie", "tv", "both"
     applies_to: "tv",
   },
@@ -70,7 +71,7 @@
     },
     // TVDB API — ids of GET /genres. The first line a series matches wins.
     tvdb: {
-      "27": "anime",                // Anime
+      "27": "tv_shows_animation",   // Anime
       "17": "tv_shows_animation",   // Animation (overridden by anime_rule if JP)
       "13": "tv_shows_documentary", // Documentary
       "3": "tv_programs",           // Reality

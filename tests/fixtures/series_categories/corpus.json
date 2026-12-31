@@ -1,7 +1,7 @@
 [
  {
   "title": "Cowboy Bebop",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 76885,
    "name": "カウボーイビバップ",
@@ -159,7 +159,7 @@
  },
  {
   "title": "Death Note",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 79481,
    "name": "DEATH NOTE -デスノート-",
@@ -238,7 +238,7 @@
  },
  {
   "title": "One Piece",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 81797,
    "name": "ワンピース",
@@ -321,7 +321,7 @@
  },
  {
   "title": "Attack on Titan",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 267440,
    "name": "進撃の巨人",
@@ -404,7 +404,7 @@
  },
  {
   "title": "Frieren: Beyond Journey's End",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 424536,
    "name": "葬送のフリーレン",
@@ -1707,7 +1707,7 @@
  },
  {
   "title": "Dragon Ball Z",
-  "category": "anime",
+  "category": "tv_shows_animation",
   "tvdb": {
    "id": 81472,
    "name": "ドラゴンボールZ",

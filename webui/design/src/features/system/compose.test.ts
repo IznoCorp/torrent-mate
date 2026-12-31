@@ -83,7 +83,7 @@ describe("a service and a dependency", () => {
     });
     expect(own).toEqual(dependencyRow(plex));
     expect(uncovered).toMatchObject({ value: "2 dossiers", tone: "warning" }); // french-ok: the rendered words
-    expect(uncovered!.secondaryLine).toContain("Émissions (/disk/emissions) · Animés (/disk/animes)."); // french-ok: the rendered words
+    expect(uncovered!.secondaryLine).toContain("Émissions (/disk/emissions) · Séries d'animation (/disk/animes)."); // french-ok: the rendered words
     expect(dependencyRows(plex)).toEqual([own]);
   });
 

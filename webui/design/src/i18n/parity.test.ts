@@ -128,7 +128,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.releases.freeleech", "screens.media.synopsis", "screens.media.catalogue",
   "screens.system.services", "screens.system.toAcquisitionLink", "screens.system.toMaintenanceLink",
   "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.library.lenses.anim",
-  "screens.library.lenses.standup", "screens.library.lenses.anime", "screens.acquisition.swipePause",
+  "screens.library.lenses.standup", "screens.acquisition.swipePause",
   "screens.accountPage.transport", "screens.accountPage.notifications.heading", "screens.notFound.menuLink",
   "surfaces.decision.heading",
   "navigation.groups.supervision",

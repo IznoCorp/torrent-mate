@@ -62,6 +62,7 @@ from personalscraper.conf.config_git import commit_config_dir
 from personalscraper.conf.environment import ENV_VAR, Environment
 from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.genre_table import SHIPPED_TVDB_TABLE, renumbered
+from personalscraper.conf.ids import ANIME
 from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
 from personalscraper.conf.loader import load_json5_file, validate_candidate
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -88,6 +89,8 @@ _ASKED: Final = ("cross_seed", "accepts_uploads")
 _PREPROD_MARKS: Final = ("tm-preprod", "-staging", "tm-dev")
 #: The lines of the TVDB genre table.
 _GENRES: Final = "genre_mapping.tvdb"
+#: TVDB's « Anime », whose line was first shipped naming ``anime``.
+_ANIME_GENRE: Final = "27"
 #: The names v1's production needs whatever its settings (scripts/release_preflight.py holds the first five).
 _ALWAYS: Final = ("FCM_SERVICE_ACCOUNT_FILE", "PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN")
 
@@ -253,6 +256,9 @@ def _persons_genre_line(key: str, prod: Mapping[str, Any]) -> bool:
     """
     table, _, genre = key.rpartition(".")
     if table != _GENRES or not any(one.startswith(f"{_GENRES}.") for one in prod):
+        return False
+    # What was shipped for « Anime » before it became one with the animated series was chosen by nobody.
+    if (genre, prod.get(key)) == (_ANIME_GENRE, ANIME):
         return False
     return prod.get(key) != SHIPPED_TVDB_TABLE.get(genre)
 
