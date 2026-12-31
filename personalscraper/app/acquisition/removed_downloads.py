@@ -9,6 +9,10 @@ one that holds the torrent again, refuses. A torrent paused or standing still wa
 
 What it writes is what the reconciliation writes for the same request: the release remembered as tried, the row back in
 the queue, its card told why. The seeding obligation of the former torrent is not touched.
+
+A DOWNLOAD THAT WILL NEVER BE FILED (kept for seeding, taken once already, superseded) brings nothing either: a season
+asked again puts its request back in the queue too. Its torrent stays in the client, owing what it owes, and its release
+is remembered as tried, so the search never takes it a second time.
 """
 
 from __future__ import annotations
@@ -47,7 +51,7 @@ class Freed:
 
     Attributes:
         media_ref: The medium, when a request of it was put back; ``None`` when none was.
-        hashes: The torrents they held.
+        hashes: The torrents they held that were removed; none of those that stay in the client.
     """
 
     media_ref: MediaRef | None = None
@@ -126,7 +130,15 @@ class RemovedDownloads:
             raise refuse_still_arriving(key)
         return gone
 
-    def requeue(self, store: AcquireStore, followed_id: int, gone: Collection[str], season: int | None = None) -> Freed:
+    def requeue(
+        self,
+        store: AcquireStore,
+        followed_id: int,
+        gone: Collection[str],
+        season: int | None = None,
+        *,
+        refused: Collection[str] = (),
+    ) -> Freed:
         """Put back in the queue the requests still holding one of these torrents.
 
         Args:
@@ -134,22 +146,28 @@ class RemovedDownloads:
             followed_id: The acquisition's row.
             gone: What :meth:`absent` answered. A row given another torrent since is left alone.
             season: One season alone; ``None`` for every request of it.
+            refused: The torrents whose complete download will never be filed (``Coming.refused``), left as they are.
 
         Returns:
             What was put back, to hand to :meth:`tell` once the transaction is committed.
         """
         now = int(self._clock())
-        freed: dict[str, MediaRef] = {}
-        for row in _taken(store, followed_id, season) if gone else ():
+        media_ref: MediaRef | None = None
+        freed: dict[str, None] = {}
+        for row in _taken(store, followed_id, season) if gone or refused else ():
             info_hash = (row.grabbed_hash or "").lower()
-            if row.id is None or info_hash not in gone:
+            removed = info_hash in gone
+            if row.id is None or not (removed or info_hash in refused):
                 continue
-            store.wanted.append_tried_hash(row.id, info_hash, removed=True)
-            if store.wanted.requeue_missing(row.id):
+            store.wanted.append_tried_hash(row.id, info_hash, removed=removed)
+            if not store.wanted.requeue_missing(row.id):
+                continue
+            media_ref = media_ref or row.media_ref
+            if removed:
                 store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)
-                freed[info_hash] = row.media_ref
-                log.info("app.acquisition.removed_requeued", wanted_id=row.id, info_hash=info_hash)
-        return Freed(next(iter(freed.values()), None), tuple(freed))
+                freed[info_hash] = None
+            log.info("app.acquisition.requeued", wanted_id=row.id, info_hash=info_hash, removed=removed)
+        return Freed(media_ref, tuple(freed))
 
     def tell(self, freed: Freed) -> None:
         """Say what was put back, its transaction committed.

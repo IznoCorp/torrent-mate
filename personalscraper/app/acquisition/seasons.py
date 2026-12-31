@@ -369,6 +369,8 @@ class SeasonAsk:
         """
         now = int(self._clock())
         gone = self._torrents_gone(actor, key, season)
+        # BEFORE THE TRANSACTION: it asks the download client, which can wait out a timeout.
+        way = self._on_its_way()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             with store.transaction():
                 try:
@@ -385,7 +387,7 @@ class SeasonAsk:
                     raise refuse_season_unknown(key)
                 aired, lacking = listed
                 absorbed_count = len(lacking)
-                freed = self._put_back(store, follow_id, gone, season)
+                freed = self._put_back(store, follow_id, gone, way.refused, season)
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 started = subject.started
                 if covering is None and subject.follow.legacy is not None:
@@ -393,7 +395,7 @@ class SeasonAsk:
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
                 if covering is None:
-                    written = self._write(store, subject, season, aired, lacking, now)
+                    written = self._write(store, subject, season, aired, lacking, now, way)
                 else:
                     written = _Written(coming=coming_by_itself(self._app_store.runs, covering))
                 coming = written.coming and not freed
@@ -440,6 +442,7 @@ class SeasonAsk:
         aired: frozenset[int],
         lacking: frozenset[int],
         now: int,
+        way: Coming,
     ) -> _Written:
         """Write what a season no open row covers asks for (inside the transaction).
 
@@ -450,6 +453,7 @@ class SeasonAsk:
             aired: Its aired episodes.
             lacking: Those the library does not hold.
             now: Epoch seconds of the ask.
+            way: What is on its way to the library.
 
         Returns:
             What was written; nothing when it comes already, or when each episode it lacks was asked before.
@@ -458,7 +462,7 @@ class SeasonAsk:
             _NothingToTake: See :meth:`_not_coming`.
         """
         mostly_held = 2 * len(lacking) < len(aired)
-        lacking, coming = self._not_coming(subject, season, aired, lacking)
+        lacking, coming = self._not_coming(subject, season, aired, lacking, way)
         if coming:
             return _Written(coming=True)
         if not mostly_held:
@@ -472,7 +476,7 @@ class SeasonAsk:
         return _Written(coming=all(coming_by_itself(self._app_store.runs, asked[one]) for one in lacking))
 
     def _not_coming(
-        self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int]
+        self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int], way: Coming
     ) -> tuple[frozenset[int], bool]:
         """Leave out of what a season lacks the episodes already on their way to the library.
 
@@ -484,6 +488,7 @@ class SeasonAsk:
             season: The season.
             aired: Its aired episodes.
             lacking: Those the library does not hold.
+            way: What is on its way to the library.
 
         Returns:
             What nothing brings: one episode is enough to search; and whether all of it comes, for a subject the
@@ -493,7 +498,7 @@ class SeasonAsk:
         Raises:
             _NothingToTake: The season is held whole, or on its way and the actor may see it; the ask is undone.
         """
-        taken = self._on_its_way().taken(subject.row.media_ref)
+        taken = way.taken(subject.row.media_ref)
         coming = brought(taken, ((season, one) for one in lacking))
         on_its_way = (season, None) in taken or (bool(lacking) and len(coming) == len(lacking))
         if (on_its_way and not subject.unseen) or (aired and not lacking):
@@ -539,19 +544,26 @@ class SeasonAsk:
         except AppRefusal:
             return frozenset()  # it joins what stands, and is told nothing of the torrent somebody unseen holds
 
-    def _put_back(self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], season: int) -> Freed:
-        """Put back in the queue the season's requests whose torrent is gone (inside the transaction).
+    def _put_back(
+        self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], refused: frozenset[str], season: int
+    ) -> Freed:
+        """Put back in the queue the season's requests whose torrent brings nothing (inside the transaction).
+
+        The screens' own reading: what they no longer count as coming is not « already asked » here.
 
         Args:
             store: The open store, its transaction open.
             follow_id: The subject's row.
             gone: What :meth:`_torrents_gone` answered.
+            refused: The torrents whose complete download will never be filed.
             season: The season.
 
         Returns:
             What was put back.
         """
-        return Freed() if self._removed is None else self._removed.requeue(store, int(follow_id), gone, season)
+        if self._removed is None:
+            return Freed()
+        return self._removed.requeue(store, int(follow_id), gone, season, refused=refused)
 
     def _announce(
         self,
@@ -570,7 +582,7 @@ class SeasonAsk:
             season_id: The season row written; ``None`` when an open one was reused.
             absorbed: The episode rows the season row absorbed.
             episodes: The episodes asked one by one, of a season mostly held.
-            freed: What was put back in the queue, its torrent gone.
+            freed: What was put back in the queue, its torrent gone or never to be filed.
         """
         if self._removed is not None:
             self._removed.tell(freed)
