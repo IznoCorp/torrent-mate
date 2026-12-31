@@ -407,7 +407,9 @@ included) or an ISO date.
   Accounts are matched by Plex id, else by e-mail: one not signed in to production, or two different answers, **holds** the
   follow, named. It is carried by a later run, once that person has signed in, running or paused as its owner left it; the media do
   not wait for it.
-- The preprod's history (runs, journeys, closed obligations of removed media) stays.
+- The preprod's history (runs, journeys, closed obligations of removed media) stays. So do the **follow rules**, which ask
+  by themselves: the dry run counts them, and their owner makes them again. What becomes of each table of `acquire.db` and
+  `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
 
 **What it does.**
 
@@ -423,6 +425,10 @@ included) or an ISO date.
 - The preprod's carried follows, and those whose media left, are paused: the only write in the preprod's stores. Both
   environments' supervisors are stopped, and a journey still open or a torrent still downloading refuses `--apply`: wait for
   its end.
+
+With a follow goes what its owner stopped waiting for; with a torrent, the other folders its files went to, its cost, its
+upload and what was published of it; with a filed medium, what the app wrote in it, still owes it and was accepted for it.
+A filed folder stays owed to the index, and to Plex, until each took it: a failed one is said, and the next run asks again.
 
 **Before the first write** it copies production's stores into a `reprise-before-<date>/` folder, which it prints.
 `handover.json` in production's data folder holds each folder filed (from, to, its files) and each torrent's former save path

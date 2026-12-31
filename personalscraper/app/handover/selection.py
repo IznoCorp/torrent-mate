@@ -81,12 +81,14 @@ class Follow:
         requesters: Its ``acquisition_requester`` rows, each with production's account.
         wanted: Its ``wanted`` rows still asked for.
         doubts: The accounts that could not be matched; any holds the follow back.
+        marks: Its ``episode_set_aside`` rows, each with production's account, or none where there is none.
     """
 
     row: Row
     requesters: tuple[Row, ...]
     wanted: tuple[Row, ...]
     doubts: tuple[str, ...] = ()
+    marks: tuple[Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,7 @@ class Selection:
         left_follows: ``(title, why)`` of the standing follows that stay.
         hashes: The torrents that leave with those folders.
         running: The journeys still running in the preprod.
+        accounts: Preprod account to production's, for those matched.
     """
 
     cut: int
@@ -112,6 +115,7 @@ class Selection:
     left_follows: tuple[tuple[str, str], ...]
     hashes: frozenset[str]
     running: tuple[str, ...] = field(default=())
+    accounts: Mapping[str, str] = field(default_factory=dict)
 
 
 def rows(path: Path, sql: str, *params: object) -> list[Row]:
@@ -265,16 +269,39 @@ def _follow_keys(row: Row) -> set[tuple[str, str, object]]:
     return set() if ref is None else set(ref_keys(row["kind"], ref))
 
 
+def _matched_accounts(preprod: Side, prod: Side) -> tuple[dict[str, str], dict[str, str]]:
+    """Match every preprod account to production's.
+
+    Args:
+        preprod: The preprod.
+        prod: Production.
+
+    Returns:
+        Preprod account to production's for those matched, and to why for those not.
+    """
+    production = _accounts(prod)
+    matched: dict[str, str] = {}
+    doubts: dict[str, str] = {}
+    for account in _accounts(preprod):
+        found, doubt = match_account(account, production)
+        if found is None:
+            doubts[account.id] = doubt
+        else:
+            matched[account.id] = found
+    return matched, doubts
+
+
 def _follows(
-    preprod: Side, prod: Side, follows: list[Row], cut: int
+    preprod: Side, follows: list[Row], cut: int, accounts: Mapping[str, str], unmatched: Mapping[str, str]
 ) -> tuple[list[Follow], list[Follow], list[tuple[str, str]]]:
     """Judge the standing follows.
 
     Args:
         preprod: The preprod.
-        prod: Production.
         follows: The preprod's follow rows.
         cut: The operator's cut.
+        accounts: Preprod account to production's.
+        unmatched: Preprod account to why it has none.
 
     Returns:
         Those carried, those held, and ``(title, why)`` of those that stay.
@@ -283,8 +310,7 @@ def _follows(
     requesters = rows(acquire, "SELECT * FROM acquisition_requester")
     marks = ",".join("?" * len(STILL_WANTED))
     wanted = rows(acquire, f"SELECT * FROM wanted WHERE status IN ({marks})", *STILL_WANTED)  # noqa: S608
-    accounts = {one.id: one for one in _accounts(preprod)}
-    production = _accounts(prod)
+    set_aside = rows(acquire, "SELECT * FROM episode_set_aside")
     carried: list[Follow] = []
     held: list[Follow] = []
     left: list[tuple[str, str]] = []
@@ -299,16 +325,18 @@ def _follows(
         matched: list[Row] = []
         doubts: list[str] = []
         for ask in asks:
-            account = accounts.get(ask["account_id"])
-            found, doubt = None, f"{ask['account_id']}: unknown account"
-            if account is not None:
-                found, doubt = match_account(account, production)
+            found = accounts.get(ask["account_id"])
             if found is None:
-                doubts.append(doubt)
+                doubts.append(unmatched.get(ask["account_id"], f"{ask['account_id']}: unknown account"))
             else:
                 matched.append({**ask, "account_id": found})
         still = tuple(one for one in wanted if one["followed_id"] == row["id"])
-        (held if doubts else carried).append(Follow(row, tuple(matched), still, tuple(doubts)))
+        refused = tuple(
+            {**one, "account_id": accounts.get(one["account_id"])}
+            for one in set_aside
+            if one["followed_id"] == row["id"]
+        )
+        (held if doubts else carried).append(Follow(row, tuple(matched), still, tuple(doubts), refused))
     return carried, held, left
 
 
@@ -345,7 +373,13 @@ def _why_left(asking: set[int], dates: list[int], by_id: Mapping[int, Row], cut:
 
 
 def _media(
-    preprod: Side, follows: list[Row], journeys: list[Row], cut: int, carried: list[Follow], include: Collection[str]
+    preprod: Side,
+    follows: list[Row],
+    journeys: list[Row],
+    loose: list[Row],
+    cut: int,
+    carried: list[Follow],
+    include: Collection[str],
 ) -> tuple[list[Title], list[tuple[Path, str]]]:
     """Judge the folders of the preprod's library.
 
@@ -353,6 +387,7 @@ def _media(
         preprod: The preprod.
         follows: Its follow rows.
         journeys: Its ``staging_provenance`` rows.
+        loose: Its filed ``loose_filing`` rows: folders a torrent's files also went to.
         cut: The operator's cut.
         carried: The follows carried.
         include: Folder names that leave whatever their date.
@@ -373,7 +408,10 @@ def _media(
     named = {nfc(name) for name in include}
     for folder, category in library_folders(preprod.config):
         item = index.get(nfc(folder))
-        records = [one for one in journeys if is_under(one["dispatch_path"], folder)]
+        here = {one["info_hash"].lower() for one in loose if is_under(one["dispatch_path"], folder)}
+        records = [
+            one for one in journeys if is_under(one["dispatch_path"], folder) or one["info_hash"].lower() in here
+        ]
         keys = set() if item is None else _refs(item.kind, item.ids)
         asking = {one["followed_id"] for one in records if one["followed_id"] in by_id}
         asking |= {row["id"] for row in follows if keys & _follow_keys(row)}
@@ -420,15 +458,17 @@ def select(
     journeys = rows(acquire, "SELECT * FROM staging_provenance")
     obligations = rows(acquire, "SELECT * FROM seed_obligation")
     pairs = rows(acquire, "SELECT source_hash, entry_hash FROM cross_seed_pair")
-    carried, held, left_follows = _follows(preprod, prod, follows, cut)
+    loose = rows(acquire, "SELECT * FROM loose_filing WHERE dispatch_path IS NOT NULL")
+    accounts, unmatched = _matched_accounts(preprod, prod)
+    carried, held, left_follows = _follows(preprod, follows, cut, accounts, unmatched)
     # A folder an earlier run filed is gone from the library, and its name may still be asked by --include.
     present = {name for name in include if not any(Path(one).name == name for one in moved)}
-    titles, left_media = _media(preprod, follows, journeys, cut, carried, present)
+    titles, left_media = _media(preprod, follows, journeys, loose, cut, carried, present)
 
     folders = [str(one.source) for one in titles] + list(moved)
     hashes = {
         one["info_hash"].lower()
-        for one in [*journeys, *obligations]
+        for one in [*journeys, *obligations, *loose]
         for folder in folders
         if is_under(one.get("dispatch_path") or one.get("dispatched_path"), folder)
     }
@@ -448,4 +488,5 @@ def select(
         left_follows=tuple(left_follows),
         hashes=frozenset(hashes),
         running=tuple(running),
+        accounts=accounts,
     )
