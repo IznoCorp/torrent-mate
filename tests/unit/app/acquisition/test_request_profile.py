@@ -19,6 +19,7 @@ from personalscraper.app.acquisition.follows import ChosenProfile, FollowView
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_show
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, FollowWorld, actor
 
 OWNED = AcquisitionKey.parse("tvdb:4242")
@@ -36,11 +37,11 @@ def world(tmp_path: Path) -> Iterator[FollowWorld]:
         The world.
     """
     built = FollowWorld(tmp_path)
+    seed_show(built.acquire_db, int(OWNED.provider_id), [(1, 1), (1, 2), (2, 1)])
     built.shows.shows[OWNED.wire] = HeldShow(
         title="Owned Show",
         year=2020,
         ref=MediaRef(tvdb_id=4242, tmdb_id=99),
-        aired=frozenset({(1, 1), (1, 2), (2, 1)}),
         owned=frozenset(),
     )
     try:
