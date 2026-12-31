@@ -882,28 +882,6 @@ class ObligationRecord:
     observed_seed_time_s: int | None = None
 
 
-@dataclass(frozen=True)
-class RatioState:
-    """Per-tracker ratio state: the latest finite ratio the tracker published (C411's: its client's quotient).
-
-    Written by the account-statistics poll (``app/trackers/stats_poll.py``); the history of readings
-    is ``tracker_observation``.
-
-    Attributes:
-        tracker_name: Tracker identifier (PK).
-        observed_ratio: Last observed upload/download ratio.
-        accumulated_seed_time_s: Total accumulated seed time in seconds.
-        hnr_count: Number of hit-and-run events recorded.
-        updated_at: Unix epoch seconds of last update.
-    """
-
-    tracker_name: str
-    observed_ratio: float
-    accumulated_seed_time_s: int
-    hnr_count: int
-    updated_at: int
-
-
 def follow_admits(season: int, air_date: date | None, aired_by: date | None, today: date) -> bool:
     """Whether an episode of the catalogue is listed by a follow of its show.
 
@@ -1397,7 +1375,6 @@ __all__ = [
     "FollowScope",
     "FollowedSeries",
     "ObligationRecord",
-    "RatioState",
     "ReleasedBy",
     "RequesterVia",
     "SatisfiedBy",

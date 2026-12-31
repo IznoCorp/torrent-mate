@@ -11,6 +11,9 @@ Two facts say an episode is on its way, read together:
   journey stands for that torrent the journey alone speaks: ended with an episode left out, that episode is missing
   again.
 
+A DOWNLOAD THAT WILL NEVER BE FILED IS NOT ON ITS WAY (:attr:`Coming.refused`): complete, and kept by the triage for its
+seeding, or taken once already. Its card waits for a person; nothing it was taken for is said to come.
+
 A FILM is on its way by the same two facts. THE ENGINE READS THIS TOO, before it asks, searches or takes a release
 (:mod:`personalscraper.acquire.arriving`): a torrent added by hand holds back a second one.
 
@@ -31,35 +34,20 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from personalscraper.app.tunnels.model import OPEN_STATES, TunnelKind
+from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought", "show_keys"]
+__all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought"]
 
 log = get_logger("app.tunnels.on_its_way")
 
 
 #: One show's unit on its way: a season, and its episode or ``None`` for the season whole.
 Unit = tuple[int, int | None]
-
-
-def show_keys(ids: Mapping[str, object]) -> frozenset[str]:
-    """Name a show by each id it is known by, as a journey names its medium.
-
-    Args:
-        ids: Its ids by provider, or a stored reference's (``tvdb_id``…).
-
-    Returns:
-        ``"<provider>:<id>"`` for each id held.
-    """
-    return frozenset(
-        f"{provider}:{value}"
-        for provider in ("tvdb", "tmdb", "imdb")
-        if (value := ids.get(provider, ids.get(f"{provider}_id"))) is not None
-    )
 
 
 @dataclass(frozen=True)
@@ -89,19 +77,22 @@ class Coming:
         films: The keys of the films a release taken or a journey brings. Apart from the shows': one TMDB number
             names a film and a show.
         carriers: What brings each of them.
+        refused: The torrents taken for a request whose complete download will never be filed, lower case.
     """
 
     units: Mapping[str, frozenset[Unit]]
     asked: Mapping[str, frozenset[Unit]] = MappingProxyType({})
     films: frozenset[str] = frozenset()
     carriers: tuple[Carrier, ...] = ()
+    refused: frozenset[str] = frozenset()
 
     @classmethod
-    def by(cls, carriers: Iterable[Carrier]) -> Coming:
+    def by(cls, carriers: Iterable[Carrier], refused: frozenset[str] = frozenset()) -> Coming:
         """What some releases and journeys bring together.
 
         Args:
             carriers: They.
+            refused: The torrents whose download will never be filed.
 
         Returns:
             It.
@@ -116,7 +107,7 @@ class Coming:
             for key in one.keys:
                 units.setdefault(key, set()).update(one.units)
         held = {key: frozenset(brought_by) for key, brought_by in units.items()}
-        return cls(units=held, films=frozenset(films), carriers=kept)
+        return cls(units=held, films=frozenset(films), carriers=kept, refused=refused)
 
     def without(self, torrents: Collection[str], *, filed: bool) -> Coming:
         """Leave out what some torrents bring: a request that gave them up waits for nothing of theirs.
@@ -128,7 +119,8 @@ class Coming:
         Returns:
             The rest, the seasons only asked left out.
         """
-        return Coming.by(one for one in self.carriers if one.torrent not in torrents and not (filed and one.filed))
+        kept = (one for one in self.carriers if one.torrent not in torrents and not (filed and one.filed))
+        return Coming.by(kept, self.refused)
 
     def brings(self, ref: MediaRef, season: int | None = None, episode: int | None = None) -> bool:
         """Say whether a release taken or a journey brings a medium.
@@ -142,7 +134,7 @@ class Coming:
             Whether one does.
         """
         if season is None:
-            return bool(self.films & _keys_of(ref))
+            return bool(self.films & keys_of(ref))
         units = self.taken(ref)
         return (season, None) in units or (season, episode) in units
 
@@ -181,20 +173,7 @@ def _units_of(units: Mapping[str, frozenset[Unit]], ids: Mapping[str, object] | 
     """
     if ids is None:
         return frozenset()
-    return frozenset().union(*(units.get(key, frozenset()) for key in _keys_of(ids)))
-
-
-def _keys_of(ids: Mapping[str, object] | MediaRef) -> frozenset[str]:
-    """Name a medium by each id it is known by, from its ids or its reference.
-
-    Args:
-        ids: Either.
-
-    Returns:
-        Its keys.
-    """
-    named = ids if isinstance(ids, Mapping) else {"tvdb": ids.tvdb_id, "tmdb": ids.tmdb_id, "imdb": ids.imdb_id}
-    return show_keys(named)
+    return frozenset().union(*(units.get(key, frozenset()) for key in keys_of(ids)))
 
 
 #: Nothing on its way, or no reader wired.
@@ -223,6 +202,7 @@ class OnItsWay:
         app_db: Path,
         acquire_db: Path,
         asked: Callable[[], Iterable[tuple[frozenset[str], int]]] = tuple,
+        never_filed: Callable[[Mapping[str, int | None]], Collection[str]] | None = None,
     ) -> None:
         """Hold where both are; nothing is opened until a read.
 
@@ -230,7 +210,10 @@ class OnItsWay:
             app_db: ``app.db``.
             acquire_db: ``acquire.db``.
             asked: Reads the seasons asked whole whose card stands in the queue, each with its show's keys.
+            never_filed: Of the torrents taken, each with the instant its request took it, those whose complete
+                download will never be filed; without it, or while the client does not answer, every one comes.
         """
+        self._never_filed = never_filed
         self._app_db = app_db
         self._acquire_db = acquire_db
         self._asked = asked
@@ -272,6 +255,23 @@ class OnItsWay:
         self._asked_unread = False
         return {key: frozenset(held) for key, held in asked.items()}
 
+    def _refused(self, torrents: Mapping[str, int | None]) -> frozenset[str]:
+        """Read which downloads will never be filed: what fails here says that every one comes.
+
+        Args:
+            torrents: The torrents taken, each with the instant its request took it.
+
+        Returns:
+            Them.
+        """
+        if self._never_filed is None or not torrents:
+            return frozenset()
+        try:
+            return frozenset(self._never_filed(torrents))
+        except Exception:  # whatever the client raises: a download not known refused still comes, and hides nothing
+            log.warning("app.tunnels.refused_downloads_unreadable", torrents=len(torrents), exc_info=True)
+            return frozenset()
+
     def taken_now(self) -> Coming:
         """Read what a release or a journey brings, for an ask and for the engine: unread, a second release is taken.
 
@@ -290,14 +290,14 @@ class OnItsWay:
             ).fetchall()
         with closing(connect_read_only(self._acquire_db)) as conn:
             taken = conn.execute(
-                "SELECT lower(grabbed_hash), media_ref_json, season, episode FROM wanted"
-                " WHERE status = 'grabbed'"
+                "SELECT lower(w.grabbed_hash), w.media_ref_json, w.season, w.episode, p.grabbed_at FROM wanted w"
+                " LEFT JOIN staging_provenance p ON p.info_hash = lower(w.grabbed_hash) WHERE w.status = 'grabbed'"
                 # REMOVED FROM THE CLIENT, as the watcher read it: it brings nothing, and its season may be asked again.
                 " AND NOT EXISTS (SELECT 1 FROM download_reading AS read WHERE read.removed_at IS NOT NULL"
-                " AND read.info_hash = lower(wanted.grabbed_hash))"
+                " AND read.info_hash = lower(w.grabbed_hash))"
             ).fetchall()
             follows = {
-                row_id: (kind == "movie", show_keys(json.loads(ref)))
+                row_id: (kind == "movie", keys_of(json.loads(ref)))
                 for row_id, kind, ref in conn.execute("SELECT id, kind, media_ref_json FROM followed_series")
             }
         carriers: list[Carrier] = []
@@ -318,8 +318,9 @@ class OnItsWay:
                 continue
             if keys:
                 carriers.append(Carrier(torrent, keys, units, bool(filed)))
-        for torrent, ref, season, episode in taken:
-            if torrent not in arrived:
+        refused = self._refused({row[0]: row[4] for row in taken if row[0] is not None})
+        for torrent, ref, season, episode, _taken_at in taken:
+            if torrent not in arrived and torrent not in refused:
                 units = None if season is None else frozenset({(season, episode)})
-                carriers.append(Carrier(torrent, show_keys(json.loads(ref)), units))
-        return Coming.by(carriers)
+                carriers.append(Carrier(torrent, keys_of(json.loads(ref)), units))
+        return Coming.by(carriers, refused)

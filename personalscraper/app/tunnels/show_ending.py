@@ -33,6 +33,7 @@ from personalscraper.acquire.events import SeriesUnfollowed
 from personalscraper.app.acquisition.states import aired_when_over
 from personalscraper.app.tunnels.model import OPEN_STATES, Rung, RungState, TunnelKind, TunnelState
 from personalscraper.conf.plex_scope import library_settings
+from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.logger import get_logger
@@ -331,7 +332,7 @@ class EndedShows:
             return None
         with closing(connect_read_only(self._app_db)) as conn:
             rows = conn.execute(_JOURNEYS_SQL, (Rung.PLEX.value, *(state.value for state in OPEN_STATES))).fetchall()
-        keys = {f"{provider}:{value}" for provider, value in _ids(show.media_ref).items()}
+        keys = keys_of(show.media_ref)
         # A journey of no known kind counts too: its key may be a film's, and it then only asks Plex.
         own = [
             (kind, state, check)

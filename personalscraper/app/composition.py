@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
@@ -349,7 +349,11 @@ def _finish_app_context(
         # What comes already, a torrent added by hand included, is neither asked, searched nor taken again.
         on_its_way=None
         if config.acquire.db_path is None
-        else OnItsWay(app_db=config.app_db_path, acquire_db=config.acquire.db_path),
+        else OnItsWay(
+            app_db=config.app_db_path,
+            acquire_db=config.acquire.db_path,
+            never_filed=_never_filed(config),
+        ),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1208,7 +1212,11 @@ def _build_tunnel_services(
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
-                on_its_way=OnItsWay(app_db=config.app_db_path, acquire_db=acquire_db),
+                on_its_way=OnItsWay(
+                    app_db=config.app_db_path,
+                    acquire_db=acquire_db,
+                    never_filed=_never_filed(config),
+                ),
             ),
             WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
             if client is not None
@@ -1728,10 +1736,6 @@ def _build_acquisition_services(
             open_store=open_store,
             open_ownership=open_ownership,
             owner=owner,
-            # The follow's sheet says an episode kept for seeding only (row 866): one client call per read.
-            kept=SharedTorrentClient(config.torrent).kept_of
-            if config.torrent.active and not config.torrent.active_client_disabled()
-            else None,
             titles=titles,
             on_its_way=on_its_way.read,
         ),
@@ -1793,11 +1797,11 @@ def _build_acquisition_services(
 def ratio_standing_of(
     open_store: Callable[[], AcquireStore], economies: Mapping[str, TrackerEconomyConfig]
 ) -> Callable[[str], str | None]:
-    """Build the resolver of a tracker's ratio standing, reading ``ratio_state`` on each call.
+    """Build the resolver of a tracker's ratio standing, reading its newest reading on each call.
 
     The ONE derivation :class:`~personalscraper.acquire.standing.RatioStanding` is, over a store
     opened for the call, so a ratio written after boot is seen by the next one; a tracker that
-    declares no economy opens nothing. A tracker with no ``ratio_state`` row (its client publishes
+    declares no economy opens nothing. A tracker with no ratio read (its client publishes
     no account statistics, or its ratio is infinite or absent) reads ``None``.
 
     Args:
@@ -1821,7 +1825,7 @@ def ratio_standing_of(
         if tracker not in economies:
             return None
         with closing(open_store()) as store:
-            return RatioStanding(store.ratio, economies).of(tracker)
+            return RatioStanding(store.tracker_observations, economies).of(tracker)
 
     return standing_of
 
@@ -1898,6 +1902,40 @@ def _build_plex_sign_in(
     )
 
 
+def _never_filed(config: Config) -> Callable[[Mapping[str, int | None]], Collection[str]] | None:
+    """Give « what is on its way » the reading of the downloads that will never be filed.
+
+    Args:
+        config: The typed configuration.
+
+    Returns:
+        The reading, the download client asked at each one; ``None`` where none is configured, or it is off.
+    """
+    if not config.torrent.active or config.torrent.active_client_disabled():
+        return None
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — the acquisition tree loads here
+        NeverTaken,
+        SharedTorrentClient,
+        never_filed,
+    )
+    from personalscraper.app.tunnels.repository import TunnelRepository  # noqa: PLC0415 — idem
+    from personalscraper.core.sqlite import connect_read_only  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
+
+    def journey_of(info_hash: str) -> Tunnel | None:
+        """Read a torrent's journey from ``app.db``, opened for this read."""
+        with closing(connect_read_only(config.app_db_path)) as conn:
+            return TunnelRepository(conn).by_hash(info_hash)
+
+    return never_filed(
+        NeverTaken(
+            SharedTorrentClient(config.torrent).read_downloads,
+            journey_of,
+            lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
+        )
+    )
+
+
 def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialService) -> OnItsWay:
     """Build the one reader of what is on its way to the library, for the figures and the season's ask.
 
@@ -1938,6 +1976,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         app_db=config.app_db_path,
         acquire_db=acquire_db,
         asked=lambda: facts.asked_seasons(trackers.unreachable_trackers()),
+        never_filed=_never_filed(config),
     )
 
 

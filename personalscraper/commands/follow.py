@@ -35,6 +35,7 @@ from personalscraper import cli_helpers
 from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectService, DetectStatus
 from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.title_resolver import resolve_series_title
+from personalscraper.app.acquisition.follows import reproject_before_detection
 from personalscraper.app.notifications.wiring import push_follows_ended
 from personalscraper.app.supervisor.acquisition_execution import detect_counts, ended_follows, follows_left
 from personalscraper.app.tunnels.film_ending import FilmJourneys
@@ -311,6 +312,8 @@ def follow_detect(
 
             # ACQUIRE-03: all DETECT business logic lives in the acquire service
             # layer (grab parity). The CLI keeps only rendering + run-row counts.
+            if not dry_run:
+                reproject_before_detection(config, acquire.store)
             service = DetectService(
                 store=acquire.store,
                 ownership=acquire.ownership,

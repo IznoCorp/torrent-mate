@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from personalscraper.acquire.domain import RatioState, TrackerObservation
+from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.acquire.events import RatioMeasured, TrackerDisabled
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerAccountStats
@@ -205,7 +205,6 @@ def test_a_claiming_tracker_writes_one_observation_one_ratio_row_and_one_event(s
         bonus=42.0,
         hnr_count=2,
     )
-    assert store.ratio.get("v3x") == RatioState("v3x", 1.5, 0, 2, _NOW)
     assert [(e.tracker, e.observed_ratio, e.target_ratio) for e in events] == [("v3x", 1.5, 2.0)]
 
 
@@ -217,7 +216,6 @@ def test_a_tracker_without_an_economy_is_measured_against_the_default_threshold(
     observation = store.tracker_observations.latest("v3x")
     assert observation is not None
     assert observation.hnr_count is None
-    assert store.ratio.get("v3x") == RatioState("v3x", 1.5, 0, 0, _NOW)
 
 
 def test_an_answered_poll_is_recorded_as_a_real_call(store: ConcreteAcquireStore) -> None:
@@ -260,7 +258,6 @@ def test_a_failed_call_records_the_health_and_no_figure(
     assert row is not None
     assert (row.failure_kind, row.last_failure_at) == (kind, _NOW)
     assert store.tracker_observations.latest("v3x") is None
-    assert store.ratio.get("v3x") is None
     assert events == []
     assert client.calls == 1
 
@@ -296,8 +293,8 @@ def test_a_tracker_switched_off_by_failure_is_not_called(store: ConcreteAcquireS
     assert client.calls == 0
 
 
-def test_an_infinite_ratio_is_observed_as_infinite_and_keeps_no_ratio_row(store: ConcreteAcquireStore) -> None:
-    """Draupnirr's ``null``: flagged infinite, distinct from unknown; ``ratio_state`` cannot hold it."""
+def test_an_infinite_ratio_is_observed_as_infinite(store: ConcreteAcquireStore) -> None:
+    """Draupnirr's ``null``: flagged infinite, distinct from unknown."""
     client = _Claiming(_stats("draupnirr", ratio=None, infinite=True))
 
     report, events = _poll({"draupnirr": client}, store)
@@ -306,7 +303,6 @@ def test_an_infinite_ratio_is_observed_as_infinite_and_keeps_no_ratio_row(store:
     observation = store.tracker_observations.latest("draupnirr")
     assert observation is not None
     assert (observation.ratio, observation.ratio_infinite, observation.hnr_count) == (None, True, 2)
-    assert store.ratio.get("draupnirr") is None
     assert events == []
 
 
@@ -317,29 +313,7 @@ def test_volumes_without_a_ratio_are_observed_and_nothing_divides_them(store: Co
     observation = store.tracker_observations.latest("v3x")
     assert observation is not None
     assert (observation.ratio, observation.ratio_infinite) == (None, False)
-    assert store.ratio.get("v3x") is None
     assert events == []
-
-
-@pytest.mark.parametrize("infinite", [True, False], ids=["infinite", "absent"])
-def test_a_finite_ratio_followed_by_none_leaves_no_ratio_row(store: ConcreteAcquireStore, infinite: bool) -> None:
-    """The latest reading has no finite ratio: the earlier one is stale, and the standing is unknown again."""
-    store.ratio.upsert(RatioState("digitalcore", 3.0, 0, 0, _NOW))
-    _poll({"v3x": _Claiming(_stats())}, store)
-
-    _poll({"v3x": _Claiming(_stats(ratio=None, infinite=infinite, observed_at=_NOW + 3600))}, store, now=_NOW + 3600)
-
-    assert store.ratio.get("v3x") is None
-    assert store.ratio.get("digitalcore") is not None
-
-
-def test_a_failed_call_keeps_the_ratio_row(store: ConcreteAcquireStore) -> None:
-    """A failure says nothing of the ratio: the last published one stays."""
-    _poll({"v3x": _Claiming(_stats())}, store)
-
-    _poll({"v3x": _Claiming(ApiError(provider="v3x", http_status=503, message="down"))}, store, now=_NOW + 3600)
-
-    assert store.ratio.get("v3x") == RatioState("v3x", 1.5, 0, 2, _NOW)
 
 
 def test_one_trackers_unexpected_fault_does_not_stop_the_others(store: ConcreteAcquireStore) -> None:

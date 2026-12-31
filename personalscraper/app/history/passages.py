@@ -653,7 +653,7 @@ def _options(config: Config, tunnel: Tunnel) -> str:
     Returns:
         Its title, the season it carries and its release's name, as JSON.
     """
-    options = {"subject": _title(config, tunnel), "season": tunnel.season, "release": tunnel.release_name}
+    options = {"subject": _title(config, tunnel), "season": tunnel.season, "release": _release(config, tunnel)}
     return json.dumps(options, ensure_ascii=False)
 
 
@@ -713,8 +713,31 @@ def _outcome(settlement: Settlement | None, steps: list[dict[str, object]]) -> s
     return "success" if settlement is Settlement.SUCCESS else "killed"
 
 
+def _release(config: Config, tunnel: Tunnel) -> str | None:
+    """The release's name, as its card says it: the one its request took, else the torrent's own.
+
+    Args:
+        config: Loaded configuration (``acquire.db`` holds the grabs).
+        tunnel: The tunnel.
+
+    Returns:
+        The name, if any.
+    """
+    if tunnel.wanted_id is None or tunnel.info_hash is None:
+        return tunnel.release_name
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+
+    try:
+        with closing(build_acquire_store(config.acquire)) as acquire:
+            grab = acquire.provenance.by_hash(tunnel.info_hash)
+    except Exception:  # the line is written all the same, with the name the torrent gives itself
+        log.warning("app.history.passage_release_unread", tunnel_id=tunnel.id, exc_info=True)
+        return tunnel.release_name
+    return (None if grab is None else grab.release_name) or tunnel.release_name
+
+
 def _title(config: Config, tunnel: Tunnel) -> str:
-    """The medium's title: its follow's, else its folder's once identified, else its release's name.
+    """The medium's title: every screen's for a follow, else its folder's once identified, else its release's name.
 
     Args:
         config: Loaded configuration (``acquire.db`` holds the follows).
@@ -726,6 +749,7 @@ def _title(config: Config, tunnel: Tunnel) -> str:
     followed = tunnel.followed_id
     if followed is not None:
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+        from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — idem
 
         try:
             with closing(build_acquire_store(config.acquire)) as acquire:
@@ -734,7 +758,7 @@ def _title(config: Config, tunnel: Tunnel) -> str:
             log.warning("app.history.passage_title_unread", tunnel_id=tunnel.id, exc_info=True)
         else:
             if follow is not None:
-                return follow.shown_title
+                return titles_of(config).of_follow(follow)
     path = tunnel.filed_path or tunnel.staging_path
     folder = PurePosixPath(path).name if path else None
     identified = folder if tunnel.media_key is not None else None

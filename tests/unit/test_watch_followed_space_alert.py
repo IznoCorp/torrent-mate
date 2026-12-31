@@ -75,12 +75,15 @@ class _Provenance:
         return _row(info_hash) if info_hash in (FOLLOWED_HASH, SECOND_FOLLOWED_HASH) else None
 
 
+_FOLLOWED = SimpleNamespace(shown_title="Followed Show", media_ref=MediaRef(tvdb_id=454234), kind="show")
+
+
 class _Follows:
     """``followed_series`` stub: follow 74 is the followed show."""
 
     def get(self, followed_id: int) -> SimpleNamespace | None:
         """Return the follow, as the store reads it."""
-        return SimpleNamespace(title="Followed Show", shown_title="Followed Show") if followed_id == 74 else None
+        return _FOLLOWED if followed_id == 74 else None
 
 
 class _Bus:
@@ -121,7 +124,9 @@ def _alert(
         event_bus=bus,  # type: ignore[arg-type]
         torrent_client=_Client(),  # type: ignore[arg-type]
         ingest_dir=_STAGING,
-        config=SimpleNamespace(thresholds=SimpleNamespace(min_free_space_staging_gb=20)),  # type: ignore[arg-type]
+        config=SimpleNamespace(
+            thresholds=SimpleNamespace(min_free_space_staging_gb=20), indexer=SimpleNamespace(db_path=None)
+        ),  # type: ignore[arg-type]
         alerted=alerted,
         told_unreadable=set() if told_unreadable is None else told_unreadable,
     )

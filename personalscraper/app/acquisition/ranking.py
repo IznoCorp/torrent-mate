@@ -7,7 +7,7 @@ each carries the standing of its tracker so a criterion naming ``tracker_ratio_s
 here exactly as :func:`personalscraper.api.tracker._ranking.rank` scores it in a grab — the
 preview calls the same ``rank()`` and never a copy of it.
 
-A tracker with no ``ratio_state`` row (the account-statistics poll writes it) reads ``None``.
+A tracker with no ratio read (the account-statistics poll writes it) reads ``None``.
 """
 
 from __future__ import annotations

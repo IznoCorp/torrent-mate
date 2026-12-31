@@ -160,10 +160,9 @@ def test_the_report_line_gains_the_poll_counts_and_the_tracker_is_called_once(
             "failed": 0,
         }
         assert (client.calls, probe_client.calls) == (1, 0)
-        assert store.tracker_observations.latest("v3x") is not None
-        state = store.ratio.get("v3x")
-        assert state is not None
-        assert state.observed_ratio == 1.5
+        latest = store.tracker_observations.latest("v3x")
+        assert latest is not None
+        assert latest.ratio == 1.5
     finally:
         store.close()
 

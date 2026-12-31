@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.recommendation_sources import MissingSource
@@ -595,7 +596,7 @@ class Suggestions:
         Returns:
             ``"held"``, ``"followed"``, ``"requested"``, or ``None``.
         """
-        owned = _is_owned(ownership, row)
+        owned = is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         if row.kind == "movie" and owned:
             return "held"
         if self._follows(actor, store, row):
@@ -654,7 +655,7 @@ class Suggestions:
             if rejected.isdisjoint(_every_key(row))
             and set(on_watchlist).isdisjoint(_every_key(row))
             and not self._follows(actor, store, row)
-            and not _is_owned(ownership, row)
+            and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]
 
     @requires("rejectSuggestion")
@@ -833,23 +834,6 @@ def _split_seed(seed_key: str) -> tuple[str, str]:
     """
     provider, _, provider_id = seed_key.partition(":")
     return provider, provider_id
-
-
-def _is_owned(ownership: HeldReader, row: SuggestionRow) -> bool:
-    """Whether the library holds the title, by its provider id, live files only.
-
-    Args:
-        ownership: The library's ownership reader.
-        row: The deck row.
-
-    Returns:
-        ``True`` for a film a live file holds, or a show with a folder in the library; ``False``
-        for an id the library cannot be asked by.
-    """
-    ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
-    if ref is None:
-        return False
-    return ownership.owns(ref, kind="movie") if row.kind == "movie" else ownership.holds_show(ref)
 
 
 def _place(served: _Served) -> int:

@@ -1,7 +1,7 @@
 """Concrete ``AcquireStore`` over ``core/sqlite``: 6 sub-stores, lock-free reads.
 
 One ``acquire.db`` file shared by six sub-store method namespaces
-(``store.follow.*``, ``store.wanted.*``, ``store.seed.*``, ``store.ratio.*``,
+(``store.follow.*``, ``store.wanted.*``, ``store.seed.*``,
 ``store.cross_seed.*``, ``store.watch.*``) over a single connection — matching
 the indexer pattern where one DB file backs many logical writers (no
 3-file/3-lock split).
@@ -80,7 +80,6 @@ from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
     _row_to_obligation_record,
-    _row_to_ratio,
     _row_to_seed,
     decode_tried_hashes,
 )
@@ -104,7 +103,6 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowKind,
     ObligationRecord,
-    RatioState,
     ReleasedBy,
     SatisfiedBy,
     SeedObligation,
@@ -1549,6 +1547,70 @@ class _SeedSubStore:
             yield
 
     @contextmanager
+    def renaming_filed(self, old: Path, new: Path) -> Generator[None, None, None]:
+        """:meth:`moving_filed`, for a folder renamed in the block: a process killed at any instant leaves it owed for.
+
+        The rename is on the disk before the records are committed. Killed between the two, the folder bore a name no
+        record knew, and could be deleted while its torrent still owed its seeding. So its new name is written first,
+        as one that MAY hold those torrents (``loose_filing``): whichever name it is left with, the permit refuses it.
+
+        Args:
+            old: The library folder before its rename, in any spelling.
+            new: The folder after it.
+
+        Yields:
+            Nothing; the write transaction is open.
+
+        Raises:
+            sqlite3.Error: The store cannot be read or written: nothing moved.
+        """
+        announced = self._announce_filed(old, new)
+        try:
+            with self.moving_filed(old, new):
+                self._conn.executemany("DELETE FROM loose_filing WHERE rowid = ?", announced)
+                yield
+        except BaseException:
+            # Refused once renamed, the folder still bears the new name here: the doubt stays with it.
+            if announced and not os.path.lexists(new):
+                try:
+                    with _write_tx(self._conn):
+                        self._conn.executemany("DELETE FROM loose_filing WHERE rowid = ?", announced)
+                except sqlite3.Error:  # a doubt too many keeps, and frees nothing
+                    log.warning("acquire.seed.announced_name_kept", folder=str(new), exc_info=True)
+            raise
+
+    def _announce_filed(self, old: Path, new: Path) -> list[tuple[int]]:
+        """Write that a folder about to be renamed may be found by its new name, committed before it is.
+
+        Args:
+            old: The folder before its rename.
+            new: The folder after it.
+
+        Returns:
+            The rows written, one by torrent and path not said there already; none for a change of case alone, which
+            the permit reads as one name.
+        """
+        if path_key(old) == path_key(new):
+            return []
+        with _write_tx(self._conn):
+            loose = self._conn.execute(
+                "SELECT lower(info_hash), dispatch_path FROM loose_filing WHERE dispatch_path IS NOT NULL"
+            ).fetchall()
+            said = {(row[0], row[1]) for row in loose}
+            coming = {
+                (info_hash, there)
+                for info_hash, filed in (*self.filed_paths(), *said)
+                if (there := rebased(filed, old, new)) is not None
+            }
+            written: list[tuple[int]] = []
+            for one in sorted(coming - said):
+                row = self._conn.execute(
+                    "INSERT INTO loose_filing (info_hash, dispatch_path) VALUES (?, ?) RETURNING rowid", one
+                ).fetchone()
+                written.append((row[0],))
+            return written
+
+    @contextmanager
     def carrying_filed(self, video: Path, new: Path) -> Generator[None, None, None]:
         """Keep a video that leaves its show protected where it goes, committed only if the block ends.
 
@@ -2123,75 +2185,6 @@ class _SeedSubStore:
             )
 
 
-class _RatioSubStore:
-    """Reader + writer for the ``ratio_state`` table."""
-
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        """Initialise with the shared connection.
-
-        Args:
-            conn: Shared :class:`sqlite3.Connection` to ``acquire.db``.
-        """
-        self._conn = conn
-
-    def get(self, tracker_name: str) -> RatioState | None:
-        """Return the :class:`RatioState` for *tracker_name*, or ``None``.
-
-        Args:
-            tracker_name: The tracker primary key.
-
-        Returns:
-            The :class:`RatioState` if present, else ``None``.
-        """
-        self._conn.row_factory = sqlite3.Row
-        row = self._conn.execute(
-            """
-            SELECT tracker_name, observed_ratio, accumulated_seed_time_s,
-                   hnr_count, updated_at
-            FROM ratio_state WHERE tracker_name = ?
-            """,
-            (tracker_name,),
-        ).fetchone()
-        return _row_to_ratio(row) if row is not None else None
-
-    def upsert(self, state: RatioState) -> None:
-        """Insert or replace the ``ratio_state`` row keyed on ``tracker_name``.
-
-        Args:
-            state: The :class:`RatioState` to persist.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                """
-                INSERT INTO ratio_state
-                  (tracker_name, observed_ratio, accumulated_seed_time_s,
-                   hnr_count, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(tracker_name) DO UPDATE SET
-                  observed_ratio = excluded.observed_ratio,
-                  accumulated_seed_time_s = excluded.accumulated_seed_time_s,
-                  hnr_count = excluded.hnr_count,
-                  updated_at = excluded.updated_at
-                """,
-                (
-                    state.tracker_name,
-                    state.observed_ratio,
-                    state.accumulated_seed_time_s,
-                    state.hnr_count,
-                    state.updated_at,
-                ),
-            )
-
-    def delete(self, tracker_name: str) -> None:
-        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none.
-
-        Args:
-            tracker_name: The tracker primary key.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute("DELETE FROM ratio_state WHERE tracker_name = ?", (tracker_name,))
-
-
 # ---------------------------------------------------------------------------
 # Concrete store
 # ---------------------------------------------------------------------------
@@ -2214,7 +2207,6 @@ class ConcreteAcquireStore:
         follow: ``followed_series`` sub-store (lazy).
         wanted: ``wanted`` sub-store (lazy).
         seed: ``seed_obligation`` sub-store (deletion authority, lazy).
-        ratio: ``ratio_state`` sub-store (data-carrier, lazy).
         cross_seed: ``cross_seed_history`` + ``cross_seed_quota`` sub-store (lazy).
         cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
         publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
@@ -2251,7 +2243,6 @@ class ConcreteAcquireStore:
         self._wanted: _WantedSubStore | None = None
         self._catalogue: CatalogueStore | None = None
         self._seed: _SeedSubStore | None = None
-        self._ratio: _RatioSubStore | None = None
         self._cross_seed: _CrossSeedSubStore | None = None
         self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
         self._publications: _PublicationSubStore | None = None
@@ -2366,14 +2357,6 @@ class ConcreteAcquireStore:
         if self._seed is None:
             self._seed = _SeedSubStore(conn)
         return self._seed
-
-    @property
-    def ratio(self) -> _RatioSubStore:
-        """``ratio_state`` sub-store (data-carrier; ensures open)."""
-        conn = self._ensure_open()
-        if self._ratio is None:
-            self._ratio = _RatioSubStore(conn)
-        return self._ratio
 
     @property
     def cross_seed(self) -> _CrossSeedSubStore:

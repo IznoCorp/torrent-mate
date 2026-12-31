@@ -12,6 +12,7 @@ import pytest
 from personalscraper.acquire.domain import FollowedSeries, SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.composition import _follow_titles
+from personalscraper.app.library.one_title import OneTitle, TitleBook
 from personalscraper.app.notifications.titles import medium_title
 from personalscraper.commands.acquisition_queue import _matching
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -200,3 +201,17 @@ def test_an_unreadable_store_falls_back_to_the_path_then_the_client() -> None:
     assert medium_title(_broken, _HASH, "/x/Dune (2024)") == "Dune (2024)"
     assert medium_title(_broken, _HASH, None, torrent_client=_client("Dune.2024-GRP")) == "Dune.2024-GRP"
     assert medium_title(_broken, _HASH, None) is None
+
+
+def test_a_push_says_the_title_the_library_says(config: AcquireConfig, store: ConcreteAcquireStore) -> None:
+    """A medium the library holds under another title was pushed under its follow's: two names for one show."""
+    followed = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="Dune", added_at=1))
+    store.provenance.upsert_grab(
+        _HASH, followed_id=followed, media_ref=None, kind="episode", grabbed_at=1, season=1, episode=4
+    )
+    titles = OneTitle(None)
+    titles.book = lambda: TitleBook({("show", "tvdb", "1"): "Dune, la série"})  # type: ignore[method-assign]  # french-ok: a media title
+
+    said = medium_title(lambda: build_acquire_store(config), _HASH, None, titles=titles)
+
+    assert said == "Dune, la série S01E04"  # french-ok: a media title

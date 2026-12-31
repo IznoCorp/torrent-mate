@@ -552,6 +552,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     """
     from personalscraper.acquire import build_search_service  # noqa: PLC0415 — the engine loads only when a pass runs
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
+    from personalscraper.app.acquisition.follows import reproject_before_detection  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
@@ -572,6 +573,8 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         acquire = context.acquire
         if acquire is None or acquire.store is None:
             raise AcquisitionUnavailable("the acquisition store is not wired")
+        if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK):
+            reproject_before_detection(config, acquire.store)
         detect = (
             DetectService(
                 store=acquire.store,

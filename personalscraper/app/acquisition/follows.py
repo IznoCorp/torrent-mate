@@ -51,8 +51,6 @@ from personalscraper.acquire.catalogue import joined_identity
 from personalscraper.acquire.desired import (
     ProfileOverride,
     accepts_subtitles,
-    cadence_from_json,
-    effective_cadence,
     override_of,
     quality_profile_from_json,
     source_criteria_from_json,
@@ -77,7 +75,6 @@ from personalscraper.acquire.film_release import (
     film_release_of,
     followed_film_awaited,
     followed_film_can_exist,
-    released_at,
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
@@ -128,7 +125,6 @@ from personalscraper.app.acquisition.refusals import (
     refuse_still_arriving,
 )
 from personalscraper.app.acquisition.replacement import above_the_copy, lines_held, write_replacement
-from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import (
     aired_when_over,
     derive_follow_status,
@@ -138,7 +134,8 @@ from personalscraper.app.acquisition.states import (
 )
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
-from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
+from personalscraper.app.tunnels.facts import next_search_of, searched_since, searches_under_way
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
@@ -152,6 +149,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.seasons import HeldShows
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
 
 log = get_logger("app.follows")
@@ -566,6 +564,58 @@ def _under_a_prime(status: str, on_its_way: int) -> str:
     return _ACQUIRING_STATUS if on_its_way > 0 or status == _ACQUIRING_STATUS else VERIFYING
 
 
+def reproject_follows(
+    app_store: AppStore, store: AcquireStore, ids: Iterable[FollowId] | None = None
+) -> tuple[int, list[FollowId]]:
+    """Re-save follows with what their requesters put in force now, inside the caller's transaction.
+
+    The rights live in ``app.db`` and what the engine reads of them in ``acquire.db``: a role changed while the
+    projection failed left the engine on the old pause. The rights' event does it at once, each detection again.
+
+    Args:
+        app_store: The environment's ``app.db``: the roles in force.
+        store: The open store, its transaction open.
+        ids: The follows; ``None`` for every one.
+
+    Returns:
+        How many were saved, and those the save turned on (taking work again).
+    """
+    repository = FollowRepository(store)
+    holds = account_rights(app_store)
+    count = 0
+    started: list[FollowId] = []
+    if ids is None:
+        ids = [FollowId(row.id) for row in store.follow.list_all() if row.id is not None]
+    for follow_id in ids:
+        follow = repository.get_by_id(follow_id)
+        if follow is None or follow.legacy is not None:
+            continue  # gone, or no requester: nothing but its own v0 settings is in force
+        if repository.save(follow, follow.in_force(holds)):
+            started.append(follow_id)
+        count += 1
+    return count, started
+
+
+def reproject_before_detection(config: Config, store: AcquireStore) -> None:
+    """Put back in the engine's rows what the follows' requesters may do now, before a detection reads them.
+
+    A failure is logged, and the detection goes on with what the rows say.
+
+    Args:
+        config: The typed configuration; it names ``app.db``.
+        store: The acquire store of the pass.
+    """
+    from personalscraper.app.store.store import build_app_store  # noqa: PLC0415 — loaded by a pass alone
+
+    try:
+        with closing(build_app_store(config)) as app_store, store.transaction():
+            count, started = reproject_follows(app_store, store)
+    except Exception:
+        log.warning("app.follows.reproject_failed", cause="detection", exc_info=True)
+        return
+    log.info("app.follows.reprojected", count=count, started=len(started), cause="detection")
+
+
 class FollowService:
     """The follows' use cases, for a signed-in actor."""
 
@@ -676,7 +726,7 @@ class FollowService:
         """
         owner = self._owner()
         holds = account_rights(self._app_store)
-        priming = self._priming()
+        searches = self._searches_asked()
         book = self._book()
         coming = self._on_its_way()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
@@ -696,7 +746,7 @@ class FollowService:
                 if follow is None or whole is None or not follow.readable_by(actor, owner):
                     continue
                 views.append(
-                    self._view(store, ownership, follow, whole, actor, owner, holds, priming, book, coming=coming)
+                    self._view(store, ownership, follow, whole, actor, owner, holds, searches, book, coming=coming)
                 )
         return views
 
@@ -2016,8 +2066,7 @@ class FollowService:
             How many follows were re-projected.
         """
         with closing(self._open_store()) as store, store.transaction():
-            ids = [FollowId(row.id) for row in store.follow.list_all() if row.id is not None]
-            count, started = self._reproject(store, ids)
+            count, started = reproject_follows(self._app_store, store)
         log.info("app.follows.reprojected", count=count, cause="maintenance", account_id=actor.account_id)
         self._prime_started(started)
         return count
@@ -2046,7 +2095,7 @@ class FollowService:
         try:
             with closing(self._open_store()) as store, store.transaction():
                 ids = [FollowId(one) for one in store.requesters.follows_of(event.account_ids)]
-                count, started = self._reproject(store, ids)
+                count, started = reproject_follows(self._app_store, store, ids)
         except Exception:  # a subscriber never breaks its publisher; the action repairs it
             log.exception("app.follows.reproject_failed", accounts=list(event.account_ids), cause=event.cause.value)
             return
@@ -2181,29 +2230,6 @@ class FollowService:
         """
         return repository.save(follow, follow.in_force(account_rights(self._app_store)))
 
-    def _reproject(self, store: AcquireStore, ids: list[FollowId]) -> tuple[int, list[FollowId]]:
-        """Re-save each follow with what is in force now (inside the caller's transaction).
-
-        Args:
-            store: The open store, its transaction open.
-            ids: The follows.
-
-        Returns:
-            How many were saved, and those the save turned on (taking work again).
-        """
-        repository = FollowRepository(store)
-        holds = account_rights(self._app_store)
-        count = 0
-        started: list[FollowId] = []
-        for follow_id in ids:
-            follow = repository.get_by_id(follow_id)
-            if follow is None or follow.legacy is not None:
-                continue  # gone, or no requester: nothing but its own v0 settings is in force
-            if repository.save(follow, follow.in_force(holds)):
-                started.append(follow_id)
-            count += 1
-        return count, started
-
     def _prime_started(self, started: list[FollowId]) -> None:
         """Prime each follow a re-projection turned on, as the system actor, after the commit (§ 2.3).
 
@@ -2301,7 +2327,7 @@ class FollowService:
                 actor,
                 owner,
                 account_rights(self._app_store),
-                self._priming(),
+                self._searches_asked(),
                 self._book(),
                 until,
                 coming,
@@ -2315,26 +2341,35 @@ class FollowService:
         """
         return self._titles.book() if self._titles is not None else NO_LIBRARY_TITLES
 
-    def _priming(self) -> set[int]:
-        """The follows a ``prime`` is queued or running for, read from the supervisor's queue.
+    def _searches_asked(self) -> Mapping[int, float]:
+        """The searches asked and not ended, as the queue's cards read them, read once for one answer.
 
         Returns:
-            Their rows; empty when the queue cannot be read (logged).
+            By follow, the instant its rows are searched since; none when the queue cannot be read (logged).
         """
         try:
-            view = self._runs.queue_view()
+            return searches_under_way(self._app_store.runs)
         except Exception:  # an unreadable queue only loses the « verifying » reading
             log.warning("app.follows.queue_unreadable", exc_info=True)
-            return set()
-        requests = [*view.acquisition_queued, *([view.acquisition_running] if view.acquisition_running else [])]
-        primed: set[int] = set()
-        for request in requests:
-            if request.state is RequestState.SETTLED:
-                continue
-            job = request.job
-            if job.kind is JobKind.PRIME and job.followed_id is not None:
-                primed.add(job.followed_id)
-        return primed
+            return {}
+
+    def _searched_now(self, store: AcquireStore, row: FollowedSeries, since: float | None) -> bool:
+        """Whether a follow is being searched: one of its waiting rows is, or it has none yet for its pass to take.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+            since: The instant its rows are searched since; ``None`` for no search.
+
+        Returns:
+            Whether it is. A search held to rows a changed profile made due speaks of those alone.
+        """
+        if since is None:
+            return False
+        rows = [
+            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status in OPEN_WANTED_STATUSES
+        ]
+        return any(searched_since(item, since) for item in rows) if rows else since > 0
 
     def _ref(self, account: AccountId) -> AccountRef:
         """Name a requester.
@@ -2357,7 +2392,7 @@ class FollowService:
         actor: Actor,
         owner: AccountId,
         holds: RightCheck,
-        priming: set[int],
+        searches: Mapping[int, float],
         book: TitleBook = NO_LIBRARY_TITLES,
         until: float | None = None,
         coming: Coming = NOTHING_COMING,
@@ -2372,7 +2407,7 @@ class FollowService:
             actor: The reader.
             owner: The account a requester-less follow is the ask of.
             holds: Whether an account's role holds a right.
-            priming: The follows a prime is queued or running for.
+            searches: The searches asked and not ended, by follow.
             book: The titles the library says: a medium it holds is said with its title (row 811).
             until: How long the follow's creation waits for its poster, on the monotonic clock.
             coming: What is on its way to the library.
@@ -2392,6 +2427,7 @@ class FollowService:
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
         status, aired, owned, on_its_way, next_air = self._status(store, ownership, row, card, awaited, coming)
+        searched_now = self._searched_now(store, row, searches.get(int(follow.id)))
         asks = self._ask_counts(store, row)
         # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
         # and a row of the follow still waits on a search (a season asked, an episode the catalogue does not
@@ -2416,13 +2452,15 @@ class FollowService:
             year=book.year(row.media_ref, row.kind, row.year),
             # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
             # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
-            status=_under_a_prime(status, on_its_way) if follow.id in priming else status,
+            status=_under_a_prime(status, on_its_way) if searched_now else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=added_at,
             next_air_date=next_air,
             searches=self._searches(store, row, added_at),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
-            next_search_at=None if awaited is not None else self._next_search_at(store, ownership, row, card, coming),
+            next_search_at=None
+            if awaited is not None or searched_now
+            else self._next_search_at(store, ownership, row, card, coming),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -2868,26 +2906,18 @@ class FollowService:
         card: FollowCard | None,
         coming: Coming = NOTHING_COMING,
     ) -> int | None:
-        """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
-
-        The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
-        is not the date a row is searched: a row searched an hour ago is skipped by the pass that fires next
-        (row 611, § 13). Nor is it the row's due time: a row is searched when a pass runs after it. NO PASS
-        TAKES A PAUSED FOLLOW, whose rows say no date. Only a row waiting on a search counts; one the pass
-        never took is due at the next pass, which no date of its own can name.
+        """When the search pass takes the follow's waiting rows again (:func:`~.facts.next_search_of`).
 
         Args:
             store: The open acquire store.
             ownership: The library's ownership reader.
             row: The follow's row.
-            card: Its card facts: a film's release, which it is searched every day after.
+            card: Its card facts.
             coming: What is on its way to the library: no pass searches it again.
 
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
         """
-        if self._cadence is None or not row.active:
-            return None
         arriving = ArrivingRead(store, coming, ownership)
         waiting = [
             item
@@ -2895,15 +2925,8 @@ class FollowService:
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH and not arriving.holds_back(item)
         ]
-        if not waiting or not all(item.searched for item in waiting):
-            return None
-        cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
-        return next_search(
-            waiting,
-            cadence,
-            now=int(self._clock()),
-            search_fire=self._search_fire,
-            released_at=released_at(card) if row.kind == "movie" else None,
+        return next_search_of(
+            waiting, row, card, cadence=self._cadence, search_fire=self._search_fire, now=self._clock()
         )
 
     def _status(
@@ -2934,17 +2957,22 @@ class FollowService:
             status, outcome, found = select_wanted_facts(
                 (item.id or 0, item.status, item.last_search_outcome, item.last_search_found) for item in films
             )
+            stranded = False
             if ArrivingRead(store, coming, ownership).holds_back(_film_want(row, films)):
                 status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
+            elif status == "grabbed" and any((one.grabbed_hash or "").lower() in coming.refused for one in films):
+                stranded = True
+            said = derive_movie_status(
+                active=row.active,
+                owned=owned_for(store, ownership, _film_want(row, films)),
+                wanted_status=status,
+                last_search_outcome=outcome,
+                last_search_found=found,
+                awaited=awaited is not None,
+            )
             return (
-                derive_movie_status(
-                    active=row.active,
-                    owned=owned_for(store, ownership, _film_want(row, films)),
-                    wanted_status=status,
-                    last_search_outcome=outcome,
-                    last_search_found=found,
-                    awaited=awaited is not None,
-                ),
+                # A DOWNLOAD THAT WILL NEVER BE FILED BRINGS NO FILM: its card waits for a person.
+                "pending" if stranded and said == _ACQUIRING_STATUS else said,
                 None,
                 None,
                 0,
@@ -2955,7 +2983,8 @@ class FollowService:
         # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
         # vérifié ». One still in motion (its download in flight) counts until it lands.
         waited = [
-            one.state
+            # A download that will never be filed brings nothing: its episode waits, on a person.
+            "pending" if one.kept else one.state
             for one in episodes
             if one.state != "announced" and not (one.set_aside and one.state not in _ACQUIRING)
         ]
