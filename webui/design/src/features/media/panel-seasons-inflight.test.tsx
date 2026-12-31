@@ -48,20 +48,36 @@ const TUNNEL = {
   ],
 };
 
+/**
+ * The follow panel's two seasons, while season 3's tunnel runs.
+ *
+ * @returns The markup.
+ */
+async function panel(): Promise<string> {
+  await import("./panel-seasons");
+  const render = rendererFor("saisons");
+  expect(render).not.toBeNull();
+  const client = new QueryClient();
+  client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
+    ),
+  );
+}
+
 describe("The follow panel's seasons of a show whose season a tunnel carries", () => {
   it("offers no take for that season, and still offers the season nothing carries", async () => {
-    await import("./panel-seasons");
-    const render = rendererFor("saisons");
-    expect(render).not.toBeNull();
-    const client = new QueryClient();
-    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
-    const html = renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client },
-        render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
-      ),
-    );
+    const html = await panel();
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
+  });
+
+  // THE ACT'S PLACE STAYS: withdrawn and drawn again as a search came and went, it moved every row below it (preprod,
+  // 2026-12-31: « les écrans sautent »). Hidden from sight and from a reader, it is no act. // french-ok: operator's words
+  it("keeps the act's place, unseen, under the season that offers none", async () => {
+    const html = await panel();
+    expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
   });
 });

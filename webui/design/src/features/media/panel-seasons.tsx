@@ -26,6 +26,7 @@ import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFrac
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
 import { askForSeason } from "./season-grab";
+import { SeasonGrabPlace } from "./season-grab-place";
 import { resumeSeason } from "./season-resume";
 import { runVerb } from "../../lib/verbs";
 import { followKeyOf } from "../../lib/follow-key";
@@ -283,7 +284,8 @@ function SeasonDetails({
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
       {/* « VÉRIFICATION EN COURS »: the pass asked for the show is finding out which seasons to ask. */}
-      {complete || !standing.takeable || follow.status === "verifying" || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
+      {complete || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null
+        : !standing.takeable || follow.status === "verifying" ? <SeasonGrabPlace season={num} /> : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}

@@ -92,6 +92,13 @@ describe("SeasonList on a followed show whose season a tunnel carries", () => {
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);
   });
 
+  // THE ACT'S PLACE STAYS: withdrawn and drawn again as a search came and went, it moved every row below it (preprod,
+  // 2026-12-31: « les écrans sautent »). Hidden from sight and from a reader, it is no act. // french-ok: operator's words
+  it("keeps the act's place, unseen, under the season that offers none", async () => {
+    const html = await drawn();
+    expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
+  });
+
   it("says the season is on its way, at the rung its tunnel stands on", async () => {
     void i18next.changeLanguage("fr");
     const text = (await drawn()).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");

@@ -15,6 +15,7 @@ import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
 import { askForSeason } from "./season-grab";
+import { SeasonGrabPlace } from "./season-grab-place";
 import { followKeyOf } from "../../lib/follow-key";
 import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
@@ -442,8 +443,8 @@ export function SeasonList({
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. Searched in vain, a tap searches it again. */}
-            {!standing.takeable || follow?.status === "verifying" ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
-              followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
+            {(owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
+              !standing.takeable || follow?.status === "verifying" ? <SeasonGrabPlace season={row.n} /> : followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
                 data-part="season/grab"
