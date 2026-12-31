@@ -3266,7 +3266,7 @@
         "dismiss": {
           "act": "Fermer la correction",
           "heading": "Fermer cette correction ?",
-          "effect": "Aucun fichier n'est renommé ni supprimé. Le fichier garde le nom qu'il a, et la correction ne pourra plus être annulée. Il ne revient dans cette liste que si le catalogue ne connaît pas son numéro.",
+          "effect": "Aucun de vos fichiers n'est renommé ni supprimé ; un dossier de série créé par la correction et resté vide est retiré. Le fichier garde le nom qu'il a, et la correction ne pourra plus être annulée. Il ne revient dans cette liste que si le catalogue ne connaît pas son numéro.",
           "formerNfo": "L'ancienne fiche (NFO), gardée pour l'annulation, est perdue pour de bon."
         },
         "hideForm": "Masquer le formulaire",

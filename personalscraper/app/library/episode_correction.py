@@ -833,8 +833,9 @@ class EpisodeCorrections:
     def dismiss(self, actor: Actor, correction_id: int, *, seen: str, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> None:
         """Close a correction whose undo will not go: its files stay where they are.
 
-        No file is touched, so no folder is locked: the index's lock, which every correction and undo holds from
-        before its first rename to its end, says that this one is over.
+        No file is renamed: the index's lock, which every correction and undo holds from before its first rename to
+        its end, says that this one is over. A stopped act may have made a show folder: it goes when it holds only
+        what the act made, under its own lock.
 
         Args:
             actor: Who asks; authorised by ``@requires``.
@@ -847,7 +848,16 @@ class EpisodeCorrections:
             AppConflict: ``library.locked``; ``library.folders_changed`` when it can be undone, or may be later;
                 ``library.correction_refused`` when the seeding records could not follow. It stands then.
         """
+        cut = self._standing(correction_id, seen)
+        folder = _made_folder(cut) if cut.made is not None and not cut.whole else None
+        if folder is not None and not folder.is_dir():
+            folder = None
         with ExitStack() as locks:
+            if folder is not None:
+                # FOLDER THEN INDEX, as every act takes them.
+                plan = self._plan_of(cut.dest_root, folder.relative_to(cut.dest_root).as_posix(), made=True)
+                self._deletion._hold(locks, [plan], wait_s=wait_s)
+                self._inside_sandbox([plan])
             self._hold_index(locks, wait_s)
             one = self._standing(correction_id, seen)
             disk = _Ends.of(one)
@@ -862,9 +872,13 @@ class EpisodeCorrections:
             detail = f"closed as it is: {', '.join(stays) or 'none of its files is there'}"
             place = one.dest_root / one.moves[0].new
             self._journal.record(op=OP_CLOSED, path=place, actor=f"web:{actor.account_id}", detail=detail)
+            if folder is not None:
+                self._take_back(actor, one)
             self._store.corrections.forget(correction_id)
         log.info("app.library.episode_correction_dismissed", correction=correction_id, files=len(stays))
         self._bus.emit(LibraryEpisodesCorrected(files=1))
+        if folder is not None:
+            self._read_folder(one.dest_disk_id, folder)
 
     def _follow_where_left(self, one: Correction, disk: _Ends) -> None:
         """Make the seeding records, then the index, name the files where a stopped act left them.
@@ -1054,6 +1068,9 @@ class EpisodeCorrections:
                 )
                 self._take_back(None, now)
                 self._store.corrections.forget(now.id)
+            if now.made is not None:
+                # An undo cut at its end had the folder's row entered: the index reads it again, or forgets it.
+                self._read_folder(now.dest_disk_id, _made_folder(now))
         except Exception as exc:  # noqa: BLE001 — whatever cannot be read or written: nothing is said that was not seen
             log.warning("app.library.correction_not_settled", correction=one.id, error=type(exc).__name__)
             return False

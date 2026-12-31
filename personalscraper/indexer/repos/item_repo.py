@@ -1145,6 +1145,32 @@ def ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[i
     return [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
 
 
+def ids_filed_nowhere_but_below(conn: sqlite3.Connection, folder: str) -> list[int]:
+    """Return every item recording a folder as its own that has no live file filed anywhere else.
+
+    For a folder that is gone: the rows of what was in it stay until a scan strikes them, so only a file filed
+    elsewhere keeps its item.
+
+    Args:
+        conn: Open SQLite connection.
+        folder: The folder, as the item records it.
+
+    Returns:
+        Their ids.
+    """
+    below = f"{folder}/"
+    rows = conn.execute(
+        "SELECT a.item_id FROM item_attribute a WHERE a.key = ? AND a.value = ? AND NOT EXISTS"
+        " (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
+        " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+        " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+        " WHERE f.deleted_at IS NULL AND (r.item_id = a.item_id OR s.item_id = a.item_id)"
+        " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, ?) != ?)",
+        (_ATTR_DISPATCH_PATH, folder, len(below), below),
+    ).fetchall()
+    return [int(row[0]) for row in rows]
+
+
 def name_by_folder(conn: sqlite3.Connection, item_id: int, title: str, year: int | None) -> None:
     """Name an item by the folder that becomes its own: a medium's title is its folder's.
 

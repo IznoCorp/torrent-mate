@@ -94,6 +94,15 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
     # An episode's files renamed: their rows follow.
     "app/library/episode_correction.py::EpisodeCorrections.correct": ((f"{_CORRECTION}._carry_out", "follow_moves"),),
     "app/library/episode_correction.py::EpisodeCorrections.undo": ((f"{_CORRECTION}._carry_out", "follow_moves"),),
+    # A correction that stopped, settled or closed: the files' rows follow, and the folder it had made is read again.
+    "app/library/episode_correction.py::EpisodeCorrections._settled": (
+        (f"{_CORRECTION}._settled", "follow_moves"),
+        (f"{_CORRECTION}._settled", "_read_folder"),
+    ),
+    "app/library/episode_correction.py::EpisodeCorrections.dismiss": (
+        (f"{_CORRECTION}._follow_where_left", "follow_moves"),
+        (f"{_CORRECTION}.dismiss", "_read_folder"),
+    ),
     # A deletion.
     **{
         f"app/library/deleting.py::LibraryDeletion.{act}": ((f"{_DELETION}.{act}", "_drain_outbox"),)

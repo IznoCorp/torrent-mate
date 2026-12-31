@@ -24,7 +24,7 @@ from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.conf import resolver
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import connect_read_only
-from personalscraper.indexer.repos.item_repo import ATTR_DISPATCH_PATH
+from personalscraper.indexer.repos import disk_repo, item_repo
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 
@@ -243,8 +243,8 @@ class NewShows(ShowFolders):
         db_path = self._config.indexer.db_path
         assert db_path is not None  # resolved by the config loader
         with closing(connect_read_only(db_path)) as conn:
-            row = conn.execute("SELECT id, mount_path FROM disk WHERE label = ?", (label,)).fetchone()
-        return None if row is None or row[1] is None else (int(row[0]), Path(row[1]))
+            row = disk_repo.get_by_label(conn, label)
+        return None if row is None or row.mount_path is None else (row.id, Path(row.mount_path))
 
     def make(
         self, show: DescribedShow, provider: str, provider_id: str, season: int, keep: Callable[[dict[str, str]], None]
@@ -313,18 +313,8 @@ class NewShows(ShowFolders):
         db_path = self._config.indexer.db_path
         assert db_path is not None  # resolved by the config loader
         with closing(connect_read_only(db_path)) as conn:
-            # The rows of what was in the folder stay until a scan strikes them: only a file filed elsewhere counts.
-            below = f"{folder}/"
-            rows = conn.execute(
-                "SELECT a.item_id FROM item_attribute a WHERE a.key = ? AND a.value = ? AND NOT EXISTS"
-                " (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
-                " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
-                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
-                " WHERE f.deleted_at IS NULL AND (r.item_id = a.item_id OR s.item_id = a.item_id)"
-                " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, ?) != ?)",
-                (ATTR_DISPATCH_PATH, str(folder), len(below), below),
-            ).fetchall()
-        remove_items(db_path, [ItemId(row[0]) for row in rows], journal=None, actor="correction", reason="user_removed")
+            ids = item_repo.ids_filed_nowhere_but_below(conn, str(folder))
+        remove_items(db_path, [ItemId(one) for one in ids], journal=None, actor="correction", reason="user_removed")
 
     def index(self, disk_id: int, folder: Path) -> None:
         """Run the maintenance a filing runs over the folder (:meth:`ShowFolders.index`).
@@ -340,7 +330,9 @@ class NewShows(ShowFolders):
         db_path = self._config.indexer.db_path
         assert db_path is not None  # resolved by the config loader
         with closing(connect_read_only(db_path)) as conn:
-            [disk] = conn.execute("SELECT label FROM disk WHERE id = ?", (disk_id,)).fetchone()
+            row = disk_repo.get_by_id(conn, disk_id)
+        assert row is not None  # the correction's disk, as the index named it
+        disk = row.label
         if folder.is_dir():
             self._enter(disk, folder)
         else:
