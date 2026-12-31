@@ -27,7 +27,7 @@ import { CURRENT_PLACE } from "./controls";
      30  the action button        `addAction` (ui/variants/frame.ts)
      40  the shell's top bar `.topbar` (index.html) · the settings save bar `saveBar` (features/settings/variants.ts) · the drawer pinned on a desktop `drawerPinned` (ui/variants/frame.ts)
      45  a screen                `screen` (ui/variants/layout.ts)
-     46  the scrim `sheetScrim` (ui/variants/layout.ts) · the connection's notice over a screen `connectionNotice` (ui/variants/layout.ts)
+     46  the scrim `sheetScrim` (ui/variants/layout.ts) · the connection's notice over a screen `connectionNoticeOverScreen` (ui/variants/layout.ts)
      50  the tab bar             `tabBar` (ui/variants/frame.ts)
      51  the bottom slot's bar   `selectionBar` (ui/variants/frame.ts)
      52  the bottom sheet        `bottomSheet` (ui/variants/layout.ts)

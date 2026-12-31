@@ -33,7 +33,7 @@ import { reconnectNow } from "../lib/relay";
 import { failureWords } from "../lib/refusal";
 import { restartUnderWay, subscribeToRestart } from "../lib/restart-under-way";
 import { toast } from "../lib/shell-doors";
-import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction } from "../ui/variants";
+import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction, connectionNoticeOverScreen } from "../ui/variants";
 import {
   clearRefusedDepartures,
   departAll,
@@ -293,7 +293,7 @@ export function ConnectionNotice(): ReactElement | null {
   return (
     <div
       ref={publishNoticeHeight}
-      className={connectionNotice({ condition })}
+      className={`${connectionNotice({ condition })} ${connectionNoticeOverScreen()}`}
       role="status"
       data-part="shell/connection-notice"
       data-connection={condition}
