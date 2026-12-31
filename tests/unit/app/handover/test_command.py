@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.app.handover import carry
 from personalscraper.conf.models.config import Config
 from scripts import switchover_handover as command
 from tests.unit.app.handover.world import CUT, World, build, film
@@ -17,6 +18,7 @@ FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
 def world(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> World:
     """The two environments, wired where the command reads them."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    monkeypatch.setattr(carry, "filesystem_type", lambda _path: "apfs")  # the operator's disks, on any machine
     world = build(tmp_path, test_config)
     folder = film(world.pre_disk, "Sight (2021)", 202)
     world.follow(3, "Sight", FILM, kind="movie", removed=True)

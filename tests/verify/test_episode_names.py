@@ -68,12 +68,12 @@ def test_a_bare_range_within_dispatchs_bound_is_accepted() -> None:
 
 
 def test_a_bare_range_beyond_dispatchs_bound_is_refused() -> None:
-    """One episode past dispatch's bound, dispatch reads the first episode alone: verify refuses it."""
+    """One episode past dispatch's bound, what the name covers is in doubt: verify refuses it, no step takes it."""
     end = 10 + MAX_BARE_SPAN + 1
     name = f"S01E10-{end} - Invented Title.mkv"
 
     assert not is_episode_file_name(name)
-    assert covered_episodes(name) == ((1, 10),)
+    assert covered_episodes(name) is None
 
 
 def test_a_bare_range_ending_below_its_start_is_refused() -> None:

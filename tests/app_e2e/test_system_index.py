@@ -44,7 +44,8 @@ def test_a_section_is_a_page_of_its_own_and_back_gives_the_index_again(
     page.wait_for_function("depth => document.querySelector('#port').scrollTop === depth", arg=depth)
     assert page.url.endswith("/system")
 
-    # THE PAGE'S OWN WAY BACK is the same step.
+    # THE PAGE'S OWN WAY BACK is the same step. A control back under the last tap is taken after 450 ms (`tap-guard.ts`).
+    page.wait_for_timeout(500)
     line.click()
     page.locator("[data-system-index]").click()
     index.wait_for()
