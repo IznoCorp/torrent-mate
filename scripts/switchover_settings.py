@@ -15,6 +15,10 @@ Without ``--apply`` it reads and writes nothing. Each key whose value differs be
 - ``retired``: a tracker the engine has no client for, or a key it reads no more (the former size ceiling, whose three
   successors have their values in the code); never carried.
 
+Production's genre table may still hold the TVDB numbers ``config.example/`` seeded at first, which are not TVDB's
+(``conf/genre_table.py``). ``--apply`` corrects it in production's own file, each line shown first as ``corrected``; a
+line production holds that is not the right table's is a person's, and the preprod's never replaces it.
+
 ``--leave KEY`` keeps production's value of one key; a prefix names every key under it. It then checks production's
 secrets file by name: what the resulting settings need, present or missing. No value of it is ever printed.
 
@@ -57,6 +61,7 @@ from personalscraper.app.reprise.refusals import RepriseRefused
 from personalscraper.conf.config_git import commit_config_dir
 from personalscraper.conf.environment import ENV_VAR, Environment
 from personalscraper.conf.envfile import write_env_keys
+from personalscraper.conf.genre_table import SHIPPED_TVDB_TABLE, renumbered
 from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
 from personalscraper.conf.loader import load_json5_file, validate_candidate
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -81,6 +86,8 @@ _ENVIRONMENT: Final = (
 _ASKED: Final = ("cross_seed", "accepts_uploads")
 #: What names the preprod inside a value: such a value is never production's.
 _PREPROD_MARKS: Final = ("tm-preprod", "-staging", "tm-dev")
+#: The lines of the TVDB genre table.
+_GENRES: Final = "genre_mapping.tvdb"
 #: The names v1's production needs whatever its settings (scripts/release_preflight.py holds the first five).
 _ALWAYS: Final = ("FCM_SERVICE_ACCOUNT_FILE", "PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN")
 
@@ -205,6 +212,51 @@ def _under(key: str, prefix: str) -> bool:
     return len(parts) >= len(wanted) and all(w in ("*", p) for p, w in zip(parts, wanted, strict=False))
 
 
+def genre_corrections(prod_dir: Path, former: Path | None = None) -> tuple[str, dict[str, tuple[Any, Any]]]:
+    """Name the lines of production's genre table the former TVDB numbers make wrong.
+
+    Args:
+        prod_dir: Production's overlay.
+        former: The files kept before the day's write, to read it as it was.
+
+    Returns:
+        The file holding the table, and each wrong key with what it says and what it is to say (``ABSENT`` for no
+        line); empty when the table is right.
+    """
+    _, files = read_overlay(prod_dir, former)
+    name = files.get("genre_mapping")
+    if name is None:
+        return "", {}
+    kept = former is not None and (former / name).is_file()
+    # The file's own text: ``load_json5_file`` already reads the former numbers as the right ones.
+    held = json5.loads((former if kept and former else prod_dir).joinpath(name).read_text(encoding="utf-8"))
+    right, misnumbered = renumbered(held)
+    if not misnumbered:
+        return name, {}
+    was, becomes = dict(leaves(held)), dict(leaves(right))
+    return name, {
+        key: (was.get(key, ABSENT), becomes.get(key, ABSENT))
+        for key in sorted(was.keys() | becomes.keys())
+        if was.get(key, ABSENT) != becomes.get(key, ABSENT)
+    }
+
+
+def _persons_genre_line(key: str, prod: Mapping[str, Any]) -> bool:
+    """Whether production's line of the genre table is one a person chose: not what the right table gives.
+
+    Args:
+        key: The dotted path.
+        prod: Production's values, as they apply.
+
+    Returns:
+        Whether it is; never for another key, nor for an overlay with no table.
+    """
+    table, _, genre = key.rpartition(".")
+    if table != _GENRES or not any(one.startswith(f"{_GENRES}.") for one in prod):
+        return False
+    return prod.get(key) != SHIPPED_TVDB_TABLE.get(genre)
+
+
 def kind_of(key: str, staging: Any) -> str:
     """Say what is to be done of a key that differs.
 
@@ -249,21 +301,24 @@ def differences(staging_dir: Path, prod_dir: Path, former: Path | None = None) -
             continue
         top = key.partition(".")[0]
         file = prod_files.get(top) or staging_files[top]
-        found.append(Difference(key, kind_of(key, ours), ours, theirs, file, key in by_hand))
+        kind = "stays" if _persons_genre_line(key, prod) else kind_of(key, ours)
+        found.append(Difference(key, kind, ours, theirs, file, key in by_hand))
     return found
 
 
-def candidate(prod_dir: Path, chosen: Sequence[Difference]) -> dict[str, dict[str, Any]]:
+def candidate(prod_dir: Path, chosen: Sequence[Difference], corrected: str = "") -> dict[str, dict[str, Any]]:
     """Make production's files hold the values carried, in memory.
 
     Args:
         prod_dir: Production's overlay.
         chosen: What is carried.
+        corrected: The file whose genre table is corrected, or nothing.
 
     Returns:
         Each file that changes, whole.
     """
-    files: dict[str, dict[str, Any]] = {}
+    # Loaded as it applies, so a corrected file is one that is only written back.
+    files: dict[str, dict[str, Any]] = {corrected: load_json5_file(prod_dir / corrected)} if corrected else {}
     for one in chosen:
         values = files.setdefault(one.file, load_json5_file(prod_dir / one.file))
         *parents, leaf = one.key.split(".")
@@ -438,6 +493,9 @@ def verify(args: argparse.Namespace) -> int:
     of_the_day = [one for one in kept if one.name[:19] == kept[-1].name[:19]]
     carried = chosen_of(differences(args.staging, args.prod, of_the_day[0]), args.take, args.leave)
     now, _ = read_overlay(args.prod)
+    _, corrections = genre_corrections(args.prod, of_the_day[0])
+    name, left = genre_corrections(args.prod)
+    written = dict(leaves(json5.loads((args.prod / name).read_text(encoding="utf-8")))) if name else {}
     wrong = 0
     for one in carried:
         read = now.get(one.key, ABSENT)
@@ -447,6 +505,14 @@ def verify(args: argparse.Namespace) -> int:
         # Read back as carried, a list has nothing of its own to show against the preprod's: production's former one tells.
         print(f"{'✓' if ok else '✗'} {one.key}: {_shown(read, one.prod if ok else one.staging)}{wanted}")
     print(f"{len(carried) - wrong} of {len(carried)} keys carried are in {args.prod}")
+    # A line also carried from the preprod has been read back above.
+    for key in sorted((corrections.keys() | left.keys()) - {one.key for one in carried}):
+        wanted = left[key][1] if key in left else corrections[key][1]
+        read = written.get(key, ABSENT)
+        ok = read == wanted
+        wrong += not ok
+        expected = "" if ok else f", expected {_shown(wanted, read)}"
+        print(f"{'✓' if ok else '✗'} {key}: {_shown(read, wanted)}{expected}")
 
     config, _ = validate_candidate(args.prod, {})
     c411 = config.tracker.providers.get("c411")
@@ -502,7 +568,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 f"{mark} [{one.kind}{hand}] {one.key}: {_shown(one.prod, one.staging)} ⇐ {_shown(one.staging, one.prod)}"
             )
-        files = candidate(args.prod, chosen)
+        name, corrections = genre_corrections(args.prod)
+        for key, (was, becomes) in corrections.items():
+            print(f"→ [corrected] {key}: {_shown(was, becomes)} ⇐ {_shown(becomes, was)}")
+        files = candidate(args.prod, chosen, name if corrections else "")
         config, _ = validate_candidate(args.prod, files)
         print(f"{len(chosen)} keys to carry into {len(files)} files; the result loads as production")
 

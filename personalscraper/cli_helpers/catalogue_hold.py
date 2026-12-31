@@ -116,6 +116,9 @@ def typed_options(action: MaintenanceAction, callback: Callable[..., Any], param
         value = params.get(name)
         if isinstance(value, Enum):
             value = value.value
+        if isinstance(value, list):
+            # A repeated option travels as one comma-separated value, which its command splits.
+            value = ",".join(value)
         if value is None or value is False or value == default:
             continue
         typed[option.name] = value

@@ -26,6 +26,7 @@ from personalscraper.commands.library.maintenance import library_clean, library_
 from personalscraper.commands.library.merge_duplicate_items import library_merge_duplicate_items
 from personalscraper.commands.library.name_subtitles import library_name_subtitles
 from personalscraper.commands.library.query import library_search, library_show, library_status
+from personalscraper.commands.library.recategorize import library_recategorize
 from personalscraper.commands.library.remove_phantom_rows import library_remove_phantom_rows
 from personalscraper.commands.library.retire_ghost_items import library_retire_ghost_items
 from personalscraper.commands.library.scan import library_index, library_init_canonical
@@ -49,6 +50,7 @@ __all__ = [
     "library_keep_best_copy",
     "library_name_subtitles",
     "library_merge_duplicate_items",
+    "library_recategorize",
     "library_recommend",
     "library_reconcile",
     "library_relink",

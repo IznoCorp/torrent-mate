@@ -344,7 +344,8 @@ def test_the_badge_the_tab_and_the_first_view_say_what_the_account_can_do(
     _keep(page, f"todo-{name}-yours-{width}")
 
     pill.click()
-    page.locator("[data-todo-filter=all]").click()
+    # BY THE KEYBOARD: a tap is refused while the panel slides in, and the robot is quicker than the slide.
+    page.locator("[data-todo-filter=all]").press("Enter")
     whole = "All" if listed == len(offered) else f"All, {count} for you"
     expect(pill).to_have_text(f"{whole}{listed}")
     expect(titles).to_have_count(listed)

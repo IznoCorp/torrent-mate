@@ -639,6 +639,17 @@ REGISTRY: list[MaintenanceAction] = [
         dry_run="supported",
         options=[],
     ),
+    # ── recategorize.py (1 command) ───────────────────────────────────────
+    # A WRITE, NOT A DELETION: it renames folders between the categories of their disk. The interface lists; the
+    # options are what a command typed by hand hands to the queue.
+    MaintenanceAction(
+        id="library-recategorize",
+        category="fix",
+        risk="write",
+        long_running=True,
+        dry_run="supported",
+        options=[ActionOption(name="only", type="str"), ActionOption(name="undo", type="bool", default=False)],
+    ),
     # ── remove_phantom_rows.py (1 command) ────────────────────────────────
     MaintenanceAction(
         id="library-remove-phantom-rows",

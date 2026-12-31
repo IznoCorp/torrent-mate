@@ -13,6 +13,7 @@ from _repo_paths import DESIGN_SRC
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.copies import CopyVerdict, KeptWhole
 from personalscraper.app.library.deletion import PlexOutcome
+from personalscraper.app.library.misfiled import Why
 from personalscraper.app.reprise.plan import End, Reason, Table
 from personalscraper.app.reprise.refusals import Refusal
 from personalscraper.app.reprise.source import LeftBehind
@@ -46,6 +47,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.name_subtitles.kept": NotNamed,
+    "cli_library.recategorize.refused": Why,
     "cli_library.trial.reason": UnreadReason,
     "cli_maintenance.audit_sample": ReconcileSample,
     "cli_maintenance.keep_best_copy.plex_outcome": PlexOutcome,

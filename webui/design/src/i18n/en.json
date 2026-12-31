@@ -3113,6 +3113,10 @@
           "title": "Name the subtitles for Plex",
           "description": "Puts each subtitle beside its video and writes its language in its name, so that Plex offers it. No video is touched, nothing is deleted."
         },
+        "library-recategorize": {
+          "title": "File by today's rules",
+          "description": "Lists the media filed in another category than the rules would choose. A move is asked on the command line, medium by medium."
+        },
         "library-remove-phantom-rows": {
           "title": "Remove phantom rows",
           "description": "Removes from the index the rows with no file whose id a row with files holds."
@@ -4671,6 +4675,11 @@
           "corrected": "Titles fixed",
           "problems": "Titles to fix",
           "copies_deleted": "Copies deleted",
+"media_to_move": "Media to move",
+          "media_moved": "Media moved",
+          "media_refused": "Refused",
+          "media_not_judged": "Not judged",
+          "misfiled_groups": "Media filed elsewhere than the rules say",
           "copies_to_delete": "Copies to delete",
           "copies_not_deleted": "Copies whose deletion failed",
           "kept_whole": "Titles whose copies are all kept",
