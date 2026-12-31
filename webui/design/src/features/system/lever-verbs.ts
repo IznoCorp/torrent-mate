@@ -15,6 +15,7 @@ import i18next from "i18next";
 import { dialog, panel } from "../../lib/shell-doors";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { fly } from "../../lib/acts-in-flight";
+import { holdGesture } from "../../lib/one-gesture";
 import { LOCKS_KEY, PIPELINE_KEY } from "../../lib/query-keys";
 
 /** The levers' one act: while one is asked, none of them is pressed again (`lib/acts-in-flight.ts`). */
@@ -43,6 +44,9 @@ const WATCHER = "/api/v1/pipeline/watcher";
 async function ask(lever: string, address: string, body?: unknown): Promise<void> {
   await fly(LEVER, lever, () => asked(address, body));
 }
+
+/** The automatic trigger's subject: its two ways stand at one place, and one gesture turns it once. */
+const TRIGGER = "automatic-trigger";
 
 /**
  * The ask itself, and the reads after it.
@@ -78,18 +82,21 @@ registerVerb("pipeline-resume", () => {
 //
 // TURNING IT OFF IS A STOPPING ACT, and is confirmed like the others: once off, finished downloads wait and
 // nothing says so on the screen the person goes back to. Turning it on stops nothing and is sent at once.
+//
+// THE CONFIRMATION CLOSES ON THE LEVER, drawn by then the other way: the second tap of a slow double tap fell on
+// « Activer » and undid the first. The confirmation holds the lever as a tap on it would.
 registerVerb("watcher", (value) => {
-  if (value === ON) return void ask("watcher-on", WATCHER, { enabled: true });
+  if (value === ON) return ask("watcher-on", WATCHER, { enabled: true });
   const say = (word: string) => i18next.t(`screens.system.turnTriggerOffConfirm.${word}`);
   dialog?.open({
     heading: say("heading"),
     body: [{ type: "paragraph", runs: [{ text: say("body") }] }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void ask("watcher-off", WATCHER, { enabled: false }) },
+      { text: say("confirm"), tone: "danger", run: () => holdGesture(TRIGGER, ask("watcher-off", WATCHER, { enabled: false })) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
-});
+}, (value) => (value === ON ? TRIGGER : null));
 
 // THE BOUND IS A PATH, NOT A CONTROL (the operator's ruling): a setting is
 // edited where settings are edited. The value it carries is the setting's own

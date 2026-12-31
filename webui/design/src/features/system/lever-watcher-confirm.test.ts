@@ -121,4 +121,22 @@ describe("the automatic processing's lever", () => {
     expect(opened).toEqual([]);
     expect(held.sent).toEqual([{ address: "/api/v1/pipeline/watcher", body: { enabled: true } }]);
   });
+
+  // The confirmation closes on the lever, drawn by then « Activer »: the second tap of a slow double tap undid the first.
+  it("leaves the lever that takes its place held for the length of a double tap", async () => {
+    vi.useFakeTimers();
+    try {
+      const { DOUBLE_TAP_MS, isHeld } = await import("../../lib/one-gesture");
+      const lever = (held.turns.get("watcher") as unknown as (value: string) => string | null)("on")!;
+      vi.advanceTimersByTime(10_000);
+      press("off");
+      opened[0]!.actions[0]!.run!();
+      await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS - 50);
+      expect(isHeld(lever)).toBe(true);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(isHeld(lever)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

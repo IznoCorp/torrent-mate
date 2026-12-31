@@ -284,7 +284,7 @@ def _is_no_retry(record: logging.LogRecord) -> bool:
 def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
     """Configure structlog + stdlib logging for dual output.
 
-    Sets up two handlers: colored console (dev) and JSON Lines file (ops).
+    Sets up two handlers: plain console (dev, and what PM2 keeps) and JSON Lines file (ops).
     foreign_pre_chain captures stdlib logs (requests, urllib3, qbittorrent-api).
 
     Args:
@@ -339,7 +339,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                     # full URL at WARNING on retry — no -v needed.
                     "foreign_pre_chain": [*shared_processors, redact_secrets],
                 },
-                "colored": {
+                "console": {
                     "()": structlog.stdlib.ProcessorFormatter,
                     "processors": [
                         structlog.stdlib.ProcessorFormatter.remove_processors_meta,
@@ -350,7 +350,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                         # those locals land in a file on disk: six such leaks
                         # were found live. Ours writes the plain traceback.
                         structlog.dev.ConsoleRenderer(
-                            colors=not trial,
+                            colors=False,
                             exception_formatter=_RedactingTracebackFormatter(),
                         ),
                     ],
@@ -361,7 +361,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
             "handlers": {
                 "console": {
                     "class": "logging.StreamHandler",
-                    "formatter": "colored",
+                    "formatter": "console",
                     "level": "ERROR" if trial else log_level,
                     "filters": unwritten,
                 },

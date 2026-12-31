@@ -109,18 +109,19 @@ export function takeGesture(subject: string): boolean {
 }
 
 /**
- * Holds a subject while its act is out, and a moment after its answer: the control may change meaning only then.
+ * Holds a subject while its act is out, for the length of a double tap, and a moment after its answer: the control may
+ * change meaning only then.
  *
  * @param subject What the control turns.
  * @param act The act, until it settles.
  */
 export function holdGesture(subject: string, act: Promise<unknown>): void {
   const known = subjects.get(subject);
-  hold(subject, { out: (known?.out ?? 0) + 1, until: known?.until ?? 0 });
-  const answered = () => {
-    hold(subject, { out: (subjects.get(subject)?.out ?? 1) - 1, until: 0 });
-    turnedNow(subject);
-  };
+  const tapped = performance.now() + DOUBLE_TAP_MS;
+  hold(subject, { out: (known?.out ?? 0) + 1, until: Math.max(known?.until ?? 0, tapped) });
+  const answered = () => hold(subject, {
+    out: (subjects.get(subject)?.out ?? 1) - 1, until: Math.max(tapped, performance.now() + SETTLE_MS),
+  });
   void act.then(answered, answered);
 }
 

@@ -10,7 +10,7 @@ import typer
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.i18n import t
 
-app = typer.Typer(help=t("cli_core.app.help"), invoke_without_command=True)
+app = typer.Typer(help=t("cli_core.app.help"), invoke_without_command=True, pretty_exceptions_enable=False)
 config_app = typer.Typer(help=t("cli_core.app.config_help"))
 
 

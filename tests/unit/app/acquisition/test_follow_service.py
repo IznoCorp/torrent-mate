@@ -528,6 +528,19 @@ class TestReads:
         assert view.status != "verifying"
         assert view.next_search_at is not None
 
+    def test_a_release_being_taken_reads_on_its_way(self, world: FollowWorld) -> None:
+        """« Suivis » said « À récupérer » for two seconds while « En cours » named the release being taken."""
+        row = _create(world, ALICE)
+        world.settle_all()
+        world.aired(row, [(1, 1, "2008-01-20")])
+        world.episode(row, 1, 1, "available")
+        (waits,) = world.follows.read_follows(actor(ALICE))
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.GRAB, followed_id=row))
+
+        (taken,) = world.follows.read_follows(actor(ALICE))
+
+        assert (waits.status, taken.status) == ("to_grab", "acquiring")
+
     def test_a_paused_follow_reads_paused_while_its_prime_is_queued(self, world: FollowWorld) -> None:
         """A prime verifies nothing of a paused follow (no pass takes its rows): its card says paused."""
         world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)

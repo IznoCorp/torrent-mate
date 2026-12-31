@@ -52,6 +52,6 @@ describe("a season's recovery on its row", () => {
     // AN AUTOMATIC RECOVERY READS « Demandée » ALONE (operator, 2026-12-23, answer A of row 867).
     expect(text).toContain(`|${fr.screens.media.seasonRequested}|`);
     expect(text).not.toMatch(/\bauto\b/);
-    expect(text).toContain(`|${fr.surfaces.ladder.rungsInProgress.arrived}|`);
+    expect(text).toContain(`|${fr.surfaces.ladder.copyAwaited}|`);
   });
 });

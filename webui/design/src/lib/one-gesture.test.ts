@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("a verb whose control turns", () => {
-  it.each([60, 200, 400])("runs once for two taps %i ms apart, and again a moment later", async (gap) => {
+  it.each([60, 200, 400, 800])("runs once for two taps %i ms apart, and again a moment later", async (gap) => {
     const act = vi.fn(async () => undefined);
     registerVerb("turn", act, (value) => value);
     // THE CONTROL IS DRAWN ANEW between the two taps: another element each time.
@@ -49,7 +49,7 @@ describe("a verb whose control turns", () => {
     tap(control({ turn: `one${subject}` }));
     expect(act).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    await vi.advanceTimersByTimeAsync(DOUBLE_TAP_MS);
     tap(control({ turn: `one${subject}` }));
     expect(act).toHaveBeenCalledTimes(2);
   });
