@@ -56,9 +56,7 @@ def never_called():
     return 41
 ''',
     "personalscraper/lazy.py": "def value():\n    return 7\n",
-    "personalscraper/loader.py": (
-        "def lazily():\n    from personalscraper.lazy import value\n\n    return value()\n"
-    ),
+    "personalscraper/loader.py": ("def lazily():\n    from personalscraper.lazy import value\n\n    return value()\n"),
     "personalscraper/words.py": (
         "import functools\nimport json\nfrom pathlib import Path\n\n"
         "HERE = Path(__file__).parent\n\n\n"
@@ -126,9 +124,9 @@ def never_called():
     "tests/test_child.py": (
         "import subprocess\nimport sys\n\n\n"
         "def test_tool():\n"
-        "    done = subprocess.run([sys.executable, 'scripts/tool.py'], capture_output=True, text=True,\n"
-        "                          env={**__import__('os').environ, 'PYTHONPATH': __import__('os').environ['PYTHONPATH']\n"
-        "                               + ':.'})\n"
+        "    env = {**__import__('os').environ}\n"
+        "    env['PYTHONPATH'] += ':.'\n"
+        "    done = subprocess.run([sys.executable, 'scripts/tool.py'], capture_output=True, text=True, env=env)\n"
         "    assert done.stdout == '7\\n', done.stderr\n"
     ),
     "tests/test_opaque.py": (
@@ -226,6 +224,7 @@ def recorded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, d
     project_at(root)
     # One process, so every file after the first finds the modules imported and the memos filled.
     fragment = record(root)
+    assert fragment["passed"] is True
     tree = impact.Tree(root)
     store, missed = impact.merge(tree, None, [fragment], str(fragment["global"]))
     assert missed == []
@@ -254,18 +253,21 @@ OPAQUE = {"test_opaque.py"}
 
 
 def test_an_unchanged_project_proves_every_file_but_the_opaque_one(recorded: tuple[Path, dict]) -> None:
+    """Nothing moved: every file is proved, save the one whose program is not followed."""
     root, store = recorded
     assert selected(root, store) == OPAQUE
     assert store["files"]["tests/test_opaque.py"]["opaque"] == ["starts sh -c cat docs/guide.md"]
 
 
 def test_a_child_python_process_is_recorded_not_opaque(recorded: tuple[Path, dict]) -> None:
+    """What a script started by a test executes is the test's input."""
     inputs = recorded[1]["files"]["tests/test_child.py"]["inputs"]
     assert "f:personalscraper/lazy.py::value" in inputs
     assert "f:scripts/tool.py::main" in inputs or "s:scripts/tool.py" in inputs
 
 
 def test_a_value_memoised_for_one_file_is_an_input_of_the_next(recorded: tuple[Path, dict]) -> None:
+    """A memo is emptied between files, so the second one computes and reads again."""
     for name in ("tests/test_words_first.py", "tests/test_words_second.py"):
         inputs = recorded[1]["files"][name]["inputs"]
         assert "s:personalscraper/fr.json" in inputs, name
@@ -273,6 +275,7 @@ def test_a_value_memoised_for_one_file_is_an_input_of_the_next(recorded: tuple[P
 
 
 def test_what_ran_at_a_modules_import_is_an_input_of_every_importer(recorded: tuple[Path, dict]) -> None:
+    """A module is imported once by a worker: what its import ran joins every importer."""
     for name in ("tests/test_table.py", "tests/test_table_again.py"):
         assert "f:personalscraper/table.py::_build" in recorded[1]["files"][name]["inputs"], name
 
@@ -317,7 +320,12 @@ MUTATIONS = {
         "def renamed",
         {"test_patched.py", "test_lazy.py", "test_child.py"},
     ),
-    "a lazily imported function": ("personalscraper/lazy.py", "return 7", "return 8", {"test_lazy.py", "test_child.py"}),
+    "a lazily imported function": (
+        "personalscraper/lazy.py",
+        "return 7",
+        "return 8",
+        {"test_lazy.py", "test_child.py"},
+    ),
     "the lock file": ("uv.lock", "version = 1", "version = 2", ALL),
 }
 
@@ -326,6 +334,7 @@ MUTATIONS = {
 def test_a_mutation_runs_again_what_used_it_and_every_test_it_breaks(
     name: str, recorded: tuple[Path, dict], tmp_path: Path
 ) -> None:
+    """The table: the files selected are the expected ones, and every red file is among them."""
     source, store = recorded
     path, before, after, expected = MUTATIONS[name]
     root = tmp_path / "project"
@@ -340,7 +349,8 @@ def test_a_mutation_runs_again_what_used_it_and_every_test_it_breaks(
     again = selected(root, store)
     assert again == expected | OPAQUE
     done = run_pytest(root, "-rf")
-    red = {line.split()[1].split("::")[0].removeprefix("tests/") for line in done.stdout.splitlines() if line.startswith(("FAILED", "ERROR"))}
+    said = [line for line in done.stdout.splitlines() if line.startswith(("FAILED", "ERROR"))]
+    red = {line.split()[1].split("::")[0].removeprefix("tests/") for line in said}
     assert red <= again, done.stdout
 
 
@@ -356,6 +366,7 @@ def test_a_mutation_runs_again_what_used_it_and_every_test_it_breaks(
 def test_a_new_file_runs_again_what_listed_or_asked_for_it(
     added: str, expected: set[str], recorded: tuple[Path, dict], tmp_path: Path
 ) -> None:
+    """A listing and an absence are inputs."""
     source, store = recorded
     root = tmp_path / "project"
     shutil.copytree(source, root)
@@ -364,6 +375,7 @@ def test_a_new_file_runs_again_what_listed_or_asked_for_it(
 
 
 def test_a_program_found_in_the_path_is_not_taken_for_a_file_of_the_project(tmp_path: Path) -> None:
+    """A bare program name is no path of the repository."""
     project_at(tmp_path)
     (tmp_path / "tests" / "test_tools.py").write_text(
         "import subprocess\n\n\ndef test_tool():\n    subprocess.run(['true'], check=True)\n", encoding="utf-8"
@@ -373,6 +385,7 @@ def test_a_program_found_in_the_path_is_not_taken_for_a_file_of_the_project(tmp_
 
 
 def test_a_memo_of_the_session_gives_each_file_what_computing_its_value_used(tmp_path: Path) -> None:
+    """A memo kept across files says what computing its value used."""
     project_at(tmp_path)
     write(
         tmp_path,
@@ -399,6 +412,7 @@ def test_a_memo_of_the_session_gives_each_file_what_computing_its_value_used(tmp
 
 
 def test_xdist_workers_give_the_same_proofs(tmp_path: Path) -> None:
+    """Two workers, one record."""
     project_at(tmp_path)
     fragment = record(tmp_path, "-n", "2")
     files = fragment["files"]
@@ -409,6 +423,7 @@ def test_xdist_workers_give_the_same_proofs(tmp_path: Path) -> None:
 
 
 def test_a_red_file_and_a_partial_run_prove_nothing(tmp_path: Path) -> None:
+    """Only a whole file that passed is proved."""
     project_at(tmp_path)
     (tmp_path / "tests" / "_helper.py").write_text("def expected():\n    return 0\n", encoding="utf-8")
     fragment = record(tmp_path)
@@ -421,6 +436,7 @@ def test_a_red_file_and_a_partial_run_prove_nothing(tmp_path: Path) -> None:
 
 
 def test_a_store_that_cannot_be_read_proves_nothing(tmp_path: Path) -> None:
+    """Missing, broken or of another format: everything runs."""
     path = tmp_path / "store.json.gz"
     assert impact.load_store(path) is None
     path.write_bytes(b"not gzip")
@@ -433,17 +449,21 @@ def test_a_store_that_cannot_be_read_proves_nothing(tmp_path: Path) -> None:
 
 
 def test_a_store_round_trips_and_a_red_file_that_held_a_proof_is_a_miss(tmp_path: Path) -> None:
+    """Saved and read again; a red file that was proved is what the recorder missed."""
     write(tmp_path, {"tests/test_x.py": "1\n", "data.txt": "a"})
     tree = impact.Tree(tmp_path)
     inputs = {"s:data.txt": tree.hash("s:data.txt")}
-    green = {"global": "g", "files": {"tests/test_x.py": {"green": True, "opaque": [], "inputs": inputs}}}
+    passed = {"tests/test_x.py": {"green": True, "opaque": [], "inputs": inputs}}
+    green = {"global": "g", "passed": True, "files": passed}
     store, missed = impact.merge(tree, None, [green], "g")
     impact.save_store(tmp_path / "s.gz", store)
     loaded = impact.load_store(tmp_path / "s.gz")
     assert loaded == store and missed == []
     assert impact.state(tree, loaded, "tests/test_x.py", "g") == "proved"
     assert impact.state(tree, loaded, "tests/test_x.py", "other") == "changed"
-    red = {"global": "g", "files": {"tests/test_x.py": {"green": False, "opaque": [], "inputs": {}}}}
+    failed_job, _ = impact.merge(tree, None, [{**green, "passed": False}], "g")
+    assert failed_job["files"] == {}
+    red = {"global": "g", "passed": False, "files": {"tests/test_x.py": {"green": False, "opaque": [], "inputs": {}}}}
     after, missed = impact.merge(tree, loaded, [red], "g")
     assert missed == ["tests/test_x.py"] and after["files"] == {}
     foreign, _ = impact.merge(tree, None, [{**green, "global": "elsewhere"}], "g")

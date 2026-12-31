@@ -36,7 +36,8 @@ ESCAPE_HATCH_LABEL = "run-ci-on-draft"
 DRAFT_CLAUSE = re.compile(
     r"github\.event\.pull_request\.draft\s*==\s*false\s*\|\|\s*"
     # Asked, never at a push: a wave's pushes under the label ran 29 whole suites in one night (2026-12-31).
-    r"\(github\.event\.action == 'labeled' && contains\(fromJSON\('\[\"run-ci-on-draft\", \"full-suite\", "
+    r"\(github\.event\.action == 'labeled' && contains\(fromJSON\('\[\"run-ci-on-draft\", "
+    r"\"full-suite\", \"every-test\", "
     r"\"coverage-rollback\"\]'\), github\.event\.label\.name\) && "
     r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'([^']+)'\s*\)\)"
 )

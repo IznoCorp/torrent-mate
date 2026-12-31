@@ -87,7 +87,11 @@ def test_the_plan_reads_the_diff_the_labels_and_the_event() -> None:
     """The chooser gets the whole history, the base, the head and the labels, and no label action."""
     steps = JOBS["test-plan"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"]["fetch-depth"] == 0
+    # The history is read only where a diff is: a plan that is whole by its event, base or label needs one commit.
+    depth = _flat(checkout["with"]["fetch-depth"])
+    assert depth.endswith("&& 1 || 0 }}") and checkout["with"]["filter"] == "blob:none"
+    for whole in ("github.event_name != 'pull_request'", "github.base_ref == 'prod'", "'full-suite'", "'every-test'"):
+        assert whole in depth
     plan = next(step for step in steps if step.get("id") == "plan")
     command = _flat(plan["run"])
     assert command.startswith("python3 scripts/choose-tests.py plan --out test-plan")

@@ -77,6 +77,9 @@ class _Record:
             os.environ[WORKSPACE] = str(self.workspace)
         guard = str(self.root / "tests" / "_stay_home")
         os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (guard, os.environ.get("PYTHONPATH")) if p)
+        # Read before any conftest: the session then loads `.env` and pins variables, which the next
+        # plan's process does not have.
+        self.global_hash = "" if self.worker else impact.Tree(self.root).global_hash()
         self.logs: dict[str, str] = {}
         self.expected: dict[str, set[str]] = {}
         self.done: dict[str, set[str]] = {}
@@ -283,7 +286,8 @@ class _Record:
                 files[test] = {"green": green, "opaque": opaque, "inputs": inputs if green else {}}
         self.target.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(self.target, "wt", encoding="utf-8") as handle:
-            json.dump({"global": tree.global_hash(), "files": files}, handle, separators=(",", ":"))
+            record = {"global": self.global_hash, "passed": exitstatus == 0, "files": files}
+            json.dump(record, handle, separators=(",", ":"))
         opaque_count = sum(1 for entry in files.values() if entry["opaque"])
         print(f"\ntest impact: {len(files)} files recorded, {opaque_count} opaque -> {self.target.name}")
 

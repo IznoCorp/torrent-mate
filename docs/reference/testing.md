@@ -105,8 +105,8 @@ python -m pytest -m roundtrip -v -s    # 2 tests (movie + tvshow roundtrip match
 each shard of the plan; `test`, the required check, is red unless every shard passed. The plan's line
 in the log says which folders ran and why, or `whole suite: <path>`.
 
-- **Whole suite**: every push to `develop`, save « One run per tree » below (eight shards balanced on `scripts/test-durations.json`,
-  the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
+- **Whole suite**: every push to `develop`, save « One run per tree » below (eight shards at most, balanced on
+  `scripts/test-durations.json`), a pull request into `prod` or `main`, the label `every-test`,
   the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
 - **The switch**: the repository variable `CI_WHOLE_SUITE` set to `true` (Settings → Secrets and
   variables → Actions → Variables) puts the whole suite back on every run, with no pull request;
@@ -147,6 +147,42 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   all: a required check reads the latest check suite of the workflow at the head, and a skipped job
   counts as passed, so a label's run skipped on the event alone would turn a red head green. Any doubt
   (no proof, a red or cancelled run, a re-run) leaves `relied` empty or stale and every job runs.
+
+### Proofs: what need not run again
+
+A test file runs again only when something it really executed or read changed since it last passed.
+
+- **The record** (`-p scripts.impact_plugin --impact-record <file>`, every CI shard): per test file, the functions it
+  executed under `personalscraper/` and `scripts/` (`sys.monitoring`), the modules it imports, directly or through
+  another, the files it opened or asked about, the folders it listed, and the Python processes it started, which
+  record themselves. What a worker ran at a module's import, or to compute a memoised value, joins every file
+  that uses it.
+- **The fingerprint**: the whole content of the test, its helpers and `conftest.py`s; each executed function's body;
+  each imported module's top level with function bodies left out; each data file; each listing; and the run-wide
+  inputs (`uv.lock`, `pyproject.toml`, the Python version, `ci.yml`, `nightly.yml`, `.github/actions/`, the
+  recorder). Only what git does not ignore is an input.
+- **The store** (`impact-store.json.gz`, GitHub's cache): a green file of a job that passed is proved; a red one
+  loses its proof. A pull request reads develop's store and its own; it cannot write develop's, and a fork cannot
+  either. Missing or unreadable: everything runs.
+- **Opaque** files, run every time: one that starts a program whose reads nothing tells (`git`, a shell script) in
+  the repository or with a path of it.
+- **No proof read**: a pull request into `prod` or `main`, the label `every-test`, `CI_WHOLE_SUITE`, and
+  `.github/workflows/nightly.yml`, every night on `develop`. The nightly run is red, naming the file, when one fails
+  while its proof held: a dependency the recorder misses.
+- **Coverage** is computed only when every planned file ran (nightly, a pull request into `prod`, `every-test`, no
+  proof yet); a run that skipped proved files says it left the threshold to them.
+- **The browser lane** is proved whole or not at all: it is skipped when no file git holds, save `docs/`, the root
+  Markdown files and the other tests, changed since it passed (`scripts/impact.py lane`).
+- **« Whole suite »** (`scripts/promote.sh`, « One run per tree ») therefore means: every test file of the tree is
+  green, run in that run or proved by an earlier one on the same inputs.
+- **On this machine**: `make test-impact` runs, of the files in relation with the diff, those the local store
+  (`.impact/`) does not prove; `ALL=1` takes every file. A CI proof does not count here: the platform differs.
+
+**What the record does not see**, left to the nightly run: a file read by compiled code that was neither opened from
+Python nor asked about; an ignored file (a local `.env`); a tool's version on the runner (`ffmpeg`); a value kept by a
+memo that is neither a `functools` cache nor declared. A memo of `conftest.py` or of the product that runs repository
+code or reads a repository file is a `functools` cache (emptied between files), or says
+`scripts.impact_recorder.computing` around the computation and `used` at each answer.
 
 ### One run per tree
 

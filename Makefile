@@ -1,4 +1,4 @@
-.PHONY: check-contract-types help clean test test-unit test-integration test-cov lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi
+.PHONY: check-contract-types help clean test test-unit test-integration test-cov lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi test-impact
 
 THRESHOLD := $(shell python3 scripts/get_coverage_threshold.py)
 # Half the processors: the machine also serves production, so a test run
@@ -32,6 +32,11 @@ clean:
 test:
 	@echo "Running tests..."
 	python -m pytest -v -n $(WORKERS)
+
+# The test files the local proof store (.impact/) does not prove, among those in relation with the
+# diff, on two workers through scripts/heavy.sh. ALL=1 takes every test file.
+test-impact:
+	uv run --locked --extra dev python scripts/impact.py local $(if $(ALL),--all,)
 
 test-unit:
 	@echo "Running unit tests..."

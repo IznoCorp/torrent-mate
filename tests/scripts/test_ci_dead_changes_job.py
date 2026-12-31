@@ -44,8 +44,9 @@ def test_a_filtered_job_runs_when_changes_died(name: str) -> None:
     assert condition.startswith("(") and "&& !cancelled()" in condition, condition
     others = [need for need in job["needs"] if need != "changes"]
     # They run past a red or skipped dependency: `test` and `app-e2e` to be red themselves (a skipped
-    # required check passes the branch rule), `coverage-merge` to stand down green with nothing to merge.
-    if name in ("app-e2e", "coverage-merge", "test"):
+    # required check passes the branch rule), `coverage-merge` to stand down green with nothing to merge,
+    # `test-proofs` to keep the proofs of the green shards and drop those of a red one.
+    if name in ("app-e2e", "coverage-merge", "test", "test-proofs"):
         assert "always() && !cancelled()" in condition
     elif others:
         passed = " && ".join(f"needs.{need}.result == 'success'" for need in others)

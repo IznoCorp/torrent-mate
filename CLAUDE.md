@@ -38,7 +38,8 @@ rulings, verbatim: `docs/reference/operator-method.md` (§ 1 and § 3 are amende
 
 The pytest runs in CI (`.github/workflows/ci.yml`), not on this machine. A
 pull request runs only the Python tests in relation with its diff (`scripts/choose-tests.py`, the map
-in `docs/reference/testing.md`); the whole suite runs on every push to `develop` whose tree no pull request run
+in `docs/reference/testing.md`), and among them only the files no earlier green run proves (« Proofs », same page);
+the whole suite runs on every push to `develop` whose tree no pull request run
 tested whole, in eight shards, and
 on a pull request into `prod` or carrying the label `full-suite`.
 

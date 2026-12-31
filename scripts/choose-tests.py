@@ -27,6 +27,9 @@ A test file's imports are its own `personalscraper` imports (and every string co
 `conftest.py` between it and `tests/` (the root one excluded: it is every test's scaffolding),
 and those of the `tests.*` helper modules it imports, followed inside `tests/` only.
 
+PROOFS (`--store`, `scripts/impact.py`): of the files a plan holds, those whose every recorded
+input is unchanged since they last passed do not run again.
+
 ITS LIMIT, accepted (the auditor, 2026-12-23): the rule reads DIRECT imports. A test that
 reaches a package only THROUGH another package is not selected, nor one that imports a
 module by a name computed at run time, nor one that reads a data file by a path built from
@@ -76,6 +79,8 @@ NEAR_CAP = 6
 # A related run longer than this many measured seconds is split too, up to WHOLE_SHARDS.
 SHARD_SECONDS = 240.0
 FULL_SUITE_LABEL = "full-suite"
+# The whole suite with no proof read: every test file runs (`docs/reference/testing.md`).
+EVERY_TEST_LABEL = "every-test"
 # The repository variable that puts the whole suite back on every run, without a pull request.
 WHOLE_SUITE_VARIABLE = "CI_WHOLE_SUITE"
 # A pull request into these bases runs the whole suite: a hotfix into production is
@@ -240,11 +245,15 @@ class Plan:
         mode: `whole`, `related` or `none`.
         reason: Why: the path that forced the whole suite, or the paths the selection follows.
         files: The selected test files (`related`), sorted.
+        proved: How many of the plan's files its proofs take out of this run.
+        proofs: What the proofs said, for the log; empty when none were read.
     """
 
     mode: str
     reason: str
     files: list[str] = field(default_factory=list)
+    proved: int = 0
+    proofs: str = ""
 
     def line(self) -> str:
         """The plan in one line of the log.
@@ -252,11 +261,12 @@ class Plan:
         Returns:
             « whole suite: … », « related: <folders> — because … », or « no Python test … ».
         """
+        proofs = f" — proofs: {self.proofs}" if self.proofs else ""
         if self.mode == "whole":
-            return f"whole suite: {self.reason}"
+            return f"whole suite: {self.reason}{proofs}"
         if self.mode == "none":
             return f"no Python test in relation with this change: {self.reason}"
-        return f"related: {', '.join(folders(self.files))} — because {self.reason}"
+        return f"related: {', '.join(folders(self.files))} — because {self.reason}{proofs}"
 
 
 def folders(files: Iterable[str]) -> list[str]:
@@ -396,6 +406,8 @@ def choose(
         return Plan("whole", f"a {event} event runs the whole suite")
     if base_ref in WHOLE_BASES:
         return Plan("whole", f"a pull request into {base_ref}")
+    if EVERY_TEST_LABEL in labels:
+        return Plan("whole", f"the {EVERY_TEST_LABEL} label")
     if FULL_SUITE_LABEL in labels:
         return Plan("whole", f"the {FULL_SUITE_LABEL} label")
     if not changes:
@@ -835,12 +847,84 @@ def shards_for(plan: Plan, index: dict[str, Reach], durations: dict[str, float])
     """
     if plan.mode == "none":
         return []
-    if plan.mode == "whole":
+    if plan.mode == "whole" and not plan.proved:
         weights = _weights(index, durations)
         return split(whole_units(weights, WHOLE_SHARDS), WHOLE_SHARDS)
+    if not plan.files:
+        return []
     weights = _weights(plan.files, durations)
     count = max(1, min(WHOLE_SHARDS, math.ceil(sum(weights.values()) / SHARD_SECONDS)))
     return split(weights, count)
+
+
+# ── Proofs ───────────────────────────────────────────────────────────────────
+
+
+def proofs_refused(base_ref: str, labels: Sequence[str], switch: str) -> str | None:
+    """Why this run reads no proof and runs every file it plans.
+
+    Args:
+        base_ref: The pull request's base branch, empty off a pull request.
+        labels: Its labels.
+        switch: The repository variable `CI_WHOLE_SUITE`.
+
+    Returns:
+        The reason, or None when proofs are read.
+    """
+    if switch.strip().lower() == "true":
+        return f"the repository variable {WHOLE_SUITE_VARIABLE} is true"
+    if base_ref in WHOLE_BASES:
+        return f"a pull request into {base_ref}"
+    if EVERY_TEST_LABEL in labels:
+        return f"the {EVERY_TEST_LABEL} label"
+    return None
+
+
+def apply_proofs(plan: Plan, index: Iterable[str], store: Path, root: Path = ROOT) -> Plan:
+    """Take out of a plan the test files the store proves (`scripts/impact.py`).
+
+    Args:
+        plan: The plan.
+        index: Every test file.
+        store: The proof store; a missing or unreadable one proves nothing.
+        root: The repository.
+
+    Returns:
+        The plan: the same when it runs nothing or nothing is proved, else its unproved files.
+    """
+    if plan.mode == "none":
+        return plan
+    impact = runpy.run_path(str(Path(__file__).with_name("impact.py")))
+    tree = impact["Tree"](root)
+    proofs = impact["load_store"](store)
+    global_hash = tree.global_hash()
+    candidates = sorted(index) if plan.mode == "whole" else plan.files
+    states = {path: impact["state"](tree, proofs, path, global_hash) for path in candidates}
+    said = impact["summary"](states.values())
+    if proofs is None:
+        said += ", no store read"
+    elif proofs["global"] != global_hash:
+        said += ", the run-wide inputs changed"
+    run = [path for path, state in states.items() if state != "proved"]
+    if not run and plan.mode == "whole":
+        # A deployment reads a whole run that has a shard: the lightest file runs for it.
+        weights = _weights(states, load_durations())
+        run = [min(sorted(states), key=weights.__getitem__)]
+    proved = len(states) - len(run)
+    return Plan(plan.mode, plan.reason, run if proved else plan.files, proved, said)
+
+
+def index_paths(root: Path = ROOT) -> dict[str, Reach]:
+    """The test files, unread: enough to split a whole suite, which reads no import.
+
+    Args:
+        root: The repository.
+
+    Returns:
+        Each test file with an empty reach.
+    """
+    empty = Reach(frozenset(), frozenset())
+    return {path.relative_to(root).as_posix(): empty for path in _walk(root / "tests") if _is_test_file(path)}
 
 
 # ── The diff ──────────────────────────────────────────────────────────────────
@@ -918,9 +1002,9 @@ def write_plan(out: Path, plan: Plan, shards: list[list[str]]) -> dict[str, str]
     for number, paths in enumerate(shards, start=1):
         (out / f"shard-{number}.txt").write_text("".join(f"{path}\n" for path in paths), encoding="utf-8")
     numbers = [str(number) for number in range(1, len(shards) + 1)] or ["none"]
-    record = {"mode": plan.mode, "line": plan.line(), "shards": shards}
+    record = {"mode": plan.mode, "line": plan.line(), "shards": shards, "proved": plan.proved}
     (out / "plan.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
-    return {"mode": plan.mode, "line": plan.line(), "shards": json.dumps(numbers)}
+    return {"mode": plan.mode, "line": plan.line(), "shards": json.dumps(numbers), "proved": str(plan.proved)}
 
 
 def plan_command(args: argparse.Namespace) -> int:
@@ -935,13 +1019,27 @@ def plan_command(args: argparse.Namespace) -> int:
     out = Path(args.out)
     index: dict[str, Reach] = {}
     try:
-        index = build_index(ROOT)
         labels = [label for label in args.labels.split(",") if label]
-        changes: list[Change] = []
-        if args.event == "pull_request" and args.base_ref not in WHOLE_BASES and FULL_SUITE_LABEL not in labels:
-            changes = read_diff(args.base, args.head)
         switch = os.environ.get(WHOLE_SUITE_VARIABLE, "")
+        narrowed = (
+            args.event == "pull_request"
+            and args.base_ref not in WHOLE_BASES
+            and not {FULL_SUITE_LABEL, EVERY_TEST_LABEL} & set(labels)
+            and switch.strip().lower() != "true"
+        )
+        # Only a narrowed plan reads what the test files import: a whole one needs their names alone.
+        index = build_index(ROOT) if narrowed else index_paths(ROOT)
+        changes = read_diff(args.base, args.head) if narrowed else []
         plan = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
+        if args.store:
+            refused = proofs_refused(args.base_ref, labels, switch)
+            if refused:
+                print(f"no proof read: {refused}")
+            else:
+                try:
+                    plan = apply_proofs(plan, index, Path(args.store))
+                except Exception as error:  # noqa: BLE001 — a proof that cannot be judged proves nothing
+                    print(f"::warning::no proof read: {type(error).__name__}: {error}")
         shards = shards_for(plan, index, load_durations())
     except Exception as error:  # noqa: BLE001 — fail-closed on itself: any failure runs everything
         plan = Plan("whole", f"the chooser failed ({type(error).__name__}: {error})")
@@ -1039,6 +1137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan.add_argument("--labels", default="")
     plan.add_argument("--base", default="")
     plan.add_argument("--head", default="")
+    plan.add_argument("--store", default="", help="the proof store: its green files do not run again")
     plan.set_defaults(handler=plan_command)
     durations = commands.add_parser("durations", help="write the durations table from junit reports")
     durations.add_argument("--out", required=True)

@@ -1,0 +1,147 @@
+name: Nightly, every test
+
+# Every test file, with no proof read, once a night on develop: it judges the coverage threshold,
+# records the proofs again, and names any file that fails while its proof held, which is a
+# dependency the recorder misses (docs/reference/testing.md, « Proofs »).
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  PERSONALSCRAPER_ENV: prod
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: python3 scripts/choose-tests.py plan --out test-plan --event schedule
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-plan
+          path: test-plan
+
+  shard:
+    name: shard
+    runs-on: ubuntu-latest
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: unar ffmpeg
+      - uses: ./.github/actions/locked-install
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-plan
+          path: test-plan
+      - env:
+          TMDB_API_KEY: dummy
+          TVDB_API_KEY: dummy
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto --cov=personalscraper --cov-branch
+          --cov-fail-under=0 -p scripts.impact_plugin --impact-record "impact-fragment-$SHARD.json.gz"
+      - run: mv .coverage coverage.dat
+        if: "!cancelled()"
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: coverage.dat
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: impact-fragment-${{ matrix.shard }}
+          path: impact-fragment-${{ matrix.shard }}.json.gz
+
+  app-e2e:
+    name: app-e2e
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/design/package-lock.json
+      - run: npm ci
+        working-directory: webui/design
+      - run: npm run build:app
+        working-directory: webui/design
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/locked-install
+      - run: uv sync --locked --python 3.12 --extra dev --extra e2e
+      - uses: ./.github/actions/apt-mirror
+      - run: python -m playwright install --with-deps chromium
+        timeout-minutes: 10
+      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
+        env:
+          APP_E2E_SHARD: ${{ matrix.shard }}/3
+
+  proofs:
+    name: proofs
+    runs-on: ubuntu-latest
+    needs: [shard]
+    if: "!cancelled()"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-store-
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: impact-fragment-*
+          path: fragments
+          merge-multiple: true
+      # Red, naming the file, when one failed while its proof held.
+      - run: >-
+          python3 scripts/impact.py merge --store impact-store.json.gz --out impact-store.json.gz --fail-on-miss
+          $(find fragments -name '*.json.gz')
+      - uses: actions/cache/save@v6
+        if: "!cancelled()"
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+      - run: pip install coverage
+      - run: |
+          set -euo pipefail
+          coverage combine coverage-*/coverage.dat
+          coverage report --fail-under="$(python3 scripts/get_coverage_threshold.py)"

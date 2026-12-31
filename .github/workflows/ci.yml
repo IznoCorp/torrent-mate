@@ -15,7 +15,7 @@ on:
     # otherwise skip the workflow entirely. Required-status-check rules on a base
     # then leave the PR stuck in "expected" state forever (no run = no result).
     # Running CI on every PR (~3-5 min) is cheaper than diagnosing stuck PRs.
-    # `labeled`/`unlabeled`: the three labels that change what the CI must do
+    # `labeled`/`unlabeled`: the four labels that change what the CI must do
     # (`run-ci-on-draft`, `full-suite`, `coverage-rollback`) are read from the EVENT
     # PAYLOAD, frozen at whichever event dispatched the run, so adding or removing one
     # of them re-dispatches the CI with it. A trigger cannot filter on a label's name:
@@ -51,7 +51,8 @@ concurrency:
     (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
     github.event.action != 'ready_for_review') ||
     (github.event.label.name == 'run-ci-on-draft' && github.event.pull_request.draft) ||
-    github.event.label.name == 'full-suite' || github.event.label.name == 'coverage-rollback') }}
+    github.event.label.name == 'full-suite' || github.event.label.name == 'every-test' ||
+    github.event.label.name == 'coverage-rollback') }}
 
 # The engine refuses to run with no environment named (an unset PERSONALSCRAPER_ENV is
 # never read as prod). CI's hermetic config is unmarked, which only prod accepts; pytest
@@ -130,7 +131,7 @@ jobs:
     if: >-
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))
     # On a push to develop nothing is filtered: every scope is read.
     # On a pull request every output is a filter verdict, combined here — the
@@ -180,7 +181,8 @@ jobs:
           github.event.action == 'ready_for_review' ||
           ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
           (github.event.label.name != 'run-ci-on-draft' || github.event.pull_request.draft == false) &&
-          github.event.label.name != 'full-suite' && github.event.label.name != 'coverage-rollback')
+          github.event.label.name != 'full-suite' && github.event.label.name != 'every-test' &&
+          github.event.label.name != 'coverage-rollback')
         continue-on-error: true
         with:
           sparse-checkout: scripts
@@ -189,7 +191,8 @@ jobs:
           github.event.action == 'ready_for_review' ||
           ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
           (github.event.label.name != 'run-ci-on-draft' || github.event.pull_request.draft == false) &&
-          github.event.label.name != 'full-suite' && github.event.label.name != 'coverage-rollback')
+          github.event.label.name != 'full-suite' && github.event.label.name != 'every-test' &&
+          github.event.label.name != 'coverage-rollback')
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -198,6 +201,7 @@ jobs:
           # The name of the step « Asked … » below, as this event would write it.
           ASKED: >-
             Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
+            every-test=${{ contains(github.event.pull_request.labels.*.name, 'every-test') }}
             coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
             base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
         run: python3 scripts/ci-label-proof.py
@@ -216,6 +220,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           CI_WHOLE_SUITE: ${{ vars.CI_WHOLE_SUITE }}
         run: python3 scripts/ci-tree-proof.py rely
+      # The proofs of that run, kept under develop for every pull request to read. Only a run of this
+      # repository's own branches hands them over (`artifacts` is empty for a fork's).
+      - uses: actions/download-artifact@v8
+        if: steps.tree_proof.outputs.artifacts != ''
+        continue-on-error: true
+        with:
+          name: impact-store
+          run-id: ${{ steps.tree_proof.outputs.artifacts }}
+          github-token: ${{ github.token }}
+      - uses: actions/cache/save@v6
+        if: steps.tree_proof.outputs.artifacts != ''
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
       # A run that relies skips every job that saves a cache, and a cache saved by a pull request
       # serves that pull request alone: the shared ones are written here, from the same keys.
       - uses: actions/setup-python@v7
@@ -261,6 +280,7 @@ jobs:
       # to another base (into prod the whole suite is owed) and the repository's switch included.
       - name: >-
           Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
+          every-test=${{ contains(github.event.pull_request.labels.*.name, 'every-test') }}
           coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
           base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
         if: github.event_name == 'pull_request'
@@ -346,7 +366,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
@@ -393,7 +413,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
@@ -433,7 +453,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
@@ -470,7 +490,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
@@ -510,7 +530,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
@@ -554,13 +574,14 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       line: ${{ steps.plan.outputs.line }}
       shards: ${{ steps.plan.outputs.shards }}
+      proved: ${{ steps.plan.outputs.proved }}
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -574,11 +595,30 @@ jobs:
         run: |
           echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
-      # The whole history: the diff is read from the merge base of the base and the head.
+      # A narrowed plan reads the diff from the merge base of the base and the head, so it needs the
+      # history (its commits and trees alone); every other plan is whole and needs one commit.
       - uses: actions/checkout@v7
         if: needs.changes.outputs.relied == ''
         with:
-          fetch-depth: 0
+          fetch-depth: >-
+            ${{ (github.event_name != 'pull_request' || github.base_ref == 'prod' || github.base_ref == 'main' ||
+            contains(github.event.pull_request.labels.*.name, 'full-suite') ||
+            contains(github.event.pull_request.labels.*.name, 'every-test')) && 1 || 0 }}
+          filter: blob:none
+      # The interpreter of the shards: a proof hashes a syntax tree and names the Python it ran on.
+      - uses: actions/setup-python@v7
+        if: needs.changes.outputs.relied == ''
+        with:
+          python-version: "3.12"
+      # The proofs of the last green runs: develop's, and on a pull request its own (GitHub lets no
+      # run read another pull request's cache, and a fork cannot write develop's). None: all runs.
+      - uses: actions/cache/restore@v6
+        if: needs.changes.outputs.relied == ''
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-store-
       # What this run tests, for « One run per tree »: a pull request checks out its merge
       # commit, so the head's tree is not it. The step after records it in its name.
       - id: tree
@@ -587,7 +627,7 @@ jobs:
       - name: Tested tree ${{ steps.tree.outputs.tree }}
         if: needs.changes.outputs.relied == ''
         run: echo "The tested tree is recorded in this step's name."
-      # The runner's bare python3: the chooser is the standard library alone.
+      # The chooser is the standard library alone: no install.
       - id: plan
         if: needs.changes.outputs.relied == ''
         env:
@@ -602,6 +642,7 @@ jobs:
         run: >-
           python3 scripts/choose-tests.py plan --out test-plan --event "$EVENT"
           --base-ref "$BASE_REF" --labels "$LABELS" --base "$BASE_SHA" --head "$HEAD_SHA"
+          --store impact-store.json.gz
       # Its name records the mode, read back by scripts/promote.sh (« Plan mode whole »).
       - name: Plan mode ${{ steps.plan.outputs.mode }}
         if: needs.changes.outputs.relied == ''
@@ -620,7 +661,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
@@ -686,16 +727,27 @@ jobs:
           TVDB_API_KEY: dummy
           LINE: ${{ needs.test-plan.outputs.line }}
           SHARD: ${{ matrix.shard }}
+          PROVED: ${{ needs.test-plan.outputs.proved }}
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         run: |
           echo "$LINE"
           echo "shard $SHARD: $(wc -l < "test-plan/shard-$SHARD.txt") paths"
-          python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto --cov=personalscraper --cov-branch --cov-fail-under=0 --junitxml=junit.xml
+          # Coverage is judged only when every file runs: with proved files it would be a false figure.
+          coverage=""
+          if [ "$PROVED" = 0 ]; then coverage="--cov=personalscraper --cov-branch --cov-fail-under=0"; fi
+          python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto $coverage --junitxml=junit.xml -p scripts.impact_plugin --impact-record "impact-fragment-$SHARD.json.gz"
+      # What each file of this shard executed and read, folded into the proofs by `test-proofs`.
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && !cancelled()
+        with:
+          name: impact-fragment-${{ matrix.shard }}
+          path: impact-fragment-${{ matrix.shard }}.json.gz
+          if-no-files-found: ignore
       # Rename to non-dotfile so upload-artifact picks it up (it skips dotfiles by default).
       - run: mv .coverage coverage.dat
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && needs.test-plan.outputs.proved == '0'
       - uses: actions/upload-artifact@v7
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && needs.test-plan.outputs.proved == '0'
         with:
           name: coverage-${{ matrix.shard }}
           path: coverage.dat
@@ -717,12 +769,13 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     outputs:
       mode: ${{ needs.test-plan.outputs.mode }}
+      proved: ${{ needs.test-plan.outputs.proved }}
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -759,6 +812,69 @@ jobs:
           fi
           echo "Every shard passed."
 
+  # The proofs this run earned, for the next one: a file is proved by a shard whose tests passed.
+  # A red shard adds none and takes away its red files', so it runs whatever `test-shard` ended.
+  test-proofs:
+    name: test-proofs
+    runs-on: ubuntu-latest
+    needs: [changes, test-plan, test-shard]
+    # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
+    if: >-
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
+      needs.changes.outputs.relied != github.run_attempt) &&
+      always() && !cancelled()
+    steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
+          exit 1
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+      - uses: actions/setup-python@v7
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v6
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-store-
+      - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success' && needs.test-plan.outputs.mode != 'none'
+        continue-on-error: true
+        with:
+          pattern: impact-fragment-*
+          path: fragments
+          merge-multiple: true
+      - run: >-
+          python3 scripts/impact.py merge --store impact-store.json.gz --out impact-store.json.gz
+          $(find fragments -name '*.json.gz' 2>/dev/null)
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+      - uses: actions/cache/save@v6
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+      # For develop's push that stands down on this run (« One run per tree »): it cannot read this cache.
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+        with:
+          name: impact-store
+          path: impact-store.json.gz
+
   security:
     name: security
     runs-on: ubuntu-latest
@@ -767,7 +883,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
@@ -809,7 +925,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
@@ -917,7 +1033,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
@@ -942,37 +1058,53 @@ jobs:
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-      - uses: actions/setup-node@v7
+      # THE LANE'S PROOF: the browser reads the built client and the server answers it, so the lane is
+      # proved as a whole (`scripts/impact.py lane`): nothing it is built from or runs changed since it passed.
+      - uses: actions/setup-python@v7
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        with:
+          python-version: "3.12"
+      - id: lane
+        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        run: echo "hash=$(python3 scripts/impact.py lane)" >> "$GITHUB_OUTPUT"
+      - id: proved
+        if: >-
+          (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') &&
+          github.base_ref != 'prod' && github.base_ref != 'main' && vars.CI_WHOLE_SUITE != 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'every-test')
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: lane-app-e2e.proof
+          key: lane-app-e2e-${{ steps.lane.outputs.hash }}
+          lookup-only: true
+      - uses: actions/setup-node@v7
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: webui/design/package-lock.json
       - run: npm ci
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
         working-directory: webui/design
       - run: npm run build:app
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
         working-directory: webui/design
-      - uses: actions/setup-python@v7
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-        with:
-          python-version: "3.12"
       - uses: ./.github/actions/locked-install
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
       # The browser driver is the `e2e` extra, pinned in uv.lock like the rest; --locked fails when the
       # lock and pyproject.toml disagree. Only the browser itself is fetched outside the lock.
       - run: uv sync --locked --python 3.12 --extra dev --extra e2e
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
       - uses: ./.github/actions/apt-mirror
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
       - run: python -m playwright install --with-deps chromium
         timeout-minutes: 10
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
       # Each test has its own data directory, server and browser context: four at once.
       # Every third test for each shard, dealt by tests/app_e2e/conftest.py: one machine took 5 min 18 s for them all.
       - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
-        if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        if: (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true') && steps.proved.outputs.cache-hit != 'true'
         env:
           APP_E2E_SHARD: ${{ matrix.shard }}/3
 
@@ -985,7 +1117,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
@@ -1012,6 +1144,23 @@ jobs:
             exit 1
           fi
           echo "Every shard passed."
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied == '' && (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true')
+      - uses: actions/setup-python@v7
+        if: needs.changes.outputs.relied == '' && (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true')
+        with:
+          python-version: "3.12"
+      - id: lane
+        if: needs.changes.outputs.relied == '' && (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true')
+        run: |
+          echo "hash=$(python3 scripts/impact.py lane)" >> "$GITHUB_OUTPUT"
+          echo passed > lane-app-e2e.proof
+      - uses: actions/cache/save@v6
+        if: needs.changes.outputs.relied == '' && (needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true')
+        continue-on-error: true
+        with:
+          path: lane-app-e2e.proof
+          key: lane-app-e2e-${{ steps.lane.outputs.hash }}
 
   # ── Stage 3: Coverage gate + upload ───────────────────
   coverage-merge:
@@ -1022,7 +1171,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
@@ -1069,13 +1218,18 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v8
-        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole' && needs.test.outputs.proved == '0'
         with:
           pattern: coverage-*
       - run: pip install coverage "tomli; python_version < '3.11'"
-        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole' && needs.test.outputs.proved == '0'
+      # A run that skipped proved files has a part of the suite's coverage: the threshold is judged
+      # where every file runs (nightly.yml, a pull request into prod, `every-test`, no proof yet).
+      - name: Coverage threshold left to the whole runs
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole' && needs.test.outputs.proved != '0'
+        run: echo "Proved files did not run, so no coverage figure is computed. Read it in the nightly run."
       - name: Check coverage against pyproject threshold
-        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole' && needs.test.outputs.proved == '0'
         run: |
           set -euo pipefail
           # One data file per shard (coverage-<n>/coverage.dat): combined into .coverage.
@@ -1109,7 +1263,7 @@ jobs:
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       (github.event.action == 'labeled' &&
-      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), github.event.label.name) &&
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:

@@ -37,7 +37,7 @@ CURRENT = 900
 TITLE = "fix: a pull request"
 PASSED = {"changes": "success", "lint": "success", "test": "success"}
 SKIPPED = dict.fromkeys(PASSED, "skipped")
-ASKED = "Asked full-suite=false coverage-rollback=false base=prod whole="
+ASKED = "Asked full-suite=false every-test=false coverage-rollback=false base=prod whole="
 
 
 def _load() -> ModuleType:
@@ -303,7 +303,7 @@ def _flat(text: str) -> str:
 
 
 # The labels that change what the CI must do, and the event that carries any label.
-CHANGING = ("full-suite", "coverage-rollback")
+CHANGING = ("full-suite", "every-test", "coverage-rollback")
 LABEL_EVENT = "(github.event.action == 'labeled' || github.event.action == 'unlabeled')"
 
 

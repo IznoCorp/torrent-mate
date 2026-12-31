@@ -16,7 +16,8 @@ commit's; and a `ci.yml` pull request run at that head recorded that it tested t
 (step « Tested tree <tree> » of `test-plan`: a pull request checks out a merge commit, so the
 head alone proves nothing), planned the whole suite (« Plan mode whole »), read every scope as
 a push does (« Scopes whole » of `changes`, the label `full-suite`), ran every job to success,
-judged the coverage threshold, and nothing since contradicts it. Anything else, an answer that
+judged the coverage threshold (or left it to the whole runs, when it skipped proved files), and
+nothing since contradicts it. Anything else, an answer that
 cannot be read included, is a doubt, and a doubt runs the tests.
 
 The API is read through `gh api` (`GH` overrides the command), which the runner and a
@@ -43,6 +44,8 @@ contradicts = _LABEL["contradicts"]
 _REPOSITORY = "{owner}/{repo}"
 _API = f"repos/{_REPOSITORY}"
 _THRESHOLD_STEP = "Check coverage against pyproject threshold"
+# A run that skipped proved files computes no figure: the nightly run judges it.
+_DEFERRED_STEP = "Coverage threshold left to the whole runs"
 # An API read that fails, or a merge not yet linked to its pull request, is asked again.
 _READS = 3
 _READ_PAUSE = 2.0
@@ -151,7 +154,7 @@ def _missing(jobs: list[dict[str, Any]], tree: str) -> list[str]:
         missing.append("it did not plan the whole suite")
     if not has("changes", "Scopes whole"):
         missing.append("it did not read every scope (no full-suite label)")
-    if not has("coverage-merge", _THRESHOLD_STEP):
+    if not (has("coverage-merge", _THRESHOLD_STEP) or has("coverage-merge", _DEFERRED_STEP)):
         missing.append("its coverage threshold was never judged")
     names = [job["name"] for job in jobs]
     if "test" not in names or not any(name.startswith("test-shard") for name in names):
@@ -265,8 +268,14 @@ def rely(get: Callable[[str], Any], tree: str, pause: Callable[[float], None] = 
         return 0
     url = found["run"]["html_url"]
     print(f"Tree {tree} already passed the whole CI as #{found['pull']} (head {found['head']}): {url}")
+    run = found["run"]
+    # Only a run of this repository's own branches hands its test proofs to develop.
+    head = (run.get("head_repository") or {}).get("full_name")
+    own = head is not None and head == (run.get("repository") or {}).get("full_name")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"proof={url}\n")
+        if own:
+            output.write(f"artifacts={run['id']}\n")
     return 0
 
 

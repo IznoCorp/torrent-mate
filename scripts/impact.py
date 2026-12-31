@@ -75,7 +75,9 @@ def skipped(relative: str) -> bool:
         True for caches, environments, secrets-free run outputs and nested worktrees.
     """
     parts = relative.split("/")
-    if any(part in SKIPPED_PARTS or part.endswith(".egg-info") for part in parts) or relative.startswith(".claude/worktrees"):
+    if any(part in SKIPPED_PARTS or part.endswith(".egg-info") for part in parts) or relative.startswith(
+        ".claude/worktrees"
+    ):
         return True
     if parts[0].startswith((*SKIPPED_ROOT, "__editable__")):
         return True
@@ -107,6 +109,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
+_UNREAD = object()
+
+
 class Tree:
     """One checkout, read once: its syntax trees and the hash of each input."""
 
@@ -121,6 +126,9 @@ class Tree:
         self._units: dict[str, dict[str, list[ast.AST]]] = {}
         self._hashes: dict[str, str] = {}
         self._imports: dict[str, frozenset[str]] = {}
+        self._visible: Any = _UNREAD
+        self._files: dict[str, list[str]] = {}
+        self._at: dict[tuple[str, int], str | None] = {}
 
     # ── Syntax ────────────────────────────────────────────────────────────────
 
@@ -180,6 +188,20 @@ class Tree:
         Returns:
             Its name, or None when the line belongs to the module's top level.
         """
+        if (relative, line) not in self._at:
+            self._at[relative, line] = self._holding(relative, line)
+        return self._at[relative, line]
+
+    def _holding(self, relative: str, line: int) -> str | None:
+        """`unit_at`, unkept.
+
+        Args:
+            relative: The module.
+            line: The line.
+
+        Returns:
+            The name, or None.
+        """
         for name, nodes in self.units(relative).items():
             for node in nodes:
                 first = min([node.lineno, *(mark.lineno for mark in getattr(node, "decorator_list", []))])
@@ -227,6 +249,19 @@ class Tree:
 
         Returns:
             Their paths; empty when the name is not repository code.
+        """
+        if name not in self._files:
+            self._files[name] = self._find(name)
+        return self._files[name]
+
+    def _find(self, name: str) -> list[str]:
+        """`module_files`, unkept.
+
+        Args:
+            name: A dotted module name.
+
+        Returns:
+            The paths.
         """
         parts = name.split(".")
         for root in IMPORT_ROOTS:
@@ -310,6 +345,36 @@ class Tree:
 
     # ── Hashes ────────────────────────────────────────────────────────────────
 
+    def visible(self) -> tuple[frozenset[str], frozenset[str]] | None:
+        """The files git does not ignore, and the folders holding them.
+
+        What git ignores is built, cached or private: the plan job's checkout has none of it, so it
+        can be no input a proof carries from one job to another.
+
+        Returns:
+            (files, folders), or None outside a git checkout, where the disk is read as it is.
+        """
+        if self._visible is _UNREAD:
+            done = subprocess.run(
+                ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                cwd=self.root,
+                capture_output=True,
+                timeout=120,
+                check=False,
+            )
+            top = self.root / ".git"
+            if done.returncode != 0 or not top.exists():
+                self._visible = None
+            else:
+                files = frozenset(done.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""}
+                folders = {"."}
+                for path in files:
+                    while "/" in path:
+                        path = path.rsplit("/", 1)[0]
+                        folders.add(path)
+                self._visible = (files, frozenset(folders))
+        return self._visible
+
     def _whole(self, relative: str) -> str:
         """A file's content hash.
 
@@ -317,8 +382,10 @@ class Tree:
             relative: Its path.
 
         Returns:
-            The hash, `-` when it cannot be read.
+            The hash, `-` when it is not there, ignored or cannot be read.
         """
+        if self.kind(relative) != "file":
+            return "-"
         try:
             hasher = hashlib.sha256()
             with (self.root / relative).open("rb") as handle:
@@ -337,11 +404,16 @@ class Tree:
         Returns:
             `file`, `dir` or `-`.
         """
-        path = self.root / relative
-        return "dir" if path.is_dir() else "file" if path.exists() else "-"
+        path = os.path.join(self.root, relative)
+        visible = self.visible()
+        if os.path.isdir(path):
+            return "dir" if visible is None or relative in visible[1] else "-"
+        if os.path.exists(path):
+            return "file" if visible is None or relative in visible[0] else "-"
+        return "-"
 
     def listing(self, relative: str) -> str:
-        """The hash of the names a folder holds, run outputs and caches left out.
+        """The hash of the names a folder holds, ignored files, run outputs and caches left out.
 
         Args:
             relative: The folder, `.` for the root.
@@ -350,11 +422,14 @@ class Tree:
             The hash, `-` when it is no folder.
         """
         prefix = "" if relative == "." else f"{relative}/"
+        if self.kind(relative) != "dir":
+            return "-"
         try:
-            names = sorted(name for name in os.listdir(self.root / relative) if not skipped(prefix + name))
+            names = os.listdir(os.path.join(self.root, relative))
         except OSError:
             return "-"
-        return digest("\n".join(names).encode("utf-8", "surrogateescape"))
+        kept = sorted(name for name in names if not skipped(prefix + name) and self.kind(prefix + name) != "-")
+        return digest("\n".join(kept).encode("utf-8", "surrogateescape"))
 
     def hash(self, key: str) -> str:
         """The hash of one input in this checkout.
@@ -407,6 +482,56 @@ class Tree:
                 if name.startswith(LOCAL_ENVIRONMENT) and name not in pinned
             ]
         return digest("\n".join(parts).encode("utf-8", "surrogateescape"))
+
+
+# ── The browser lane ─────────────────────────────────────────────────────────
+
+#: The folders of `tests/` the browser lane reads, beside its own.
+_LANE_TESTS = ("tests/app_e2e/", "tests/_doubles/", "tests/_stay_home/", "tests/fixtures/")
+
+
+def lane_hash(tree: Tree) -> str:
+    """The fingerprint of the browser lane (`tests/app_e2e`), proved whole or not at all.
+
+    The browser reads the client built from `webui/` and the server answers it, neither of which
+    a recorder in Python sees file by file. So the lane hashes every file git holds, save what it
+    cannot be built from or run: the documentation and the other tests.
+
+    Args:
+        tree: The checkout.
+
+    Returns:
+        One hash of the run-wide inputs and of every such file.
+
+    Raises:
+        ValueError: The folder is no git checkout, so what it holds is unknown.
+    """
+    visible = tree.visible()
+    if visible is None:
+        raise ValueError("not a git checkout")
+    parts = [tree.global_hash()]
+    for path in sorted(visible[0]):
+        if path.startswith("docs/") or ("/" not in path and path.endswith(".md")) or skipped(path):
+            continue
+        if path.startswith("tests/") and not path.startswith(_LANE_TESTS):
+            name = path.rsplit("/", 1)[-1]
+            if name.startswith("test_") or name.endswith("_test.py"):
+                continue
+        parts.append(f"{path}={tree.hash(f's:{path}')}")
+    return digest("\n".join(parts).encode("utf-8", "surrogateescape"))
+
+
+def lane_command(args: argparse.Namespace) -> int:
+    """Print the browser lane's fingerprint.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        0.
+    """
+    print(lane_hash(Tree()))
+    return 0
 
 
 # ── What a recording means ────────────────────────────────────────────────────
@@ -547,7 +672,9 @@ def save_store(path: Path | str, store: dict[str, Any]) -> None:
         if "opaque" in entry:
             files[test] = {"opaque": entry["opaque"]}
         else:
-            files[test] = {"inputs": [numbers.setdefault(pair, len(numbers)) for pair in sorted(entry["inputs"].items())]}
+            files[test] = {
+                "inputs": [numbers.setdefault(pair, len(numbers)) for pair in sorted(entry["inputs"].items())]
+            }
     raw = {"format": FORMAT, "global": store["global"], "keys": [list(pair) for pair in numbers], "files": files}
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -601,7 +728,8 @@ def merge(
     Args:
         tree: The checkout the run tested.
         old: The store the run started from, if it could be read.
-        fragments: What each job recorded (`{"global", "files": {test: {green, opaque, inputs}}}`).
+        fragments: What each job recorded (`{"global", "passed", "files": {test: {green, opaque,
+            inputs}}}`). A job that did not pass proves nothing; its red files lose their proofs.
         global_hash: This checkout's run-wide hash.
 
     Returns:
@@ -616,6 +744,8 @@ def merge(
         if fragment.get("global") != global_hash:
             continue
         for test, seen in fragment["files"].items():
+            if seen["green"] and not fragment.get("passed"):
+                continue
             if not seen["green"]:
                 if state(tree, old, test, global_hash) == "proved":
                     missed.append(test)
@@ -760,6 +890,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     folding.add_argument("--fail-on-miss", action="store_true")
     folding.add_argument("fragments", nargs="*")
     folding.set_defaults(handler=merge_command)
+    lane = commands.add_parser("lane", help="the fingerprint of the browser tests")
+    lane.set_defaults(handler=lane_command)
     local = commands.add_parser("local", help="run what the local store does not prove")
     local.add_argument("--base", default="origin/develop")
     local.add_argument("--store", default=str(ROOT / ".impact" / "store.json.gz"))

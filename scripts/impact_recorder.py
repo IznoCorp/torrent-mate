@@ -34,7 +34,15 @@ KINDS = ("funcs", "modules", "opened", "probed", "listed", "opaque")
 #: Callers whose reads are the test runner's own, not the test's.
 _RUNNERS = ("/_pytest/", "/pluggy/", "/coverage/", "/xdist/", "<frozen importlib")
 #: Callers that only pass a path on: the one above them is who asked.
-_PASSERS = ("/pathlib.py", "genericpath", "posixpath", "/glob.py", "<frozen os", "<frozen posixpath", "<frozen genericpath")
+_PASSERS = (
+    "/pathlib.py",
+    "genericpath",
+    "posixpath",
+    "/glob.py",
+    "<frozen os",
+    "<frozen posixpath",
+    "<frozen genericpath",
+)
 #: Programs that read what their arguments name and nothing around them.
 _ARGUMENT_TOOLS = frozenset(
     """ffmpeg ffprobe mediainfo unar lsar unrar 7z rsync cp mv rm mkdir ln chmod touch true false sleep kill
@@ -200,6 +208,9 @@ class Recorder:
         try:
             text = os.fsdecode(os.fspath(path))
         except TypeError:
+            return None
+        # A script handed to a shell, or any text asked about as a path, is no file of the repository.
+        if len(text) > 1000 or "\n" in text:
             return None
         if text.startswith("file:"):
             text = unquote(text[5:].partition("?")[0])

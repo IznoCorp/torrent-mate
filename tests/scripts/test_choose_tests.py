@@ -735,7 +735,7 @@ def test_the_plan_says_how_many_test_files_have_no_measured_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A table gone stale unbalances the shards without a word: past a tenth unmeasured, a CI warning."""
-    monkeypatch.setattr(CHOOSER, "build_index", lambda root: dict(INDEX))
+    monkeypatch.setattr(CHOOSER, "index_paths", lambda root: dict(INDEX))
     monkeypatch.setattr(CHOOSER, "load_durations", lambda: {})
     _plan(tmp_path, monkeypatch, event="push")
     assert f"::warning::{len(INDEX)} of {len(INDEX)} test files have no measured time" in capsys.readouterr().out

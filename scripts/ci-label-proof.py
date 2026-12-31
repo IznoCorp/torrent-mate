@@ -3,7 +3,7 @@
 
 `.github/workflows/ci.yml` calls this when a pull request leaves draft, and on a label, added
 or removed, that does not change what the CI must do (any but `full-suite`,
-`coverage-rollback` and, on a draft, `run-ci-on-draft`): the head may already have passed.
+`every-test`, `coverage-rollback` and, on a draft, `run-ci-on-draft`): the head may already have passed.
 It writes `proof=<run url>` to the step output only when a run of that workflow at the same
 head was asked the same thing (its step « Asked … »), ran every job to success, and nothing
 since contradicts it. Anything else (no such run, one running beside this one, a later red one

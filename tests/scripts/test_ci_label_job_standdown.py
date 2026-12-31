@@ -29,7 +29,8 @@ CLAUSE = "needs.changes.outputs.relied != github.run_attempt"
 GATE = (
     "((github.event_name == 'push' || github.event.pull_request.draft == false || "
     "(github.event.action == 'labeled' && "
-    """contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) && """
+    """contains(fromJSON('["run-ci-on-draft", "full-suite", "every-test", "coverage-rollback"]'), """
+    "github.event.label.name) && "
     "contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) && " + CLAUSE + ") && "
 )
 # The checks develop's branch ruleset requires of a pull request (rulesets/24360523, read
