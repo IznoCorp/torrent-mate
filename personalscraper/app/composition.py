@@ -1068,17 +1068,21 @@ def _search_counts_of_run(app_db: Path, uid: RunUid) -> SearchCounts | None:
         uid: The run.
 
     Returns:
-        The counts; ``None`` for a run that counted no search, and for a history that cannot be read (logged).
+        The counts; ``None`` for a run that counted no search.
+
+    Raises:
+        AppUnavailable: ``library.unavailable`` when the history cannot be read.
     """
     from personalscraper.app.acquisition.triggers import SearchCounts  # noqa: PLC0415 — loaded with the acquisition
+    from personalscraper.app.errors import AppUnavailable, RefusalCode  # noqa: PLC0415 — loaded with the acquisition
     from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — the history loads on first use
 
     try:
         with RunHistoryIndex(app_db).reader() as reader:
             row = reader.run(uid)
-    except RunHistoryUnavailable:
-        log.warning("app.acquisition.run_counts_unread", uid=uid, exc_info=True)
-        return None
+    except RunHistoryUnavailable as exc:
+        # Never « nothing counted »: the reader would drop for good what it can still be told a second later.
+        raise AppUnavailable("the run history does not answer", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
     steps = () if row is None else tuple(step.counts or {} for step in row.steps)
     searched = next((counts for counts in steps if "waiting" in counts), None)
     if searched is None:

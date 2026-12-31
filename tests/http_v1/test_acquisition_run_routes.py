@@ -32,6 +32,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
+from personalscraper.app.history.run_reader import RunHistoryIndex
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
@@ -48,6 +49,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.config import Settings
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from tests._aired import seed_show
 
 ClientFactory = Callable[..., TestClient]
@@ -607,6 +609,25 @@ def test_how_a_search_ended_is_said_to_who_asked_it_and_to_nobody_else(
     unknown = answered(other, "nothing")
     assert (unknown["runState"], unknown["runError"], unknown["searchCounts"]) == (None, None, None)
     assert answered(other, uid) == unknown
+
+
+def test_a_search_whose_history_does_not_answer_is_asked_again(
+    v1_client: ClientFactory, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A history that cannot be read is a 503, which the interface asks again: a null would end what it can say."""
+    asker = v1_client()
+    _follow(asker)
+    _offer(asker, "Silo S01E01 1080p-AAA", "pending")
+    uid = asker.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"]
+    _settle_with_counts(asker, uid, test_config.app_db_path)
+
+    def silent(self: RunHistoryIndex) -> None:
+        """Raise as a locked store does."""
+        raise RunHistoryUnavailable("database is locked")
+
+    monkeypatch.setattr(RunHistoryIndex, "reader", silent)
+    response = asker.get("/acquisition/status", params={"runUid": uid})
+    assert (response.status_code, response.json()["code"]) == (503, "library.unavailable")
 
 
 # ── what is refused, and to whom ────────────────────────────────────────────

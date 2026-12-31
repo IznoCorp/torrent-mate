@@ -18,7 +18,7 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
-import { askedOf, asksOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
+import { askedOf, asksOf, comingBySeason, completenessHeld, completenessQuery, heldOverTotal, seasonsHeld, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
 import { episodeInSeason, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -380,7 +380,12 @@ function SeasonsAt({
     undated: apartOf(seasonsRead.data).undated,
     uncounted: apartOf(seasonsRead.data).uncounted,
   };
-  return <SeasonsDrawn block={block} served={served} owns={owns} />;
+  // HELD AND ON ITS WAY ARE ONE ANSWER'S. The panel is drawn again once all its reads have landed, so its rows kept the
+  // count of before a season was filed beside a « coming » already gone: « 0/8, 8 missing » (a copy, 2026-12-31).
+  const now = new Map((completeness === undefined ? seasonsHeld(seasonsRead.data) : completenessHeld(completeness))
+    .map((season) => [season[0], season] as const));
+  const seasons = block.seasons.map((season) => now.get(season[0]) ?? season);
+  return <SeasonsDrawn block={{ ...block, seasons }} served={served} owns={owns} />;
 }
 
 /** The legend and the season rows, from what the served reads answered. */
