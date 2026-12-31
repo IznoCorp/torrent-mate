@@ -19,6 +19,7 @@ import { settingInWords, withoutValue } from "../../lib/setting-words";
 import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
+import { pointsFacts, readAtLabel } from "./points";
 import { trackerName } from "../../lib/tracker-name";
 import { type Setting, type Tracker } from "./queries";
 import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
@@ -212,7 +213,10 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
         downloaded: volumeOf(tracker.figures.downloadedBytes),
         uploaded: volumeOf(tracker.figures.uploadedBytes),
       }),
-    }]),
+    },
+    ...(tracker.figures.points === null ? [] : pointsFacts(tracker.figures.points)),
+    // WHEN ALL OF THEM WERE READ: the account is asked once an hour, so a figure here may trail the site's.
+    { c: readAtLabel(), v: momentOf(tracker.figures.observedAt) }]),
   ];
   const policy = policyActions(tracker.name, settings);
   const broken = tracker.brokenObligations;

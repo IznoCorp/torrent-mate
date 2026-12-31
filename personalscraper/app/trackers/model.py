@@ -15,14 +15,20 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from personalscraper.acquire.domain import TrackerDisabledReason, TrackerObservation
 
 __all__ = [
+    "POINTS_SPAN_SECONDS",
     "TREND_SPAN_SECONDS",
     "AccountFigures",
+    "AccountPoints",
     "BrokenObligation",
     "CrossSeedSummary",
     "Disablement",
+    "PointsEarned",
+    "PointsUnit",
     "RatioUnknownReason",
     "Tracker",
     "Trend",
@@ -30,6 +36,9 @@ __all__ = [
 
 #: The comparison reading is at least this much older than the latest one (O-3 A): hour to hour is noise.
 TREND_SPAN_SECONDS: Final = 24 * 60 * 60
+
+#: What an account earned of its points is counted over at most this long: a week evens out the nightly payment.
+POINTS_SPAN_SECONDS: Final = 7 * 24 * 60 * 60
 
 #: A difference of ratio within this, either way, is stable.
 _STABLE_BAND: Final = 0.01
@@ -95,6 +104,73 @@ class RatioUnknownReason(StrEnum):
     NOT_READ_YET = "notReadYet"
 
 
+class PointsUnit(StrEnum):
+    """What a tracker calls its points; the values are the contract's ``TrackerPoints.unit`` words."""
+
+    ZEN = "zen"
+    TOKENS = "tokens"
+
+
+#: The trackers whose points are shown, and the unit each counts them in: two units are never one figure.
+_POINTS_UNITS: Final = {"c411": PointsUnit.ZEN, "v3x": PointsUnit.TOKENS}
+
+
+@dataclass(frozen=True)
+class PointsEarned:
+    """What an account earned of its points between two readings (the contract's ``TrackerPointsEarned``).
+
+    Attributes:
+        amount: The points earned, spent ones included.
+        since: The earlier reading, Unix epoch seconds; the later one is the figures' own.
+    """
+
+    amount: float
+    since: int
+
+
+@dataclass(frozen=True)
+class AccountPoints:
+    """An account's points, in the tracker's own unit (the contract's ``TrackerPoints``).
+
+    Attributes:
+        unit: What the tracker calls them.
+        balance: The balance; ``None`` when the tracker did not give it, never 0 for an unknown one.
+        per_hour: What the account earns an hour; ``None`` when the tracker does not publish it.
+        earned: What it earned over the last readings; ``None`` when the tracker publishes no total, or less
+            than a day of readings holds one.
+    """
+
+    unit: PointsUnit
+    balance: float | None
+    per_hour: float | None
+    earned: PointsEarned | None
+
+    @classmethod
+    def of(cls, readings: Sequence[TrackerObservation]) -> AccountPoints | None:
+        """Read the points of an account from its latest readings.
+
+        Args:
+            readings: Readings of one tracker, oldest first.
+
+        Returns:
+            The points at the last reading; ``None`` without a reading, or for a tracker whose points are not shown.
+        """
+        if not readings or (unit := _POINTS_UNITS.get(readings[-1].tracker)) is None:
+            return None
+        latest = readings[-1]
+        earned = None
+        first = next((reading for reading in readings if reading.bonus_earned is not None), latest)
+        if (
+            first.bonus_earned is not None
+            and latest.bonus_earned is not None
+            and latest.observed_at - first.observed_at >= TREND_SPAN_SECONDS
+            # A total that went down was corrected by the site: no gain can be read across the correction.
+            and latest.bonus_earned >= first.bonus_earned
+        ):
+            earned = PointsEarned(amount=latest.bonus_earned - first.bonus_earned, since=first.observed_at)
+        return cls(unit=unit, balance=latest.bonus, per_hour=latest.bonus_per_hour, earned=earned)
+
+
 @dataclass(frozen=True)
 class AccountFigures:
     """A tracker account's figures at an instant, as the tracker published them (the contract's ``TrackerFigures``).
@@ -106,6 +182,7 @@ class AccountFigures:
         downloaded_bytes: The account's Download volume.
         uploaded_bytes: The account's Upload volume.
         observed_at: When the engine read them, Unix epoch seconds.
+        points: The account's points; ``None`` for a tracker whose points are not shown.
     """
 
     ratio: float | None
@@ -113,6 +190,7 @@ class AccountFigures:
     downloaded_bytes: int
     uploaded_bytes: int
     observed_at: int
+    points: AccountPoints | None = None
 
 
 @dataclass(frozen=True)

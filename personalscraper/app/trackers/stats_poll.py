@@ -178,6 +178,8 @@ class AccountStatsPoll:
                 ratio_infinite=stats.infinite,
                 bonus=stats.bonus,
                 hnr_count=stats.hnr_count,
+                bonus_per_hour=stats.bonus_per_hour,
+                bonus_earned=stats.bonus_earned,
             )
         )
         if ratio is None:

@@ -15767,7 +15767,7 @@
       },
       "TrackerFiguresModel": {
         "additionalProperties": false,
-        "description": "The contract's ``TrackerFigures``: an account's figures, as the tracker published them.\n\nAttributes:\n    ratio: The account's ratio; ``None`` when none was published (C411 excepted: its site's formula\n        over its own totals), or it is infinite.\n    ratio_infinite: The tracker says the ratio is infinite.\n    downloaded_bytes: The account's Download volume.\n    uploaded_bytes: The account's Upload volume.\n    observed_at: When the engine read them (epoch seconds).",
+        "description": "The contract's ``TrackerFigures``: an account's figures, as the tracker published them.\n\nAttributes:\n    ratio: The account's ratio; ``None`` when none was published (C411 excepted: its site's formula\n        over its own totals), or it is infinite.\n    ratio_infinite: The tracker says the ratio is infinite.\n    downloaded_bytes: The account's Download volume.\n    uploaded_bytes: The account's Upload volume.\n    observed_at: When the engine read them (epoch seconds).\n    points: The account's points; ``None`` for a tracker whose points are not shown.",
         "properties": {
           "downloadedBytes": {
             "title": "Downloadedbytes",
@@ -15776,6 +15776,16 @@
           "observedAt": {
             "title": "Observedat",
             "type": "number"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackerPointsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ratio": {
             "anyOf": [
@@ -15802,7 +15812,8 @@
           "ratioInfinite",
           "downloadedBytes",
           "uploadedBytes",
-          "observedAt"
+          "observedAt",
+          "points"
         ],
         "title": "TrackerFiguresModel",
         "type": "object"
@@ -16185,6 +16196,80 @@
           "waiting"
         ],
         "title": "TrackerOutageModel",
+        "type": "object"
+      },
+      "TrackerPointsEarnedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerPointsEarned``: what an account earned of its points since a reading.\n\nAttributes:\n    amount: The points earned, spent ones included.\n    since: The reading they are counted from (epoch seconds).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          }
+        },
+        "required": [
+          "amount",
+          "since"
+        ],
+        "title": "TrackerPointsEarnedModel",
+        "type": "object"
+      },
+      "TrackerPointsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerPoints``: an account's points, in the tracker's own unit.\n\nAttributes:\n    unit: What the tracker calls them, as a code the interface words.\n    balance: The balance; ``None`` when the tracker did not give it.\n    per_hour: What the account earns an hour; ``None`` when the tracker does not publish it.\n    earned: What it earned over the last readings; ``None`` when nothing measures it.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "earned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackerPointsEarnedModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "perHour": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Perhour"
+          },
+          "unit": {
+            "enum": [
+              "zen",
+              "tokens"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "balance",
+          "perHour",
+          "earned"
+        ],
+        "title": "TrackerPointsModel",
         "type": "object"
       },
       "TracksReadModel": {

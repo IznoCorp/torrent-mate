@@ -6,7 +6,16 @@
       "ratioInfinite": false,
       "downloadedBytes": 442381297664,
       "uploadedBytes": 628181442560,
-      "observedAt": 1790860800
+      "observedAt": 1790860800,
+      "points": {
+        "unit": "zen",
+        "balance": 128,
+        "perHour": null,
+        "earned": {
+          "amount": 21,
+          "since": 1790256000
+        }
+      }
     },
     "trend": "up",
     "alertThreshold": null,
@@ -24,7 +33,8 @@
       "ratioInfinite": false,
       "downloadedBytes": 40802189312,
       "uploadedBytes": 22441204121,
-      "observedAt": 1790860800
+      "observedAt": 1790860800,
+      "points": null
     },
     "trend": "down",
     "alertThreshold": null,
@@ -58,7 +68,13 @@
       "ratioInfinite": false,
       "downloadedBytes": 18253611008,
       "uploadedBytes": 43808666419,
-      "observedAt": 1790860800
+      "observedAt": 1790860800,
+      "points": {
+        "unit": "tokens",
+        "balance": 640,
+        "perHour": 4.25,
+        "earned": null
+      }
     },
     "trend": "up",
     "alertThreshold": null,

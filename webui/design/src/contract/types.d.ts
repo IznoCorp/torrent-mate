@@ -4335,6 +4335,27 @@ export interface components {
              */
             ratioUnknownReason: "notPublished" | "keyLacksScope" | "keyRefused" | "unreachable" | "error" | "switchedOff" | "notReadYet" | null;
         };
+        /** @description what an account earned of its points since an earlier reading: the difference between two totals the tracker published, so points spent meanwhile hide nothing */
+        TrackerPointsEarned: {
+            /** @description the points earned, spent ones included; 0 is a known zero */
+            amount: number;
+            /** @description the reading they are counted from, Unix-epoch seconds; they run to the figures' own `observedAt` */
+            since: number;
+        };
+        /** @description an account's seeding points, in the tracker's OWN unit: two trackers' points are never added nor compared. Read with the figures, from the same answer; nothing here spends any */
+        TrackerPoints: {
+            /**
+             * @description what the tracker calls them, a code the interface words: `zen` (C411), `tokens` (v3x)
+             * @enum {string}
+             */
+            unit: "zen" | "tokens";
+            /** @description the balance; null when the tracker did not give it — « non communiqué », never 0 for an unknown */
+            balance: number | null;
+            /** @description what the account earns an hour, as the tracker publishes it; null when it publishes none (C411 pays once a night) */
+            perHour: number | null;
+            /** @description what the account earned over at most the last 7 days; null when the tracker publishes no total ever earned (v3x), when the readings that hold one span less than a day, or when the total went down */
+            earned: components["schemas"]["TrackerPointsEarned"] | null;
+        };
         /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6; C411 publishes no ratio, the engine applies its site's formula to its totals) — never derived from the client's torrents (NE-DOIT-PAS-1) */
         TrackerFigures: {
             /** @description the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only; C411 excepted, whose site's formula is applied to its totals) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown */
@@ -4347,6 +4368,8 @@ export interface components {
             uploadedBytes: number;
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
+            /** @description the account's seeding points, or null for a tracker whose points are not shown */
+            points: components["schemas"]["TrackerPoints"] | null;
         };
         /** @description why the engine asked a season whole, recorded when it did */
         WholeSeason: {

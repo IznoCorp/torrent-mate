@@ -189,6 +189,8 @@ class TestReadTrackers:
                 downloaded_bytes=2_000,
                 ratio=1.5,
                 ratio_infinite=False,
+                bonus=640.0,
+                bonus_per_hour=4.25,
             )
         )
         client = v1_client(rights=VIEW)
@@ -199,6 +201,7 @@ class TestReadTrackers:
             "downloadedBytes": 2_000,
             "uploadedBytes": 3_000,
             "observedAt": NOW,
+            "points": {"unit": "tokens", "balance": 640.0, "perHour": 4.25, "earned": None},
         }
         assert _tracker(client, "c411")["figures"] is None
 
@@ -312,6 +315,7 @@ class TestEveryServedField:
                 "downloadedBytes": 2_000,
                 "uploadedBytes": 5_000,
                 "observedAt": NOW,
+                "points": {"unit": "zen", "balance": None, "perHour": None, "earned": None},
             },
             "trend": "up",
             "alertThreshold": 1.7,
@@ -339,6 +343,7 @@ class TestEveryServedField:
                 "downloadedBytes": 800,
                 "uploadedBytes": 700,
                 "observedAt": NOW - 10,
+                "points": None,
             },
             "trend": "down",
             "alertThreshold": 1.2,
@@ -366,6 +371,7 @@ class TestEveryServedField:
                 "downloadedBytes": 0,
                 "uploadedBytes": 40,
                 "observedAt": NOW - 20,
+                "points": {"unit": "tokens", "balance": None, "perHour": None, "earned": None},
             },
             "trend": None,
             "alertThreshold": None,

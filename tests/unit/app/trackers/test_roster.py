@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,12 @@ import pytest
 from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.app.trackers.model import (
     AccountFigures,
+    AccountPoints,
     BrokenObligation,
     CrossSeedSummary,
     Disablement,
+    PointsEarned,
+    PointsUnit,
     RatioUnknownReason,
     Tracker,
     Trend,
@@ -270,9 +274,29 @@ def test_the_figures_are_the_latest_reading_and_the_trend_follows(test_config: C
     tracker = _read(config_with(test_config), stores)["v3x"]
 
     assert tracker.figures == AccountFigures(
-        ratio=1.5, ratio_infinite=False, downloaded_bytes=2_000, uploaded_bytes=3_000, observed_at=NOW - 10
+        ratio=1.5,
+        ratio_infinite=False,
+        downloaded_bytes=2_000,
+        uploaded_bytes=3_000,
+        observed_at=NOW - 10,
+        points=AccountPoints(unit=PointsUnit.TOKENS, balance=None, per_hour=None, earned=None),
     )
     assert tracker.trend is Trend.UP
+
+
+def test_the_points_are_counted_over_the_last_seven_days(test_config: Config, stores: Stores) -> None:
+    """The gain starts at the oldest reading of the week, never at an older one."""
+    day = 24 * 60 * 60
+    for age, earned in ((8 * day, 100.0), (7 * day, 110.0), (day, 128.0), (0, 131.0)):
+        reading = _observation("c411", NOW - age, 1.0)
+        stores.seeding.tracker_observations.append(replace(reading, bonus=30.0, bonus_earned=earned))
+
+    figures = _read(config_with(test_config), stores)["c411"].figures
+
+    assert figures is not None
+    assert figures.points == AccountPoints(
+        unit=PointsUnit.ZEN, balance=30.0, per_hour=None, earned=PointsEarned(amount=21.0, since=NOW - 7 * day)
+    )
 
 
 def test_an_infinite_ratio_is_said_as_such(test_config: Config, stores: Stores) -> None:

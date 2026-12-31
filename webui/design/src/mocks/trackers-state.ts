@@ -38,7 +38,7 @@ export type TrackersHeld = {
 
 // WHAT A FIRST MEASURE STARTS FROM for an account the layer held UNKNOWN: no volume read yet.
 const NO_FIGURES: NonNullable<Schemas["Tracker"]["figures"]> = {
-  ratio: null, ratioInfinite: false, downloadedBytes: 0, uploadedBytes: 0, observedAt: 0,
+  ratio: null, ratioInfinite: false, downloadedBytes: 0, uploadedBytes: 0, observedAt: 0, points: null,
 };
 
 // TWO TORRENTS WHOSE FILES LEFT THE DISK while their seeding was owed, invented over the real entries so that « À
