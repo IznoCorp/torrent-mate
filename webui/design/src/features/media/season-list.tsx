@@ -11,7 +11,6 @@ import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeS
 import { EpisodeLegend } from "./episode-legend";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
@@ -151,7 +150,6 @@ export function SeasonList({
   const waiting = [...asked].filter(([, recovery]) => recovery.queued === true).map(([season]) => season);
   // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
   // « in flight » any more, not yet counted — neither missing nor offered.
-  const settling = useSettlingSeasons(followTitle);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.
@@ -235,7 +233,7 @@ export function SeasonList({
         const standing = seasonStanding({
           aired: row.aired, held: nbOwn, onItsWay: coming?.[row.n], ...askedOf(asks, row.n), coming: comes,
           lacking: owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [],
-          recovery: asked.get(row.n), settling: settling.has(row.n),
+          recovery: asked.get(row.n),
         });
         // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
         // owned numbers carry no date. A season that has not aired yet is not

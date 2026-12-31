@@ -32,7 +32,6 @@ import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useAskedSeasons, type SeasonRecovery } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
@@ -147,8 +146,8 @@ function cellState(served: Served, follow: Follow, seasonNum: number, number: nu
 }
 
 /** Where one season stands: held, on its way or missing, for its row and for the legend alike. */
-function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined, settling: boolean): SeasonStanding {
-  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], ...askedOf(served.asks, number), recovery, settling });
+function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined): SeasonStanding {
+  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], ...askedOf(served.asks, number), recovery });
 }
 
 function catalogFor(served: Served, number: number): EpisodeCatalog | null {
@@ -160,7 +159,6 @@ function SeasonDetails({
   season,
   served,
   owns,
-  settling,
   requestUnread,
 }: {
   follow: Follow;
@@ -168,8 +166,6 @@ function SeasonDetails({
   served: Served;
   /** Whether the library holds the medium. */
   owns: boolean;
-  /** Whether the season's tunnel just ended and its count is being read again (row 478). */
-  settling: boolean;
   /** Whether what is being acquired could not be read: the season may be under way. */
   requestUnread: boolean;
 }) {
@@ -193,7 +189,7 @@ function SeasonDetails({
   const aired = rawAired ?? 0;
   const complete = owned >= aired;
   // WHERE IT STANDS: held, on its way or missing, the one derivation the media sheet reads too.
-  const standing = standingOf(served, season, recovery, settling);
+  const standing = standingOf(served, season, recovery);
   const { missing } = standing;
   // An ANNOUNCED episode appears in the matrix but NEVER in the
   // denominator: it is not missing, it is not out yet. The provider
@@ -422,7 +418,6 @@ function SeasonsDrawn({
   const { t } = useTranslation();
   const { follow, seasons } = block;
   // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
-  const settling = useSettlingSeasons(follow.title);
   // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
   const requestsUnread = useRequestsUnread();
   // EVERY EPISODE LISTED WITH NO DATE, OR ONE AHEAD, says its own state: the legend names it.
@@ -439,7 +434,7 @@ function SeasonsDrawn({
       ...((season[1] ?? 0) > season[2]
         ? [epState(served, follow, season[0], season[1] ?? 0, season[2])]
         : []),
-    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]), settling.has(season[0]))))),
+    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]))))),
   ]);
   return (
     <>
@@ -452,7 +447,6 @@ function SeasonsDrawn({
           season={season}
           served={served}
           owns={owns}
-          settling={settling.has(season[0])}
           requestUnread={requestsUnread !== null}
         />
       ))}
