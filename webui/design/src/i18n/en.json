@@ -4072,7 +4072,7 @@
       "waitingUntimed": "waiting",
       "nowSince_one": "running for {{count}} min",
       "nowSince_other": "running for {{count}} min",
-      "nowJustNow": "running for less than a minute",
+      "nowJustNow": "just started",
       "nowSinceHours": "running for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
       "notApplicable": "not applicable",

@@ -9,7 +9,7 @@ import { idQuery, validId, type IdProvider } from "./id-examples";
 import type { SearchResult, SearchResults } from "./types";
 
 /** The read's address. */
-const BY_ID = "/api/v1/acquisition/search/by-id";
+export const BY_ID = "/api/v1/acquisition/search/by-id";
 
 /** The search parameter of `/add` that holds the identifier asked. */
 export const BY_PARAMETER = "by";

@@ -104,6 +104,7 @@ import { installRedraw } from "./redraw";
 import { onMessageShown } from "./toast-host";
 import { installReleasesLookup } from "../features/releases/queries";
 import { installByIdLookup } from "../features/acquisition/by-id-search";
+import { followHeldResults } from "../features/acquisition/held-results";
 import { installSearchLookup } from "../features/acquisition/search-queries";
 import { installStore } from "../lib/store-access";
 import { fillIconsDoor } from "../lib/shell-doors";
@@ -283,6 +284,7 @@ installFeatureVerbs(queryClient);
 installReleasesLookup(queryClient);
 installSearchLookup(queryClient);
 installByIdLookup(queryClient);
+followHeldResults(queryClient);
 // The deck is drawn once from the cache, not by React: redrawn when a read lands.
 installLandingRedraw(queryClient);
 // WHAT THE PRODUCERS NEED, ASKED FOR ONCE THE MOCKS ANSWER. Each feature

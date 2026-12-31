@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
@@ -193,6 +194,74 @@ def test_a_card_keeps_its_height_at_every_step(
         )
     assert {name for name, count in lines.items() if count != 1} == set()
     assert len({tuple(both) for both in heights.values()}) == 1, heights
+
+
+#: The steps a journey's sheet lists, its rungs and the lines under « rangé », in their order.
+WALK = (*RUNGS[:6], "sorted", "metadata", "trailer", "moved", "verified")
+
+
+def _walked(at: int, since: float, filing: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """A journey's rungs once it stands on one step of its sheet.
+
+    Args:
+        at: The step's place in ``WALK``.
+        since: Since when it stands there.
+        filing: What its copy onto a disk says of itself.
+
+    Returns:
+        The rungs, the steps of « rangé » inside theirs.
+    """
+
+    def stage(rung: str, place: int) -> dict[str, Any]:
+        """One line, by its place beside the step stood on."""
+        state = "done" if place < at else "now" if place == at else "pending"
+        return {"rung": rung, "state": state, "at": SINCE if place < at else since if place == at else None}
+
+    moved, verified = WALK.index("moved"), WALK.index("verified")
+    steps = [
+        stage("sorted", 6),
+        {**stage("enriched", 8), "steps": [stage("metadata", 7), stage("posters", 7), stage("trailer", 8)]},
+        stage("shelved", moved),
+    ]
+    running = at in range(6, verified)
+    shelved = {"rung": "shelved", "at": since if running else SINCE if at >= verified else None, "steps": steps}
+    shelved["state"] = "now" if running else "done" if at >= verified else "pending"
+    if filing is not None:
+        shelved["filing"] = filing
+    return [*(stage(rung, place) for place, rung in enumerate(RUNGS[:6])), shelved, stage("verified", verified)]
+
+
+def test_a_journey_holds_still_from_its_ask_to_its_end(
+    test_config: Config, app_server: AppServer, signed_in_page: Page
+) -> None:
+    """Its sheet left open: no line moves when another begins, runs or ends (16 px at each)."""
+    with closing(sqlite3.connect(test_config.app_db_path)) as database, database:
+        database.execute("UPDATE account SET language = 'fr'")
+    page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
+    answers: dict[str, Any] = {"/acquisition/to-handle": queue, "/acquisition/followed": []}
+    _answer(page, answers)
+    tops: dict[str, list[int]] = {}
+    copies = {name: said["filing"] for name, (_, _, said) in STEPS.items() if "filing" in said}
+    walks: list[tuple[str, int, float, dict[str, Any] | None]] = [
+        *((f"{name} {ago} s", at, time.time() - ago, None) for at, name in enumerate(WALK) for ago in (5, 65, 11_000)),
+        *((name, WALK.index("moved"), time.time() - 240, filing) for name, filing in copies.items()),
+        ("ended", len(WALK), SINCE, None),
+    ]
+    for name, at, since, filing in walks:
+        ladder = _walked(at, since, filing)
+        queue["inFlight"] = [{**_card(4, "requested", "now", {}), "ladder": ladder}]
+        answers["/acquisition/journeys/j4"] = ladder
+        page.goto(f"{app_server.origin}/acquisition?panel=ladder:4")
+        rows = page.locator("[data-part=key-value]")
+        rows.nth(11).wait_for()
+        tops[name] = rows.evaluate_all("(rows) => rows.slice(0, 12).map((row) => row.offsetTop - rows[0].offsetTop)")
+    # A PIXEL IS A ROUNDING: the rows' heights are fractions.
+    moved = {
+        name: rows
+        for name, rows in tops.items()
+        if any(abs(top - still) > 1 for top, still in zip(rows, tops["ended"], strict=True))
+    }
+    assert moved == {}
 
 
 def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, signed_in_page: Page) -> None:

@@ -4072,7 +4072,7 @@
       "waitingUntimed": "en attente",
       "nowSince_one": "en cours depuis {{count}} min",
       "nowSince_other": "en cours depuis {{count}} min",
-      "nowJustNow": "en cours depuis moins d'une minute",
+      "nowJustNow": "en cours depuis peu",
       "nowSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "upcoming": "à venir",
       "notApplicable": "sans objet",

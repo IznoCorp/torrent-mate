@@ -17,13 +17,15 @@ import { dialog, panel, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { heldRights } from "../../lib/account";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
+import { isWithoutEvents } from "../../lib/live-exemptions";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { dayOf } from "../../lib/clock";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { resultAt } from "./result-at";
 import { identifying } from "./add-visit";
 import { replacesHeld } from "./add-held";
-import type { SearchResult, SearchResults } from "./types";
+import { filmId, patchHeld } from "./held-results";
+import type { Follow, SearchResult, SearchResults } from "./types";
 
 /** The provider a film's replacement is asked by: a film's identity is TMDB's. */
 const FILM_PROVIDER = "tmdb";
@@ -34,26 +36,12 @@ const OWN_QUALITY = "acquisition.quality.own";
 /** The qualities a film is asked in, lowest first. */
 const QUALITIES = ["720p", "1080p", "2160p"] as const;
 type Quality = (typeof QUALITIES)[number];
-/** The addresses whose answers a replacement asked changes: the follows, the queue, the search. */
+/** The addresses whose answers a replacement asked changes: the follows, the queue. */
 const ACQUISITION = "/api/v1/acquisition";
-
-/** The films whose replacement this session asked, by TMDB id: said « demandé » before any read comes back. */
-const asked = new Set<number>();
 
 /** Says one of the replacement's sentences. */
 function say(key: string, options?: Record<string, unknown>): string {
   return i18next.t(`verbs.replacement.${key}`, options);
-}
-
-/**
- * The TMDB id a film result carries.
- *
- * @param result A search result.
- * @returns The id, or undefined when the result carries none the request can send.
- */
-function filmId(result: SearchResult): number | undefined {
-  const id = Number((result.ids as Record<string, unknown> | null | undefined)?.[FILM_PROVIDER]);
-  return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
 /**
@@ -93,15 +81,16 @@ export function replacementOffered(result: SearchResult): boolean {
 }
 
 /**
- * Whether the account asks a replacement of the film that is not ended: the server said so, or this session asked it.
- * Another account's is joined, and the server says nothing of it.
+ * Whether the account asks a replacement of the film that is not ended.
+ *
+ * THE SERVER'S WORD ALONE, which the result keeps true (`held-results.ts`): the page held its own list of what it had
+ * asked, and went on saying « asked » of a replacement given up. Another account's is joined, and nothing is said of it.
  *
  * @param result A search result.
  * @returns True when a second ask would be refused.
  */
 export function replacementAsked(result: SearchResult): boolean {
-  const id = filmId(result);
-  return result.ownedCopy?.replacing === true || (id !== undefined && asked.has(id));
+  return result.ownedCopy?.replacing === true;
 }
 
 /**
@@ -170,6 +159,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
 async function askReplacement(result: SearchResult, resolution?: Quality): Promise<void> {
   const id = filmId(result);
   if (id === undefined) return;
+  let follow: Partial<Follow>;
   try {
     const answer = await send("POST", `${ACQUISITION}/replacements`, {
       title: result.title,
@@ -179,15 +169,17 @@ async function askReplacement(result: SearchResult, resolution?: Quality): Promi
       ...(resolution === undefined ? {} : { resolution }),
     });
     if (answer === HELD) return;
+    follow = answer as Partial<Follow>;
   } catch (failure) {
     toast?.show({ message: neverHeldWords(failure, "verbs.replacement.refused") });
     return;
   }
-  asked.add(id);
-  // THE FOLLOWS, THE QUEUE AND THE SEARCH ALL CHANGED: the film is asked, its card exists, its result
-  // reads « remplacement demandé ».
+  // ITS RESULT SAYS WHAT THE SERVER ANSWERED, in its place; the search itself is not asked again, which would move the
+  // results. THE FOLLOWS AND THE QUEUE CHANGED: the film is asked, its card exists.
+  if (sharedQueryClient !== undefined) patchHeld(sharedQueryClient, id, ({ owned, ownedCopy }) =>
+    ({ owned, ownedCopy: ownedCopy && { ...ownedCopy, replacing: follow.replacing === true } }));
   void sharedQueryClient?.invalidateQueries({
-    predicate: (query) => typeof query.queryKey[0] === "string" && query.queryKey[0].startsWith(ACQUISITION),
+    predicate: ({ queryKey }) => typeof queryKey[0] === "string" && queryKey[0].startsWith(ACQUISITION) && !isWithoutEvents(queryKey),
   });
   store.touch();
   toast?.show({ message: say("asked", { title: result.title }) });
@@ -237,8 +229,7 @@ registerVerb("replacefilm", (value) =>
       const result = answer.results.find((one) => one.kind === "movie");
       // SAID, NEVER SILENT: a film the library no longer holds has nothing to replace.
       if (result === undefined || !replacesHeld(result)) return void toast?.show({ message: i18next.t("refusals.replacement.not_held") });
-      // THE SERVER'S WORD ALONE, read now: what this session asked may have been given up since.
-      if (result.ownedCopy?.replacing === true) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
+      if (replacementAsked(result)) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
       // THE SHEET KNOWS NO QUALITY before this read: a copy nothing is above is said here, and nothing is asked.
       if (!mayReplace(result)) {
         const quality = result.ownedCopy?.quality;
