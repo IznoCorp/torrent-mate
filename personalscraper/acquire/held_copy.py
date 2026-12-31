@@ -16,6 +16,10 @@ THE VERY RELEASE THE COPY WAS FILED FROM IS NO BETTER COPY (:attr:`HeldCopy.rele
 another tracker it brings the same files and a second seeding obligation, so it is refused whatever is known
 of the copy's quality.
 
+A QUALITY ASKED ABOVE THE COPY IS BETTER THAN IT, whatever the ranking prefers: a ranking that puts 1080p first, for
+its weight, scored every 2160p below the 1080p in place, and a 2160p asked for by name could never be taken. The
+ranking then orders the releases of the quality asked, and still decides alone where none was.
+
 A COPY WHOSE RESOLUTION WAS NEVER READ SETS NO FLOOR (:attr:`HeldCopy.known`): its size alone says nothing
 of its quality. The confirmation says so and the person confirms knowing it; the profile alone chooses.
 """
@@ -26,7 +30,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._dedup import same_release
-from personalscraper.acquire.desired import HeldCopy
+from personalscraper.acquire.desired import HeldCopy, Resolution
 from personalscraper.acquire.domain import unhashable_token
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
@@ -108,6 +112,8 @@ def above_held(
     ranked: list[tuple[TrackerResult, int]],
     held: HeldCopy,
     ranking: RankingConfig,
+    *,
+    asked: Resolution | None,
 ) -> tuple[list[tuple[TrackerResult, int]], int]:
     """Keep the ranked releases the operator's ranking scores strictly above the held copy, never its own release.
 
@@ -115,6 +121,7 @@ def above_held(
         ranked: The ranked ``(release, score)`` pairs, best first.
         held: The copy in place.
         ranking: The operator's ranking.
+        asked: The lowest quality asked for; ``None`` where the ranking alone says what is better.
 
     Returns:
         ``(kept, refused)``: the pairs kept, in their order and with their own scores, and how many were
@@ -156,7 +163,20 @@ def above_held(
             source=held.source,
         )
     )
-    kept = [pair for pair in ranked if score(pair[0]) > floor]
+    in_place = Resolution.from_token(held.resolution)
+
+    def is_asked(release: TrackerResult) -> bool:
+        """Whether a release is of the quality asked, and that quality is above the copy in place.
+
+        Args:
+            release: The release.
+
+        Returns:
+            It.
+        """
+        return asked is not None and asked > in_place and Resolution.from_token(release.resolution) >= asked
+
+    kept = [pair for pair in ranked if is_asked(pair[0]) or score(pair[0]) > floor]
     return kept, offered - len(kept)
 
 
@@ -165,6 +185,7 @@ def serving_trackers(
     held: HeldCopy | None,
     ranking: RankingConfig,
     *,
+    asked: Resolution | None,
     exclude_hashes: frozenset[str],
 ) -> frozenset[str]:
     """The trackers that hold a release a want could take, which no other spelling need be sent to.
@@ -177,6 +198,7 @@ def serving_trackers(
         survivors: The releases the hard filters kept, before the dedup.
         held: The copy in place, ``None`` for a want that replaces nothing.
         ranking: The operator's ranking.
+        asked: The lowest quality asked for, as :func:`above_held` reads it.
         exclude_hashes: What the want's grab tried already: lower-case hashes, and the tokens of the
             releases that have none (:func:`~personalscraper.acquire.domain.unhashable_token`).
 
@@ -190,5 +212,5 @@ def serving_trackers(
     ]
     takeable = rank(untried, ranking, exclude_hashes=exclude_hashes)
     if held is not None:
-        takeable, _refused = above_held(takeable, held, ranking)
+        takeable, _refused = above_held(takeable, held, ranking, asked=asked)
     return frozenset(one.provider for one, _score in takeable)

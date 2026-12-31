@@ -474,6 +474,21 @@ def held_copy_of(criteria_json: str | None) -> HeldCopy | None:
     return source_criteria_from_json(criteria_json).held_copy
 
 
+def asked_resolution_of(criteria_json: str | None) -> Resolution | None:
+    """The quality a want asks for by itself: a replacement asked in a higher one than the copy in place.
+
+    Args:
+        criteria_json: The want's ``criteria_json``.
+
+    Returns:
+        The lowest resolution it takes; ``None`` when it asks for none.
+
+    Raises:
+        json.JSONDecodeError: On a corrupt blob, as :func:`source_criteria_from_json` raises it.
+    """
+    return source_criteria_from_json(criteria_json).preferred_resolution
+
+
 def cadence_from_json(blob: str | None) -> Cadence | None:
     """Deserialize a :class:`~personalscraper.acquire.cadence.Cadence` from JSON.
 
@@ -602,6 +617,7 @@ __all__ = [
     "SUBTITLES_ACCEPTED",
     "SourceCriteria",
     "accepts_subtitles",
+    "asked_resolution_of",
     "cadence_from_config",
     "cadence_from_json",
     "effective_cadence",
