@@ -13,7 +13,7 @@ import { fly } from "../../lib/acts-in-flight";
 import { seasonAskKey } from "./season-ask-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { queueKey } from "../../lib/queue";
-import { completenessQuery, seasonsQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { rendererFor } from "../../ui/panel/contract";
 
@@ -73,12 +73,13 @@ const STAGES: Record<string, Stage> = {
 const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 /** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
-async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asked: number[] = []): Promise<string> {
+async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asks: SeasonAsks = {}): Promise<string> {
   void i18next.changeLanguage("fr");
   const client = new QueryClient();
   const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
   client.setQueryData(queueKey(""), stage === null ? empty : { ...empty, [stage.bucket]: [stage.card] });
-  const coming = stage?.coming ? 10 : undefined;
+  const only = asks.onlyAsked?.[3]?.length;
+  const coming = stage?.coming ? 10 : only;
   const state = (number: number) => ({ episode: number, state: stage?.coming ? "acquiring" : "to_grab" });
   const completeness = {
     followedId: "tvdb:9001", title: TITLE, kind: "show", source: "cache", providerCatalogEmpty: false,
@@ -92,7 +93,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
   const seasons: [number, number, number][] = [[3, 10, held], [2, 10, 0], [1, 10, 10]];
   const answer = {
     aired: { 3: 10, 2: 10, 1: 10 }, owned: { 1: NUMBERS }, missing: { 2: NUMBERS, 3: NUMBERS },
-    tally: null, heldAired: {}, onItsWay: coming ? { 3: NUMBERS } : {}, asked,
+    tally: null, heldAired: {}, onItsWay: only ? asks.onlyAsked : coming ? { 3: NUMBERS } : {}, ...asks,
   };
   client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status }]);
   client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
@@ -111,7 +112,7 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
     sheet: { ids: { tvdb: 9001 }, seasons: [], episodes: {} } as never,
     sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: { 1: NUMBERS }, owns: true,
     missing: { 2: NUMBERS, 3: NUMBERS }, offCatalogue: {}, catalog: [],
-    coming: coming ? { 3: coming } : {}, comingNumbers: coming ? { 3: NUMBERS } : {}, askedNumbers: asked,
+    coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks,
   })));
 }
 
@@ -170,7 +171,7 @@ describe("a season on its way", () => {
   // SEARCHED IN VAIN, its request stands: « Demandée » until something comes, whatever the other seasons do, and a tap
   // searches it again. It read « 8 ép. », then « 0/8 · 8 manquants » once another season was filed (preprod, 2026-12-31). // french-ok: operator's screen
   it.each(SURFACES)("asked and searched in vain, the %s says it asked, nothing missing, and offers the search again", async (surface) => {
-    const html = await drawn(surface, null, "pending", [3]);
+    const html = await drawn(surface, null, "pending", { asked: [3], onlyAsked: { 3: NUMBERS } });
     const row = rowOf(html, 3);
 
     expect(row).toContain(i18next.t("screens.media.seasonRequested"));
@@ -179,6 +180,17 @@ describe("a season on its way", () => {
     expect(row).toContain("data-grab-season");
     expect(rowOf(html, 2)).toContain('data-part="season/missing"');
   });
+
+  // THREE EPISODES ASKED BY THEMSELVES, each with its card in « En cours »: the row said them missing (preprod, 2026-12-31).
+  it.each(SURFACES.flatMap((surface) => [false, true].map((searching) => [surface, searching] as const)))(
+    "its episodes asked by themselves, the %s says them asked, and offers the season while no search runs (runs: %s)",
+    async (surface, searching) => {
+      const row = rowOf(await drawn(surface, null, "pending", { onlyAsked: { 3: NUMBERS }, searching: searching ? [3] : [] }), 3);
+
+      expect(row).toContain(i18next.t("common.onlyAsked", { count: 10 }));
+      expect(row).not.toContain('data-part="season/missing"');
+      expect(row.includes("data-grab-season")).toBe(!searching);
+    });
 
   // FILED AND COUNTED, it still owes its Plex check, as its card in « En cours » says: the row said « 10/10 » alone for 38 s.
   it.each(SURFACES)("filed and counted, the %s says its check in Plex", async (surface) => {

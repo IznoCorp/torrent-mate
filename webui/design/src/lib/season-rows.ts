@@ -42,8 +42,12 @@ export type SeasonsAnswer = {
   missing: Record<string, number[]>;
   /** Of those, the numbers something brings, keyed by season number; a season with none is absent. */
   onItsWay?: Record<string, number[]>;
+  /** Of those, the numbers no release is taken for yet, keyed by season number: « demandés », apart from what comes. */
+  onlyAsked?: Record<string, number[]>;
   /** The seasons asked whole whose request stands, no release taken yet. */
   asked?: number[];
+  /** The seasons a search or a take waits or runs for now, whole or for one of their episodes. */
+  searching?: number[];
 };
 
 /**
@@ -86,7 +90,9 @@ export function seasonsQuery(provider: string, identifier: string, kind?: MediaK
         heldAired: (answered.heldAired ?? {}) as SeasonsAnswer["heldAired"],
         missing: (answered.missing ?? {}) as SeasonsAnswer["missing"],
         onItsWay: (answered.onItsWay ?? {}) as SeasonsAnswer["onItsWay"],
+        onlyAsked: (answered.onlyAsked ?? {}) as SeasonsAnswer["onlyAsked"],
         asked: (answered.asked ?? []) as SeasonsAnswer["asked"],
+        searching: (answered.searching ?? []) as SeasonsAnswer["searching"],
       };
     },
   };
@@ -323,12 +329,27 @@ export function comingInAll(coming: Record<number, number>): number {
   return Object.values(coming).reduce((sum, count) => sum + count, 0);
 }
 
+/** What a show is asked for and no release is taken for yet, as the seasons read serves it. */
+export type SeasonAsks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching">;
+
 /**
- * Of the episodes on their way, how many are of a season only asked.
+ * What of one season is only asked: how many episodes, and whether a search or a take waits or runs for it now.
+ *
+ * @param asks What the seasons read answered.
+ * @param season The season's number.
+ * @returns Both, as `seasonStanding` reads them.
+ */
+export function askedOf(asks: SeasonAsks | undefined, season: number): { onlyAsked: number; searching: boolean } {
+  return { onlyAsked: asks?.onlyAsked?.[String(season)]?.length ?? 0, searching: asks?.searching?.includes(season) === true };
+}
+
+/**
+ * Of the episodes on their way, how many are only asked, their season whole or by themselves.
  *
  * @param held What the seasons read answered.
  * @returns The count.
  */
-export function onlyAskedInAll(held: SeasonsAnswer | undefined): number {
-  return (held?.asked ?? []).reduce((sum, season) => sum + (held?.onItsWay?.[String(season)]?.length ?? 0), 0);
+export function onlyAskedInAll(held: SeasonAsks | undefined): number {
+  return Object.entries(held?.onlyAsked ?? {})
+    .reduce((sum, [season, numbers]) => sum + (Number(season) === SPECIALS_SEASON ? 0 : numbers.length), 0);
 }

@@ -11,6 +11,8 @@
 //   said, as « En cours » says it;
 // - ITS REQUEST, which stands after a search that found nothing and has then no card: asked, never missing, and asked
 //   again at a tap;
+// - ITS EPISODES ASKED BY THEMSELVES, each with its card in the queue: asked, never missing, and the season is offered
+//   again until a search waits or runs for it;
 // - THE SETTLING of a season whose journey just ended, while the count is asked again (`season-settling.ts`).
 //
 // A SEASON NOT ASKED WHOLE keeps saying what it truly lacks beside what comes: one episode asked alone leaves the
@@ -26,6 +28,10 @@ export type SeasonFacts = {
   held: number;
   /** Of those not held, how many something brings, as served. */
   onItsWay?: number | null;
+  /** Of `onItsWay`, how many are only asked: no release is taken for them yet. */
+  onlyAsked?: number;
+  /** Whether a search or a take waits or runs now, for the season or for one of its episodes. */
+  searching?: boolean;
   /** The numbers of its aired episodes not held, where the surface lists them. */
   lacking?: readonly number[];
   /** Of `lacking`, the numbers something brings. */
@@ -40,6 +46,8 @@ export type SeasonFacts = {
 export type SeasonStanding = {
   /** Aired, not held, on their way: said beside the fraction. */
   onItsWay: number;
+  /** Of these, the ones only asked: said apart, « 3 demandés ». */ // french-ok: the UI's words
+  onlyAsked: number;
   /** Aired, not held, and nothing brings them. */
   missing: number;
   /** Their numbers, where the surface lists them. */
@@ -48,7 +56,7 @@ export type SeasonStanding = {
   underWay: boolean;
   /** Whether the row says where its recovery stands: under way, at its Plex check, or asked and waiting for a search. */
   said: boolean;
-  /** Whether « Récupérer la saison » has something to do: a season missing something, or searched in vain. */
+  /** Whether « Récupérer la saison » has something to do: something missing, or asked with no search under way. */
   takeable: boolean;
 };
 
@@ -66,14 +74,16 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   const underWay = (season.recovery !== undefined && !counted && !waits) || season.settling === true;
   const asked = underWay || waits;
   const onItsWay = Math.min(season.onItsWay ?? 0, lacks);
+  const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
   const coming = new Set(season.coming ?? []);
   return {
     onItsWay,
+    onlyAsked,
     missing: asked ? 0 : lacks - onItsWay,
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
     said: season.recovery !== undefined && (underWay || counted || (waits && (season.aired === null || lacks > 0))),
-    takeable: !underWay && (waits || lacks > onItsWay || season.aired === null || lacks === 0),
+    takeable: !underWay && (waits || lacks > onItsWay || (onlyAsked > 0 && season.searching !== true) || season.aired === null || lacks === 0),
   };
 }
 
@@ -96,7 +106,7 @@ export function episodeInSeason<State extends string>(state: State, standing: Se
  * What is on its way, in words: « 10 en cours », and what is only asked beside it: « 10 en cours · 8 demandés ».
  *
  * @param count How many episodes, those only asked included.
- * @param asked Of them, how many are of a season asked that no release is taken for yet.
+ * @param asked Of them, how many are only asked, no release taken for them yet.
  * @returns The words, or null for none.
  */
 export function onItsWaySaid(count: number | null | undefined, asked?: number | null): string | null {

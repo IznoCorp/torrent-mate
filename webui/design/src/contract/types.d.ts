@@ -6873,10 +6873,16 @@ export interface operations {
                         missing: {
                             [key: string]: number[];
                         };
-                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose request stands, keyed by season number: on their way, never said missing. A season with none is absent. */
+                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or asked and not taken yet, keyed by season number: on their way, never said missing. A season with none is absent. */
                         onItsWay?: {
                             [key: string]: number[];
                         };
+                        /** @description of `onItsWay`, the numbers no release is taken for yet, keyed by season number: a season asked whole, or an episode asked by itself for as long as its card stands in the queue. Counted « demandés », apart from what comes. A season with none is absent. */
+                        onlyAsked?: {
+                            [key: string]: number[];
+                        };
+                        /** @description the seasons a search or a take waits or runs for now, whole or for one of their episodes: what is only asked of the others is searched at the next pass, or at once by the season's own ask. */
+                        searching?: number[];
                         /** @description the seasons asked whole whose request stands, no release taken yet, a search that found nothing included: each reads « Demandée » for as long as it is listed. Their episodes are in `onItsWay`. */
                         asked?: number[];
                     };

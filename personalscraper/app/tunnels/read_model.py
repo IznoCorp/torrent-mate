@@ -301,6 +301,7 @@ class Acquisition:
             queue, not started, and the row is still ``pending``: its ask is in the queue.
         search_under_way: A search was asked of its follow and has not reached the row yet, or searches it now:
             its last verdict is an older search's.
+        take_under_way: Its release is found, and the pass asked of its follow takes it, waiting or running.
         release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
             search the film before it; ``None`` for an episode, a season, or a film that is out.
         release_undated: The provider announces its film and names no date for it.
@@ -340,6 +341,7 @@ class Acquisition:
     last_search_refusals: SearchRefusals | None = None
     search_queued: bool = False
     search_under_way: bool = False
+    take_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
     release_unread: bool = False
@@ -1705,7 +1707,8 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     when the next one runs.
 
     A SEARCH ASKED OF ITS FOLLOW puts a row in flight until the pass has concluded it: what stood refused or
-    unfound is being looked for again, and an older verdict says nothing of it.
+    unfound is being looked for again, and an older verdict says nothing of it. SO DOES A RELEASE FOUND that the same
+    pass takes: it goes on searching the show's other seasons first, and the card left « En cours » meanwhile.
 
     Args:
         acquisition: The acquisition.
@@ -1716,7 +1719,7 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
-    if acquisition.search_under_way and not acquisition.owned:
+    if (acquisition.search_under_way or acquisition.take_under_way) and not acquisition.owned:
         return _Bucket.IN_FLIGHT
     unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
@@ -1731,6 +1734,19 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     if inconclusive and acquisition.status != _SEARCHING and not _held_by(acquisition, down):
         return unmoving
     return _BUCKET_OF_STATE.get(state)
+
+
+def stands_in_the_queue(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> bool:
+    """Whether a card stands for an acquisition that holds no torrent, by the queue's own placing.
+
+    Args:
+        acquisition: The acquisition.
+        down: The trackers that do not answer.
+
+    Returns:
+        It: the figures then say it asked, never missing.
+    """
+    return _bucket_of(acquisition, down) is not None
 
 
 def _asked_once(acquisition: Acquisition) -> bool:
@@ -2945,7 +2961,9 @@ class CardReads:
             poster=acquisition.poster,
             found_nothing=concluded and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
             all_filtered=concluded and acquisition.last_search_outcome == _FILTERED_OUTCOME,
-            next_search_at=None if acquisition.search_under_way else acquisition.next_search_at,
+            next_search_at=None
+            if acquisition.search_under_way or acquisition.take_under_way
+            else acquisition.next_search_at,
             # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
             release_date=acquisition.release_date if acquisition.status == _PENDING else None,
             release_undated=acquisition.release_undated and acquisition.status == _PENDING,

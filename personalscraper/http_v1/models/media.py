@@ -369,7 +369,9 @@ class MediaSeasons(ContractModel):
             where ``aired`` is.
         missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.
         on_its_way: Of those, the ones something brings, keyed by season number; a season with none is absent.
+        only_asked: Of those, the ones no release is taken for yet, keyed by season number.
         asked: The seasons asked whole whose request stands, no release taken yet.
+        searching: The seasons a search or a take waits or runs for now, whole or for one of their episodes.
     """
 
     seasons: list[SeasonModel]
@@ -379,7 +381,9 @@ class MediaSeasons(ContractModel):
     held_aired: dict[int, int | None]
     missing: dict[int, list[int]]
     on_its_way: dict[int, list[int]] = {}
+    only_asked: dict[int, list[int]] = {}
     asked: list[int] = []
+    searching: list[int] = []
 
     @classmethod
     def from_facts(cls, facts: SeasonsFacts) -> MediaSeasons:
@@ -401,7 +405,9 @@ class MediaSeasons(ContractModel):
             held_aired=dict(facts.held_aired),
             missing={season: list(numbers) for season, numbers in facts.missing.items()},
             on_its_way={season: list(numbers) for season, numbers in facts.on_its_way.items()},
+            only_asked={season: list(numbers) for season, numbers in facts.only_asked.items()},
             asked=list(facts.asked),
+            searching=list(facts.searching),
         )
 
 
