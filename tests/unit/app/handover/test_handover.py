@@ -425,3 +425,19 @@ def test_a_follow_with_no_file_yet_is_carried_with_what_it_waits_for(world: Worl
     assert world.sql(world.prod, "acquire", "SELECT season, episode, status FROM wanted") == [(1, 1, "pending")]
     assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series") == [(0,)]
     assert world.verify() == []
+
+
+def test_a_ratio_torrent_of_the_preprod_is_not_carried(world: World) -> None:
+    """RWK's torrents stay the preprod's, tags, files and debt; the others leave, and the check finds nothing wrong."""
+    _populate(world)
+    kept = replace(world.client.items["bbbb2222"], tags=["tm-preprod", "rwk-preprod", "c411"])
+    world.client.items["bbbb2222"] = kept
+
+    report = world.run()
+
+    assert report.problems == []
+    assert world.client.items["bbbb2222"] == kept
+    debts = "SELECT info_hash FROM seed_obligation"
+    assert world.sql(world.prod, "acquire", debts) == [("aaaa1111",)]
+    assert any("RWK" in line for line in world.lines)
+    assert world.verify() == []

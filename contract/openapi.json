@@ -8102,6 +8102,48 @@
         "x-unseeded": "invented figures: no real account's may be written in a public repository."
       }
     },
+    "/trackers/ratio-keeper": {
+      "get": {
+        "operationId": "readRatioKeeper",
+        "x-rights": "trackers.view",
+        "summary": "The room the ratio torrents take (RWK), and its bounds",
+        "description": "Every torrent tagged `rwk-…` in the shared client, whichever environment added it, against ONE ceiling. A read: nothing is searched, downloaded or removed by it.",
+        "tags": [
+          "trackers"
+        ],
+        "responses": {
+          "200": {
+            "description": "the room and its bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioKeeper"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "derived from the layer's own downloads, with invented figures."
+      }
+    },
     "/trackers/yields": {
       "get": {
         "operationId": "readTorrentYields",
@@ -17010,10 +17052,11 @@
               "downloaded",
               "crossSeed",
               "seedOnly",
+              "ratio",
               "published",
               "draft"
             ],
-            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
+            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `ratio`, a torrent RWK keeps for the ratio alone (its `rwk-` tag): never a medium, never filed; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
           },
           "ratio": {
             "type": "number",
@@ -17705,6 +17748,71 @@
         "required": [
           "periods",
           "since"
+        ]
+      },
+      "RatioKeeper": {
+        "type": "object",
+        "description": "THE ROOM THE RATIO TORRENTS TAKE (RWK), every environment's together; what cannot be read is null, never 0",
+        "properties": {
+          "clientAvailable": {
+            "type": "boolean",
+            "description": "whether the download client answered; false leaves `usedBytes` and `othersBytes` null"
+          },
+          "clientOff": {
+            "type": "boolean",
+            "description": "whether the client is switched off rather than silent"
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tag of this environment's ratio torrents (`rwk-…`), null when none is set"
+          },
+          "ceilingBytes": {
+            "type": "integer",
+            "description": "`rwk.disk_ceiling_gb` in bytes: the most they may take, all trackers and all environments together"
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "what they take, the unfinished ones at their full size; null when it is not known"
+          },
+          "othersBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the part of `usedBytes` the other environments' torrents take; null when it is not known"
+          },
+          "freeSpaceFloorBytes": {
+            "type": "integer",
+            "description": "`rwk.free_space_floor_gb` in bytes: the free space their disk must keep"
+          },
+          "freeSpaceBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the free space of the disk of `rwk.download_dir` now; null with no folder set or when it cannot be read"
+          },
+          "folderSet": {
+            "type": "boolean",
+            "description": "whether `rwk.download_dir` is set"
+          }
+        },
+        "required": [
+          "ceilingBytes",
+          "clientAvailable",
+          "clientOff",
+          "folderSet",
+          "freeSpaceBytes",
+          "freeSpaceFloorBytes",
+          "othersBytes",
+          "tag",
+          "usedBytes"
         ]
       },
       "RecentYield": {
@@ -21343,6 +21451,7 @@
           "step.sort.seed_pure",
           "step.sort.not_own",
           "step.sort.seed_only",
+          "step.sort.ratio",
           "step.sort.destination_refused",
           "step.sort.already_exists",
           "step.sort.merge_landing_kept",

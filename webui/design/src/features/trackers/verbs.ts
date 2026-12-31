@@ -21,11 +21,11 @@ import "./panel-torrent";
 import "./panel-selector";
 import "./panel-tracker";
 import "./cross-seed-verbs";
-import { TRACKERS_KEY } from "../../lib/query-keys";
+import { RATIO_KEEPER_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 // « TORRENTS » THE FIRST TIME, THEN THE TAB OPENED LAST on this device — the
 // rule every tabbed page follows, through the memory they share.
-const TABS = new Set(["torrents", "trackers"]);
+const TABS = new Set(["torrents", "trackers", "rwk"]);
 const MEMORY = tabMemory("trackers-tab", "torrents", TABS);
 // Between a landing dial's tab and the tracker it names.
 const DIAL_SEPARATOR = ":";
@@ -95,7 +95,8 @@ registerVerb("tracker-switch", (tracker) => {
 /* A SETTING SAVED, from Réglages or from this page: the trackers' summary carries
    each tracker's alert threshold, so it is asked again — the chip and the bar's
    badge move in the render that follows, never at the next ratio measured. */
-onEditsWritten(() => sharedQueryClient?.invalidateQueries({ queryKey: TRACKERS_KEY }));
+onEditsWritten(() => Promise.all([TRACKERS_KEY, RATIO_KEEPER_KEY]
+  .map((queryKey) => sharedQueryClient?.invalidateQueries({ queryKey }))));
 
 /**
  * Lands on the « Torrents » tab filtered to one tracker, or to none: both dials

@@ -186,6 +186,7 @@ _NO_REASON: Final = "unspecified"
 _TRIAGE_CLOSURES: Final = {
     "seed_only": ClosureReason.KEPT_FOR_SEEDING,
     "seed_pure": ClosureReason.KEPT_FOR_SEEDING,
+    "ratio": ClosureReason.KEPT_FOR_SEEDING,
     "not_own": ClosureReason.NOT_OWN,
 }
 

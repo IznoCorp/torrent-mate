@@ -95,6 +95,7 @@ HOME_FILES: Final[Mapping[str, str]] = {
     "acquire": "acquire",
     "cross_seed": "watch_seed",
     "watch": "watch_seed",
+    "rwk": "watch_seed",
     "web": "web",
     "pipeline": "pipeline",
     "schedules": "schedules",
@@ -110,8 +111,9 @@ HOME_FILES: Final[Mapping[str, str]] = {
 #: The one setting the Système page's levers draw, readable with ``system.view`` alone.
 _BOUND_KEY: Final = "pipeline.tunnels.max_parallel"
 
-#: What the keys of the Trackers page start with, readable with ``trackers.view`` alone.
-_TRACKER_PREFIX: Final = "tracker."
+#: What the keys of the Trackers page start with, readable with ``trackers.view`` alone: RWK's two bounds, never its
+#: folder, a path of the machine.
+_TRACKER_PREFIXES: Final = ("tracker.", "rwk.disk_ceiling_gb", "rwk.free_space_floor_gb")
 
 #: The master's own key, which no model field holds.
 _OVERLAYS_KEY: Final = "overlays"
@@ -499,10 +501,10 @@ class SettingsCatalogue:
             key: The setting's key.
 
         Returns:
-            True for a tracker setting with ``trackers.view``, and for the parallelism bound
+            True for a tracker's setting or an RWK bound with ``trackers.view``, and for the parallelism bound
             with ``system.view``.
         """
-        if actor.holds(Right.TRACKERS_VIEW) and key.startswith(_TRACKER_PREFIX):
+        if actor.holds(Right.TRACKERS_VIEW) and key.startswith(_TRACKER_PREFIXES):
             return True
         return actor.holds(Right.SYSTEM_VIEW) and key == _BOUND_KEY
 

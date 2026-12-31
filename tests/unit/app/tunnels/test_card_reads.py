@@ -1577,6 +1577,7 @@ def test_a_verdict_kept_with_no_date_is_a_search_made(reads: CardReads, acquisit
     ("kept", "reason"),
     [
         ("seed_only", StageWait.KEPT_FOR_SEEDING),
+        ("ratio", StageWait.KEPT_FOR_SEEDING),
         ("seed_pure", StageWait.KEPT_FOR_SEEDING),
         ("not_own", StageWait.NOT_OWN),
     ],

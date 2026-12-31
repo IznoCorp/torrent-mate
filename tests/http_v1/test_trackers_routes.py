@@ -23,9 +23,15 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentConfig,
+    TrackerConfig,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
+from tests.fixtures.torrent_scope import PRODUCTION
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
     HASH_B,
@@ -34,6 +40,7 @@ from tests.unit.app.trackers.read_fixtures import (
     NOW,
     FakeClient,
     Session,
+    UnreachableClient,
     config_with,
     entry,
 )
@@ -633,3 +640,63 @@ class TestRatioMeasures:
     def test_they_ask_the_trackers_right(self, v1_client: Callable[..., TestClient], path: str) -> None:
         """The right every read of Trackers asks."""
         assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get(path).status_code == 403
+
+
+class TestRatioKeeper:
+    """``readRatioKeeper``: RWK's room, every environment's torrents in one figure, unknown said unknown."""
+
+    GIB = 1024**3
+
+    def test_the_room_counts_every_environments_ratio_torrents(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Those of a sandbox sharing the client take of the same ceiling; an ordinary torrent takes none."""
+        monkeypatch.setattr(TorrentConfig, "active_scope", lambda _self: PRODUCTION)
+        _client_holds(
+            monkeypatch,
+            entry(HASH_A, tags=["tm-prod", "rwk-prod"], size_bytes=3_000),
+            entry(HASH_B, category="tm-preprod", tags=["tm-preprod", "rwk-preprod"], size_bytes=500, progress=0.1),
+            entry(HASH_C, tags=["tm-prod"], size_bytes=70_000),
+        )
+
+        response = v1_client(rights=VIEW).get("/trackers/ratio-keeper")
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "clientAvailable": True,
+            "clientOff": False,
+            "tag": None,
+            "ceilingBytes": 100 * self.GIB,
+            "usedBytes": 3_500,
+            "othersBytes": 500,
+            "freeSpaceFloorBytes": 150 * self.GIB,
+            "freeSpaceBytes": None,
+            "folderSet": False,
+        }
+
+    def test_a_silent_client_leaves_the_room_unknown(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Never « 0 used », which would read as room left."""
+        silent = Session(UnreachableClient([]))
+        monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: silent())
+
+        body = v1_client(rights=VIEW).get("/trackers/ratio-keeper").json()
+
+        assert (body["clientAvailable"], body["usedBytes"], body["othersBytes"]) == (False, None, None)
+
+    def test_a_torrent_of_unknown_size_leaves_the_room_unknown(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A magnet still reading its files has no size: the sum without it would be too low."""
+        _client_holds(
+            monkeypatch,
+            entry(HASH_A, tags=["rwk-prod"], size_bytes=3_000),
+            entry(HASH_B, tags=["rwk-prod"], size_bytes=0),
+        )
+
+        assert v1_client(rights=VIEW).get("/trackers/ratio-keeper").json()["usedBytes"] is None
+
+    def test_it_needs_the_trackers_right(self, v1_client: Callable[..., TestClient]) -> None:
+        """The right every read of the Trackers page asks."""
+        assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/trackers/ratio-keeper").status_code == 403

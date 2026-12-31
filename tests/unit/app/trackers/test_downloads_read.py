@@ -654,6 +654,17 @@ def test_a_grab_kept_for_seeding_says_so_not_cross_seed(
     ]
 
 
+def test_a_torrent_kept_for_the_ratio_is_named_so(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """RWK's own word, never ``crossSeed``, even for one an acquisition grabbed first."""
+    followed = stores.follow("Glass Harbour", ref=MediaRef(tmdb_id=900001))
+    stores.grabbed(HASH_A, followed, ref=MediaRef(tmdb_id=900001))
+    client = FakeClient([entry(HASH_A, tags=["rwk-prod"]), entry(HASH_B, tags=[SEED_PURE, "rwk-prod"])])
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [(row.info_hash, row.provenance) for row in rows] == [(HASH_A, "ratio"), (HASH_B, "ratio")]
+
+
 def test_a_sandboxs_grab_kept_for_seeding_says_so_on_its_own_tag(
     test_config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:

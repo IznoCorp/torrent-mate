@@ -84,6 +84,7 @@ def test_a_preview_gives_its_code(config: Config) -> None:
         ("seed_pure", StepReasonCode.SORT_SEED_PURE),
         ("not_own", StepReasonCode.SORT_NOT_OWN),
         ("seed_only", StepReasonCode.SORT_SEED_ONLY),
+        ("ratio", StepReasonCode.SORT_RATIO),
     ],
 )
 def test_a_torrent_left_alone_gives_its_code(
@@ -92,7 +93,7 @@ def test_a_torrent_left_alone_gives_its_code(
     triage: str,
     code: StepReasonCode,
 ) -> None:
-    """The seed guard's three reasons."""
+    """The seed guard's four reasons."""
     _ingested(config, _RELEASE)
     config.sort.verify_seed_pure = True
     torrent = MagicMock()

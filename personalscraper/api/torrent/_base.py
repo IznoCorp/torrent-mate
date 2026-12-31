@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.api.torrent._layout import TorrentLayout
 from personalscraper.conf.models.api_config import ProductionScope
-from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.core.tags import RATIO_TAG_PREFIX, SEED_ONLY, SEED_PURE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -299,6 +299,18 @@ def in_sandbox(category: str | None, sandbox_categories: tuple[str, ...]) -> boo
     return any(category == s or category.startswith(s + "/") for s in sandbox_categories)
 
 
+def is_ratio(item: TorrentItem) -> bool:
+    """Say whether a torrent is kept for the ratio alone (RWK), whichever environment added it.
+
+    Args:
+        item: A torrent of the client.
+
+    Returns:
+        Whether one of its tags starts with ``rwk-``; ``False`` for a torrent whose tags were not read.
+    """
+    return any(tag.startswith(RATIO_TAG_PREFIX) for tag in getattr(item, "tags", None) or [])
+
+
 def triage_skip_reason(item: TorrentItem, scope: ClientScope | None) -> str | None:
     """Say why an instance's triage must leave a torrent alone, if it must.
 
@@ -308,7 +320,8 @@ def triage_skip_reason(item: TorrentItem, scope: ClientScope | None) -> str | No
     read, as every torrent a sandbox adds may carry it for v0, and ``seed-only``
     (a cross-seed) is read beside the instance tags. A sandbox triages a torrent
     of its category that carries every instance tag; production triages every
-    torrent outside the sandboxes, tagged or not.
+    torrent outside the sandboxes, tagged or not. A ratio torrent (:func:`is_ratio`) is
+    never triaged, whatever the scope.
 
     Args:
         item: A torrent of the client.
@@ -316,19 +329,23 @@ def triage_skip_reason(item: TorrentItem, scope: ClientScope | None) -> str | No
 
     Returns:
         ``None`` when the torrent is to be triaged; else the reason code:
-        ``"seed_pure"`` (unscoped), ``"not_own"`` (scoped, not this instance's) or
-        ``"seed_only"`` (scoped, an own cross-seed).
+        ``"seed_pure"`` (unscoped), ``"not_own"`` (scoped, not this instance's), ``"ratio"`` (kept
+        for the ratio alone) or ``"seed_only"`` (scoped, an own cross-seed).
     """
     # Read defensively: a degenerate provider response may omit the tags (then
     # the torrent carries none) or carry ``None``.
     tags = getattr(item, "tags", None) or []
     if scope is None:
+        if is_ratio(item):
+            return "ratio"
         return "seed_pure" if SEED_PURE in tags else None
     if not is_own(item, scope):
         return "not_own"
     tagged = all(tag in tags for tag in scope.instance_tags)
     if not tagged and not isinstance(scope, ProductionScope):
         return "not_own"
+    if is_ratio(item):
+        return "ratio"
     if tagged and SEED_ONLY in tags:
         return "seed_only"
     return None

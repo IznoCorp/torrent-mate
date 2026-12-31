@@ -45,7 +45,7 @@ from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.acquire.file_footprint import FileFootprints
 from personalscraper.acquire.standing import tracker_economies
-from personalscraper.api.torrent._base import list_whole, scoped
+from personalscraper.api.torrent._base import is_ratio, list_whole, scoped
 from personalscraper.conf.environment import current_environment, is_sandboxed
 from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
@@ -286,7 +286,8 @@ def purge_preprod_downloads(
     """
     _require_sandbox()
     scope = _require_scope(config)
-    items = scoped(client.get_completed(), scope)
+    # A ratio torrent (RWK) is kept past what it owes: only the operator removes one.
+    items = [item for item in scoped(client.get_completed(), scope) if not is_ratio(item)]
     entry_tracker = EntryTracker(config)
     whole = _WholeClient(client)
 

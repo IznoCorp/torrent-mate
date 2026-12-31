@@ -27,6 +27,7 @@ from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.api.torrent import is_ratio
 from personalscraper.app.handover.records import (
     carry_exclusions,
     carry_media_records,
@@ -1016,6 +1017,9 @@ def _carry_group(
     roots = (preprod.config.paths.torrent_complete_dir, prod.config.paths.torrent_complete_dir)
     # Read now: an earlier torrent's move may have taken these files.
     item = _found(client, {info_hash}).get(info_hash)
+    if item is not None and is_ratio(item):
+        report.say(f"torrent {item.name}: kept for the ratio (RWK); it stays the preprod's, with its debt")
+        return {info_hash}
     group = {} if item is None else _group(item, roots, client)
     members = {info_hash, *(set(group) & hashes)}
     names = {one: group[one].name if one in group else one[:8] for one in sorted(members)}
@@ -1365,6 +1369,7 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
     wrong.extend(_wrong_media(prod, journal))
     hashes = set(selection.hashes) | set(journal["torrents"])
     found = _found(client, hashes)
+    hashes -= {info_hash for info_hash, item in found.items() if is_ratio(item)}  # they stay the preprod's
     for info_hash in sorted(hashes):
         wrong.extend(_wrong_torrent(preprod, prod, info_hash, found.get(info_hash), journal))
     wrong.extend(_wrong_follows(preprod, prod, selection, journal))

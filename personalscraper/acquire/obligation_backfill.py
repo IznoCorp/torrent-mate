@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.obligations import written_rule
-from personalscraper.api.torrent._base import lookup_scoped, scoped
+from personalscraper.api.torrent._base import is_ratio, lookup_scoped, scoped
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
 
@@ -315,6 +315,9 @@ def _place_by_files(
     """
     pathless = {row.info_hash.lower() for row in store.seed.untraced()}
     for item in held:
+        if is_ratio(item):
+            # Never a medium: a library file of the same size is not its own.
+            continue
         info_hash = item.hash.lower()
         rowed = info_hash in pathless
         try:

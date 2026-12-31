@@ -316,6 +316,19 @@ def test_met_obligation_is_purged_released_and_journaled(
     assert run.journal == [item.content_path]
 
 
+def test_a_ratio_torrent_is_never_purged(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """RWK keeps a torrent past what it owes: the purge does not even judge it."""
+    oid = _oblige(store, "aaaa", met=True)
+    client = FakeClient([_item(roots, "aaaa", tags=[*_TAGS, "rwk-preprod"])])
+    config = _config(roots)
+    staging()
+    assert run(store, client, config) == []
+    assert client.deleted == []
+    assert _released_at(store, oid) is None
+
+
 def test_purge_release_says_gone_from_client(
     roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
 ) -> None:

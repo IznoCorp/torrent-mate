@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentErrorCode as TorrentErrorCode
     from personalscraper.api.torrent._base import client_name as client_name
     from personalscraper.api.torrent._base import in_sandbox as in_sandbox
+    from personalscraper.api.torrent._base import is_ratio as is_ratio
     from personalscraper.api.torrent._base import list_whole as list_whole
     from personalscraper.api.torrent._base import scoped as scoped
     from personalscraper.api.torrent._base import scoped_hashes as scoped_hashes
@@ -40,6 +41,7 @@ _LAZY: dict[str, str] = {
     "list_whole": "personalscraper.api.torrent._base",
     "scoped": "personalscraper.api.torrent._base",
     "scoped_hashes": "personalscraper.api.torrent._base",
+    "is_ratio": "personalscraper.api.torrent._base",
     "triage_skip_reason": "personalscraper.api.torrent._base",
 }
 
@@ -57,6 +59,7 @@ __all__ = [
     "list_whole",
     "scoped",
     "scoped_hashes",
+    "is_ratio",
     "triage_skip_reason",
 ]
 

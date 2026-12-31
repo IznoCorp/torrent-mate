@@ -240,7 +240,8 @@ class DownloadModel(ContractModel):
         error_code: Why the client refuses it, as a closed code the interface words.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
-        provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.
+        provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed;
+            ``ratio``, kept by RWK for the ratio alone.
         ratio: The entry's own ratio.
         deadline: When its obligation is met by seed time (epoch seconds).
         deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),
@@ -280,7 +281,7 @@ class DownloadModel(ContractModel):
     error_code: TorrentErrorCode | None
     ids: ProviderIdsOrNull
     tracker: str | None
-    provenance: Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
+    provenance: Literal["downloaded", "crossSeed", "seedOnly", "ratio", "published", "draft"]
     ratio: float
     deadline: float | None
     deadline_state: Literal[

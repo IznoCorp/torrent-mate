@@ -48,7 +48,7 @@ const WITH_PRECISION: Readonly<Record<string, string>> = {
 
 describe("settingInWords", () => {
   it("has a corpus, and says every field of it", () => {
-    expect(FIELDS.length).toBe(175);
+    expect(FIELDS.length).toBe(178);
     for (const field of FIELDS) {
       const words = settingInWords(field.type, field.raw, field.precision);
       expect(words, field.key).not.toBe("");

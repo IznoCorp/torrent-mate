@@ -78,6 +78,7 @@ _ENVIRONMENT: Final = (
     "paths",
     "torrent.clients.*.scope",
     "torrent.clients.*.production_scope",
+    "rwk.download_dir",
     "web.port",
     "web.plex_forward_url",
     "web.stream_key",
