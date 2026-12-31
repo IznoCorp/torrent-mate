@@ -412,3 +412,77 @@ def test_nothing_is_read_back_before_the_day(machine: Machine, capsys: pytest.Ca
     """With no file kept, there is no list to read back: refused, never green."""
     assert machine.run("--verify") == 1
     assert "--apply was not run" in capsys.readouterr().err
+
+
+#: The TVDB table ``config.example/`` seeded at first: three of its ids are not what it took them for.
+_SEEDED = {"27": "anime", "17": "tv_shows_animation", "3": "tv_shows_documentary", "10": "tv_programs"}
+_SEEDED |= {"11": "tv_programs", "8": "tv_programs"}
+
+
+def _genres(folder: Path, table: dict[str, str]) -> None:
+    """Give an overlay a categories file holding a TVDB table, and commit it."""
+    lines = "".join(f'      "{genre}": "{category}",\n' for genre, category in table.items())
+    text = f"{{\n  // the genres\n  genre_mapping: {{\n    tvdb: {{\n{lines}    }},\n  }},\n}}\n"
+    (folder / "categories.json5").write_text(text, encoding="utf-8")
+    base = json.loads((folder / "config.json5").read_text(encoding="utf-8"))
+    base["overlays"] = [*dict.fromkeys([*base["overlays"], "categories.json5"])]
+    (folder / "config.json5").write_text(json.dumps(base), encoding="utf-8")
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-q", "-m", "genres")
+
+
+def _tvdb(folder: Path) -> dict[str, str]:
+    """The TVDB table an overlay's file holds."""
+    return json5.loads((folder / "categories.json5").read_text(encoding="utf-8"))["genre_mapping"]["tvdb"]
+
+
+def test_the_seeded_genre_table_is_corrected_in_production(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both overlays hold the old numbers: shown, written with the day, read back; comments stay."""
+    for folder in (machine.staging, machine.prod):
+        _genres(folder, _SEEDED)
+
+    machine.run()
+    shown = capsys.readouterr().out
+
+    assert re.search(r"→ \[corrected\] genre_mapping\.tvdb\.3: .*tv_shows_documentary.*tv_programs", shown)
+    assert re.search(r"→ \[corrected\] genre_mapping\.tvdb\.13: absent .*tv_shows_documentary", shown)
+    assert re.search(r"→ \[corrected\] genre_mapping\.tvdb\.10: .*absent", shown)
+    assert _tvdb(machine.prod) == _SEEDED
+
+    assert machine.run("--apply", "--day", _TODAY) == 0
+
+    table = _tvdb(machine.prod)
+    assert (table["3"], table["13"], table["4"]) == ("tv_programs", "tv_shows_documentary", "tv_programs")
+    assert "10" not in table and "11" not in table
+    assert "// the genres" in (machine.prod / "categories.json5").read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert machine.run("--verify") == 0
+    assert "✓ genre_mapping.tvdb.13" in capsys.readouterr().out
+    machine.run()
+    assert "[corrected]" not in capsys.readouterr().out
+
+
+def test_a_genre_line_he_changed_is_never_overwritten(machine: Machine) -> None:
+    """A line of production's table that is not the seeded one stays, against the preprod's right table too."""
+    _genres(machine.staging, _SEEDED)
+    _genres(machine.prod, _SEEDED | {"17": "anime", "99": "tv_programs"})
+
+    assert machine.run("--apply", "--day", _TODAY) == 0
+
+    table = _tvdb(machine.prod)
+    assert (table["17"], table["99"], table["13"]) == ("anime", "tv_programs", "tv_shows_documentary")
+    assert machine.run("--verify") == 0
+
+
+def test_a_genre_table_put_back_is_said(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--verify`` reads production's file, not what was said."""
+    for folder in (machine.staging, machine.prod):
+        _genres(folder, _SEEDED)
+    assert machine.run("--apply", "--day", _TODAY) == 0
+    _genres(machine.prod, _SEEDED)
+    capsys.readouterr()
+
+    assert machine.run("--verify") == 1
+    assert "✗ genre_mapping.tvdb.13" in capsys.readouterr().out
