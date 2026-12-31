@@ -43,6 +43,7 @@ REQUIRED_HERE = {
     "test",
     "frontend",
     "app-e2e",
+    "app-e2e-shard",
     "guards",
 }
 
