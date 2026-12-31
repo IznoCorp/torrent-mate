@@ -23,6 +23,7 @@ import { idOn } from "../../lib/act-ids";
 import {
   absentWords, heldForOthers, isGone, leftThere, listed, readStagedFolder, removalAsk, type StagedFolder,
 } from "../../lib/staged-removal";
+import { journeysNamed, stoppedWith } from "../../lib/arrival-slots";
 import type { Schemas } from "../../lib/contract-schemas";
 import { QUEUE_KEY, RELEASES_KEY, STAGING_KEY } from "../../lib/query-keys";
 
@@ -64,6 +65,17 @@ function filingSaid(mediaId: string | null, journeyId: string | null): "bodyWait
   const filing = heldCards()
     .find((card) => card.mediaId === mediaId && (journeyId === null || card.journeyId === journeyId))?.ladder?.find((rung) => rung.filing != null)?.filing;
   return filing == null ? null : filing.state === "waiting" ? "bodyWaiting" : "bodyCopying";
+}
+
+/**
+ * What stays to handle in a folder once one journey's own files left it.
+ *
+ * @param mediaId The staged medium.
+ * @param journeyId The journey given up; null where the folder goes whole.
+ * @returns The other journeys stopped on it, « S02 »; undefined where none is, or none can be named.
+ */
+function leftToHandle(mediaId: string, journeyId: string | null): string | undefined {
+  return journeyId === null ? undefined : journeysNamed(stoppedWith(heldCards(), mediaId).filter((card) => card.journeyId !== journeyId));
 }
 
 /** Reads again what a folder that left the staging moves. */
@@ -152,6 +164,7 @@ async function openAbandonConfirm(
     return void dialog?.open({ heading: say("heading"), body: [{ type: "paragraph", runs: [{ text }] }], actions: [cancel] });
   }
   const none = alone && folder.videos?.length === 0;
+  const left = alone ? leftToHandle(mediaId, journeyId) : undefined;
   dialog?.open({
     heading: say("heading", folder.label),
     body: [
@@ -163,6 +176,8 @@ async function openAbandonConfirm(
             { text: folder.label, strong: true },
             { text: say(alone ? "ownAfter" : "bodyAfter") },
           ]),
+          // ITS CARD NAMED THEM ALL: what this act does not settle is said to stay.
+          ...(left === undefined ? [] : [{ text: i18next.t("verbs.acquisition.abandon.bodyLeft", { left }) }]),
           ...(filing === null ? [] : [{ text: say(filing) }]),
           ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
           ...(heldCards().some((card) => card.title === title && searchesOn(card)) ? [{ text: say("bodyFollow") }] : []),

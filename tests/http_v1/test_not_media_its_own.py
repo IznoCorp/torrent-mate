@@ -198,6 +198,30 @@ def test_the_question_stays_while_the_neighbour_waits_on_it(
     assert show.question() == "pending"
 
 
+@pytest.mark.parametrize("gone", [4, 5], ids=["the earlier", "the latest"])
+def test_the_card_goes_on_for_the_season_left_under_its_own_name(show: _Shared, gone: int) -> None:
+    """Two seasons stopped on one folder: one said no medium, the other is served with its own name."""
+    show.requests()
+    show.ask_identity(4, 5)
+
+    def served() -> dict[str, tuple[Any, ...]]:
+        """What names each stopped card of the folder."""
+        cards = show.client.get("/acquisition/to-handle").json()["arrivals"]
+        return {one["journeyId"]: (one.get("season"), one.get("mediaId"), one.get("folderHolds")) for one in cards}
+
+    both = served()
+    assert {key: one[:2] for key, one in both.items()} == {
+        "season-4": (4, show.media_id),
+        "season-5": (5, show.media_id),
+    }
+    assert all(one[2] for one in both.values())
+
+    assert show.say(gone).status_code == 200
+
+    left = 9 - gone
+    assert served() == {f"season-{left}": (left, show.media_id, None)}
+
+
 def test_the_undo_writes_over_nothing_and_says_what_it_left(show: _Shared) -> None:
     """A video came in the place of one, and a sheet in that of another: they stay, and those are named."""
     assert show.say().status_code == 200
