@@ -1733,19 +1733,6 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     return _BUCKET_OF_STATE.get(state)
 
 
-def stands_in_the_queue(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> bool:
-    """Whether an acquisition no tunnel carries has a card in the queue, in any of its buckets.
-
-    Args:
-        acquisition: The acquisition.
-        down: The trackers that do not answer.
-
-    Returns:
-        :func:`_bucket_of`'s answer.
-    """
-    return _bucket_of(acquisition, down) is not None
-
-
 def _asked_once(acquisition: Acquisition) -> bool:
     """Whether an acquisition is a standing one-off request's: every requester asked it once, none follows.
 

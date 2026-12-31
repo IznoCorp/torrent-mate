@@ -111,9 +111,20 @@ describe("the follow panel of that series", () => {
   it("never says the catalogue has not been retrieved, with or without a sheet", () => {
     const client = held.client as QueryClient;
     expect(words(client)).not.toContain(RETIRED);
-    expect(words(client)).toContain(i18next.t("panels.follow.noSeasonData"));
     client.setQueryData(SHEET_KEY, SHEET);
     expect(words(client)).not.toContain(RETIRED);
+  });
+
+  it("keeps the rows' room while it reads, then says nothing is known where the read brought nothing or failed", async () => {
+    for (const read of [async () => null, async () => { throw new Error("away"); }]) {
+      const client = served();
+      Object.assign(held, { client, read: vi.fn(read) });
+      expect(words(client)).toContain('"saisonsAwaited"');
+      expect(words(client)).not.toContain(i18next.t("panels.follow.noSeasonData"));
+      await vi.waitFor(() => expect(held.redraw).toHaveBeenCalled());
+      expect(words(client)).toContain(i18next.t("panels.follow.noSeasonData"));
+      vi.mocked(held.redraw).mockClear();
+    }
   });
 
   it("asks for the sheet it does not hold, once, and is drawn again with what it answers", async () => {

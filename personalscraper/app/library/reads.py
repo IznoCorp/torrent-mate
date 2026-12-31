@@ -149,13 +149,15 @@ class IncompleteEntry:
         entry: The show.
         owned: Its aired episodes the library holds.
         aired: Its aired episodes.
-        on_its_way: Of those not held, the ones a release taken or a journey brings.
+        on_its_way: Of those not held, the ones a release taken or a journey brings, or of a season asked whole.
+        only_asked: Of those, the ones of a season asked whole that no release is taken for yet.
     """
 
     entry: LibraryEntry
     owned: int
     aired: int
     on_its_way: int = 0
+    only_asked: int = 0
 
 
 @dataclass(frozen=True)
@@ -209,7 +211,8 @@ class SeasonsFacts:
             season); ``None`` where ``aired`` is ``None``.
         missing: Per season, the numbers of the aired episodes not held, ascending (empty for a season
             with nothing aired, the specials, and a show never catalogued).
-        on_its_way: Per season, those of the missing ones a release taken or a journey brings.
+        on_its_way: Per season, those of the missing ones a release taken or a journey brings, or of a season asked.
+        asked: The seasons asked whole whose request stands, no release taken yet.
     """
 
     seasons: tuple[SeasonFacts, ...]
@@ -219,6 +222,7 @@ class SeasonsFacts:
     held_aired: Mapping[int, int | None]
     missing: Mapping[int, tuple[int, ...]]
     on_its_way: Mapping[int, tuple[int, ...]] = MappingProxyType({})
+    asked: tuple[int, ...] = ()
 
 
 def _named(rows: Iterable[IndexItem]) -> list[tuple[str, Mapping[str, int | str]]]:
@@ -525,14 +529,14 @@ class LibraryReads:
                             _entry(row, posters, synopses),
                             counts.owned,
                             counts.aired,
-                            self._count_coming(row, coming),
+                            *self._count_coming(row, coming),
                         ),
                     )
                 )
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
 
-    def _count_coming(self, row: IndexItem, coming: Coming) -> int:
+    def _count_coming(self, row: IndexItem, coming: Coming) -> tuple[int, int]:
         """Count a show's missing episodes something brings.
 
         Args:
@@ -540,13 +544,15 @@ class LibraryReads:
             coming: What is on its way.
 
         Returns:
-            The count; its catalogue is read only for a show something is on its way for.
+            The count, and how many of them are only asked; its catalogue is read only for a show something is on
+            its way for.
         """
         units = coming.of(row.ids)
         if not units:
-            return 0
+            return 0, 0
         lacking = missing_pairs(self._view.catalogue_of(row) or [], self._view.owned_pairs(row), self._today())
-        return len(brought(units, lacking))
+        on_their_way = brought(units, lacking)
+        return len(on_their_way), len(on_their_way - brought(coming.taken(row.ids), lacking))
 
     @requires("readLibraryMembership")
     def read_membership(self, actor: Actor, ref: MediaRef) -> Membership:
@@ -737,7 +743,9 @@ class LibraryReads:
             counted = completeness(listed, owned_pairs, today)
             held_aired[number] = counted.owned if counted is not None and aired[number] is not None else None
             missing[number] = tuple(sorted(episode for _, episode in missing_pairs(listed, owned_pairs, today)))
-        units = coming.of(ref) | (coming.of(held_row.ids) if held_row is not None else frozenset())
+        ids: list[Mapping[str, object] | MediaRef] = [ref] if held_row is None else [ref, held_row.ids]
+        units = frozenset().union(*(coming.of(one) for one in ids))
+        asked = frozenset().union(*(coming.only_asked(one) for one in ids))
         return SeasonsFacts(
             seasons=tuple(seasons),
             owned=owned,
@@ -746,4 +754,5 @@ class LibraryReads:
             held_aired=held_aired,
             missing=missing,
             on_its_way=_by_season(set(brought(units, ((one, number) for one in missing for number in missing[one])))),
+            asked=tuple(sorted(asked)),
         )

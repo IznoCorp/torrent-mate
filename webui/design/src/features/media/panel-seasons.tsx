@@ -38,7 +38,7 @@ import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
 import type { MediaSheetFields } from "./sheet-fields";
 import { useRequestsUnread } from "./film-acquisition";
-import { SurfaceUnread } from "../../ui/state-surfaces";
+import { AwaitedRoom, SurfaceUnread } from "../../ui/state-surfaces";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
 // two served reads — the owned numbers and the episode catalogue — `title` for
@@ -62,6 +62,8 @@ export type Season = [number, number | null, number];
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
     saisons: { follow: Follow; seasons: Season[] };
+    /** The room of the seasons still being read: how many rows are expected. */
+    saisonsAwaited: { rows: number };
   }
 }
 
@@ -76,6 +78,8 @@ type Served = {
   /** Of the missing ones, how many of each season something brings, and their numbers. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
+  /** The seasons asked whole whose request stands, no release taken yet. */
+  asked?: MediaSeasons["asked"];
   /** Where the show stands at its provider. */
   status?: MediaSheetFields["status"];
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
@@ -178,7 +182,7 @@ function SeasonDetails({
   const ids = follow.ids ?? undefined;
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
-  const recovery = useAskedSeasons(follow.title, ids, followKey).get(season[0]);
+  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asked).get(season[0]);
   const askedOnce = recovery !== undefined;
   // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
   const waiting = recovery?.queued === true ? [season[0]] : [];
@@ -191,7 +195,6 @@ function SeasonDetails({
   // WHERE IT STANDS: held, on its way or missing, the one derivation the media sheet reads too.
   const standing = standingOf(served, season, recovery, settling);
   const { missing } = standing;
-  const allComing = missing === 0 && standing.onItsWay > 0;
   // An ANNOUNCED episode appears in the matrix but NEVER in the
   // denominator: it is not missing, it is not out yet. The provider
   // catalogue knows more than what has aired.
@@ -258,7 +261,7 @@ function SeasonDetails({
         {/* « DEMANDÉE » WHILE THE SEASON'S RECOVERY LIVES, and the act below is
             withdrawn: the surface pressed says what the ask did. ONE MARK AT A
             TIME (DECIDED 4): « En file » while the ask waits, then « Demandée ». */}
-        {askedOnce && standing.underWay && !waiting.includes(num) ? (
+        {askedOnce && standing.said && !waiting.includes(num) ? (
           <SeasonRequested title={follow.title} season={num} recovery={recovery} />
         ) : null}{" "}
         {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
@@ -306,7 +309,7 @@ function SeasonDetails({
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
       {/* « VÉRIFICATION EN COURS »: the pass asked for the show is finding out which seasons to ask. */}
-      {complete || standing.underWay || allComing || follow.status === "verifying" || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
+      {complete || !standing.takeable || follow.status === "verifying" || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
@@ -397,6 +400,7 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
+    asked: seasonsRead.data?.asked,
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,
@@ -425,7 +429,7 @@ function SeasonsDrawn({
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }));
+  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asked);
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [
@@ -459,3 +463,23 @@ function SeasonsDrawn({
 // Declared to the registry as this module evaluates. The shell imports this
 // file at boot, before any panel can open.
 registerBlock("saisons", (block) => <SeasonsBlock block={block} />);
+
+/**
+ * The room of the legend and of the rows still being read, each folded: the panel rises once, at its height, and
+ * nothing in it moves as the answer lands (it grew from 569 to 658 px, preprod, 2026-12-31).
+ */
+function SeasonsAwaited({ rows }: { rows: number }) {
+  const { t } = useTranslation();
+  return (
+    <div data-part="season/awaited">
+      <AwaitedRoom>
+        <EpisodeLegend present={new Set(["in_library"])} />
+        {Array.from({ length: rows }, (_, at) => (
+          <Disclosure kind="season" key={at} summary={<>{t("common.season")} {at + 1}</>}>{null}</Disclosure>
+        ))}
+      </AwaitedRoom>
+    </div>
+  );
+}
+
+registerBlock("saisonsAwaited", (block) => <SeasonsAwaited rows={block.rows} />);

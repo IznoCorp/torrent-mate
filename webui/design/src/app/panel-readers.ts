@@ -102,6 +102,19 @@ export function notReopenedWords(queryClient: QueryClient | undefined, kind: str
 }
 
 /**
+ * Says why an open panel closes by itself: what it was about is gone from what the server serves.
+ *
+ * @param queryClient The cache a producer reads.
+ * @param kind The panel's kind.
+ * @param subject What it was about.
+ * @returns The sentence the toast shows.
+ */
+export function subjectGoneWords(queryClient: QueryClient | undefined, kind: string, subject: string): string {
+  const ref = kind === "follow" ? refOfKey(subject) : null;
+  return ref === null ? i18next.t("navigation.panelSubjectGone") : followEndedWords(queryClient, ref);
+}
+
+/**
  * Says why a panel whose reads answered opens nothing.
  *
  * A READ THAT FAILED is not a subject gone: it is said in the layer's own outage words — the refusal's, where a

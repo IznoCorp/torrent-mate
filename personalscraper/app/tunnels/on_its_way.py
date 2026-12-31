@@ -14,9 +14,9 @@ Two facts say an episode is on its way, read together:
 A FILM is on its way by the same two facts. THE ENGINE READS THIS TOO, before it asks, searches or takes a release
 (:mod:`personalscraper.acquire.arriving`): a torrent added by hand holds back a second one.
 
-A third says it of the figures alone: a season ASKED WHOLE stands in the queue (:attr:`Coming.asked`), its release not
-taken yet. Its row reads « Demandée » on the sheet and the panel, so no screen counts it missing. It brings no file: a
-new ask of that season is refused by its open row, never by this reading.
+A third says it of the figures alone: a season ASKED WHOLE (:attr:`Coming.asked`), its release not taken yet, for as
+long as its request stands, a search that found nothing included. Its row reads « Demandée » on the sheet and the panel,
+and the counts say it apart from what truly comes, so no screen counts it missing. It brings no file.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ class Coming:
 
     Attributes:
         units: By show key, the seasons and the episodes a release taken or a journey brings.
-        asked: By show key, the seasons asked whole whose card stands in the queue, no release taken.
+        asked: By show key, the seasons asked whole whose request stands, no release taken.
         films: The keys of the films a release taken or a journey brings. Apart from the shows': one TMDB number
             names a film and a show.
         carriers: What brings each of them.
@@ -158,6 +158,17 @@ class Coming:
             Them; none for a show with no id.
         """
         return self.taken(ids) | _units_of(self.asked, ids)
+
+    def only_asked(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[int]:
+        """The seasons of one show asked whole that no release taken nor journey brings.
+
+        Args:
+            ids: The show's ids, or its reference.
+
+        Returns:
+            Their numbers.
+        """
+        return frozenset(season for season, _ in _units_of(self.asked, ids) - self.taken(ids))
 
     def taken(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
         """The units of one show a release taken or a journey brings.
@@ -231,7 +242,7 @@ class OnItsWay:
         Args:
             app_db: ``app.db``.
             acquire_db: ``acquire.db``.
-            asked: Reads the seasons asked whole whose card stands in the queue, each with its show's keys.
+            asked: Reads the seasons asked whole whose request stands, each with its show's keys.
         """
         self._app_db = app_db
         self._acquire_db = acquire_db

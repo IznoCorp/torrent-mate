@@ -439,12 +439,14 @@ class IncompleteShow(ContractModel):
         category: The engine leaf category it is stored under.
         kind: Always ``show``.
         on_its_way: Of the aired ones not held, those something brings.
+        only_asked: Of those, the ones of a season asked whole that no release is taken for yet.
     """
 
     title: str
     owned: int
     aired: int
     on_its_way: int = 0
+    only_asked: int = 0
     year: int | None
     ids: LibraryIds
     poster: str | None
@@ -467,6 +469,7 @@ class IncompleteShow(ContractModel):
             owned=incomplete.owned,
             aired=incomplete.aired,
             on_its_way=incomplete.on_its_way,
+            only_asked=incomplete.only_asked,
             year=entry.year,
             ids=_ids(entry.ids),
             poster=_poster(entry),

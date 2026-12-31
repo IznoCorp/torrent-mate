@@ -79,7 +79,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._grab_pass import GrabPassMixin
 from personalscraper.acquire._pass_gates import _STALE_THRESHOLD_S, resolve_effective_profile
-from personalscraper.acquire._search_pass import SEARCH_OUTCOME_STATUS, SearchPassMixin
+from personalscraper.acquire._search_pass import SEARCH_OUTCOME_STATUS, SearchPassMixin, search_part
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import (
@@ -88,6 +88,7 @@ from personalscraper.acquire.desired import (
     effective_cadence,
 )
 from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS, takes_a_pick
+from personalscraper.acquire.events import AcquisitionChanged
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
@@ -254,18 +255,23 @@ class GrabPreview:
     falling_back: tuple[WantedItem, ...]
 
 
-def _each(queue: list[WantedItem], on_item: Callable[[], None] | None) -> Iterator[WantedItem]:
+def _each(
+    queue: list[WantedItem], on_item: Callable[[], None] | None, behind: Callable[[WantedItem], None] | None = None
+) -> Iterator[WantedItem]:
     """Yield a pass's items one by one, and say when each is behind.
 
     Args:
         queue: The items.
         on_item: Called once the pass is done with an item, before the next; ``None`` tells nobody.
+        behind: Called with that item just before, what the pass itself does of it.
 
     Yields:
         The items, in order.
     """
     for item in queue:
         yield item
+        if behind is not None:
+            behind(item)
         if on_item is not None:
             on_item()
 
@@ -331,6 +337,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         self._only_tried = 0  # idem
         self._only_removed = 0  # idem
         self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
+        self._searched: set[object] = set()  # per-search-pass: what was searched and its end not said yet
 
     def run(
         self,
@@ -790,13 +797,26 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         self._unread_causes = Counter()
         self._only_tried = 0
         self._only_removed = 0
+        self._searched = set()
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
         # season would otherwise fire ten identical season searches, every pass.
         season_probed: set[tuple[int, int]] = set()
 
-        for item in _each(queue, on_item):
+        # THE END OF EACH SEASON'S SEARCH IS SAID, once none of its rows is left in the pass: a search that takes
+        # nothing published nothing, and the screens said « searching » until the whole pass had ended.
+        done: set[int | None] = set()
+
+        def behind(item: WantedItem) -> None:
+            """Say the end of what an item belongs to, once the pass is done with all of it."""
+            done.add(item.id)
+            part = search_part(item)
+            if part in self._searched and all(one.id in done for one in queue if search_part(one) == part):
+                self._searched.discard(part)
+                self._event_bus.emit(AcquisitionChanged(media_ref=item.media_ref))
+
+        for item in _each(queue, on_item, behind):
             assert item.id is not None  # ensured by the SELECTs above
             wanted_id = item.id
 

@@ -121,6 +121,8 @@ export function MediaLibraryFacts({
   missing,
   coming = {},
   comingNumbers,
+  askedNumbers,
+  onlyAsked = 0,
   offCatalogue,
   undated,
   uncounted,
@@ -192,6 +194,9 @@ export function MediaLibraryFacts({
   /** Of those, how many of each season something brings, and their numbers — handed to the season list. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
+  /** The seasons only asked — handed to the season list — and how many of those on their way they are. */
+  askedNumbers?: MediaSeasons["asked"];
+  onlyAsked?: number;
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
@@ -349,10 +354,16 @@ export function MediaLibraryFacts({
               </span>
             </div>
             {/* WHAT COMES, beside what is held and never in it: the figure every other screen says of the show. */}
-            {comingInAll(coming) > 0 && !seasonsInFlight && !seasonsFailed ? (
+            {comingInAll(coming) > onlyAsked && !seasonsInFlight && !seasonsFailed ? (
               <div className={keyValueRow()} data-part="key-value" data-line="coming">
                 <span>{t("screens.media.onItsWay")}</span>
-                <span>{comingInAll(coming)}</span>
+                <span>{comingInAll(coming) - onlyAsked}</span>
+              </div>
+            ) : null}
+            {onlyAsked > 0 && !seasonsInFlight && !seasonsFailed ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="asked">
+                <span>{t("screens.media.onlyAsked")}</span>
+                <span>{onlyAsked}</span>
               </div>
             ) : null}
             <div className={keyValueRow()} data-part="key-value">
@@ -422,6 +433,7 @@ export function MediaLibraryFacts({
         missing={missing}
         coming={coming}
         comingNumbers={comingNumbers}
+        askedNumbers={askedNumbers}
         offCatalogue={offCatalogue}
         undated={undated}
         uncounted={uncounted}
