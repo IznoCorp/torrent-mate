@@ -173,8 +173,10 @@ export type FollowFacts = {
   resolveMedium: string | null;
   /** The journey of the card to resolve: what names a filed medium in correction, which has no staged one. */
   resolveJourney: string | null;
-  /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its card's title, for the words said of it, else null. */
+  /** A closed tunnel the panel stands for (Q8, Q9): its card's title, for the words said of it, else null. */
   closure: string | null;
+  /** Somebody marked it seen, for everybody: a notification's link still opens it, and it asks nothing more. */
+  closureSeen?: boolean;
   /**
    * The ids the panel's acts address by (served-state P1): the journey's key of the card a tunnel's act
    * (Plex, relaunch) acts on, the closed tunnel's own, the follow's key, and the acquisition id of the
@@ -736,6 +738,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     closure: closed === undefined ? null : closed.title,
     journeyId: oneIdOf(stops, subject, "journeyId"),
     closureJourneyId: closed?.journeyId ?? null,
+    closureSeen: closed?.closure?.seenAt !== undefined,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
     // for a medium nobody follows that waits to be taken, the key its one takeable card serves.
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),

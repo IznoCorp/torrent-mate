@@ -290,7 +290,7 @@ def takes_under_way(runs: QueueRepository) -> frozenset[tuple[int, int | None]]:
 
 
 def _being_taken(item: WantedItem, takes: Takes) -> bool:
-    """Whether the release found for a row is one a pass under way takes.
+    """Whether the release found for a row is one a pass under way takes, claimed by it already or not.
 
     Args:
         item: The wanted row.
@@ -299,7 +299,9 @@ def _being_taken(item: WantedItem, takes: Takes) -> bool:
     Returns:
         It.
     """
-    return item.status == "available" and bool({(item.followed_id, None), (item.followed_id, item.id)} & set(takes))
+    return item.status in ("available", _SEARCHING_ROW) and bool(
+        {(item.followed_id, None), (item.followed_id, item.id)} & set(takes)
+    )
 
 
 @dataclass(frozen=True)
@@ -427,18 +429,19 @@ class AcquireFacts:
         Returns:
             Them, by wanted row.
         """
-        with closing(self._open_store()) as store:
-            rows: dict[int, WantedItem] = {}
-            for listing in (
-                store.wanted.list_pending,
-                store.wanted.list_searching,
-                store.wanted.list_available,
-                store.wanted.list_grabbed,
-            ):
-                rows.update({item.id: item for item in listing() if item.id is not None})
-            rows.update(
-                {item.id: item for item in store.wanted.list_fallback_episodes() if item.id and item.grabbed_hash}
-            )
+        with (
+            closing(self._open_store()) as store,
+            nullcontext() if self._open_ownership is None else closing(self._open_ownership()) as ownership,
+        ):
+            # WHAT COMES IS READ BEFORE THE REQUESTS: read after, a release taken in between came for a request still
+            # read without it, and hid its card.
+            coming = read_arriving(store, self._on_its_way, ownership)
+            listed = store.wanted.list_at("pending", "searching", "available", "grabbed", "fallback_episodes")
+            rows = {
+                item.id: item
+                for item in listed
+                if item.id is not None and (item.status != "fallback_episodes" or item.grabbed_hash)
+            }
             stopped = {
                 follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
             }
@@ -452,10 +455,8 @@ class AcquireFacts:
             )
             # WHAT A TORRENT ADDED BY HAND BRINGS is that journey's card, alone: no pass searches its request. Unread,
             # the request's card stays.
-            with nullcontext() if self._open_ownership is None else closing(self._open_ownership()) as ownership:
-                coming = read_arriving(store, self._on_its_way, ownership)
-                if not coming.unread:
-                    kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
+            if not coming.unread:
+                kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
             queued, searches, takes = self._queued(), self._searched(), self._taken()
             return [replace(self._of(store, item, queued, searches, takes), owned=item.id in owned) for item in kept]
@@ -474,8 +475,7 @@ class AcquireFacts:
         with closing(self._open_store()) as store:
             waiting = [
                 item
-                for listing in (store.wanted.list_pending, store.wanted.list_searching, store.wanted.list_available)
-                for item in listing()
+                for item in store.wanted.list_at("pending", "searching", "available")
                 if item.kind != "movie" and item.season is not None and item.grabbed_hash is None
             ]
             if not waiting:

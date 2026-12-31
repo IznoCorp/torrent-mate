@@ -295,12 +295,14 @@ class OnItsWay:
             It; nothing when a database is absent or cannot be read (logged): the figures then say missing what may
             be coming, and the queue still says what it carries. The seasons asked unread, what is taken stands.
         """
+        # WHAT IS ASKED IS READ FIRST: read after, a request whose release was taken in between was in neither, and
+        # its episodes read missing for one answer. In both, it is taken (``Coming.only_asked``).
+        asked, searching = self._asked_now(reader)
         try:
             taken = self.taken_now()
         except sqlite3.Error:
             log.warning("app.tunnels.on_its_way_unreadable", exc_info=True)
             return NOTHING_COMING
-        asked, searching = self._asked_now(reader)
         return replace(taken, asked=asked, searching=searching)
 
     def _asked_now(self, reader: Actor | None) -> tuple[Mapping[str, frozenset[Unit]], Mapping[str, frozenset[Unit]]]:

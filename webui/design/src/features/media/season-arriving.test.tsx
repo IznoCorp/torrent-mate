@@ -57,8 +57,8 @@ function season3(rung: string, state: string, more: Record<string, unknown> = {}
 type Bucket = "takeable" | "inFlight" | "arrivals" | "blocked";
 /** What one count of the season says: brought by something, or held. */
 type Read = { coming: boolean; held: number };
-/** `card` null: its journey left the queue. `listed`: what the seasons read says, where it is not of the count's instant. */
-type Stage = { bucket: Bucket; card: QueueCard | null; coming: boolean; held?: number; says: string; listed?: Read };
+/** `card` null: its journey left the queue. `brings`: how many of its episodes come or are asked, where not all.  `listed`: what the seasons read says, where it is not of the count's instant. */
+type Stage = { bucket: Bucket; card: QueueCard | null; coming: boolean; held?: number; says: string; listed?: Read; brings?: number };
 
 const said = (rung: string, state: string) => rungName(rung, state);
 const STAGES: Record<string, Stage> = {
@@ -75,7 +75,7 @@ const STAGES: Record<string, Stage> = {
 };
 const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
-type Asks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching">;
+type Asks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching" | "onItsWay">;
 
 /** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
 async function drawn(
@@ -86,7 +86,7 @@ async function drawn(
   const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
   client.setQueryData(queueKey(""), stage?.card == null ? empty : { ...empty, [stage.bucket]: [stage.card] });
   const only = asks.onlyAsked?.[3]?.length;
-  const coming = stage?.coming ? 10 : only;
+  const coming = stage?.brings ?? (stage?.coming ? 10 : only);
   const held = stage?.held ?? 0;
   const listed = stage?.listed ?? { coming: coming !== undefined, held };
   const state = (number: number) => ({ episode: number, state: held > 0 ? "in_library" : stage?.coming ? "acquiring" : "to_grab" });
@@ -273,6 +273,45 @@ describe("a season on its way", () => {
 
     expect(row).toContain('data-part="season/missing"');
     expect(row).not.toContain("data-grab-season");
+  });
+
+  // THE RELEASE OF A SEASON ITS FOLLOW ASKED IS TAKEN: the queue, the count and the seasons read are three answers, and
+  // the row went without a word while the seasons said it taken and the queue still searched (preprod, 2026-12-31).
+  const taking = { "still searched": STAGES.searching, "downloading": STAGES.downloading };
+  const asksRead = { "still asked": { asked: [3], onlyAsked: { 3: NUMBERS } }, "taken": { asked: [], onItsWay: { 3: NUMBERS } } };
+  const TAKES = SURFACES.flatMap((surface) => Object.entries(taking).flatMap(([card, stage]) =>
+    [true, false].flatMap((counted) => Object.entries(asksRead).map(([list, stale]) =>
+      [card, counted ? "taken" : "still asked", list, surface, stage, stale] as const))));
+  it.each(TAKES)("its card %s, its count %s, its seasons %s: the %s keeps one mark", async (_card, count, _list, surface, stage, stale) => {
+    const card = { ...stage.card!, trigger: "automatic" as const };
+    const asks = count === "taken" ? {} : { onlyAsked: { 3: NUMBERS } };
+    const row = rowOf(await drawn(surface, { ...stage, card, coming: count === "taken" }, "acquiring", asks, stale), 3);
+
+    expect(row).toContain(`>${i18next.t("screens.media.seasonRequested")}<`);
+    expect(row).toMatch(new RegExp(`data-part="season/standing"[^>]*>${stage.says}<`));
+    for (const other of ["coming", "missing"]) expect(row).not.toContain(`data-part="season/${other}"`);
+  });
+
+  // ONE EPISODE COPIED, FOUR ASKED AGAIN: the head said « 1 en cours · 4 demandés » and the row « Demandée » alone. // french-ok: operator's screen
+  const waiting = { bucket: "inFlight" as const, coming: false, says: "", held: 5, brings: 5 };
+  const asked4 = { asked: [3], onlyAsked: { 3: [7, 8, 9, 10] } };
+  it.each(SURFACES.flatMap((surface) => [["waits for a search", null], ["is searched", STAGES.searching.card], ["is stopped", STAGES["stopped at the filing"].card]]
+    .map(([how, card]) => [surface, how as string, card as QueueCard | null] as const)))("one episode comes and four are asked, the %s says both once while the season %s", async (surface, how, card) => {
+    const row = rowOf(await drawn(surface, { ...waiting, card }, "pending", asked4), 3);
+    const figures = `${i18next.t("common.onItsWay", { count: 1 })} · ${i18next.t("common.onlyAsked", { count: 4 })}`;
+
+    expect(row.split(`>${figures}<`)).toHaveLength(2);
+    expect(row).toContain('data-part="season/standing"');
+    expect(row).not.toContain(`>${i18next.t("screens.media.seasonRequested")}<`);
+    expect(row.includes(`>${i18next.t("screens.media.seasonStopped")}<`)).toBe(how === "is stopped");
+    expect(row).not.toContain('data-part="season/missing"');
+  });
+
+  it.each(SURFACES)("the season whole under one recovery, the %s says no figure beside it", async (surface) => {
+    const row = rowOf(await drawn(surface, { ...waiting, card: null, held: 0, brings: 10 }, "pending", { asked: [3], onlyAsked: { 3: NUMBERS } }), 3);
+
+    expect(row).toContain(`>${i18next.t("screens.media.seasonRequested")}<`);
+    expect(row).not.toContain(i18next.t("common.onlyAsked", { count: 10 }));
   });
 
   // FILED AND COUNTED, it still owes its Plex check, as its card in « En cours » says: the row said « 10/10 » alone for 38 s.

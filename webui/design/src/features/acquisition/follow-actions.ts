@@ -160,7 +160,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // A CLOSED TUNNEL ASKS TO BE READ, once (Q8, Q9): « Marquer comme vu » is the
   // card's own act, in its panel and never as a « × » on it (DECIDED 2).
   // BY WHOM IT IS ABOUT: a mere reader is led by what the medium offers next.
-  if (facts.closure !== null && idOffered(facts.closureJourneyId)
+  if (facts.closure !== null && facts.closureSeen !== true && idOffered(facts.closureJourneyId)
     && (rights === undefined || actOffered("closure-seen", follow, rights)))
     return {
       text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary", ...ofItem(facts.closureItem),

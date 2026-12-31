@@ -232,6 +232,10 @@ class WantedSubStore(Protocol):
         """Transition a row's ``status`` only while it holds *expected*; return whether it wrote."""
         ...
 
+    def list_at(self, *statuses: WantedStatus) -> list[WantedItem]:
+        """Return the ``wanted`` rows holding any of *statuses*, read at one instant."""
+        ...
+
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (partial-index path)."""
         ...

@@ -331,7 +331,7 @@ export function comingInAll(coming: Record<number, number>): number {
 }
 
 /** What a show is asked for and no release is taken for yet. */
-export type SeasonAsks = Pick<SeasonsAnswer, "asked" | "searching"> & {
+export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "missing" | "onItsWay">> & {
   /** How many episodes of each season are only asked; a season with none is absent. */
   onlyAsked?: Record<number, number>;
 };
@@ -350,9 +350,24 @@ export function asksOf(completeness: FollowCompleteness | undefined, held: Seaso
     ? completeness.seasons.map((one) => [one.season, one.onlyAsked ?? 0] as const)
     : Object.entries(held?.onlyAsked ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
   return {
-    asked: held?.asked, searching: held?.searching,
+    asked: held?.asked, searching: held?.searching, missing: held?.missing, onItsWay: held?.onItsWay,
     onlyAsked: Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0)),
   };
+}
+
+/**
+ * Whether the seasons read says a season missing: an aired episode of it that nothing brings, its request not standing.
+ *
+ * NOT ASKED ANY MORE IS NOT MISSING: a release taken for it leaves the asks too, and it comes.
+ *
+ * @param asks What `asksOf` answered.
+ * @param season The season's number.
+ * @returns It; false until the seasons are read.
+ */
+export function saidMissing(asks: SeasonAsks | undefined, season: number): boolean {
+  if (asks?.asked === undefined || asks.asked.includes(season)) return false;
+  const coming = asks.onItsWay?.[String(season)] ?? [];
+  return (asks.missing?.[String(season)] ?? []).some((number) => !coming.includes(number));
 }
 
 /**
