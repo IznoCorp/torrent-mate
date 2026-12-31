@@ -43,7 +43,7 @@ import { withheldSentences } from "../../lib/replacement-withheld";
 import { causeSentence, plexCheckSaid } from "./card-markup";
 import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
+import { failureInWords, isStop, asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
@@ -676,10 +676,17 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             text: translate("panels.journey.yearCorrect"),
             icone: icons.check,
             target: { "journey-year": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
-          }]), {
+          }]),
+          // A FILM FAR TOO SHORT: another version first, and the relaunch for a file put right since.
+          ...(asksAnother(own?.failedReason) ? [{
+            text: translate("panels.journey.audioReplace"),
+            icone: icons.search,
+            ton: "primary" as const,
+            target: { "audio-replace": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
+          }] : []), {
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
-            ton: "primary" as const,
+            ...(asksAnother(own?.failedReason) ? {} : { ton: "primary" as const }),
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
