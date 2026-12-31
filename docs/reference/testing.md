@@ -105,7 +105,7 @@ python -m pytest -m roundtrip -v -s    # 2 tests (movie + tvshow roundtrip match
 each shard of the plan; `test`, the required check, is red unless every shard passed. The plan's line
 in the log says which folders ran and why, or `whole suite: <path>`.
 
-- **Whole suite**: every push to `develop`, save « One run per tree » below (eight shards balanced on `scripts/test-durations.json`,
+- **Whole suite**: every push to `develop`, save « One run per tree » below (eight shards balanced on the nightly's mean seconds,
   the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
   the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
 - **The switch**: the repository variable `CI_WHOLE_SUITE` set to `true` (Settings → Secrets and
@@ -159,7 +159,7 @@ run tested, no label, a job skipped or red, a later red run, an answer it cannot
 `CI_WHOLE_SUITE`. `scripts/promote.sh` reads the same proof again before a deployment.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
-of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
+of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the fallback table from a whole
 run's junit artefacts.
 
 ## On this machine: the tests of a diff
@@ -172,9 +172,26 @@ there is more than one short file. It is no gate: what it leaves out, CI runs.
 `python3 scripts/check-no-french.py --base origin/develop` reads only what changed since the fork (the whole package for
 the backend's counts, when a module changed; everything, when the guard itself changed). CI runs it whole.
 
-The shards are balanced on `scripts/test-durations.json`. When more than a tenth of the test files have no time in it,
-the `test-plan` job warns: rewrite it from a whole run (`gh run download <run> -p 'junit-*'`, then
-`python3 scripts/choose-tests.py durations --out scripts/test-durations.json junit-*/junit.xml`).
+The shards are balanced on the nightly run's mean seconds (below), `scripts/test-durations.json` being the fallback
+for a file no night has measured. When more than a tenth of the test files have neither, the `test-plan` job warns.
+
+### The nightly run
+
+`.github/workflows/nightly.yml` runs every Python test and the browser lane on `develop` each night (01:17 in Paris in
+winter, 02:17 in summer; GitHub may start it late), and by hand: `gh workflow run nightly.yml`.
+
+- **Who reads it**: a session that promotes. `scripts/promote.sh` prints « last nightly run of every test: … » and says
+  `TO READ` for a red one, one older than 36 h, or none; it refuses nothing on it. GitHub also mails a failed scheduled
+  run to the account that last changed its cron.
+- **On a red**: open the run before promoting further. A failed test is a defect of `develop` like any red there:
+  repair or report it at once, then run the nightly again by hand. A red `times` job alone means a test over 60 s:
+  make it faster, or name it with its reason in `scripts/slow-tests.json` (`{"<file>::<test>": "why"}`). With no run
+  at all, start one by hand and find why the schedule did not.
+- **Seconds**: it keeps each test file's seconds over the last five nights in the Actions cache, and every plan balances
+  its shards on their mean. It is their only writer, so no two runs overwrite a night. Nobody rewrites
+  `test-durations.json` by hand.
+- **Slowness**, in the job's summary: each test over 30 s, each file that took twice its mean. A pull request's shards
+  only warn.
 
 ## The screen lane's list
 
