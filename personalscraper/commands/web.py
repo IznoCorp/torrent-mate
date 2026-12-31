@@ -25,7 +25,6 @@ from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.isolation import EnvironmentIsolationError, assert_prod_scoped
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.config import get_settings
-from personalscraper.http_v1.standalone import build_standalone_v1_app
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
@@ -92,6 +91,9 @@ def web(
         typer.echo(t("cli_web.unscoped_client", error=str(exc)), err=True)
         log.error("web_serve_v1_refused", reason="unscoped_torrent_client", client=config.torrent.active)
         raise typer.Exit(code=1) from exc
+
+    # Loaded by the server alone: the routes were half of the start of every other command (0.5 s of 1.1).
+    from personalscraper.http_v1.standalone import build_standalone_v1_app  # noqa: PLC0415
 
     log.info("web_serve_v1_starting", host=host, port=port, environment=environment.value)
     settings = get_settings()

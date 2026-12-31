@@ -357,7 +357,7 @@ def test_dev_serves_on_the_loopback_port_8713(
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
     built = object()
 
-    with patch("personalscraper.commands.web.build_standalone_v1_app", return_value=built) as build:
+    with patch("personalscraper.http_v1.standalone.build_standalone_v1_app", return_value=built) as build:
         result, run = _invoke(cli_runner, test_config, [])
 
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
@@ -389,7 +389,7 @@ def test_the_process_context_makes_one_provider_attempt_and_is_handed_to_the_app
 
     with (
         patch("personalscraper.commands.web.build_app_context", return_value=context) as build_context,
-        patch("personalscraper.commands.web.build_standalone_v1_app") as build_app,
+        patch("personalscraper.http_v1.standalone.build_standalone_v1_app") as build_app,
     ):
         result, _ = _invoke(cli_runner, test_config, [])
 
@@ -415,7 +415,7 @@ def test_serving_records_what_the_web_process_loaded(
     test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
 
     with (
-        patch("personalscraper.commands.web.build_standalone_v1_app", return_value=object()),
+        patch("personalscraper.http_v1.standalone.build_standalone_v1_app", return_value=object()),
         patch("personalscraper.commands.web.record_configuration_boot") as record,
     ):
         result, _ = _invoke(cli_runner, test_config, [])
@@ -438,7 +438,7 @@ def test_host_and_port_can_be_chosen(
     """
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
 
-    with patch("personalscraper.commands.web.build_standalone_v1_app"):
+    with patch("personalscraper.http_v1.standalone.build_standalone_v1_app"):
         result, run = _invoke(cli_runner, _forwarding(test_config), ["--host", "127.0.0.2", "--port", "9999"])
 
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
@@ -485,7 +485,7 @@ def test_an_environment_serves_on_its_own_port(
     """
     monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
 
-    with patch("personalscraper.commands.web.build_standalone_v1_app"):
+    with patch("personalscraper.http_v1.standalone.build_standalone_v1_app"):
         result, run = _invoke(cli_runner, _forwarding(test_config), ["--port", str(port)])
 
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
@@ -602,7 +602,7 @@ def test_the_publisher_is_closed_when_the_server_stops_or_fails(
 
     with (
         patch("personalscraper.commands.web.build_redis_publisher", return_value=publisher) as build,
-        patch("personalscraper.commands.web.build_standalone_v1_app") as app,
+        patch("personalscraper.http_v1.standalone.build_standalone_v1_app") as app,
         patch(_PATCH_RESOLVE_PATH, return_value=test_config.paths.data_dir / "fake.json5"),
         patch(_PATCH_LOAD_CONFIG, return_value=test_config),
         patch(_PATCH_UVICORN_RUN, side_effect=failure),
@@ -656,7 +656,7 @@ def test_the_interface_option_reaches_the_server(
     """
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
 
-    with patch("personalscraper.commands.web.build_standalone_v1_app", return_value=object()) as build:
+    with patch("personalscraper.http_v1.standalone.build_standalone_v1_app", return_value=object()) as build:
         result, _run = _invoke(cli_runner, test_config, args)
 
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
