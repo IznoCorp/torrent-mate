@@ -652,13 +652,13 @@ class ClosureSeen:
     """Who marked a closure seen, for everybody.
 
     Attributes:
-        account_id: The account.
-        name: Its display name; the one it had, once deleted.
+        account_id: The account; ``None`` for a reader who may not be told it.
+        name: Its display name; the one it had, once deleted; empty beside no account.
         removed: The account was deleted.
         at: When.
     """
 
-    account_id: AccountId
+    account_id: AccountId | None
     name: str
     removed: bool
     at: int
@@ -1627,19 +1627,27 @@ def _latest(instants: Iterable[int | None]) -> int | None:
 
 
 def _as_served(actor: Actor, cards: Iterable[Card]) -> tuple[Card, ...]:
-    """The cards an actor reads: one without ``acquisition.see.others`` is named no other asker.
+    """The cards an actor reads: one without ``acquisition.see.others`` is named no other account.
 
     Args:
         actor: The reader.
         cards: Cards it may read.
 
     Returns:
-        Them, in their order; its own ask alone on each for such a reader (the operator, 2026-12-31).
+        Them, in their order; for such a reader, its own ask alone on each, and a closure another marked seen with no
+        name (the operator, 2026-12-31).
     """
     if actor.holds(Right.ACQUISITION_SEE_OTHERS):
         return tuple(cards)
     mine = actor.account_id
-    return tuple(replace(card, requesters=tuple(r for r in card.requesters if r.account_id == mine)) for card in cards)
+    served: list[Card] = []
+    for card in cards:
+        closure = card.closure
+        if closure is not None and closure.seen is not None and closure.seen.account_id != mine:
+            closure = replace(closure, seen=ClosureSeen(None, "", False, closure.seen.at))
+        asked = tuple(one for one in card.requesters if one.account_id == mine)
+        served.append(replace(card, requesters=asked, closure=closure))
+    return tuple(served)
 
 
 def left_aside(reader: Actor, askers: Iterable[CardRequester]) -> bool:

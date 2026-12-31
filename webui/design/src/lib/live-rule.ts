@@ -64,10 +64,17 @@ export type LiveRule = {
 };
 
 /**
- * The least time between two reads of what the index holds. A filing tells the index in three steps, each with its
- * event, and a scrolled listing reads every page it holds again: twenty media filed in a row asked for it each time.
+ * The least time between two reads of what costs more than a queue: a scrolled listing reads every page it holds again,
+ * and a sheet its medium's folders. A filing tells the index in three steps, each with its event. TWO SECONDS, what two
+ * screens may differ by at most: at ten, a film filed after another was missing from an open library (dev, 2026-12-31).
  */
-export const LIBRARY_EVERY_MS = 10_000;
+export const LIBRARY_EVERY_MS = 2_000;
+
+/**
+ * The least time between two reads of the disks' room and of the index's own counts, drawn on « Système » alone: each
+ * reading asks every disk.
+ */
+export const DISKS_EVERY_MS = 10_000;
 
 /**
  * The least time between two reads of a show's figures: several media filed at once say it several times a second. The
