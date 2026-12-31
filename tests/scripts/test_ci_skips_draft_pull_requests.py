@@ -35,7 +35,10 @@ ESCAPE_HATCH_LABEL = "run-ci-on-draft"
 # silence it would share.
 DRAFT_CLAUSE = re.compile(
     r"github\.event\.pull_request\.draft\s*==\s*false\s*\|\|\s*"
-    r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'([^']+)'\s*\)"
+    # Asked, never at a push: a wave's pushes under the label ran 29 whole suites in one night (2026-12-31).
+    r"\(github\.event\.action == 'labeled' && contains\(fromJSON\('\[\"run-ci-on-draft\", \"full-suite\", "
+    r"\"coverage-rollback\"\]'\), github\.event\.label\.name\) && "
+    r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'([^']+)'\s*\)\)"
 )
 
 
@@ -94,8 +97,8 @@ def test_every_job_stands_down_on_a_draft(job: str) -> None:
         f"the `{job}` job carries no draft condition, so it runs on every draft "
         "pull request while the others stand down — the saving is worth exactly "
         "what this condition covers. Add `github.event.pull_request.draft == "
-        f"false || contains(github.event.pull_request.labels.*.name, "
-        f"'{ESCAPE_HATCH_LABEL}')`, composed with `&&` when the job already has "
+        "false || (github.event.action == 'labeled' && …)` as the `changes` job writes it "
+        f"(the label is `{ESCAPE_HATCH_LABEL}`), composed with `&&` when the job already has "
         f"a condition of its own. Its `if` reads: {condition(job)!r}"
     )
 

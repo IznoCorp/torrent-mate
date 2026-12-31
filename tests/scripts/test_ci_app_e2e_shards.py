@@ -7,7 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,7 +49,6 @@ def _collected(shard: str | None) -> list[str]:
 
 def test_the_shards_of_the_workflow_hold_every_browser_test_once() -> None:
     """A test no shard keeps would never run, and the check would stay green."""
-    pytest.importorskip("playwright")
     shards = JOBS["app-e2e-shard"]["strategy"]["matrix"]["shard"]
     asked = {
         step["env"]["APP_E2E_SHARD"]

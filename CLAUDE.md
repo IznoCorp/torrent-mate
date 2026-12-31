@@ -39,7 +39,7 @@ rulings, verbatim: `docs/reference/operator-method.md` (§ 1 and § 3 are amende
 The pytest runs in CI (`.github/workflows/ci.yml`), not on this machine. A
 pull request runs only the Python tests in relation with its diff (`scripts/choose-tests.py`, the map
 in `docs/reference/testing.md`); the whole suite runs on every push to `develop` whose tree no pull request run
-tested whole, in four shards, and
+tested whole, in eight shards, and
 on a pull request into `prod` or carrying the label `full-suite`.
 
 ## Authority — the operator's word (BINDING)
@@ -112,7 +112,7 @@ on a pull request into `prod` or carrying the label `full-suite`.
 - A PR leaves `__version__` alone: the version rises once per release (`scripts/promote.sh release`
   opens that one PR); a hotfix into `prod` adds a fourth component to prod's.
 - Work gathers on a wave branch, drafts run no CI, the wave's one PR into `develop` carries `full-suite`, and `develop` does not run that same tree twice.
-- A DRAFT PR runs no CI: open it READY (or add `run-ci-on-draft`, never both transitions at once).
+- A push to a DRAFT PR runs no CI: `run-ci-on-draft` asks for one run (remove it and put it back to ask again), and leaving draft keeps a green of the same head.
   The label `full-suite` makes a PR run the whole Python suite instead of its related tests.
   Once its diff is verified, arm `gh pr merge <n> --auto --squash --match-head-commit <sha>` (re-arm if
   the head moves). A PR need not be up to date with `develop` to merge; CI runs on `develop` after

@@ -39,18 +39,19 @@ permissions:
 # complete develop run. With one group per ref, each merge cancelled the run of the merge before
 # it (or replaced it while pending), and the combination of merged pull requests went untested.
 # On a pull request, a newer push cancels the older run, and so does a label that changes what
-# the CI must do (`run-ci-on-draft`, `full-suite`, `coverage-rollback`, added or removed): the
-# run in progress answers a question that is no longer the one asked.
-# Any OTHER label never cancels anything: its run WAITS in the pull request's group for the run
+# the CI must do (`full-suite`, `coverage-rollback`, and on a draft `run-ci-on-draft`, added or
+# removed): the run in progress answers a question that is no longer the one asked.
+# Any OTHER label, and leaving draft, never cancels anything: its run WAITS in the pull request's group for the run
 # in progress, then relies on it (« The label gate »). In a group of its own it started at once,
 # found its head's run still going, and replayed the whole CI beside it.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' && (
-    (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-    github.event.label.name == 'run-ci-on-draft' || github.event.label.name == 'full-suite' ||
-    github.event.label.name == 'coverage-rollback') }}
+    (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
+    github.event.action != 'ready_for_review') ||
+    (github.event.label.name == 'run-ci-on-draft' && github.event.pull_request.draft) ||
+    github.event.label.name == 'full-suite' || github.event.label.name == 'coverage-rollback') }}
 
 # The engine refuses to run with no environment named (an unset PERSONALSCRAPER_ENV is
 # never read as prod). CI's hermetic config is unmarked, which only prod accepts; pytest
@@ -91,7 +92,15 @@ env:
 # in scripts/ci-tree-proof.py, and scripts/promote.sh reads them again before a deployment.
 # Every doubt runs the whole CI; « re-run all jobs » forces it.
 
+# Leaving draft is such an event too: the same head, asked the same thing, was replayed whole
+# (torrent-mate#1821: its tree passed at 07:07 and ran again at 07:22). It waits for the run in
+# progress, then looks for the proof. « Asked the same thing » is read in the step « Asked … ».
+
 # ── The draft gate ────────────────────────────────────
+# On a draft, the CI runs when it is ASKED: at the label `run-ci-on-draft` (or at a label that
+# changes the run, while that one stands), never at a push. With the label left on, every push
+# of a wave ran the whole suite: 29 runs in one night for two waves. To ask again: remove the
+# label and put it back.
 # A draft pull request costs no runner minute: EVERY job carries the same
 # condition, so a draft dispatches a run whose jobs all report `skipped` and
 # whose steps never start. CI is read after `ready_for_review`, or on a draft
@@ -120,7 +129,9 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))
     # On a push to develop nothing is filtered: every scope is read.
     # On a pull request every output is a filter verdict, combined here — the
     # changed-file lists never reach a step's environment: a PR renaming a
@@ -166,22 +177,29 @@ jobs:
       # Neither step may fail the job: with no proof output, the CI runs.
       - uses: actions/checkout@v7
         if: >-
-          (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
-          github.event.label.name != 'run-ci-on-draft' && github.event.label.name != 'full-suite' &&
-          github.event.label.name != 'coverage-rollback'
+          github.event.action == 'ready_for_review' ||
+          ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+          (github.event.label.name != 'run-ci-on-draft' || github.event.pull_request.draft == false) &&
+          github.event.label.name != 'full-suite' && github.event.label.name != 'coverage-rollback')
         continue-on-error: true
         with:
           sparse-checkout: scripts
       - id: proof
         if: >-
-          (github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
-          github.event.label.name != 'run-ci-on-draft' && github.event.label.name != 'full-suite' &&
-          github.event.label.name != 'coverage-rollback'
+          github.event.action == 'ready_for_review' ||
+          ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+          (github.event.label.name != 'run-ci-on-draft' || github.event.pull_request.draft == false) &&
+          github.event.label.name != 'full-suite' && github.event.label.name != 'coverage-rollback')
         continue-on-error: true
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # The name of the step « Asked … » below, as this event would write it.
+          ASKED: >-
+            Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
+            coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
+            base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
         run: python3 scripts/ci-label-proof.py
       # ONE WHOLE CI PER TREE (« One run per tree » above): a push to develop asks whether the
       # pull request it merges already ran everything on this very tree. No output, or a step
@@ -238,6 +256,15 @@ jobs:
       - name: Scopes whole
         if: contains(github.event.pull_request.labels.*.name, 'full-suite')
         run: echo "Every scope is read."
+      # Its name is the record scripts/ci-label-proof.py reads: a run is relied on only by an event
+      # that asks the same thing: a label moved on a draft (where nothing runs), a pull request turned
+      # to another base (into prod the whole suite is owed) and the repository's switch included.
+      - name: >-
+          Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
+          coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
+          base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
+        if: github.event_name == 'pull_request'
+        run: echo "What this run was asked is recorded in this step's name."
       # The filters need no checkout: on pull_request events they read the PR file
       # list from the API.
       # `personalscraper/**` is not in the `python` and `served_contract` filters
@@ -318,7 +345,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
@@ -363,7 +392,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - uses: actions/checkout@v7
@@ -401,7 +432,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
@@ -436,7 +469,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - uses: actions/checkout@v7
@@ -474,7 +509,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
@@ -504,7 +541,7 @@ jobs:
   # THE TESTS IN RELATION WITH THE CHANGE, THE WHOLE SUITE AT THE DEPLOYMENT. A pull request
   # runs the tests its paths map to (scripts/choose-tests.py: the map, its limit, its
   # fail-closed arms); a push to develop, a pull request into prod or main, the `full-suite`
-  # label, or any doubt runs the whole suite, in four shards balanced on measured times
+  # label, or any doubt runs the whole suite, in eight shards balanced on measured times
   # (scripts/test-durations.json). scripts/promote.sh deploys only a commit whose tree passed
   # every shard (« One run per tree »). Three jobs: `test-plan` chooses, `test-shard` runs one
   # matrix leg per shard, `test` (the required check, its name read by develop's branch
@@ -516,7 +553,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -580,7 +619,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.test-plan.result == 'success' && needs.lint.result == 'success' && needs.typecheck.result == 'success')
@@ -675,7 +716,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     outputs:
@@ -723,7 +766,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
@@ -763,7 +808,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
@@ -869,7 +916,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
@@ -935,7 +984,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     steps:
@@ -970,7 +1021,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     # EVERY STEP ASKS « DID THE JOB THAT PRODUCES THE ARTEFACT RUN? », not only
@@ -1055,7 +1108,9 @@ jobs:
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
     if: >-
       ((github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
       needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
