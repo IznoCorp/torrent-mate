@@ -3881,7 +3881,7 @@
       "wholeSeasonSized": "Whole season taken for {{episodes}}, as no other release was found: {{size}}.",
       "wholeSeasonHeld": "Already here: {{held}} of the {{aired}} episodes.",
       "remarks": "Note: {{said}}.",
-      "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
+      "folderHolds": "Its folder holds: {{held}}. The identity chosen holds for the whole folder.",
       "tracks": {
         "asked": {
           "VF": "French",

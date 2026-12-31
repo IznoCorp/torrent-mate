@@ -3881,7 +3881,7 @@
       "wholeSeasonSized": "Saison entière prise pour {{episodes}}, faute d'autre release : {{size}}.",
       "wholeSeasonHeld": "Déjà là : {{held}} des {{aired}} épisodes.",
       "remarks": "À savoir : {{said}}.",
-      "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
+      "folderHolds": "Son dossier contient : {{held}}. L’identité choisie vaut pour tout le dossier.",
       "tracks": {
         "asked": {
           "VF": "français",
