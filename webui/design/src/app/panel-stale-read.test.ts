@@ -139,3 +139,20 @@ it("holds what was tapped until its panel opens, and nothing for one that opens 
   expect(shown()).toBe("landed");
   expect(panel.produce("door", "x")).toBeUndefined();
 });
+
+// A SHOW'S PANEL OPENED FOR THE FIRST TIME after its search ended: its membership was not held, so it opened once that
+// was read, and the seasons' figures the event had marked stayed « 6 asked » while it was open (a copy, 2026-12-31).
+it("opened once its need is read, reads again what an event marked beyond its needs", async () => {
+  const need = { queryKey: ["membership"], queryFn: async () => "held", staleTime: () => Infinity };
+  registerProducer("figures", {
+    ...FOLLOWS,
+    needs: () => [need],
+    alsoReads: () => [read],
+    produce: (_subject, cache) =>
+      cache.held(need.queryKey) === undefined ? null : { title: String(cache.held(read.queryKey)), blocs: [] } as never,
+  });
+  server.at = "10:00";
+  await client.invalidateQueries({ queryKey: read.queryKey });
+  await panel.produce("figures", "x");
+  await vi.waitFor(() => expect(shown()).toBe("10:00"));
+});
