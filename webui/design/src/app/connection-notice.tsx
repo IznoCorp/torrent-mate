@@ -12,7 +12,7 @@
 // TWO PARTS, BECAUSE THEY ANSWER TWO QUESTIONS. The dot in the header answers
 // « is this screen live? » at a glance, and it is the element the maquette
 // already had — the operator has validated it, so it is made TRUTHFUL rather
-// than replaced. The notice below the header answers « then what should I
+// than replaced. The notice over the page's foot answers « then what should I
 // do? », and it appears only when there is something to say: a bar that was
 // always there would be chrome, and chrome is what a reader learns to stop
 // seeing.
@@ -45,6 +45,7 @@ import {
   unsentDepartures,
   type UnsentDeparture,
 } from "./outbox";
+import { publishNoticeHeight } from "./bar-height";
 
 /** Where the header keeps its indicator. `display: contents`, so it adds no box. */
 const HEADER_ANCHOR = "connection";
@@ -291,6 +292,7 @@ export function ConnectionNotice(): ReactElement | null {
   const said = (key: string) => t(key);
   return (
     <div
+      ref={publishNoticeHeight}
       className={connectionNotice({ condition })}
       role="status"
       data-part="shell/connection-notice"

@@ -85,7 +85,8 @@ function redrawOnIdentityArrival(address: string, target: MediumTarget): void {
   cancelWaiting = null;
   if (sharedQueryClient === undefined) return;
   const cancel = sharedQueryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.query.state.data === undefined) return;
+    // A READ THAT FAILED IS AN END TOO: the room kept for what it would have brought is given back.
+    if (event.type !== "updated" || (event.query.state.data === undefined && event.query.state.status !== "error")) return;
     const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
     const shownNow = panel?.isOpen() === true && shown?.address === address;
     if (shownNow && identityOf(target) == null) return;
@@ -236,6 +237,29 @@ function readsOf(target: MediumTarget, follow: Followed | undefined): PanelNeed[
     seasonsQuery(address.provider, address.id, address.kind),
     ...(follow === undefined ? [] : [completenessQuery(follow.title, followKeyOf(follow))]),
   ] as PanelNeed[];
+}
+
+/** How many episodes a season has, to count seasons by the episodes aired. */
+const EPISODES_A_SEASON = 10;
+
+/** How many season rows are expected of a show nothing says a count of. */
+const SEASONS_UNSAID = 3;
+
+/**
+ * How many season rows the panel keeps the room of while they are read.
+ *
+ * @param target What the panel is about.
+ * @param facts What is known of it.
+ * @param cache What the query cache holds.
+ * @returns What a read already held counts; else what the follow's aired episodes suggest.
+ */
+function expectedSeasons(target: MediumTarget, facts: FollowFacts, cache: PanelCache): number {
+  const [seasons] = readsOf(target, facts.isFollowed ? facts.follow : undefined);
+  const counted = seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey)?.aired;
+  if (counted !== undefined) return Math.max(1, Object.keys(counted).length);
+  if (facts.catalogue !== null) return Math.max(1, facts.catalogue.seasons);
+  const aired = facts.follow.aired;
+  return aired == null || aired === 0 ? SEASONS_UNSAID : Math.ceil(aired / EPISODES_A_SEASON);
 }
 
 /**
@@ -453,6 +477,9 @@ function followPanel(
         ? null
         : seasons.length
           ? { type: "saisons", follow, seasons }
+          // STILL BEING READ: their room, never « aucune donnée », which an answer alone may say. // french-ok: the UI's words
+          : pendingSeasons(target) !== null
+            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache) }
           // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series

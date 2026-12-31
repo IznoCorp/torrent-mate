@@ -38,7 +38,7 @@ import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
 import type { MediaSheetFields } from "./sheet-fields";
 import { useRequestsUnread } from "./film-acquisition";
-import { SurfaceUnread } from "../../ui/state-surfaces";
+import { AwaitedRoom, SurfaceUnread } from "../../ui/state-surfaces";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
 // two served reads — the owned numbers and the episode catalogue — `title` for
@@ -62,6 +62,8 @@ export type Season = [number, number | null, number];
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
     saisons: { follow: Follow; seasons: Season[] };
+    /** The room of the seasons still being read: how many rows are expected. */
+    saisonsAwaited: { rows: number };
   }
 }
 
@@ -461,3 +463,23 @@ function SeasonsDrawn({
 // Declared to the registry as this module evaluates. The shell imports this
 // file at boot, before any panel can open.
 registerBlock("saisons", (block) => <SeasonsBlock block={block} />);
+
+/**
+ * The room of the legend and of the rows still being read, each folded: the panel rises once, at its height, and
+ * nothing in it moves as the answer lands (it grew from 569 to 658 px, preprod, 2026-12-31).
+ */
+function SeasonsAwaited({ rows }: { rows: number }) {
+  const { t } = useTranslation();
+  return (
+    <div data-part="season/awaited">
+      <AwaitedRoom>
+        <EpisodeLegend present={new Set(["in_library"])} />
+        {Array.from({ length: rows }, (_, at) => (
+          <Disclosure kind="season" key={at} summary={<>{t("common.season")} {at + 1}</>}>{null}</Disclosure>
+        ))}
+      </AwaitedRoom>
+    </div>
+  );
+}
+
+registerBlock("saisonsAwaited", (block) => <SeasonsAwaited rows={block.rows} />);
