@@ -1,7 +1,7 @@
 // What « À traiter » holds, and how many of it are the account's: ONE derivation for the tab's list, its badge, its
 // filter's counts and the bar's badge (§13). Each composed it alone, and the filter's panel had forgotten whose card
 // stands for a medium two accounts asked for.
-import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { lostSeedCards, outageCards, standsFor, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { isOwn, type Rights } from "../../lib/rights";
@@ -14,8 +14,11 @@ import { triggerHolds, type TriggerHold, type TriggerOff } from "./trigger-wait"
 
 /** Everything the tab draws: each item is one card. */
 export type TodoList = {
-  /** The media stopped, one card each: the reader's own where several accounts asked for one. */
-  cards: QueueCard[];
+  /**
+   * The media stopped, one card each: the reader's own where several accounts asked for one. One that stands for
+   * several journeys of its folder names them all (`standsFor`).
+   */
+  cards: (QueueCard & { standsFor?: string })[];
   /** The trackers that do not answer (ruling A): only those the account may read are served. */
   outages: ReturnType<typeof outageCards>;
   /** The automatic trigger's hold (row 403). */
@@ -34,7 +37,10 @@ export type TodoList = {
  */
 export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOff | null): TodoList {
   return {
-    cards: todoCards(queue, (card) => isOwn(card, rights)),
+    cards: todoCards(queue, (card) => isOwn(card, rights)).map((card) => {
+      const named = standsFor(queue, card);
+      return named === undefined ? card : { ...card, standsFor: named };
+    }),
     outages: outageCards(queue),
     holds: triggerHolds(queue, off),
     lost: lostSeedCards(queue),

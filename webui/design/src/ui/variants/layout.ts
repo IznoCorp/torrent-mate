@@ -457,6 +457,9 @@ export const connectionDot = cva(
   },
 );
 
+/** The connection's notice over a screen as over a page, under the tab bar still: a screen hid it. */
+export const connectionNoticeOverScreen = cva("[:root:has(.screen)_&]:z-[46]");
+
 /**
  * The connection's notice, over the page's foot: what is wrong, since when, what to do.
  *
@@ -470,8 +473,6 @@ export const connectionDot = cva(
 export const connectionNotice = cva(
   "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] z-[29] "
     + "flex items-center gap-4 min-h-[44px] py-3 px-6 text-2 border-t border-border "
-    // OVER A SCREEN as over a page, under the tab bar still: a screen hid it.
-    + "[:root:has(.screen)_&]:z-[46] "
     + "[:root:has(#fab:not([hidden]))_&]:pr-[calc(var(--mq-fab-size)+2*var(--mq-fab-offset))] "
     + "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4",
   {
