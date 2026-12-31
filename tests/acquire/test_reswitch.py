@@ -206,6 +206,18 @@ def test_a_dead_download_marked_kept_for_seeding_is_not_replaced(store: Concrete
     assert seen == []
 
 
+def test_a_ratio_torrent_is_never_replaced(store: ConcreteAcquireStore) -> None:
+    """RWK keeps releases few people seed: one with no source left stays, its files with it."""
+    _grab_row(store, "deadbeef")
+    kept = dataclasses.replace(_torrent("deadbeef", swarm_seeds=0), tags=["rwk-prod"])
+    client = _FakeClient([kept])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=_bus_capturing()[0], scope=None)
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+
+
 def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """A torrent seconds old, before its first announce, is never deleted (regression).
 

@@ -21,6 +21,7 @@ from personalscraper.api.torrent import (
     TORRENT_LISTING_ERRORS,
     client_name,
     in_sandbox,
+    is_ratio,
     scoped,
     scoped_hashes,
     triage_skip_reason,
@@ -246,9 +247,13 @@ def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tupl
             never hold its gate.
 
     Returns:
-        The count of in-progress downloads.
+        The count of in-progress downloads, a ratio torrent's left out: no run waits for one.
     """
-    return sum(1 for t in pending if not in_sandbox(t.category, sandbox_categories) and _is_actively_downloading(t))
+    return sum(
+        1
+        for t in pending
+        if not in_sandbox(t.category, sandbox_categories) and not is_ratio(t) and _is_actively_downloading(t)
+    )
 
 
 def _moving_entries(torrents: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> tuple[DownloadRate, ...]:

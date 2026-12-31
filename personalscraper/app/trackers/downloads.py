@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 from personalscraper.acquire.obligations import Verdict, deadline_of, judge
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.standing import tracker_economies
-from personalscraper.api.torrent import TorrentErrorCode
+from personalscraper.api.torrent import TorrentErrorCode, is_ratio
 from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
@@ -69,7 +69,7 @@ log = get_logger("app.trackers.downloads")
 type DownloadKind = Literal["movie", "episode", "season"]
 
 #: Where an entry comes from (the contract's ``Download.provenance``).
-type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
+type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "ratio", "published", "draft"]
 
 #: What an entry's deadline is (the contract's ``Download.deadlineState``): dated; owed with no
 #: obligation recorded yet; a tracker's seeding rules not written, or not known (no configured
@@ -177,8 +177,8 @@ class Download:
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
             the tracker only keeps it as a draft; ``"seedOnly"``, grabbed here then kept for seeding only (its
-            triage tag, no cross-seed pair naming it): it will not be filed; else ``"downloaded"`` or
-            ``"crossSeed"``.
+            triage tag, no cross-seed pair naming it): it will not be filed; ``"ratio"``, kept by RWK for the ratio
+            alone; else ``"downloaded"`` or ``"crossSeed"``.
         ratio: The entry's own ratio, the client's.
         deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
         deadline_state: What the deadline is (:data:`DeadlineState`): ``dated`` only when
@@ -407,6 +407,8 @@ class DownloadsRead:
             for info_hash in held:
                 if info_hash not in cross_seed and info_hash not in origins and info_hash in wanted:
                     marks.setdefault(info_hash, "seedOnly")
+            # Kept for the ratio alone, whatever else names it.
+            marks.update({info_hash: "ratio" for info_hash, item in held.items() if is_ratio(item)})
             # Only a download whose grab still exists is read, and it is served only while it stands still: neither
             # finished nor beyond the progress it was held back at (row 954).
             held_back = store.stall_watch.withheld([hash_ for hash_, row in wanted.items() if row.status == "grabbed"])

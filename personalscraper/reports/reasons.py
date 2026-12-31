@@ -73,6 +73,7 @@ class StepReasonCode(StrEnum):
     SORT_SEED_PURE = "step.sort.seed_pure"  # name
     SORT_NOT_OWN = "step.sort.not_own"  # name
     SORT_SEED_ONLY = "step.sort.seed_only"  # name
+    SORT_RATIO = "step.sort.ratio"  # name
     SORT_DESTINATION_REFUSED = "step.sort.destination_refused"  # name
     SORT_ALREADY_EXISTS = "step.sort.already_exists"  # name
     SORT_MERGE_LANDING_KEPT = "step.sort.merge_landing_kept"  # name: the staged film in place holds a landing

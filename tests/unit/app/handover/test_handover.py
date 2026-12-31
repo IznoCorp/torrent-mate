@@ -425,3 +425,43 @@ def test_a_follow_with_no_file_yet_is_carried_with_what_it_waits_for(world: Worl
     assert world.sql(world.prod, "acquire", "SELECT season, episode, status FROM wanted") == [(1, 1, "pending")]
     assert world.sql(world.preprod, "acquire", "SELECT active FROM followed_series") == [(0,)]
     assert world.verify() == []
+
+
+def test_a_ratio_torrent_of_the_preprod_is_not_carried(world: World) -> None:
+    """RWK's torrents stay the preprod's, tags, files and debt; the others leave, and the check finds nothing wrong."""
+    _populate(world)
+    kept = replace(world.client.items["bbbb2222"], tags=["tm-preprod", "rwk-preprod", "c411"])
+    world.client.items["bbbb2222"] = kept
+
+    report = world.run()
+
+    assert report.problems == []
+    assert world.client.items["bbbb2222"] == kept
+    debts = "SELECT info_hash FROM seed_obligation"
+    assert world.sql(world.prod, "acquire", debts) == [("aaaa1111",)]
+    assert any("RWK" in line for line in world.lines)
+    assert world.verify() == []
+
+
+def test_the_preview_says_a_ratio_torrent_stays(world: World) -> None:
+    """The preview says what the run does: the others move, RWK's stays."""
+    _populate(world)
+    world.client.items["bbbb2222"] = replace(world.client.items["bbbb2222"], tags=["tm-preprod", "rwk-preprod"])
+
+    world.preview()
+
+    (line,) = [one for one in world.lines if world.client.items["bbbb2222"].name in one and "RWK" in one]
+    assert "moves to" not in line
+    assert any("moves to" in one for one in world.lines)
+
+
+def test_a_ratio_torrent_still_downloading_refuses_nothing(world: World) -> None:
+    """It stays the preprod's, so its end is not waited for: neither the preview nor the run stops on it."""
+    _populate(world)
+    world.client.items["bbbb2222"] = replace(
+        world.client.items["bbbb2222"], tags=["tm-preprod", "rwk-preprod"], progress=0.5
+    )
+
+    assert world.preview().problems == []
+    assert world.run().problems == []
+    assert world.client.items["bbbb2222"].progress == 0.5

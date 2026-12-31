@@ -340,12 +340,15 @@ class TestReads:
         assert settings["pipeline.tunnels.max_parallel"]["written"] is False
 
     def test_a_tracker_viewer_reads_the_tracker_settings_alone(self, client_for: Callable[..., TestClient]) -> None:
-        """``trackers.view`` without ``configuration.view``."""
+        """``trackers.view`` without ``configuration.view``: the trackers' settings and RWK's two bounds."""
         response = client_for(frozenset({Right.TRACKERS_VIEW})).get("/config/schema")
 
         keys = [setting["key"] for topic in response.json() for setting in topic["settings"]]
-        assert keys
-        assert all(key.startswith("tracker.") for key in keys)
+        assert {key for key in keys if not key.startswith("tracker.")} == {
+            "rwk.disk_ceiling_gb",
+            "rwk.free_space_floor_gb",
+        }
+        assert any(key.startswith("tracker.") for key in keys)
 
     def test_one_file_with_its_digest(self, client_for: Callable[..., TestClient], config_dir: Path) -> None:
         """The content as the file holds it, under the name asked."""

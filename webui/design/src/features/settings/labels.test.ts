@@ -102,7 +102,7 @@ describe("a schedule, in English", () => {
 // machine words on four rows, and on an environment whose `local.json5` holds the client the file's own name read
 // as a subject before them.
 describe("a torrent client's scope", () => {
-  const SCOPE = ["category", "download_root", "instance_tags", "v0_seed_pure"];
+  const SCOPE = ["category", "download_root", "instance_tags", "ratio_tag", "v0_seed_pure"];
   const TOPIC = { id: "acquisition", fileNames: ["acquire", "tracker", "torrent"], files: [], settings: [] };
 
   it("is named in the interface's words, leaf by leaf, and records no unnamed subject", () => {

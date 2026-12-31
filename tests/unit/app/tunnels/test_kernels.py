@@ -259,6 +259,7 @@ def test_a_torrent_ingested_before_the_interruption_keeps_its_medium(
     [
         ("seed_only", ClosureReason.KEPT_FOR_SEEDING),
         ("seed_pure", ClosureReason.KEPT_FOR_SEEDING),
+        ("ratio", ClosureReason.KEPT_FOR_SEEDING),
         ("not_own", ClosureReason.NOT_OWN),
     ],
 )

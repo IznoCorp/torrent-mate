@@ -1880,6 +1880,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/ratio-keeper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The room the ratio torrents take (RWK), and its bounds
+         * @description Every torrent tagged `rwk-…` in the shared client, whichever environment added it, against ONE ceiling. A read: nothing is searched, downloaded or removed by it.
+         */
+        get: operations["readRatioKeeper"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/yields": {
         parameters: {
             query?: never;
@@ -4212,10 +4232,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `ratio`, a torrent RWK keeps for the ratio alone (its `rwk-` tag): never a medium, never filed; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "seedOnly" | "published" | "draft";
+            provenance: "downloaded" | "crossSeed" | "seedOnly" | "ratio" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -4419,6 +4439,27 @@ export interface components {
             since: number | null;
             /** @description the periods, the shortest first, the last everything recorded; none when `since` is null */
             periods: components["schemas"]["CountedPeriod"][];
+        };
+        /** @description THE ROOM THE RATIO TORRENTS TAKE (RWK), every environment's together; what cannot be read is null, never 0 */
+        RatioKeeper: {
+            /** @description whether the download client answered; false leaves `usedBytes` and `othersBytes` null */
+            clientAvailable: boolean;
+            /** @description whether the client is switched off rather than silent */
+            clientOff: boolean;
+            /** @description the tag of this environment's ratio torrents (`rwk-…`), null when none is set */
+            tag: string | null;
+            /** @description `rwk.disk_ceiling_gb` in bytes: the most they may take, all trackers and all environments together */
+            ceilingBytes: number;
+            /** @description what they take, the unfinished ones at their full size; null when it is not known */
+            usedBytes: number | null;
+            /** @description the part of `usedBytes` the other environments' torrents take; null when it is not known */
+            othersBytes: number | null;
+            /** @description `rwk.free_space_floor_gb` in bytes: the free space their disk must keep */
+            freeSpaceFloorBytes: number;
+            /** @description the free space of the disk of `rwk.download_dir` now; null with no folder set or when it cannot be read */
+            freeSpaceBytes: number | null;
+            /** @description whether `rwk.download_dir` is set */
+            folderSet: boolean;
         };
         /** @description a torrent's yield over its last days */
         RecentYield: {
@@ -5511,7 +5552,7 @@ export interface components {
          * @description why a step did what it did (K8-G8); the interface words each, with its parameters
          * @enum {string}
          */
-        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.ratio" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
         /** @description One reason of a step: a code and its facts. */
         StepReason: {
             code: components["schemas"]["StepReasonCode"];
@@ -10107,6 +10148,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RatioCosts"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRatioKeeper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the room and its bounds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioKeeper"];
                 };
             };
             400: components["responses"]["Problem"];

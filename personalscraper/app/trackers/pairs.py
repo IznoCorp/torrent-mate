@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.acquire.title_ids import AcquireTitleIds
+from personalscraper.api.torrent import is_ratio
 from personalscraper.api.tracker import DraftKeeper
 from personalscraper.app.supervisor.model import CrossSeedAct
 from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
@@ -224,7 +225,8 @@ class PairsRead:
         """Read the cross-seed of every origin among some client entries.
 
         An entry is a cross-seed's own, so no origin, when a pair names it or when it carries the
-        instance's cross-seed tag.
+        instance's cross-seed tag. A torrent kept for the ratio (RWK) is none either: its files are
+        never searched elsewhere.
 
         Args:
             config: The configuration, its cross-seed switches as they are now.
@@ -259,7 +261,7 @@ class PairsRead:
         found: dict[str, TorrentCrossSeed] = {}
         for item in entries:
             info_hash = item.hash.lower()
-            if info_hash in named or is_cross_seed(item, scope):
+            if info_hash in named or is_ratio(item) or is_cross_seed(item, scope):
                 continue
             origin = entry_tracker.of(item)
             rows = stored.get(info_hash, {})

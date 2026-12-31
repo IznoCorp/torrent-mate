@@ -8,6 +8,7 @@ ranking share one source of truth.
 """
 
 import math
+import re
 from pathlib import Path
 from typing import ClassVar, Final
 
@@ -22,7 +23,7 @@ from personalscraper.conf.models._ranking import (
     ThresholdEntry,
 )
 from personalscraper.conf.models._refusals import refused_value
-from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.core.tags import RATIO_TAG_PREFIX, SEED_ONLY, SEED_PURE
 
 __all__ = [
     "DEFAULT_ALERT_THRESHOLD",
@@ -193,7 +194,30 @@ def _checked_instance_tags(tags: tuple[str, ...]) -> tuple[str, ...]:
     for triage_tag in (SEED_PURE, SEED_ONLY):
         if triage_tag in tags:
             raise refused_value("tag_reserved", f"instance_tags: {triage_tag!r} is a triage tag, not an instance tag")
+    if any(tag.startswith(RATIO_TAG_PREFIX) for tag in tags):
+        raise refused_value("tag_reserved", f"instance_tags: {RATIO_TAG_PREFIX!r} starts a ratio tag")
     return tags
+
+
+def _checked_ratio_tag(tag: str | None) -> str | None:
+    """Refuse a ratio tag that does not start with ``rwk-`` or names nothing after it.
+
+    Every reader knows a ratio torrent by that prefix: under another tag it would be filed as a medium.
+
+    Args:
+        tag: The tag as configured; ``None`` = this instance keeps no torrent for the ratio.
+
+    Returns:
+        The tag, unchanged.
+
+    Raises:
+        ValueError: The tag does not start with ``rwk-``, names nothing after it, or holds a space or a comma.
+    """
+    if tag is None:
+        return None
+    if not re.fullmatch(rf"{re.escape(RATIO_TAG_PREFIX)}[^\s,]+", tag):
+        raise refused_value("tag_prefix", f"ratio_tag: {tag!r} must be {RATIO_TAG_PREFIX!r} and the environment's name")
+    return tag
 
 
 def _checked_sandbox_categories(categories: tuple[str, ...]) -> tuple[str, ...]:
@@ -233,6 +257,8 @@ class TorrentScope(_StrictModel):
         category: Client category of every torrent this instance adds and reads.
         download_root: Save path root of this instance's torrents.
         instance_tags: Tags naming this instance, added to every torrent it adds.
+        ratio_tag: The tag of the torrents this instance keeps for the ratio alone (RWK), ``rwk-`` and
+            its name; different in each instance. ``None`` = it keeps none.
         v0_seed_pure: Deprecated: add seed-pure so v0 prod skips this torrent; set
             false, then remove, once v1 replaces v0 in prod.
     """
@@ -242,6 +268,7 @@ class TorrentScope(_StrictModel):
     category: str = Field(min_length=1)
     download_root: Path
     instance_tags: tuple[str, ...] = ("tm-preprod",)
+    ratio_tag: str | None = None
     v0_seed_pure: bool = Field(
         default=True,
         description=(
@@ -268,6 +295,15 @@ class TorrentScope(_StrictModel):
         """
         return (*self.instance_tags, SEED_ONLY, *self._v0_tags())
 
+    @property
+    def ratio_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent this instance keeps for the ratio alone (RWK).
+
+        Returns:
+            The instance tags, the ratio tag, then ``seed-pure`` while ``v0_seed_pure`` is on; empty with no ratio tag.
+        """
+        return () if self.ratio_tag is None else (*self.instance_tags, self.ratio_tag, *self._v0_tags())
+
     def _v0_tags(self) -> tuple[str, ...]:
         """Return the tag v0 prod needs to skip this instance's torrents.
 
@@ -275,6 +311,22 @@ class TorrentScope(_StrictModel):
             ``(seed-pure,)`` while ``v0_seed_pure`` is on, else ``()``.
         """
         return (SEED_PURE,) if self.v0_seed_pure else ()
+
+    @field_validator("ratio_tag")
+    @classmethod
+    def _ratio_tag_valid(cls, v: str | None) -> str | None:
+        """Refuse what :func:`_checked_ratio_tag` refuses.
+
+        Args:
+            v: The ratio tag as configured.
+
+        Returns:
+            The tag, unchanged.
+
+        Raises:
+            ValueError: The tag is not ``rwk-`` and a name.
+        """
+        return _checked_ratio_tag(v)
 
     @field_validator("category")
     @classmethod
@@ -346,12 +398,15 @@ class ProductionScope(_StrictModel):
     Attributes:
         sandbox_categories: The categories of the sandboxes sharing the client.
         instance_tags: Tags naming production.
+        ratio_tag: The tag of the torrents this instance keeps for the ratio alone (RWK), ``rwk-`` and
+            its name; different in each instance. ``None`` = it keeps none.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     sandbox_categories: tuple[str, ...] = Field(min_length=1)
     instance_tags: tuple[str, ...] = ("tm-prod",)
+    ratio_tag: str | None = None
 
     @property
     def grab_tags(self) -> tuple[str, ...]:
@@ -370,6 +425,31 @@ class ProductionScope(_StrictModel):
             The instance tags, then ``seed-only``.
         """
         return (*self.instance_tags, SEED_ONLY)
+
+    @property
+    def ratio_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent this instance keeps for the ratio alone (RWK).
+
+        Returns:
+            The instance tags, the ratio tag; empty with no ratio tag.
+        """
+        return () if self.ratio_tag is None else (*self.instance_tags, self.ratio_tag)
+
+    @field_validator("ratio_tag")
+    @classmethod
+    def _ratio_tag_valid(cls, v: str | None) -> str | None:
+        """Refuse what :func:`_checked_ratio_tag` refuses.
+
+        Args:
+            v: The ratio tag as configured.
+
+        Returns:
+            The tag, unchanged.
+
+        Raises:
+            ValueError: The tag is not ``rwk-`` and a name.
+        """
+        return _checked_ratio_tag(v)
 
     @field_validator("sandbox_categories")
     @classmethod

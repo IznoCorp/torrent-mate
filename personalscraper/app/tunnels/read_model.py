@@ -204,6 +204,7 @@ _SUPERSEDED: Final = "superseded"
 _WAIT_OF_KEPT: Final = {
     "seed_only": StageWait.KEPT_FOR_SEEDING,
     "seed_pure": StageWait.KEPT_FOR_SEEDING,
+    "ratio": StageWait.KEPT_FOR_SEEDING,
     "not_own": StageWait.NOT_OWN,
     _ALREADY_TAKEN: StageWait.ALREADY_TAKEN,
     _SUPERSEDED: StageWait.SUPERSEDED,

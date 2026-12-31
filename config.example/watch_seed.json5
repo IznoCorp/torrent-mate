@@ -8,6 +8,14 @@
     // exclude_recent_search_days: 3,
     // verify_timeout_s: 900,
   },
+  // RWK, the Ratio Warm Keeper: torrents kept for the ratio alone (docs/features/rwk/DESIGN.md).
+  // Nothing downloads yet. Sizes in GiB; download_dir is absolute, outside the completed downloads
+  // and the staging area.
+  rwk: {
+    disk_ceiling_gb: 100,
+    free_space_floor_gb: 150,
+    // download_dir: "/path/to/rwk",
+  },
   watch: {
     enabled: false,
     // poll_interval_s: 60,

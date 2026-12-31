@@ -5,6 +5,7 @@ import { announce } from "../../lib/relay-events";
 
 // The reads the « Trackers » page and the media sheet's block make.
 const TRACKERS = "/api/v1/trackers";
+const RATIO_KEEPER = "/api/v1/trackers/ratio-keeper";
 const DOWNLOADS = "/api/v1/acquisition/downloads";
 const OBLIGATIONS = "/api/v1/acquisition/obligations";
 const MEDIA_CROSS_SEED = "/api/v1/media/cross-seed";
@@ -51,7 +52,7 @@ describe("the events of a download client and its trackers", () => {
   // the follows, on « Incomplets » and on the sheet.
   it("TorrentRemoved moves the entries, what was owed, each tracker's summary and the show's figures", () => {
     expect(refreshedBy("TorrentRemoved"))
-      .toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS, FOLLOWS, INCOMPLETE, SHEETS, DISKS, RELEASES].sort());
+      .toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS, RATIO_KEEPER, FOLLOWS, INCOMPLETE, SHEETS, DISKS, RELEASES].sort());
   });
 
   it("DownloadRates moves the entries alone", () => {

@@ -27,6 +27,7 @@ from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.api.torrent import is_ratio
 from personalscraper.app.handover.records import (
     carry_exclusions,
     carry_media_records,
@@ -1016,6 +1017,9 @@ def _carry_group(
     roots = (preprod.config.paths.torrent_complete_dir, prod.config.paths.torrent_complete_dir)
     # Read now: an earlier torrent's move may have taken these files.
     item = _found(client, {info_hash}).get(info_hash)
+    if item is not None and is_ratio(item):
+        report.say(f"torrent {item.name}: kept for the ratio (RWK); it stays the preprod's, with its debt")
+        return {info_hash}
     group = {} if item is None else _group(item, roots, client)
     members = {info_hash, *(set(group) & hashes)}
     names = {one: group[one].name if one in group else one[:8] for one in sorted(members)}
@@ -1107,6 +1111,35 @@ def _found(client: TorrentClient, hashes: frozenset[str] | set[str]) -> dict[str
     return {one.hash.lower(): one for one in client.get_by_hashes_whole(set(hashes))} if hashes else {}
 
 
+def _downloading(found: dict[str, TorrentItem]) -> list[str]:
+    """Name the torrents whose end the handover waits for.
+
+    Args:
+        found: The selected torrents the client holds.
+
+    Returns:
+        Those still downloading, less the ratio's (RWK), which stay the preprod's.
+    """
+    return [one.name for one in found.values() if one.progress < 1.0 and not is_ratio(one)]
+
+
+def _where_it_goes(item: TorrentItem, old_root: Path, new_root: Path) -> str:
+    """Say what the handover would do of a torrent.
+
+    Args:
+        item: The torrent.
+        old_root: The preprod's download folder.
+        new_root: Production's.
+
+    Returns:
+        The words.
+    """
+    if is_ratio(item):
+        return "kept for the ratio (RWK); it stays the preprod's, with its debt"
+    target, why = move_refusal(item, old_root, new_root)
+    return f"moves to {target}" if target is not None else why or "already under production's folder"
+
+
 def preview_handover(
     preprod: Side, prod: Side, selection: Selection, *, client: TorrentClient, settings: Settings, report: Report
 ) -> None:
@@ -1157,10 +1190,8 @@ def preview_handover(
         if item is None:
             say(f"  {info_hash[:8]}: not in the client, its records carried")
             continue
-        target, why = move_refusal(item, old_root, new_root)
-        where = f"moves to {target}" if target is not None else why or "already under production's folder"
-        say(f"  {item.name}: {where}")
-    running = list(selection.running) + [one.name for one in found.values() if one.progress < 1.0]
+        say(f"  {item.name}: {_where_it_goes(item, old_root, new_root)}")
+    running = list(selection.running) + _downloading(found)
     for name in running:
         report.problem(f"still running, --apply would refuse: {name}")
 
@@ -1214,9 +1245,7 @@ def apply_handover(
     Raises:
         HandoverRefused: A journey still runs in the preprod, or a selected torrent is still downloading.
     """
-    running = list(selection.running) + [
-        one.name for one in _found(client, selection.hashes).values() if one.progress < 1.0
-    ]
+    running = list(selection.running) + _downloading(_found(client, selection.hashes))
     if running:
         raise HandoverRefused(f"a journey is still running in the preprod, wait for its end: {', '.join(running)}")
     journal = read_journal(prod)
@@ -1365,6 +1394,7 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
     wrong.extend(_wrong_media(prod, journal))
     hashes = set(selection.hashes) | set(journal["torrents"])
     found = _found(client, hashes)
+    hashes -= {info_hash for info_hash, item in found.items() if is_ratio(item)}  # they stay the preprod's
     for info_hash in sorted(hashes):
         wrong.extend(_wrong_torrent(preprod, prod, info_hash, found.get(info_hash), journal))
     wrong.extend(_wrong_follows(preprod, prod, selection, journal))

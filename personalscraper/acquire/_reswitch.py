@@ -678,7 +678,7 @@ def _pass_withheld(
 
 
 #: The triage's answers that say a torrent is marked kept for seeding.
-_KEPT_MARKS = frozenset({"seed_pure", "seed_only"})
+_KEPT_MARKS = frozenset({"seed_pure", "seed_only", "ratio"})
 
 
 def _read_grabs(

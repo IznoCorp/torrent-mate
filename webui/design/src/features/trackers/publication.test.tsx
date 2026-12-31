@@ -727,6 +727,8 @@ describe("a draft's own entry (K7-G18)", () => {
   it("wears its own mark, « Brouillon », never « publié par vous »", () => {
     expect(ORIGIN_MARK.draft.word).toBe("draft");
     expect(fr.screens.torrents.draft).not.toBe(fr.screens.torrents.published);
-    expect(new Set(Object.values(ORIGIN_MARK).map((mark) => mark.tone)).size).toBe(Object.keys(ORIGIN_MARK).length);
+    // RWK'S MARK IS LEFT OUT: its torrents have a tab of their own, so its colour never stands beside another's.
+    const together = Object.entries(ORIGIN_MARK).filter(([origin]) => origin !== "ratio").map(([, mark]) => mark.tone);
+    expect(new Set(together).size).toBe(together.length);
   });
 });

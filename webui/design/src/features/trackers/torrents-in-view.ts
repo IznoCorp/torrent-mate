@@ -36,15 +36,26 @@ export function torrentFilters(state: Record<string, unknown>): TorrentFilters {
 }
 
 /**
- * The entries the filters keep, in the client's order.
+ * The entries the filters keep, in the client's order. A RATIO TORRENT IS NEVER AMONG THEM: RWK's own tab lists it.
  *
  * @param entries Every entry.
  * @param filters What is asked for.
  * @returns Those kept.
  */
 export function torrentsInView(entries: readonly Download[], { tracker, obligation }: TorrentFilters): Download[] {
-  return entries.filter((entry) => (tracker === "" || entry.tracker === tracker)
+  return entries.filter((entry) => entry.provenance !== "ratio"
+    && (tracker === "" || entry.tracker === tracker)
     && (obligation === "" || OVER.has(entry.deadlineState) === (obligation === "done")));
+}
+
+/**
+ * The torrents RWK keeps for the ratio alone, in the client's order.
+ *
+ * @param entries Every entry.
+ * @returns Its own.
+ */
+export function ratioTorrents(entries: readonly Download[]): Download[] {
+  return entries.filter((entry) => entry.provenance === "ratio");
 }
 
 /**
