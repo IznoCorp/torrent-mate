@@ -569,6 +569,7 @@ def test_a_module_named_in_a_fixture_is_an_input_only_where_the_fixture_ran(tmp_
     )
     tree = impact.Tree(tmp_path)
     ran = tree.units("tests/conftest.py")["used"][0].lineno
-    inputs, _ = impact.inputs_of(tree, "tests/test_x.py", {"f:tests/test_x.py": {"funcs": [("tests/conftest.py", ran)]}}, {})
+    buckets = {"f:tests/test_x.py": {"funcs": [("tests/conftest.py", ran)]}}
+    inputs, _ = impact.inputs_of(tree, "tests/test_x.py", buckets, {})
     named = {key for key in inputs if key.startswith("m:personalscraper/") and "__init__" not in key}
     assert named == {"m:personalscraper/used.py", "m:personalscraper/top.py", "m:personalscraper/marked.py"}
