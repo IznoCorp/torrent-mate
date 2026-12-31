@@ -25,7 +25,6 @@ OLD = '{"tvdb_id": null, "tmdb_id": 303, "imdb_id": null}'
 def world(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> World:
     """Production and the preprod, run as production."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
-    monkeypatch.setattr(carry, "filesystem_type", lambda _path: "apfs")  # the operator's disks, on any machine
     return build(tmp_path, test_config)
 
 
