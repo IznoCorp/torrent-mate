@@ -27,6 +27,7 @@ from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.handover.records import carry_exclusions, carry_media_records, insert, unindexed
 from personalscraper.app.handover.selection import (
     Follow,
     HandoverRefused,
@@ -47,6 +48,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only, open_db
 from personalscraper.dispatch import filesystem_type, linking
+from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.commit_record import settle_cut_filings
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
@@ -61,7 +63,6 @@ from personalscraper.verify.verifier import VerifyResult
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.config import Settings
-    from personalscraper.dispatch._types import DispatchResult
 
 log = get_logger("app.handover")
 
@@ -163,6 +164,7 @@ def read_journal(prod: Side) -> dict[str, Any]:
         "torrents": {},
         "follows": {},
         "paused": [],
+        "accounts": {},
         "token": None,
         "aside": None,
     }
@@ -405,6 +407,61 @@ def _file_title(
     return result
 
 
+def _disk_of(prod: Side, dest: Path) -> str | None:
+    """The configured disk a folder is on.
+
+    Args:
+        prod: Production.
+        dest: The folder.
+
+    Returns:
+        Its id.
+    """
+    return next((one.id for one in prod.config.disks if dest.is_relative_to(one.path)), None)
+
+
+def _index_filed(prod: Side, journal: dict[str, Any], plex: Plex | None, report: Report, event_bus: EventBus) -> None:
+    """Index, and have Plex scan, every folder filed by this run or an earlier one and not yet.
+
+    Args:
+        prod: Production.
+        journal: The journal, which keeps what is still owed.
+        plex: Plex, or ``None`` when it is not asked.
+        report: What the run says.
+        event_bus: The bus.
+    """
+    filed = {source: entry for source, entry in journal["titles"].items() if entry["state"] == "moved"}
+    # The index is asked too: ``reprise --undo`` puts an older one back under a journal that says it was done.
+    owed = {s: entry for s, entry in filed.items() if not entry.get("indexed") or unindexed(prod, entry)}
+    results = [
+        DispatchResult(
+            source=Path(source),
+            destination=Path(entry["dest"]),
+            disk=_disk_of(prod, Path(entry["dest"])),
+            action="moved",
+        )
+        for source, entry in owed.items()
+    ]
+    if results:
+        if maybe_run_post_dispatch_maintenance(prod.config, results, dry_run=False, event_bus=event_bus):
+            for entry in owed.values():
+                entry["indexed"] = True
+            atomic_write_json(journal_path(prod), journal)
+        else:
+            report.problem("production's index did not take every filed folder; run again")
+    if plex is None:
+        return
+    for source, entry in filed.items():
+        if entry.get("scanned"):
+            continue
+        refused = [folder for folder in (Path(entry["dest"]), Path(source).parent) if not plex.refresh(folder)]
+        for folder in refused:
+            report.problem(f"Plex did not take the scan of {folder}: run again, or scan its section by hand")
+        if not refused:
+            entry["scanned"] = True
+            atomic_write_json(journal_path(prod), journal)
+
+
 def _file_titles(
     prod: Side,
     titles: Sequence[Title],
@@ -428,41 +485,15 @@ def _file_titles(
     """
     settle_cut_filings(prod.config.paths.data_dir)
     event_bus = EventBus()
-    results: list[DispatchResult] = []
     listed = {str(one.source) for one in titles}
     for source in [one for one in journal["titles"] if one not in listed]:
         _settle_gone(prod, source, journal, report)
     for title in titles:
-        result = _file_title(prod, title, journal, settings, report, allow_copy=allow_copy, event_bus=event_bus)
-        if result is None or result.destination is None:
-            continue
-        results.append(result)
-        if plex is not None:
-            for folder in (result.destination, title.source.parent):
-                if not plex.refresh(folder):
-                    report.problem(f"Plex did not take the scan of {folder}: scan its section by hand")
-    if results:
-        maybe_run_post_dispatch_maintenance(prod.config, results, dry_run=False, event_bus=event_bus)
+        _file_title(prod, title, journal, settings, report, allow_copy=allow_copy, event_bus=event_bus)
+    _index_filed(prod, journal, plex, report, event_bus)
 
 
 # -- Follows ----------------------------------------------------------------------
-
-
-def _insert(conn: sqlite3.Connection, table: str, row: Row) -> int:
-    """Insert a row of the preprod's store into the same table of production's, column for column.
-
-    Args:
-        conn: Production's store.
-        table: The table, from the code.
-        row: The row; a column production's table lacks is refused by SQLite.
-
-    Returns:
-        The new row id.
-    """
-    columns = ", ".join(row)
-    marks = ", ".join("?" for _ in row)
-    cursor = conn.execute(f"INSERT OR IGNORE INTO {table} ({columns}) VALUES ({marks})", tuple(row.values()))  # noqa: S608
-    return int(cursor.lastrowid or 0)
 
 
 def _held_follow(conn: sqlite3.Connection, row: Row) -> tuple[int, bool] | None:
@@ -505,7 +536,7 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
     row = follow.row
     held = _held_follow(conn, row)
     if held is None:
-        followed_id = _insert(conn, "followed_series", {name: value for name, value in row.items() if name != "id"})
+        followed_id = insert(conn, "followed_series", {name: value for name, value in row.items() if name != "id"})
     else:
         followed_id, removed = held
         if removed:
@@ -514,8 +545,10 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
                 " added_at = ? WHERE id = ?",
                 (row["active"], row["scope"], row["added_at"], followed_id),
             )
+    for mark in follow.marks:
+        insert(conn, "episode_set_aside", {**mark, "followed_id": followed_id})
     for ask in follow.requesters:
-        _insert(conn, "acquisition_requester", {**ask, "followed_id": followed_id})
+        insert(conn, "acquisition_requester", {**ask, "followed_id": followed_id})
     for wanted in follow.wanted:
         at_key = conn.execute(
             "SELECT 1 FROM wanted WHERE followed_id = ? AND kind = ? AND season IS ? AND episode IS ?",
@@ -524,7 +557,7 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
         if at_key is None:
             status = "pending" if wanted["status"] in ("searching", "available") else wanted["status"]
             kept = {name: value for name, value in wanted.items() if name not in ("id", "absorbed_by")}
-            _insert(conn, "wanted", {**kept, "followed_id": followed_id, "status": status})
+            insert(conn, "wanted", {**kept, "followed_id": followed_id, "status": status})
     return followed_id
 
 
@@ -666,6 +699,30 @@ def _moved(
         sleep(2.0)
 
 
+def _carry_named(
+    conn: sqlite3.Connection, loose: Sequence[Row], published: Sequence[Row], journal: dict[str, Any]
+) -> None:
+    """Write a torrent's records that name a folder or an account, each said as production knows it.
+
+    Args:
+        conn: Production's store.
+        loose: Its ``loose_filing`` rows: a folder of the staging is left, one filed is rebased.
+        published: Its ``cross_seed_publication`` rows.
+        journal: The journal, for the folders and the accounts.
+    """
+    for row in loose:
+        if row["dispatch_path"]:
+            filed = rebased(row["dispatch_path"], journal)
+            conn.execute(
+                "INSERT INTO loose_filing (info_hash, dispatch_path) SELECT ?, ? WHERE NOT EXISTS"
+                " (SELECT 1 FROM loose_filing WHERE info_hash = ? AND dispatch_path = ?)",
+                (row["info_hash"], filed, row["info_hash"], filed),
+            )
+    for row in published:
+        asked_by = journal["accounts"].get(row["asked_by"], row["asked_by"])
+        insert(conn, "cross_seed_publication", {**row, "asked_by": asked_by})
+
+
 def _carry_records(
     preprod: Side,
     prod: Side,
@@ -700,12 +757,12 @@ def _carry_records(
                 ).fetchone()
                 if held is None:
                     kept = {key: value for key, value in row.items() if key != "id"}
-                    _insert(
+                    insert(
                         conn, "seed_obligation", {**kept, "dispatched_path": rebased(row["dispatched_path"], journal)}
                     )
             for row in of("staging_provenance", "info_hash"):
                 dest = rebased(row["dispatch_path"], journal)
-                _insert(
+                insert(
                     conn,
                     "staging_provenance",
                     {
@@ -715,13 +772,17 @@ def _carry_records(
                         "decision_id": None,
                     },
                 )
+            _carry_named(conn, of("loose_filing", "info_hash"), of("cross_seed_publication", "source_hash"), journal)
             for table, column in (
+                ("grab_cost", "info_hash"),
+                ("torrent_upload", "info_hash"),
+                ("torrent_upload_day", "info_hash"),
                 ("cross_seed_pair", "source_hash"),
                 ("cross_seed_history", "source_hash"),
                 ("download_marks", "info_hash"),
             ):
                 for row in of(table, column):
-                    _insert(conn, table, row)
+                    insert(conn, table, row)
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
@@ -751,8 +812,9 @@ def _recorded_paths(preprod: Side, info_hash: str) -> list[str]:
     sql = (
         "SELECT dispatch_path FROM staging_provenance WHERE lower(info_hash) = ?"
         " UNION SELECT dispatched_path FROM seed_obligation WHERE lower(info_hash) = ?"
+        " UNION SELECT dispatch_path FROM loose_filing WHERE lower(info_hash) = ?"
     )
-    found = rows(preprod.stores.acquire_db, sql, info_hash, info_hash)
+    found = rows(preprod.stores.acquire_db, sql, info_hash, info_hash, info_hash)
     return [row["dispatch_path"] for row in found if row["dispatch_path"]]
 
 
@@ -1077,6 +1139,8 @@ def preview_handover(
         for follow in follows:
             why = f", {'; '.join(follow.doubts)}" if follow.doubts else ""
             say(f"  {follow.row['title']} ({len(follow.wanted)} still wanted{why})")
+    sql = "SELECT COUNT(*) AS n FROM follow_rule WHERE deleted_at IS NULL"
+    say(f"follow rules that stay: {rows(preprod.stores.acquire_db, sql)[0]['n']}")
     say(f"follows that stay: {len(selection.left_follows)}")
     for title_name, why in selection.left_follows:
         say(f"  {title_name}: {why}")
@@ -1160,8 +1224,12 @@ def apply_handover(
     with closing(build_acquire_store(prod.config.acquire)) as store:
         store.follow.list_active()
     _check_stores(prod, journal, report)
+    journal["accounts"] = dict(selection.accounts)
+    atomic_write_json(journal_path(prod), journal)
+    carry_exclusions(preprod, prod, selection.cut)
     follows = _carry_follows(prod, selection.follows, journal, report)
     _file_titles(prod, selection.titles, journal, settings, report, allow_copy=allow_copy, plex=plex)
+    carry_media_records(preprod, prod, journal)
     _carry_torrents(preprod, prod, selection, journal, follows, client, report, timeout=move_timeout, sleep=sleep)
     gone = {source for source, entry in journal["titles"].items() if entry["state"] == "moved"}
     paused = {int(one) for one in journal["follows"]}
@@ -1172,10 +1240,11 @@ def apply_handover(
 # -- The check --------------------------------------------------------------------
 
 
-def _wrong_media(journal: dict[str, Any]) -> Iterator[str]:
+def _wrong_media(prod: Side, journal: dict[str, Any]) -> Iterator[str]:
     """Check every folder filed holds what left the preprod.
 
     Args:
+        prod: Production.
         journal: The journal.
 
     Yields:
@@ -1187,6 +1256,8 @@ def _wrong_media(journal: dict[str, Any]) -> Iterator[str]:
             continue
         dest = Path(entry["dest"])
         held = inventory(dest) if dest.is_dir() else {}
+        for name in unindexed(prod, entry):
+            yield f"{source}: {name} is not in production's index"
         for name, size in entry["files"].items():
             # An image gives way to the real one the library holds; a video does not change.
             if name not in held or (_is_video(name) and held[name] != size):
@@ -1226,6 +1297,11 @@ def _wrong_torrent(
             yield f"{debt} differs"
         if carried["dispatched_path"] != rebased(row["dispatched_path"], journal):
             yield f"{debt} names another folder"
+    sql = "SELECT dispatch_path FROM loose_filing WHERE lower(info_hash) = ? AND dispatch_path IS NOT NULL"
+    filed = {row["dispatch_path"] for row in rows(prod.stores.acquire_db, sql, info_hash)}
+    for row in rows(preprod.stores.acquire_db, sql, info_hash):
+        if rebased(row["dispatch_path"], journal) not in filed:
+            yield f"torrent {label}: what it owes in {row['dispatch_path']} is not in production"
     tracker = tracker_file(prod.config.paths.data_dir)
     ingested = json.loads(tracker.read_text(encoding="utf-8")) if tracker.is_file() else {}
     if info_hash not in {one.lower() for one in ingested}:
@@ -1255,6 +1331,10 @@ def _wrong_follows(preprod: Side, prod: Side, selection: Selection, journal: dic
             asking = {row[0] for row in conn.execute(sql, (standing[0],))}
             if any(ask["account_id"] not in asking for ask in follow.requesters):
                 yield f"follow {label}: a requester is missing"
+            sql = "SELECT 1 FROM episode_set_aside WHERE followed_id = ? AND season = ? AND episode IS ?"
+            for mark in follow.marks:
+                if conn.execute(sql, (standing[0], mark["season"], mark["episode"])).fetchone() is None:
+                    yield f"follow {label}: season {mark['season']} set aside in the preprod is not in production"
     for key in journal["follows"]:
         sql = "SELECT active FROM followed_series WHERE id = ?"
         if any(row["active"] for row in rows(preprod.stores.acquire_db, sql, int(key))):
@@ -1277,7 +1357,7 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
     """
     journal = read_journal(prod)
     wrong = [f"{title.source}: still in the preprod's library" for title in selection.titles]
-    wrong.extend(_wrong_media(journal))
+    wrong.extend(_wrong_media(prod, journal))
     hashes = set(selection.hashes) | set(journal["torrents"])
     found = _found(client, hashes)
     for info_hash in sorted(hashes):

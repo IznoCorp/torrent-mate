@@ -173,6 +173,44 @@ def _with(item: TorrentItem, **changes: Any) -> TorrentItem:
     return replace(item, **changes)
 
 
+def index_videos(config: Config, results: Sequence[Any], **_kwargs: Any) -> bool:
+    """Index the videos of the folders filed, as the maintenance's scan does.
+
+    Args:
+        config: The configuration.
+        results: The filings.
+        **_kwargs: The maintenance's other arguments.
+
+    Returns:
+        ``True``, the maintenance done.
+    """
+    assert config.indexer.db_path is not None
+    with closing(sqlite3.connect(config.indexer.db_path, isolation_level=None)) as conn:
+        for result in results:
+            disk = next(one for one in config.disks if result.destination.is_relative_to(one.path))
+            conn.execute(
+                "INSERT OR IGNORE INTO disk (uuid, label, mount_path, is_mounted) VALUES (?, ?, ?, 1)",
+                (disk.id, disk.id, str(disk.path)),
+            )
+            conn.execute("UPDATE disk SET mount_path = ?, is_mounted = 1 WHERE uuid = ?", (str(disk.path), disk.id))
+            disk_id = conn.execute("SELECT id FROM disk WHERE uuid = ?", (disk.id,)).fetchone()[0]
+            for video in result.destination.rglob("*.mkv"):
+                rel = str(video.parent.relative_to(disk.path))
+                conn.execute("INSERT OR IGNORE INTO path (disk_id, rel_path) VALUES (?, ?)", (disk_id, rel))
+                path_id = conn.execute(
+                    "SELECT id FROM path WHERE disk_id = ? AND rel_path = ?", (disk_id, rel)
+                ).fetchone()[0]
+                if not conn.execute(
+                    "SELECT 1 FROM media_file WHERE path_id = ? AND filename = ?", (path_id, video.name)
+                ).fetchone():
+                    conn.execute(
+                        "INSERT INTO media_file (path_id, filename, size_bytes, mtime_ns, scan_generation,"
+                        " last_verified_at) VALUES (?, ?, ?, 0, 1, 0)",
+                        (path_id, video.name, video.stat().st_size),
+                    )
+    return True
+
+
 class Plex:
     """Plex, keeping the folders it was asked to scan."""
 
@@ -223,6 +261,15 @@ class World:
         app = AppStore(self.prod.stores.app_db)
         _account(app, account_id, name, email, plex_id)
         app.close()
+
+    def indexed(self) -> set[str]:
+        """The video files production's index holds.
+
+        Returns:
+            Their names.
+        """
+        with closing(sqlite3.connect(self.prod.stores.library_db)) as conn:
+            return {row[0] for row in conn.execute("SELECT filename FROM media_file WHERE deleted_at IS NULL")}
 
     def index(self) -> None:
         """Index both libraries, as each environment's scan did."""
@@ -511,4 +558,4 @@ def build(tmp_path: Path, base: Config) -> World:
     return World(preprod, prod, Client("tm-preprod"))
 
 
-__all__ = ["AFTER", "BEFORE", "CUT", "Client", "World", "build", "film", "show"]
+__all__ = ["AFTER", "BEFORE", "CUT", "Client", "World", "build", "film", "index_videos", "show"]

@@ -1,0 +1,216 @@
+"""What production keeps of the preprod's records: the debts of a corrected file, the refusals, the index."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.handover import carry
+from personalscraper.conf.models.config import Config
+from tests.unit.app.handover.world import AFTER, BEFORE, World, build, film, show
+
+SHOW = '{"tvdb_id": 101, "tmdb_id": null, "imdb_id": null}'
+FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
+
+
+@pytest.fixture
+def world(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> World:
+    """Production and the preprod, run as production."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    return build(tmp_path, test_config)
+
+
+def _corrected(world: World, *, followed_at: int = AFTER) -> Path:
+    """A torrent filed in « Kitchen », one of its files since corrected to « Other »."""
+    kitchen = show(world.pre_disk, "Kitchen (2022)", 101, [(1, 1)])
+    other = show(world.pre_disk, "Other (2020)", 909, [(1, 2)])
+    world.follow(2, "Kitchen", SHOW, added_at=followed_at)
+    world.filed("aaaa1111", kitchen, 2)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO loose_filing (info_hash, dispatch_path) VALUES ('aaaa1111', ?)",
+        str(other),
+    )
+    world.index()
+    return world.prod_disk / "cat_tv_shows" / "Other (2020)"
+
+
+def test_the_debt_a_corrected_file_took_along_follows_it(world: World) -> None:
+    """The torrent still owes what moved to the other show: production must refuse to delete it there too."""
+    other = _corrected(world)
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", "SELECT info_hash, dispatch_path FROM loose_filing") == [
+        ("aaaa1111", str(other))
+    ]
+    assert world.verify() == []
+    world.run()
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM loose_filing") == [(1,)]
+    world.sql(world.prod, "acquire", "DELETE FROM loose_filing")
+    assert any("Other (2020)" in line for line in world.verify())
+
+
+def test_a_folder_holding_only_a_corrected_file_takes_its_torrent_along(world: World) -> None:
+    """« Other » alone leaves: the torrent that owes it is selected by that record alone."""
+    other = _corrected(world, followed_at=BEFORE)
+
+    selection = world.select(include=["Other (2020)"])
+    world.run(selection)
+
+    assert "aaaa1111" in selection.hashes
+    assert world.sql(world.prod, "acquire", "SELECT dispatch_path FROM loose_filing") == [(str(other),)]
+    assert world.sql(world.prod, "acquire", "SELECT COUNT(*) FROM seed_obligation") == [(1,)]
+
+
+def test_what_a_person_stopped_waiting_for_stays_refused(world: World) -> None:
+    """An abandoned episode goes with its mark, or production's detection would ask for it again."""
+    world.follow(2, "Kitchen", SHOW)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, status, enqueued_at)"
+        " VALUES (2, ?, 'episode', 1, 1, 'abandoned', ?)",
+        SHOW,
+        AFTER,
+    )
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO episode_set_aside (followed_id, season, episode, set_aside_at, account_id)"
+        " VALUES (2, 1, 1, ?, 'account-owner'), (2, 2, NULL, ?, 'account-guest')",
+        AFTER,
+        AFTER,
+    )
+    world.index()
+
+    assert world.run().problems == []
+    world.run()
+
+    assert world.sql(
+        world.prod, "acquire", "SELECT season, episode, account_id FROM episode_set_aside ORDER BY season"
+    ) == [(1, 1, "account-prod-owner"), (2, None, None)]
+    assert world.verify() == []
+    world.sql(world.prod, "acquire", "DELETE FROM episode_set_aside WHERE season = 2")
+    assert any("set aside" in line for line in world.verify())
+
+
+def _two_films(world: World) -> None:
+    """Two films asked since the cut."""
+    for number, (title, tmdb) in enumerate((("Alone (2019)", 404), ("Sight (2021)", 202)), start=3):
+        folder = film(world.pre_disk, title, tmdb)
+        world.follow(number, title[:-7], f'{{"tmdb_id": {tmdb}}}', kind="movie", removed=True)
+        world.filed(f"{number}{number}{number}{number}", folder, number)
+    world.index()
+
+
+def test_a_run_cut_between_two_folders_indexes_the_first_too(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What an earlier run filed and never indexed is indexed by the next."""
+    _two_films(world)
+    real = carry._file
+    calls: list[object] = []
+
+    class Cut(BaseException):
+        pass
+
+    def cut_at_second(*args: object) -> object:
+        if calls:
+            raise Cut
+        calls.append(args)
+        return real(*args)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(carry, "_file", cut_at_second)
+        with pytest.raises(Cut):
+            world.run()
+
+    assert world.run().problems == []
+
+    assert {"Alone (2019).mkv", "Sight (2021).mkv"} <= world.indexed()
+    assert world.verify() == []
+
+
+def test_an_index_that_did_not_take_a_folder_is_said_and_asked_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed maintenance is a problem of the run and of the check, and the next run does it."""
+    _two_films(world)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(carry, "maybe_run_post_dispatch_maintenance", lambda *_args, **_kwargs: False)
+        report = world.run()
+
+    assert any("index" in line for line in report.problems)
+    assert any("index" in line for line in world.verify())
+
+    assert world.run().problems == []
+    assert world.verify() == []
+
+
+def test_a_scan_plex_did_not_take_is_asked_again(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next run asks for the folders Plex was not told of."""
+    _two_films(world)
+    with monkeypatch.context() as patched:
+        patched.setattr(world.plex, "refresh", lambda _folder: False)
+        assert world.run().problems
+
+    assert world.run().problems == []
+
+    assert world.prod_disk / "cat_movies" / "Alone (2019)" in world.plex.scanned
+
+
+def test_what_else_is_recorded_of_a_carried_torrent_and_medium_goes_along(world: World) -> None:
+    """Its cost, its upload, its publication, the refusals since the cut, and what was said of its files."""
+    folder = film(world.pre_disk, "Sight (2021)", 202)
+    world.follow(3, "Sight", FILM, kind="movie", removed=True)
+    world.filed("bbbb2222", folder, 3)
+    world.follow(2, "Kitchen", SHOW)
+    world.filed("aaaa1111", show(world.pre_disk, "Kitchen (2022)", 101, [(1, 1)]), 2)
+    world.index()
+    for statement in (
+        "INSERT INTO grab_cost VALUES ('bbbb2222', 10, 'c411', 4096, 1.0)",
+        "INSERT INTO torrent_upload VALUES ('bbbb2222', 'n', 'c411', 4096, 1, 1, 7, 7, 9)",
+        "INSERT INTO torrent_upload_day VALUES ('bbbb2222', '2026-01-01', 9, 7)",
+        "INSERT INTO cross_seed_publication (source_hash, tracker, state, sheet_digest, asked_by, prepared_at)"
+        " VALUES ('bbbb2222', 'other', 'sent', 'd', 'account-owner', 1)",
+        f"INSERT INTO cross_seed_exclusion VALUES ('title', 'new', '', {AFTER}), ('title', 'old', '', {BEFORE})",
+    ):
+        world.sql(world.preprod, "acquire", statement)
+    for statement in (
+        "INSERT INTO written_file (sha256, medium, written_at, category_by_person)"
+        " VALUES ('s', 'movie:tmdb:202', 1, 1), ('t', 'movie:tmdb:999', 1, 0)",
+        "INSERT INTO off_catalogue_accepted VALUES ('tvdb', '101', 1, 1, 1, 1, 'account-owner'),"
+        " ('tvdb', '999', 1, 1, 1, 1, 'account-owner')",
+        "INSERT INTO owed (medium, kind, since, next_try) VALUES ('movie:tmdb:202', 'trailer', 1, 2)",
+    ):
+        world.sql(world.preprod, "app", statement)
+
+    assert world.run().problems == []
+    world.run()
+
+    for table in ("grab_cost", "torrent_upload", "torrent_upload_day", "cross_seed_publication"):
+        assert world.sql(world.prod, "acquire", f"SELECT COUNT(*) FROM {table}") == [(1,)], table
+    assert world.sql(world.prod, "acquire", "SELECT key FROM cross_seed_exclusion") == [("new",)]
+    assert world.sql(world.prod, "app", "SELECT sha256, category_by_person FROM written_file") == [("s", 1)]
+    assert world.sql(world.prod, "app", "SELECT provider_id, accepted_by FROM off_catalogue_accepted") == [
+        ("101", "account-prod-owner")
+    ]
+    assert world.sql(world.prod, "app", "SELECT medium, kind FROM owed") == [("movie:tmdb:202", "trailer")]
+
+
+def test_the_dry_run_says_the_follow_rules_that_stay(world: World) -> None:
+    """A rule asks by itself: it is not carried, and it is said."""
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO follow_rule (account_id, criterion, value, label, kinds, created_at)"
+        " VALUES ('account-owner', 'title', 'x', 'x', 'movie', ?)",
+        AFTER,
+    )
+    world.index()
+
+    world.preview()
+
+    assert any("follow rules that stay: 1" in line for line in world.lines)
