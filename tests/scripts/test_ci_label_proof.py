@@ -37,8 +37,7 @@ CURRENT = 900
 TITLE = "fix: a pull request"
 PASSED = {"changes": "success", "lint": "success", "test": "success"}
 SKIPPED = dict.fromkeys(PASSED, "skipped")
-ASKED = "Asked full-suite=true coverage-rollback=false"
-ASKED_LESS = "Asked full-suite=false coverage-rollback=false"
+ASKED = "Asked full-suite=false coverage-rollback=false base=prod whole="
 
 
 def _load() -> ModuleType:
@@ -219,8 +218,10 @@ def test_a_standing_success_is_relied_on(
             id="only-a-run-that-relied",
         ),
         pytest.param([{**_run(1, 10), "head_sha": "b" * 40}], id="another-head-in-the-answer"),
-        # `full-suite` added on a draft, where nothing runs: the related tests' green is not the whole suite's.
-        pytest.param([_run(1, 10, asked=ASKED_LESS)], id="green-but-asked-less"),
+        # What decides what a run tests: a green asked anything else is not this event's.
+        pytest.param([_run(1, 10, asked=ASKED.replace("base=prod", "base=develop"))], id="green-for-another-base"),
+        pytest.param([_run(1, 10, asked=ASKED + "true")], id="green-under-another-switch"),
+        pytest.param([_run(1, 10, asked=ASKED.replace("suite=false", "suite=true"))], id="green-under-another-label"),
         pytest.param([_run(1, 10, asked=None)], id="green-but-it-did-not-say-what-it-was-asked"),
     ],
 )
@@ -323,6 +324,8 @@ def test_every_label_that_changes_nothing_looks_for_a_proof() -> None:
     assert lookup["run"] == "python3 scripts/ci-label-proof.py"
     recorded = next(step for step in steps if step.get("name", "").startswith("Asked "))
     assert _flat(lookup["env"]["ASKED"]) == _flat(recorded["name"])
+    for input_ in (*(f"labels.*.name, '{label}'" for label in CHANGING), "github.base_ref", "vars.CI_WHOLE_SUITE"):
+        assert input_ in recorded["name"], input_
     assert recorded["if"] == "github.event_name == 'pull_request'"
     assert workflow["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
     # No run is told from another by its title any more.

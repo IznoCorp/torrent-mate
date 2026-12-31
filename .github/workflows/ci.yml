@@ -199,6 +199,7 @@ jobs:
           ASKED: >-
             Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
             coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
+            base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
         run: python3 scripts/ci-label-proof.py
       # ONE WHOLE CI PER TREE (« One run per tree » above): a push to develop asks whether the
       # pull request it merges already ran everything on this very tree. No output, or a step
@@ -256,10 +257,12 @@ jobs:
         if: contains(github.event.pull_request.labels.*.name, 'full-suite')
         run: echo "Every scope is read."
       # Its name is the record scripts/ci-label-proof.py reads: a run is relied on only by an event
-      # that asks the same thing, a label moved on a draft (where nothing runs) included.
+      # that asks the same thing: a label moved on a draft (where nothing runs), a pull request turned
+      # to another base (into prod the whole suite is owed) and the repository's switch included.
       - name: >-
           Asked full-suite=${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
           coverage-rollback=${{ contains(github.event.pull_request.labels.*.name, 'coverage-rollback') }}
+          base=${{ github.base_ref }} whole=${{ vars.CI_WHOLE_SUITE }}
         if: github.event_name == 'pull_request'
         run: echo "What this run was asked is recorded in this step's name."
       # The filters need no checkout: on pull_request events they read the PR file

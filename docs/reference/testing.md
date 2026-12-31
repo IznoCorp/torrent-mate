@@ -135,9 +135,9 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   `coverage-rollback` added while that one stands; never at a push. To ask again, remove the label and
   put it back.
 - **Leaving draft** waits for the head's run, then relies on it like « Any other label » below, when
-  that run was asked the same thing (its step « Asked … » records the two labels that change the CI).
+  that run was asked the same thing (its step « Asked … » records the two labels that change the CI, the base branch and `CI_WHOLE_SUITE`).
 - **A label that changes what the CI must do** (`full-suite`, `coverage-rollback`, and on a draft
-  `run-ci-on-draft`, added or removed) replaces the head's run: `ci.yml`'s concurrency cancels the run in progress and the
+  `run-ci-on-draft`, added or removed; on a draft a removal starts nothing) replaces the head's run: `ci.yml`'s concurrency cancels the run in progress and the
   new one runs with the new label set, like a push.
 - **Any other label** starts one job, not a run. Its run waits in the pull request's concurrency group
   for the head's run, then the `changes` job looks the proof up once (`scripts/ci-label-proof.py`) and
