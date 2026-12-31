@@ -37,6 +37,7 @@ from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.tunnels.on_its_way import Coming
 from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -637,6 +638,22 @@ class TestASeasonOthersAskFor:
         assert (answer.queued, answer.reused) == (True, False)
         assert set(world.requesters(followed)) == {ALICE, BOB}
         assert world.primes() == []
+
+    def test_on_its_way_with_no_episode_list_it_is_joined_too(self, world: FollowWorld) -> None:
+        """The season's pack downloads and no list says what aired: joined, never searched again."""
+        followed = _follow(world, ALICE, SHOW)
+        world.shows.shows["tvdb:81189"] = HeldShow(
+            title="Title", year=1999, ref=MediaRef(tvdb_id=81189), aired=frozenset(), owned=frozenset()
+        )
+        coming = Coming({SHOW.wire: frozenset({(1, None)})})
+        world.seasons._on_its_way = lambda: coming  # noqa: SLF001 — a journey's pack, no row of the follow
+        asked = len(_open(world, followed))
+
+        answer = world.seasons.ask(actor(BOB), SHOW, 1)
+
+        assert (answer.queued, answer.reused) == (True, False)
+        assert set(world.requesters(followed)) == {ALICE, BOB}
+        assert (len(_open(world, followed)), world.primes()) == (asked, [])
 
     def test_held_whole_it_is_a_held_season(self, world: FollowWorld) -> None:
         """The answer of any held season, and nobody joined."""

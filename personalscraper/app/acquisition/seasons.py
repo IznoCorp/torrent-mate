@@ -373,8 +373,7 @@ class SeasonAsk:
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 coming = covering is not None
                 if covering is None:
-                    lacking = self._not_coming(subject, season, aired, lacking)
-                    coming = bool(absorbed_count) and not lacking
+                    lacking, coming = self._not_coming(subject, season, aired, lacking)
                 started = subject.started
                 if covering is None and subject.follow.legacy is not None:
                     # The owner's ask on a follow made before requesters: written, so the prime's target check reads it.
@@ -420,7 +419,7 @@ class SeasonAsk:
 
     def _not_coming(
         self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int]
-    ) -> frozenset[int]:
+    ) -> tuple[frozenset[int], bool]:
         """Leave out of what a season lacks the episodes already on their way to the library.
 
         THE FIGURES' OWN DERIVATION: a season the screens say on its way is never searched again. What is only
@@ -433,8 +432,9 @@ class SeasonAsk:
             lacking: Those the library does not hold.
 
         Returns:
-            What nothing brings: one episode is enough to search. Empty when all of it comes, for a subject the
-            actor joined without seeing it: the join is written, what comes is theirs too.
+            What nothing brings: one episode is enough to search; and whether all of it comes, for a subject the
+            actor joined without seeing it: the join is written, what comes is theirs too. SAID, never read from
+            what is lacking: a season whose aired list is empty lacks nothing, on its way or not.
 
         Raises:
             _NothingToTake: The season is held whole, or on its way and the actor may see it; the ask is undone.
@@ -444,7 +444,7 @@ class SeasonAsk:
         on_its_way = (season, None) in taken or (bool(lacking) and len(coming) == len(lacking))
         if (on_its_way and not subject.unseen) or (aired and not lacking):
             raise _NothingToTake(SeasonAsked(season, len(lacking), False, None, reused=on_its_way))
-        return frozenset() if on_its_way else frozenset(one for one in lacking if (season, one) not in coming)
+        return frozenset(one for one in lacking if (season, one) not in coming), on_its_way
 
     def _torrents_gone(self, actor: Actor, key: AcquisitionKey, season: int) -> frozenset[str]:
         """The torrents of the season that were removed from the client, the client asked again.

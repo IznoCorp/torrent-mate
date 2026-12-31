@@ -713,7 +713,7 @@ class _FollowSubStore:
 
         A request is a ``scope = 'request'`` row that is active and not removed. Detect
         reads it to keep its aired cache and series status fresh, and enqueues nothing for
-        it: the request's season wanted row is its whole work.
+        it: the request's own wanted rows (its season, or the episodes it lacks) are its whole work.
 
         Returns:
             A list of :class:`FollowedSeries` of scope ``request``, possibly empty.
@@ -753,12 +753,13 @@ class _FollowSubStore:
         return [_row_to_followed(r) for r in rows]
 
     def end_request(self, followed_id: int, *, now: int) -> bool:
-        """End a one-off request whose season is closed, deciding and writing in ONE statement.
+        """End a one-off request whose every row is closed, deciding and writing in ONE statement.
 
         The request is marked removed and inactive only if, at the instant of the write, it
         is a standing request (scope ``request``, not removed), none of its wanted rows is
         open (:data:`~personalscraper.acquire.domain.OPEN_WANTED_STATUSES`) and it holds at
-        least one season row. The conditions live inside the ``UPDATE``, so a row opened
+        least one row, of any kind: a season mostly held is asked by its episodes
+        alone. The conditions live inside the ``UPDATE``, so a row opened
         or inserted by a concurrent pass between a caller's read and this write keeps the
         request standing: the check and the write cannot be separated.
 
@@ -782,7 +783,7 @@ class _FollowSubStore:
                   )
                   AND EXISTS (
                     SELECT 1 FROM wanted
-                    WHERE wanted.followed_id = followed_series.id AND wanted.kind = 'season'
+                    WHERE wanted.followed_id = followed_series.id
                   )
                 """,  # noqa: S608 — the placeholders are literal '?' marks, every value is bound
                 (now, followed_id, *open_statuses),
