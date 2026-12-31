@@ -76,10 +76,9 @@ def library_recategorize(
         except Refused as exc:
             refused.append(_refusal("", exc.code))
 
-    moved = sum(1 for one in done if apply)
     payload: dict[str, Any] = {
         "apply": apply,
-        "media_moved" if apply else "media_to_move": moved if apply else len(done),
+        "media_moved" if apply else "media_to_move": len(done),
         "media_refused": len(refused),
         "media_not_judged": len(listing.unjudged) if listing else 0,
         "misfiled_groups": _groups(config, listing, done, refused, selected=bool(selected) or undo),
