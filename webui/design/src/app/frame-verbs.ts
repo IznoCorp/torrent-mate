@@ -163,8 +163,9 @@ function pageSwitch(page: string, chooser: boolean): void {
  * @param page The destination.
  * @param dial The dial the link lands on, passed to the page unread.
  * @param chooser Whether the tap chose a destination (a menu's entry).
+ * @param dials Every dial an address names, by its store field, for a link that is one (a notification's).
  */
-function goTo(page: string, dial: string | undefined, chooser: boolean): void {
+function goTo(page: string, dial: string | undefined, chooser: boolean, dials?: Record<string, string>): void {
   const fromLayer = Boolean(history.state && history.state.layer);
   const leaving = currentPage();
   const landing = landingOf(page, chooser);
@@ -177,12 +178,35 @@ function goTo(page: string, dial: string | undefined, chooser: boolean): void {
      made where it is understood. A control that names the dial it lands on
      (`data-dial`) has it passed along, unread. */
   resetLandingDial?.(page, dial);
+  if (dials !== undefined) store.write({ ...dials, page });
   scrollPortToTop();
   redraw();
   // A LINK NAMING ANOTHER DIAL OF THE PAGE IT WAS TAPPED ON stacks over what it
   // was tapped on — the layer's or the screen's entry kept — so Retour gives it back.
-  if (landing === "stack" && dial !== undefined && page === leaving) recordArrivalInPage();
+  if (landing === "stack" && (dial !== undefined || dials !== undefined) && page === leaving) recordArrivalInPage();
   else settleLanding(fromLayer, leaving, "go", landing);
+}
+
+/**
+ * Lands on the page an address names, as a link to it would; asking first is the caller's.
+ *
+ * @param page The destination.
+ * @param dials The dials the address names, by their store field.
+ */
+export function landOnPage(page: string, dials: Record<string, string>): void {
+  goTo(page, undefined, false, dials);
+}
+
+/**
+ * Opens the screen an address names over what is drawn, as the screens' own openers do: a layer left for it keeps its
+ * entry, and the router draws the screen from the address.
+ *
+ * @param address The screen's path and query.
+ */
+export function landOnScreen(address: string): void {
+  registeredLayers.close("drawer", true);
+  panel?.close(true);
+  bridge.record({}, address);
 }
 
 /**
