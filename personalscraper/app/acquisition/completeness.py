@@ -158,7 +158,7 @@ class EpisodeCompleteness:
             it will never be filed, and a grabbed row is never searched again (row 866).
         on_its_way: Aired, not held, and brought by a release taken or a journey not ended, or its season asked
             whole (:mod:`personalscraper.app.tunnels.on_its_way`): never missing.
-        only_asked: Of those on their way, one no release is taken for yet: its season's request stands.
+        only_asked: Of those on their way, one no release is taken for yet: its request or its season's stands.
         set_aside: A person stopped waiting for it (« Ne plus attendre cet épisode »), or for its whole season,
             and the library does not hold it: no pass asks for it until « Reprendre ».
     """

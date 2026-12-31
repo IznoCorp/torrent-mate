@@ -18,7 +18,7 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
-import { comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
+import { askedOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
 import { episodeInSeason, onItsWaySaid, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -32,7 +32,6 @@ import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useAskedSeasons, type SeasonRecovery } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
-import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
@@ -78,8 +77,8 @@ type Served = {
   /** Of the missing ones, how many of each season something brings, and their numbers. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
-  /** The seasons asked whole whose request stands, no release taken yet. */
-  asked?: MediaSeasons["asked"];
+  /** What is asked of the show and not taken yet: its seasons whole, its episodes by themselves. */
+  asks?: SeasonAsks;
   /** Where the show stands at its provider. */
   status?: MediaSheetFields["status"];
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
@@ -147,8 +146,8 @@ function cellState(served: Served, follow: Follow, seasonNum: number, number: nu
 }
 
 /** Where one season stands: held, on its way or missing, for its row and for the legend alike. */
-function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined, settling: boolean): SeasonStanding {
-  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], recovery, settling });
+function standingOf(served: Served, [number, aired, held]: Season, recovery: SeasonRecovery | undefined): SeasonStanding {
+  return seasonStanding({ aired, held, onItsWay: served.coming?.[number], ...askedOf(served.asks, number), recovery });
 }
 
 function catalogFor(served: Served, number: number): EpisodeCatalog | null {
@@ -160,7 +159,6 @@ function SeasonDetails({
   season,
   served,
   owns,
-  settling,
   requestUnread,
 }: {
   follow: Follow;
@@ -168,8 +166,6 @@ function SeasonDetails({
   served: Served;
   /** Whether the library holds the medium. */
   owns: boolean;
-  /** Whether the season's tunnel just ended and its count is being read again (row 478). */
-  settling: boolean;
   /** Whether what is being acquired could not be read: the season may be under way. */
   requestUnread: boolean;
 }) {
@@ -182,7 +178,7 @@ function SeasonDetails({
   const ids = follow.ids ?? undefined;
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
-  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asked).get(season[0]);
+  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asks?.asked).get(season[0]);
   const askedOnce = recovery !== undefined;
   // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
   const waiting = recovery?.queued === true ? [season[0]] : [];
@@ -193,7 +189,7 @@ function SeasonDetails({
   const aired = rawAired ?? 0;
   const complete = owned >= aired;
   // WHERE IT STANDS: held, on its way or missing, the one derivation the media sheet reads too.
-  const standing = standingOf(served, season, recovery, settling);
+  const standing = standingOf(served, season, recovery);
   const { missing } = standing;
   // An ANNOUNCED episode appears in the matrix but NEVER in the
   // denominator: it is not missing, it is not out yet. The provider
@@ -266,7 +262,7 @@ function SeasonDetails({
         ) : null}{" "}
         {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
         {owns && !askedOnce && standing.onItsWay > 0 ? (
-          <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{onItsWaySaid(standing.onItsWay)}</span>
+          <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{onItsWaySaid(standing.onItsWay, standing.onlyAsked)}</span>
         ) : null}{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
             of a medium nobody holds, nor of a count nobody knows. */}
@@ -400,7 +396,7 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
-    asked: seasonsRead.data?.asked,
+    asks: seasonsRead.data,
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,
@@ -421,15 +417,13 @@ function SeasonsDrawn({
 }) {
   const { t } = useTranslation();
   const { follow, seasons } = block;
-  // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
-  const settling = useSettlingSeasons(follow.title);
   // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
   const requestsUnread = useRequestsUnread();
   // EVERY EPISODE LISTED WITH NO DATE, OR ONE AHEAD, says its own state: the legend names it.
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asked);
+  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks?.asked);
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [
@@ -439,7 +433,7 @@ function SeasonsDrawn({
       ...((season[1] ?? 0) > season[2]
         ? [epState(served, follow, season[0], season[1] ?? 0, season[2])]
         : []),
-    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]), settling.has(season[0]))))),
+    ].map((state) => episodeInSeason(state, standingOf(served, season, asked.get(season[0]))))),
   ]);
   return (
     <>
@@ -452,7 +446,6 @@ function SeasonsDrawn({
           season={season}
           served={served}
           owns={owns}
-          settling={settling.has(season[0])}
           requestUnread={requestsUnread !== null}
         />
       ))}

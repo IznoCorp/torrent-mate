@@ -113,7 +113,7 @@ def test_a_season_searched_in_vain_stays_asked_while_its_request_stands(world: F
     (follow,) = world.follows.read_follows(actor(ALICE))
     assert follow.only_asked == 2
     coming = world.on_its_way.read()
-    assert (coming.only_asked({"tvdb": 81189}), coming.taken({"tvdb": 81189})) == ({3}, frozenset())
+    assert (coming.only_asked({"tvdb": 81189}), coming.taken({"tvdb": 81189})) == ({(3, None)}, frozenset())
 
 
 def test_the_seasons_asked_unread_leave_what_is_taken_and_are_logged_once(

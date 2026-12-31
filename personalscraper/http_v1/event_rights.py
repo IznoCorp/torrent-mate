@@ -143,6 +143,9 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         # The engine's queue, its jobs and the system.
         # A pass asked for a follow waits, then starts: its card's « in the queue » follows both ([551]).
         "RunQueued": (
+            # An episode asked is counted so while a search waits or runs for it.
+            "readLibraryIncomplete",
+            "readMediaSeasons",
             "readMaintenanceActions",
             "readLocks",
             "readSchedulers",
@@ -155,6 +158,9 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipeline",
         ),
         "RunAdmitted": (
+            # An episode asked is counted so while a search waits or runs for it.
+            "readLibraryIncomplete",
+            "readMediaSeasons",
             "readQueuedActs",
             "readAcquisitionQueue",
             "readMaintenanceActions",
@@ -475,8 +481,6 @@ EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
         "ItemDispatched": ("action",),
         "ItemProgressed": ("status",),
-        # Which season was filed, whole, and of no named medium: its row offers no take while its count is read again.
-        "TunnelDone": ("season", "episode"),
         "RunQueued": ("kind",),
         "RunAdmitted": ("kind",),
         "RunSettled": ("kind",),

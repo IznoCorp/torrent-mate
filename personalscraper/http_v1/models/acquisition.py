@@ -395,7 +395,7 @@ class FollowModel(ContractModel):
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         on_its_way: Of those not held, the ones something brings; unassigned when none.
-        only_asked: Of those, the ones of a season asked whole that no release is taken for yet; unassigned when none.
+        only_asked: Of those, the ones asked, that no release is taken for yet; unassigned when none.
         fresh: Made recently enough to be marked as such.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.

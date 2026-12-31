@@ -1837,7 +1837,24 @@
                           "type": "integer"
                         }
                       },
-                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose request stands, keyed by season number: on their way, never said missing. A season with none is absent."
+                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or asked and not taken yet, keyed by season number: on their way, never said missing. A season with none is absent."
+                    },
+                    "onlyAsked": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      },
+                      "description": "of `onItsWay`, the numbers no release is taken for yet, keyed by season number: a season asked whole, or an episode asked by itself for as long as its card stands in the queue. Counted « demandés », apart from what comes. A season with none is absent."
+                    },
+                    "searching": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "the seasons a search or a take waits or runs for now, whole or for one of their episodes: what is only asked of the others is searched at the next pass, or at once by the season's own ask."
                     },
                     "asked": {
                       "type": "array",
@@ -13021,11 +13038,11 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. The figure the follow's own row prints for the same show"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. The figure the follow's own row prints for the same show"
           },
           "onlyAsked": {
             "type": "integer",
-            "description": "of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes"
+            "description": "of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes"
           }
         },
         "required": [
@@ -13290,11 +13307,11 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Shows only; left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Shows only; left out when none"
           },
           "onlyAsked": {
             "type": "integer",
-            "description": "of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes. Left out when none"
+            "description": "of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes. Left out when none"
           }
         },
         "required": [
@@ -18331,7 +18348,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Left out when none"
           }
         },
         "required": [

@@ -367,7 +367,7 @@ class FollowView:
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         on_its_way: Aired episodes not held that a release taken or a journey brings, or of a season asked whole.
-        only_asked: Of those, the ones of a season asked whole that no release is taken for yet.
+        only_asked: Of those, the ones asked, that no release is taken for yet.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
         requesters: Who asked for it, the owner for a follow written before requesters existed.

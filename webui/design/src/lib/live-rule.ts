@@ -117,5 +117,15 @@ export function showFiguresRules(key: readonly unknown[]): readonly LiveRule[] {
         "a search that found nothing gives the season back as missing, a detection says what is wanted, and a rescrape "
         + "or a maintenance command wrote the index: the run that ends says it, and nothing else does",
     },
+    {
+      types: ["RunQueued", "RunAdmitted"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      when: (data) => data.kind === "acquisition",
+      sample: { kind: "acquisition" },
+      because:
+        "a search asked again puts the episodes it looks for back among those asked, and withdraws « Récupérer la saison » " // french-ok: the act's name
+        + "on every screen left open, another account's included",
+    },
   ];
 }

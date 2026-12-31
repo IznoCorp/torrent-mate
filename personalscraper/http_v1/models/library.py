@@ -439,7 +439,7 @@ class IncompleteShow(ContractModel):
         category: The engine leaf category it is stored under.
         kind: Always ``show``.
         on_its_way: Of the aired ones not held, those something brings.
-        only_asked: Of those, the ones of a season asked whole that no release is taken for yet.
+        only_asked: Of those, the ones asked, that no release is taken for yet.
     """
 
     title: str

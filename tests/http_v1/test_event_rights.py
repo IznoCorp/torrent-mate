@@ -329,8 +329,8 @@ def test_a_suggestions_change_reaches_its_own_account_alone() -> None:
     assert admit(message, theirs) is None
 
 
-def test_a_tunnels_end_keeps_the_season_it_filed_and_nothing_else() -> None:
-    """The season just filed is held by its number; no medium, key or path leaves with it."""
+def test_a_tunnels_end_leaves_with_none_of_its_fields() -> None:
+    """No rule reads one: no medium, season, key or path leaves with it."""
     caller = Actor(
         account_id=AccountId("account-a"),
         name="A",
@@ -343,14 +343,13 @@ def test_a_tunnels_end_keeps_the_season_it_filed_and_nothing_else() -> None:
 
     admitted = admit({"id": "1-0", "type": "TunnelDone", "data": data | {"season": 2, "episode": None}}, caller)
 
-    assert admitted == {"id": "1-0", "type": "TunnelDone", "data": {"season": 2, "episode": None}}
+    assert admitted == {"id": "1-0", "type": "TunnelDone", "data": {}}
 
 
 def test_the_relayed_fields_are_the_ones_the_live_rules_read() -> None:
     """Only what a rule's predicate or a listener reads leaves the server, and the event really carries it.
 
-    A listener reading a field the relay strips never acts, whatever its own test hands it (the season just filed,
-    held by ``TunnelDone``'s ``season``, never was).
+    A listener reading a field the relay strips never acts, whatever its own test hands it.
     """
     read = _fields_heard()
     for rule in _live_rules():

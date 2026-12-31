@@ -3,7 +3,7 @@
 // list beneath.
 import type { AcquisitionStanding } from "../../lib/film-request";
 import type { MediaSeasons } from "./queries";
-import { comingInAll } from "../../lib/season-rows";
+import { comingInAll, onlyAskedInAll, type SeasonAsks } from "../../lib/season-rows";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -121,8 +121,7 @@ export function MediaLibraryFacts({
   missing,
   coming = {},
   comingNumbers,
-  askedNumbers,
-  onlyAsked = 0,
+  asks,
   offCatalogue,
   undated,
   uncounted,
@@ -194,9 +193,8 @@ export function MediaLibraryFacts({
   /** Of those, how many of each season something brings, and their numbers — handed to the season list. */
   coming?: Record<number, number>;
   comingNumbers?: MediaSeasons["onItsWay"];
-  /** The seasons only asked — handed to the season list — and how many of those on their way they are. */
-  askedNumbers?: MediaSeasons["asked"];
-  onlyAsked?: number;
+  /** What is asked of the show and not taken yet: counted here, and handed to the season list. */
+  asks?: SeasonAsks;
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
@@ -229,6 +227,7 @@ export function MediaLibraryFacts({
   sheetInFlight: boolean;
 }) {
   const { t } = useTranslation();
+  const onlyAsked = onlyAskedInAll(asks);
   const known = knownCatalogue(catalog);
   const lacks = lacksOf(sheet?.lacks);
   return (
@@ -433,7 +432,7 @@ export function MediaLibraryFacts({
         missing={missing}
         coming={coming}
         comingNumbers={comingNumbers}
-        askedNumbers={askedNumbers}
+        asks={asks}
         offCatalogue={offCatalogue}
         undated={undated}
         uncounted={uncounted}
