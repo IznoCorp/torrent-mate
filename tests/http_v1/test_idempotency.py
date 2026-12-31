@@ -20,7 +20,7 @@ from typing import Any, Final
 import pytest
 from _repo_paths import DESIGN_SRC
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -323,26 +323,22 @@ class TestWhatIsKept:
         assert (retried.status_code, retried.json()) == (200, {"ok": True})
 
 
-#: A served route: an ``APIRoute``, or FastAPI's included-router context of one — both carry
-#: ``methods``, ``operation_id`` and ``dependant``.
+#: A served route as ``iter_route_contexts`` answers it: it carries ``methods``,
+#: ``operation_id`` and ``dependant``.
 _Route = Any
 
 
 def _served_routes(routes: list[Any]) -> Iterator[_Route]:
-    """Yield every API route an application serves, through FastAPI's included-router wrappers.
+    """Yield every API route an application serves, included ones too.
 
     Args:
-        routes: A router's routes, ``_IncludedRouter`` wrappers or ``APIRoute`` instances.
+        routes: A router's routes.
 
     Yields:
         Each route, its included router's dependencies part of its dependant.
     """
-    for route in routes:
-        if isinstance(route, APIRoute):
-            yield route
-        elif hasattr(route, "effective_candidates"):
-            yield from _served_routes(route.effective_candidates())
-        elif getattr(route, "dependant", None) is not None:
+    for route in iter_route_contexts(routes):
+        if isinstance(route.original_route, APIRoute):
             yield route
 
 

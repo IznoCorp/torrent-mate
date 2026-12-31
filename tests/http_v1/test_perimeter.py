@@ -9,7 +9,7 @@ from typing import Annotated, Any
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute, APIWebSocketRoute
+from fastapi.routing import APIWebSocketRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -217,28 +217,28 @@ def test_right_held_passes(make_v1_app: Callable[..., FastAPI]) -> None:
     assert response.status_code == 200
 
 
-def _api_dependants(routes: list[Any]) -> Iterator[tuple[str, Dependant]]:
-    """Yield ``(path, dependant)`` for every API route, through FastAPI's included-router wrappers.
+def _api_dependants(routes: list[Any]) -> Iterator[tuple[str, Dependant | None]]:
+    """Yield ``(path, dependant)`` for every served route but the WebSockets, included ones too.
+
+    Read through ``iter_route_contexts``, which FastAPI's own OpenAPI generation walks: an
+    included router stays one wrapper in ``routes``, and its routes are built on demand.
 
     Args:
-        routes: A router's routes, ``_IncludedRouter`` wrappers or ``APIRoute`` instances.
+        routes: A router's routes.
 
     Yields:
-        The route's path and its resolved dependency tree (an included router's
-        dependencies are already part of it).
+        The route's served path and its resolved dependency tree (an included router's
+        dependencies are already part of it); ``None`` for a route that resolves no
+        dependency, which therefore cannot carry the perimeter. WebSockets are held by
+        ``_websocket_paths``.
     """
-    for route in routes:
-        if isinstance(route, APIRoute):
-            yield route.path, route.dependant
-        elif hasattr(route, "effective_candidates"):
-            yield from _api_dependants(route.effective_candidates())
-        elif getattr(route, "dependant", None) is not None:
-            # An included WebSocket has none: it is held by ``_websocket_paths``.
-            yield route.path, route.dependant
+    for route in iter_route_contexts(routes):
+        if not isinstance(route.original_route, APIWebSocketRoute):
+            yield route.path, getattr(route, "dependant", None)
 
 
 def _routes_without_perimeter(app: FastAPI) -> list[str]:
-    """The paths of the sub-application's API routes that do not carry ``v1_perimeter``.
+    """The paths of the sub-application's routes that do not carry ``v1_perimeter``.
 
     Args:
         app: The v1 sub-application.
@@ -249,7 +249,7 @@ def _routes_without_perimeter(app: FastAPI) -> list[str]:
     return sorted(
         path
         for path, dependant in _api_dependants(app.router.routes)
-        if v1_perimeter not in {dependency.call for dependency in dependant.dependencies}
+        if dependant is None or v1_perimeter not in {dependency.call for dependency in dependant.dependencies}
     )
 
 
@@ -258,13 +258,21 @@ def test_every_v1_route_carries_the_perimeter(make_v1_app: Callable[..., FastAPI
     app = make_v1_app()
     include_v1_router(app, _probe_router())
 
-    assert list(_api_dependants(app.router.routes))
+    documented = {(path, method) for path, item in app.openapi()["paths"].items() for method in item}
+    walked = {
+        (route.path_format, method.lower())
+        for route in iter_route_contexts(app.router.routes)
+        for method in route.methods or ()
+    }
+    # The walk sees every operation the application documents: none is skipped unread.
+    assert documented
+    assert documented <= walked
     assert _routes_without_perimeter(app) == []
 
 
-@pytest.mark.parametrize("how", ["decorator", "add_api_route"])
+@pytest.mark.parametrize("how", ["decorator", "add_api_route", "include_router", "nested_router", "plain_route"])
 def test_a_route_added_outside_include_v1_router_is_caught(make_v1_app: Callable[..., FastAPI], how: str) -> None:
-    """Positive control: a route added by a bare ``@app.get`` / ``add_api_route`` is named as perimeter-less."""
+    """Positive control: a route added any way but through ``include_v1_router`` is named as perimeter-less."""
     app = make_v1_app()
     include_v1_router(app, _probe_router())
 
@@ -272,29 +280,36 @@ def test_a_route_added_outside_include_v1_router_is_caught(make_v1_app: Callable
         """A route nobody guards."""
         return {"ok": "yes"}
 
+    router = APIRouter()
+    router.add_api_route("/bare", _bare, methods=["GET"], operation_id="bare")
     if how == "decorator":
         app.get("/bare", operation_id="bare")(_bare)
-    else:
+    elif how == "add_api_route":
         app.add_api_route("/bare", _bare, methods=["GET"], operation_id="bare")
+    elif how == "include_router":
+        app.include_router(router)
+    elif how == "nested_router":
+        outer = APIRouter()
+        outer.include_router(router)
+        app.include_router(outer)
+    else:
+        app.add_route("/bare", lambda request: None)
 
     assert _routes_without_perimeter(app) == ["/bare"]
 
 
 def _websocket_paths(routes: list[Any]) -> Iterator[str]:
-    """Yield the path of every WebSocket route, through FastAPI's included-router wrappers.
+    """Yield the served path of every WebSocket route, included ones too.
 
     Args:
-        routes: A router's routes, or an included router's candidates.
+        routes: A router's routes.
 
     Yields:
         The paths.
     """
-    for route in routes:
-        candidate = getattr(route, "original_route", route)
-        if isinstance(candidate, APIWebSocketRoute):
-            yield candidate.path
-        elif hasattr(route, "effective_candidates"):
-            yield from _websocket_paths(route.effective_candidates())
+    for route in iter_route_contexts(routes):
+        if isinstance(route.original_route, APIWebSocketRoute):
+            yield route.path
 
 
 def test_the_event_stream_is_the_only_route_outside_the_perimeter(make_v1_app: Callable[..., FastAPI]) -> None:
