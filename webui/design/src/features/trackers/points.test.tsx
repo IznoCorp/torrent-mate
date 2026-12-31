@@ -45,8 +45,8 @@ function having(points: Points | null): Tracker {
 function facts(points: Points | null): string[] {
   const tracker = having(points);
   const cache = { held: (key: unknown) => (String(key).includes("config") ? [] : [tracker]) } as PanelCache;
-  const bloc = producerFor("tracker")?.(tracker.name, cache)?.blocs?.find((one) => one?.type === "faits");
-  const lines = (bloc as unknown as { lignes: FactLine[] }).lignes;
+  const factsBlock = producerFor("tracker")?.(tracker.name, cache)?.blocs?.find((one) => one?.type === "faits");
+  const lines = (factsBlock as unknown as { lignes: FactLine[] }).lignes;
   return lines.map((line) => `${String(line.c)} | ${String(line.v)}`.replace(/[\u00a0\u202f]/g, " "));
 }
 

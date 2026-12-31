@@ -161,8 +161,9 @@ moves to v1 on his word, once these are delivered:
    (the size ceilings, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
    forecast per tracker (torrent-mate#1559), the cost of each release and the yield of each torrent
    (torrent-mate#1560). The switchover does not wait for the cost-aware ranking: his ruling of
-   2026-12-26. The cost-aware ranking is built, off by default (`acquire.prefer_low_ratio_cost`); it is turned
-   on afterwards, on the figures of `scripts/replay_ratio_pick.py` over production's real grabs.
+   2026-12-26. The cost-aware ranking is built and stays off (`acquire.prefer_low_ratio_cost`): a free release goes
+   before a better counted one, within the quality profile
+   ([his ruling of 2026-12-31](docs/reference/rulings/free-within-the-profile-2026-12-31.md)).
 
 ### What is left before the switchover
 
