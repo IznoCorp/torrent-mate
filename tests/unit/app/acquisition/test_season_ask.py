@@ -280,11 +280,10 @@ def test_a_season_mostly_held_of_a_paused_follow_says_the_pause(world: FollowWor
 def test_who_joins_unseen_what_was_searched_in_vain_starts_one_search(world: FollowWorld, kind: str) -> None:
     """Answered as an ask it opened, then, one of its followers, as its own ask."""
     follow = _followed(world)
-    aired = frozenset({(1, 1), (1, 2), (1, 3)})
     owned = frozenset({(1, 1), (1, 2)}) if kind == "episode" else frozenset()
     world.aired(follow, [(1, one, "2026-01-01") for one in (1, 2, 3)])
     world.ownership.pairs = set(owned)
-    world.shows.shows[SHOW.wire] = HeldShow(title="Breaking Bad", year=2008, ref=SHOW.ref(), aired=aired, owned=owned)
+    world.shows.shows[SHOW.wire] = HeldShow(title="Breaking Bad", year=2008, ref=SHOW.ref(), owned=owned)
     if kind == "season":
         world.searched_row(follow, 1, last_search_at=NOW - 60, outcome="not_found")
     else:

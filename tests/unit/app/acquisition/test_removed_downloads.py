@@ -274,10 +274,7 @@ def test_the_client_is_asked_nothing_for_somebody_else(world: FollowWorld) -> No
 def test_who_joins_unseen_is_told_nothing_of_the_torrent(world: FollowWorld, client: str) -> None:
     """Searched again when it is gone, joined as it stands otherwise: the same answer each time."""
     row = _taken(world)
-    aired = frozenset(AIRED)
-    world.shows.shows["tvdb:81189"] = HeldShow(
-        title="Breaking Bad", year=2008, ref=SHOW.ref(), aired=aired, owned=frozenset()
-    )
+    world.shows.shows["tvdb:81189"] = HeldShow(title="Breaking Bad", year=2008, ref=SHOW.ref(), owned=frozenset())
     if client == "back":
         world.gone.clear()
     world.client_silent = client == "silent"
