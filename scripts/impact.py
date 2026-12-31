@@ -1,0 +1,770 @@
+#!/usr/bin/env python3
+"""Fingerprint what a test file executed or read, and keep the proofs of the green ones.
+
+A test file is run again only when something it really executed or read changed since it last
+passed. `scripts/impact_plugin.py` records, per test file, what it used; this module turns that
+into named inputs with a hash each, keeps the green ones in a store, and says which test files a
+tree still proves. `scripts/choose-tests.py plan --store` reads it (`docs/reference/testing.md`,
+« Proofs: what need not run again »).
+
+An input is `<kind>:<path>` (a function adds `::<name>`):
+
+- `m:` the top level of a module of `personalscraper/` or `scripts/`: everything but the bodies
+  of its functions (names, signatures, decorators, docstrings, class bodies, constants);
+- `f:` one of its outermost functions or methods, whole;
+- `s:` a file's whole content (the tests and their helpers, every data file read);
+- `e:` whether a path is a file, a folder or nothing;
+- `d:` the names a folder holds.
+
+A proof stands when the run-wide inputs (lock file, Python, the CI's own files, this recorder)
+and every input of the file hash as they did when it passed. Any doubt runs the test.
+
+The standard library alone: the CI's plan job runs it before any install.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import gzip
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+FORMAT = 1
+ROOT = Path(__file__).resolve().parents[1]
+#: Where a bare `import x` of repository code is looked up, as `pythonpath` of pytest and the
+#: child processes of the tests have it.
+IMPORT_ROOTS = ("", "scripts/", "tests/_stay_home/")
+#: Trees whose modules are hashed function by function; every other file is hashed whole.
+FUNCTION_TREES = ("personalscraper/", "scripts/")
+#: Folder names that are no input: caches, environments and what a run itself writes.
+SKIPPED_PARTS = frozenset(
+    {".git", ".venv", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".impact"}
+)
+#: The files a run writes at the repository's root.
+SKIPPED_ROOT = ("test-plan", "junit", "coverage.dat", ".coverage", "impact-", ".impact")
+#: Files whose change reruns everything: they decide what a test runs on.
+GLOBAL_FILES = (
+    "uv.lock",
+    "pyproject.toml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/nightly.yml",
+    "scripts/impact.py",
+    "scripts/impact_plugin.py",
+    "scripts/impact_recorder.py",
+    "tests/_stay_home/sitecustomize.py",
+)
+GLOBAL_TREES = (".github/actions/",)
+#: The shell's variables that reach a local run; on the CI, the workflow files say them all.
+LOCAL_ENVIRONMENT = ("PERSONALSCRAPER_", "TZ", "LANG", "LC_")
+
+
+def skipped(relative: str) -> bool:
+    """Whether a repository path is no input of any test.
+
+    Args:
+        relative: A repository-relative path, `/` separated.
+
+    Returns:
+        True for caches, environments, secrets-free run outputs and nested worktrees.
+    """
+    parts = relative.split("/")
+    if any(part in SKIPPED_PARTS for part in parts) or relative.startswith(".claude/worktrees"):
+        return True
+    return parts[0].startswith(SKIPPED_ROOT) or relative.endswith((".pyc", ".DS_Store"))
+
+
+def secret(relative: str) -> bool:
+    """Whether a path holds the machine's secrets: its existence is an input, never its content.
+
+    Args:
+        relative: A repository-relative path.
+
+    Returns:
+        True for `.env` files other than the tracked examples.
+    """
+    name = relative.rsplit("/", 1)[-1]
+    return name == ".env" or (name.startswith(".env.") and not name.endswith(".example"))
+
+
+def digest(data: bytes) -> str:
+    """A short content hash.
+
+    Args:
+        data: The bytes.
+
+    Returns:
+        Sixteen hexadecimal characters.
+    """
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+class Tree:
+    """One checkout, read once: its syntax trees and the hash of each input."""
+
+    def __init__(self, root: Path = ROOT) -> None:
+        """Read a checkout.
+
+        Args:
+            root: The repository.
+        """
+        self.root = Path(root)
+        self._modules: dict[str, ast.Module | None] = {}
+        self._units: dict[str, dict[str, list[ast.AST]]] = {}
+        self._hashes: dict[str, str] = {}
+        self._imports: dict[str, frozenset[str]] = {}
+
+    # ── Syntax ────────────────────────────────────────────────────────────────
+
+    def parse(self, relative: str) -> ast.Module | None:
+        """The syntax tree of a repository file.
+
+        Args:
+            relative: Its path.
+
+        Returns:
+            The tree, or None when it is missing or does not parse.
+        """
+        if relative not in self._modules:
+            try:
+                self._modules[relative] = ast.parse((self.root / relative).read_bytes())
+            except (OSError, SyntaxError, ValueError):
+                self._modules[relative] = None
+        return self._modules[relative]
+
+    def units(self, relative: str) -> dict[str, list[ast.AST]]:
+        """The outermost functions and methods of a module, by dotted name.
+
+        A function nested in another belongs to it: what is recorded is the outer one, so a
+        closure made at import and run by a test is covered.
+
+        Args:
+            relative: The module.
+
+        Returns:
+            Name to every definition of that name (a property's setter, an `if` of two defs).
+        """
+        if relative not in self._units:
+            found: dict[str, list[ast.AST]] = {}
+
+            def visit(node: ast.AST, prefix: str) -> None:
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        found.setdefault(prefix + child.name, []).append(child)
+                    elif isinstance(child, ast.ClassDef):
+                        visit(child, f"{prefix}{child.name}.")
+                    else:
+                        visit(child, prefix)
+
+            tree = self.parse(relative)
+            if tree is not None:
+                visit(tree, "")
+            self._units[relative] = found
+        return self._units[relative]
+
+    def unit_at(self, relative: str, line: int) -> str | None:
+        """The outermost function holding a line, its decorators included.
+
+        Args:
+            relative: The module.
+            line: A code object's first line.
+
+        Returns:
+            Its name, or None when the line belongs to the module's top level.
+        """
+        for name, nodes in self.units(relative).items():
+            for node in nodes:
+                first = min([node.lineno, *(mark.lineno for mark in getattr(node, "decorator_list", []))])
+                if first <= line <= (node.end_lineno or node.lineno):
+                    return name
+        return None
+
+    def _top(self, relative: str) -> str:
+        """A module dumped with every outermost function's body left out.
+
+        Args:
+            relative: The module.
+
+        Returns:
+            The dump: docstrings stay, since a command's help is one.
+        """
+        tree = self.parse(relative)
+        if tree is None:
+            return self._whole(relative)
+        blanked: list[tuple[Any, list[ast.stmt]]] = []
+        for nodes in self.units(relative).values():
+            for node in nodes:
+                definition: Any = node
+                # A memo answers without running: its body is part of what importing the module gives.
+                if any("cache" in ast.dump(mark) for mark in definition.decorator_list):
+                    continue
+                body = definition.body
+                first = body[0]
+                said = isinstance(first, ast.Expr) and isinstance(getattr(first.value, "value", None), str)
+                blanked.append((definition, body))
+                definition.body = [first] if said else []
+        try:
+            return ast.dump(tree, include_attributes=False)
+        finally:
+            for definition, body in blanked:
+                definition.body = body
+
+    # ── Imports ───────────────────────────────────────────────────────────────
+
+    def module_files(self, name: str) -> list[str]:
+        """The repository files a dotted name imports: the module and each package above it.
+
+        Args:
+            name: A dotted module name.
+
+        Returns:
+            Their paths; empty when the name is not repository code.
+        """
+        parts = name.split(".")
+        for root in IMPORT_ROOTS:
+            found: list[str] = []
+            prefix = root
+            for number, part in enumerate(parts):
+                prefix = f"{prefix}{part}"
+                if (self.root / f"{prefix}.py").is_file() and number == len(parts) - 1:
+                    found.append(f"{prefix}.py")
+                elif (self.root / prefix).is_dir():
+                    if (self.root / prefix / "__init__.py").is_file():
+                        found.append(f"{prefix}/__init__.py")
+                    prefix += "/"
+                else:
+                    break
+            else:
+                if found:
+                    return found
+        return []
+
+    def imports_in(self, relative: str, nodes: Iterable[ast.AST] | None = None) -> frozenset[str]:
+        """The repository files a module's top level imports, or the given functions'.
+
+        Args:
+            relative: The module.
+            nodes: Definitions to read instead of the top level.
+
+        Returns:
+            Their paths. `if TYPE_CHECKING:` blocks and, at top level, function bodies are not read.
+        """
+        if nodes is None and relative in self._imports:
+            return self._imports[relative]
+        tree = self.parse(relative)
+        package = relative.rsplit("/", 1)[0].split("/") if "/" in relative else []
+        names: set[str] = set()
+        stack: list[ast.AST] = list(nodes) if nodes is not None else ([tree] if tree else [])
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
+                stack.extend(node.orelse)
+                continue
+            if isinstance(node, ast.Import):
+                names |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    above = package[: len(package) - node.level + 1]
+                    base = ".".join([*above, *([node.module] if node.module else [])])
+                if base:
+                    names |= {base} | {f"{base}.{alias.name}" for alias in node.names}
+            elif nodes is None and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            else:
+                stack.extend(ast.iter_child_nodes(node))
+        found = frozenset(path for name in names for path in self.module_files(name))
+        if nodes is None:
+            self._imports[relative] = found
+        return found
+
+    def named_modules(self, relative: str) -> frozenset[str]:
+        """The modules a test file names in its strings: `patch("a.b.c")` imports what it names.
+
+        Args:
+            relative: A test file or helper.
+
+        Returns:
+            The repository files.
+        """
+        tree = self.parse(relative)
+        found: set[str] = set()
+        for node in ast.walk(tree) if tree else ():
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                parts = node.value.split(".")
+                if 1 < len(parts) < 12 and all(part.isidentifier() for part in parts):
+                    for end in range(len(parts), 1, -1):
+                        files = self.module_files(".".join(parts[:end]))
+                        if files:
+                            found.update(files)
+                            break
+        return frozenset(found)
+
+    # ── Hashes ────────────────────────────────────────────────────────────────
+
+    def _whole(self, relative: str) -> str:
+        """A file's content hash.
+
+        Args:
+            relative: Its path.
+
+        Returns:
+            The hash, `-` when it cannot be read.
+        """
+        try:
+            hasher = hashlib.sha256()
+            with (self.root / relative).open("rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    hasher.update(block)
+            return hasher.hexdigest()[:16]
+        except OSError:
+            return "-"
+
+    def kind(self, relative: str) -> str:
+        """What a path is.
+
+        Args:
+            relative: The path.
+
+        Returns:
+            `file`, `dir` or `-`.
+        """
+        path = self.root / relative
+        return "dir" if path.is_dir() else "file" if path.exists() else "-"
+
+    def listing(self, relative: str) -> str:
+        """The hash of the names a folder holds, run outputs and caches left out.
+
+        Args:
+            relative: The folder, `.` for the root.
+
+        Returns:
+            The hash, `-` when it is no folder.
+        """
+        prefix = "" if relative == "." else f"{relative}/"
+        try:
+            names = sorted(name for name in os.listdir(self.root / relative) if not skipped(prefix + name))
+        except OSError:
+            return "-"
+        return digest("\n".join(names).encode("utf-8", "surrogateescape"))
+
+    def hash(self, key: str) -> str:
+        """The hash of one input in this checkout.
+
+        Args:
+            key: `<kind>:<path>` or `f:<path>::<name>`.
+
+        Returns:
+            The hash, `-` for what is not there.
+        """
+        if key not in self._hashes:
+            kind, _, path = key.partition(":")
+            if kind == "s":
+                value = self._whole(path)
+            elif kind == "e":
+                value = self.kind(path)
+            elif kind == "d":
+                value = self.listing(path)
+            elif kind == "m":
+                value = digest(self._top(path).encode()) if self.parse(path) else self._whole(path)
+            else:
+                module, _, name = path.partition("::")
+                nodes = self.units(module).get(name)
+                value = digest("".join(ast.dump(node) for node in nodes).encode()) if nodes else "-"
+            self._hashes[key] = value
+        return self._hashes[key]
+
+    def global_hash(self, environ: dict[str, str] | None = None) -> str:
+        """The hash of what every test runs on.
+
+        Args:
+            environ: The environment, `os.environ` by default.
+
+        Returns:
+            One hash of the lock, the configuration, the CI's files, this recorder, the Python
+            version, the platform and, off the CI, the shell's variables that reach a test.
+        """
+        environ = dict(os.environ) if environ is None else environ
+        files = list(GLOBAL_FILES)
+        for tree in GLOBAL_TREES:
+            files += sorted(p.relative_to(self.root).as_posix() for p in (self.root / tree).rglob("*") if p.is_file())
+        parts = [f"{FORMAT}", sys.platform, ".".join(map(str, sys.version_info[:3]))]
+        parts += [f"{path}={self._whole(path)}" for path in files]
+        if environ.get("GITHUB_ACTIONS") != "true":
+            # The recorder's own variables and the ones the test session pins are not the shell's.
+            pinned = {"PERSONALSCRAPER_ENV", "PERSONALSCRAPER_LANG", "PERSONALSCRAPER_I18N_STRICT"}
+            parts += [
+                f"{name}={value}"
+                for name, value in sorted(environ.items())
+                if name.startswith(LOCAL_ENVIRONMENT) and name not in pinned
+            ]
+        return digest("\n".join(parts).encode("utf-8", "surrogateescape"))
+
+
+# ── What a recording means ────────────────────────────────────────────────────
+
+
+def test_ancestors(path: str) -> list[str]:
+    """The conftest paths pytest would read for a test file, present or not.
+
+    Args:
+        path: The test file.
+
+    Returns:
+        One `conftest.py` path per folder from the root to the file's.
+    """
+    parts = path.split("/")[:-1]
+    return ["/".join([*parts[:end], "conftest.py"]) for end in range(len(parts) + 1)]
+
+
+def inputs_of(
+    tree: Tree, test: str, buckets: dict[str, dict[str, Any]], common: dict[str, Any]
+) -> tuple[dict[str, str], list[str]]:
+    """The inputs of one test file, from what the recorder saw, closed over the imports.
+
+    A module imported once by a worker is not imported again for the next file, so what its
+    import executed or read is kept in the module's own bucket and joins every file that imports
+    it, directly or through another module.
+
+    Args:
+        tree: The checkout the run tested.
+        test: The test file.
+        buckets: `f:<test>` and `i:<module>` to what was seen there (`funcs`, `modules`,
+            `opened`, `probed`, `listed`, `opaque`).
+        common: What ran for every file: the session's fixtures and hooks.
+
+    Returns:
+        Input to hash, and the reasons the file cannot be proved (empty when it can).
+    """
+    keys: set[str] = set()
+    opaque: set[str] = set()
+    modules: set[str] = set()
+    units: set[tuple[str, str]] = set()
+    pending: list[str] = []
+
+    def take(seen: dict[str, Any]) -> None:
+        opaque.update(seen.get("opaque", ()))
+        for path in seen.get("opened", ()):
+            keys.add(f"e:{path}" if secret(path) else f"s:{path}")
+        for path in seen.get("probed", ()):
+            code = path.endswith(".py") and path.startswith(FUNCTION_TREES)
+            content = not code and not secret(path) and tree.kind(path) == "file"
+            keys.add(f"s:{path}" if content else f"e:{path}")
+        keys.update(f"d:{path}" for path in seen.get("listed", ()))
+        pending.extend(seen.get("modules", ()))
+        for path, line in seen.get("funcs", ()):
+            pending.append(path)
+            name = tree.unit_at(path, line)
+            if name is not None and (path, name) not in units:
+                units.add((path, name))
+                pending.extend(tree.imports_in(path, tree.units(path)[name]))
+
+    pending.append(test)
+    for conftest in test_ancestors(test):
+        if (tree.root / conftest).is_file():
+            pending.append(conftest)
+        else:
+            keys.add(f"e:{conftest}")
+    take(common)
+    take(buckets.get(f"f:{test}", {}))
+    while pending:
+        module = pending.pop()
+        if module in modules or skipped(module):
+            continue
+        modules.add(module)
+        take(buckets.get(f"i:{module}", {}))
+        pending.extend(tree.imports_in(module))
+        if module.startswith("tests/"):
+            pending.extend(tree.named_modules(module))
+    for module in modules:
+        keys.add(f"m:{module}" if module.startswith(FUNCTION_TREES) else f"s:{module}")
+    keys.update(f"f:{path}::{name}" for path, name in units if path.startswith(FUNCTION_TREES))
+    return {key: tree.hash(key) for key in sorted(keys)}, sorted(opaque)
+
+
+# ── The store ─────────────────────────────────────────────────────────────────
+
+
+def empty_store(global_hash: str) -> dict[str, Any]:
+    """A store that proves nothing.
+
+    Args:
+        global_hash: The run-wide hash its proofs will stand on.
+
+    Returns:
+        The store.
+    """
+    return {"format": FORMAT, "global": global_hash, "files": {}}
+
+
+def load_store(path: Path | str) -> dict[str, Any] | None:
+    """Read a store.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The store with its inputs spelled out, or None when it is missing, unreadable or of
+        another format: nothing is proved then.
+    """
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            raw = json.load(handle)
+        if raw["format"] != FORMAT:
+            return None
+        keys = raw["keys"]
+        files = {}
+        for test, entry in raw["files"].items():
+            if "opaque" in entry:
+                files[test] = {"opaque": entry["opaque"]}
+            else:
+                files[test] = {"inputs": {keys[i][0]: keys[i][1] for i in entry["inputs"]}}
+        return {"format": FORMAT, "global": str(raw["global"]), "files": files}
+    except (OSError, EOFError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return None
+
+
+def save_store(path: Path | str, store: dict[str, Any]) -> None:
+    """Write a store, each input listed once.
+
+    Args:
+        path: The file.
+        store: The store.
+    """
+    numbers: dict[tuple[str, str], int] = {}
+    files: dict[str, Any] = {}
+    for test, entry in sorted(store["files"].items()):
+        if "opaque" in entry:
+            files[test] = {"opaque": entry["opaque"]}
+        else:
+            files[test] = {"inputs": [numbers.setdefault(pair, len(numbers)) for pair in sorted(entry["inputs"].items())]}
+    raw = {"format": FORMAT, "global": store["global"], "keys": [list(pair) for pair in numbers], "files": files}
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f"{target.name}.partial")
+    with gzip.open(partial, "wt", encoding="utf-8") as handle:
+        json.dump(raw, handle, separators=(",", ":"))
+    partial.replace(target)
+
+
+def state(tree: Tree, store: dict[str, Any] | None, test: str, global_hash: str) -> str:
+    """What the store says of one test file in this checkout.
+
+    Args:
+        tree: The checkout.
+        store: The store, None when there is none.
+        test: The test file.
+        global_hash: This checkout's run-wide hash.
+
+    Returns:
+        `proved`, `changed`, `opaque` or `new`.
+    """
+    entry = (store or {}).get("files", {}).get(test)
+    if entry is None:
+        return "new"
+    if "opaque" in entry:
+        return "opaque"
+    assert store is not None
+    if store["global"] != global_hash or not entry["inputs"]:
+        return "changed"
+    return "proved" if all(tree.hash(key) == value for key, value in entry["inputs"].items()) else "changed"
+
+
+def changed_inputs(tree: Tree, entry: dict[str, Any]) -> list[str]:
+    """The inputs of a proof that no longer hash as they did.
+
+    Args:
+        tree: The checkout.
+        entry: A store's entry with `inputs`.
+
+    Returns:
+        The inputs.
+    """
+    return [key for key, value in entry.get("inputs", {}).items() if tree.hash(key) != value]
+
+
+def merge(
+    tree: Tree, old: dict[str, Any] | None, fragments: Sequence[dict[str, Any]], global_hash: str
+) -> tuple[dict[str, Any], list[str]]:
+    """The store after a run: its green files proved, its red ones proved no longer.
+
+    Args:
+        tree: The checkout the run tested.
+        old: The store the run started from, if it could be read.
+        fragments: What each job recorded (`{"global", "files": {test: {green, opaque, inputs}}}`).
+        global_hash: This checkout's run-wide hash.
+
+    Returns:
+        The new store, and the files that failed while `old` proved them: what the recorder
+        missed. A proof of a file that is gone is dropped.
+    """
+    store = empty_store(global_hash)
+    if old is not None and old["global"] == global_hash:
+        store["files"] = {test: entry for test, entry in old["files"].items() if (tree.root / test).is_file()}
+    missed: list[str] = []
+    for fragment in fragments:
+        if fragment.get("global") != global_hash:
+            continue
+        for test, seen in fragment["files"].items():
+            if not seen["green"]:
+                if state(tree, old, test, global_hash) == "proved":
+                    missed.append(test)
+                store["files"].pop(test, None)
+            elif seen["opaque"]:
+                store["files"][test] = {"opaque": seen["opaque"]}
+            else:
+                store["files"][test] = {"inputs": seen["inputs"]}
+    return store, sorted(set(missed))
+
+
+def read_fragments(paths: Iterable[Path]) -> list[dict[str, Any]]:
+    """The recordings of a run's jobs, an unreadable one left out: it proves nothing.
+
+    Args:
+        paths: The recording files.
+
+    Returns:
+        The fragments.
+    """
+    found = []
+    for path in paths:
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as handle:
+                found.append(json.load(handle))
+        except (OSError, EOFError, ValueError):
+            print(f"{path}: unreadable, it proves nothing")
+    return found
+
+
+def merge_command(args: argparse.Namespace) -> int:
+    """Fold a run's recordings into the store.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        1 when `--fail-on-miss` and a file failed while its proof stood, 0 otherwise.
+    """
+    tree = Tree()
+    old = load_store(args.store)
+    fragments = read_fragments(Path(path) for path in args.fragments)
+    store, missed = merge(tree, old, fragments, tree.global_hash())
+    save_store(args.out, store)
+    proved = sum("inputs" in entry for entry in store["files"].values())
+    print(f"proofs: {proved} files proved, {len(store['files']) - proved} opaque, from {len(fragments)} recordings")
+    for test in missed:
+        print(f"::error file={test}::the recorder missed a dependency: {test} failed while its proof stood")
+    return 1 if missed and args.fail_on_miss else 0
+
+
+def local_command(args: argparse.Namespace) -> int:
+    """Run, on this machine, the test files the local store does not prove.
+
+    The candidates are the files in relation with the diff since `--base`, or every file with
+    `--all`. A run goes through `scripts/heavy.sh`, on two workers, and its green files are proved.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        The run's exit code, 0 when everything is proved.
+    """
+    import runpy
+
+    chooser = runpy.run_path(str(ROOT / "scripts" / "choose-tests.py"))
+    index = chooser["build_index"](ROOT, strict=False)
+    if args.all:
+        candidates = sorted(index)
+    else:
+
+        def git(*command: str) -> bytes:
+            return subprocess.run(["git", *command], cwd=ROOT, check=True, capture_output=True, timeout=120).stdout
+
+        fork = git("merge-base", args.base, "HEAD").decode().strip()
+        changes = chooser["parse_name_status"](git("diff", "--name-status", "-z", "--no-renames", fork))
+        untracked = git("ls-files", "-z", "--others", "--exclude-standard").decode()
+        changes += [chooser["Change"]("A", path) for path in untracked.split("\0") if path]
+        plan = chooser["choose"](changes, index)
+        if plan.mode == "whole":
+            imports = {p: chooser["imports_of"](tree) for p in index if (tree := Tree().parse(p))}
+            candidates = chooser["near"](changes, imports)[0]
+            print(f"# {plan.line()}: only the near files here, the rest is the CI's (--all runs every file)")
+        else:
+            candidates = plan.files
+    # The browser lane needs the built client: it is the CI's, or heavy.sh's by hand.
+    candidates = [path for path in candidates if not path.startswith(("tests/app_e2e/", "tests/e2e/"))]
+    tree = Tree()
+    store_path = Path(args.store)
+    global_hash = tree.global_hash()
+    store = load_store(store_path)
+    states = {path: state(tree, store, path, global_hash) for path in candidates}
+    run = [path for path, said in states.items() if said != "proved"]
+    print(f"# {summary(states.values())}")
+    if not run or args.list:
+        print("\n".join(run))
+        return 0
+    fragment = store_path.parent / "fragment.json.gz"
+    fragment.unlink(missing_ok=True)
+    command = ["sh", "scripts/heavy.sh", "--class", "test", "impact", sys.executable, "-m", "pytest", "-q"]
+    command += ["-p", "scripts.impact_plugin", "--impact-record", str(fragment), "-n", "2", *run]
+    code = subprocess.run(command, cwd=ROOT, check=False).returncode
+    if fragment.is_file():
+        merged, _ = merge(Tree(), store, read_fragments([fragment]), global_hash)
+        save_store(store_path, merged)
+        fragment.unlink()
+    return code
+
+
+def summary(states: Iterable[str]) -> str:
+    """The plan's counts in words.
+
+    Args:
+        states: What `state` said of each file.
+
+    Returns:
+        « <n> proved, <n> to run (<n> changed, <n> opaque, <n> new) ».
+    """
+    said = list(states)
+    counts = {name: said.count(name) for name in ("proved", "changed", "opaque", "new")}
+    to_run = len(said) - counts["proved"]
+    return (
+        f"{counts['proved']} proved, {to_run} to run "
+        f"({counts['changed']} changed, {counts['opaque']} opaque, {counts['new']} new)"
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse the command line and run the command.
+
+    Args:
+        argv: The arguments, `sys.argv[1:]` by default.
+
+    Returns:
+        The exit code.
+    """
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    folding = commands.add_parser("merge", help="fold recordings into the store")
+    folding.add_argument("--store", required=True, help="the store the run started from, may be missing")
+    folding.add_argument("--out", required=True)
+    folding.add_argument("--fail-on-miss", action="store_true")
+    folding.add_argument("fragments", nargs="*")
+    folding.set_defaults(handler=merge_command)
+    local = commands.add_parser("local", help="run what the local store does not prove")
+    local.add_argument("--base", default="origin/develop")
+    local.add_argument("--store", default=str(ROOT / ".impact" / "store.json.gz"))
+    local.add_argument("--all", action="store_true")
+    local.add_argument("--list", action="store_true")
+    local.set_defaults(handler=local_command)
+    args = parser.parse_args(argv)
+    return int(args.handler(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

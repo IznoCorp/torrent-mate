@@ -168,3 +168,6 @@ tests/e2e/perf/.fixture/
 
 # v1's build stamp, written by the deploy scripts (the deploys refuse a dirty tree)
 personalscraper/build_stamp/
+
+# The local store of the test impact proofs (make test-impact).
+.impact/

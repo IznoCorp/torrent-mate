@@ -1,0 +1,415 @@
+"""The test impact proofs: what is recorded of a run, and which files a mutation runs again.
+
+A small project of its own is recorded once, by a real pytest under `-p scripts.impact_plugin`;
+each mutation is then judged against that record. A mutation that turns a test red must select
+that test's file: the run says which files are red, the store which files run again.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import impact
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+PROJECT = {
+    "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\npythonpath = [".", "scripts"]\n',
+    "uv.lock": "version = 1\n",
+    ".github/workflows/ci.yml": "name: CI\n",
+    "personalscraper/__init__.py": "",
+    "personalscraper/calc.py": '''"""Numbers."""
+
+LIMIT = 3
+
+
+def doubled(function):
+    """Double what a function answers."""
+
+    def wrapper():
+        return function() * 2
+
+    return wrapper
+
+
+def add(value):
+    """Add the limit."""
+    return value + LIMIT
+
+
+@doubled
+def one():
+    """One, doubled."""
+    return 1
+
+
+def never_called():
+    """Nobody calls this."""
+    return 41
+''',
+    "personalscraper/lazy.py": "def value():\n    return 7\n",
+    "personalscraper/loader.py": (
+        "def lazily():\n    from personalscraper.lazy import value\n\n    return value()\n"
+    ),
+    "personalscraper/words.py": (
+        "import functools\nimport json\nfrom pathlib import Path\n\n"
+        "HERE = Path(__file__).parent\n\n\n"
+        "def _read():\n    return json.loads((HERE / 'fr.json').read_text())\n\n\n"
+        "@functools.cache\ndef catalogue():\n    return _read()\n"
+    ),
+    "personalscraper/fr.json": '{"hello": "bonjour"}\n',
+    "personalscraper/store.py": (
+        "import sqlite3\nfrom pathlib import Path\n\n\n"
+        "def migrate():\n    db = sqlite3.connect(':memory:')\n"
+        "    for script in sorted((Path(__file__).parent / 'migrations').glob('*.sql')):\n"
+        "        db.executescript(script.read_text())\n"
+        "    return [row[0] for row in db.execute('select name from sqlite_master order by name')]\n"
+    ),
+    "personalscraper/migrations/001.sql": "create table films (id integer);\n",
+    "personalscraper/table.py": "def _build():\n    return {'size': 2}\n\n\nTABLE = _build()\n",
+    "personalscraper/other.py": "def other():\n    return 'other'\n",
+    "docs/guide.md": "# Guide\n",
+    "scripts/tool.py": (
+        '"""A tool run as a program."""\n\nfrom personalscraper.lazy import value\n\n\n'
+        "def main():\n    print(value())\n\n\nif __name__ == '__main__':\n    main()\n"
+    ),
+    "tests/__init__.py": "",
+    "tests/_helper.py": "def expected():\n    return 6\n",
+    "tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef ten():\n    return 10\n",
+    "tests/test_calc.py": (
+        "from personalscraper.calc import add, one\nfrom tests._helper import expected\n\n\n"
+        "def test_add(ten):\n    assert add(ten) == 13\n\n\n"
+        "def test_one():\n    assert one() == 2\n\n\n"
+        "def test_helper():\n    assert expected() == add(3)\n"
+    ),
+    "tests/test_lazy.py": (
+        "from personalscraper.loader import lazily\n\n\ndef test_lazily():\n    assert lazily() == 7\n"
+    ),
+    "tests/test_patched.py": (
+        "from personalscraper.other import other\n\n\n"
+        "def test_patched(monkeypatch):\n"
+        "    monkeypatch.setattr('personalscraper.lazy.value', lambda: 0)\n"
+        "    assert other() == 'other'\n"
+    ),
+    "tests/test_words_first.py": (
+        "from personalscraper.words import catalogue\n\n\n"
+        "def test_first():\n    assert catalogue()['hello'] == 'bonjour'\n"
+    ),
+    "tests/test_words_second.py": (
+        "from personalscraper.words import catalogue\n\n\n"
+        "def test_second():\n    assert catalogue()['hello'] == 'bonjour'\n"
+    ),
+    "tests/test_store.py": (
+        "from personalscraper.store import migrate\n\n\ndef test_migrate():\n    assert migrate() == ['films']\n"
+    ),
+    "tests/test_table.py": (
+        "from personalscraper.table import TABLE\n\n\ndef test_size():\n    assert TABLE['size'] == 2\n"
+    ),
+    "tests/test_table_again.py": (
+        "from personalscraper.table import TABLE\n\n\ndef test_size_again():\n    assert TABLE['size'] == 2\n"
+    ),
+    "tests/test_docs.py": (
+        "from pathlib import Path\n\n\n"
+        "def test_docs():\n    assert [p.name for p in Path('docs').glob('*.md')] == ['guide.md']\n"
+    ),
+    "tests/test_exists.py": (
+        "from pathlib import Path\n\n\ndef test_absent():\n    assert not Path('docs/absent.txt').exists()\n"
+    ),
+    "tests/test_child.py": (
+        "import subprocess\nimport sys\n\n\n"
+        "def test_tool():\n"
+        "    done = subprocess.run([sys.executable, 'scripts/tool.py'], capture_output=True, text=True,\n"
+        "                          env={**__import__('os').environ, 'PYTHONPATH': __import__('os').environ['PYTHONPATH']\n"
+        "                               + ':.'})\n"
+        "    assert done.stdout == '7\\n', done.stderr\n"
+    ),
+    "tests/test_opaque.py": (
+        "import subprocess\n\n\ndef test_shell():\n    subprocess.run(['sh', '-c', 'cat docs/guide.md'], check=True)\n"
+    ),
+}
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    """Write a project.
+
+    Args:
+        root: Where.
+        files: Path to content.
+    """
+    for name, content in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+def environment() -> dict[str, str]:
+    """The environment the project's runs have: this one, without this run's pytest and the CI.
+
+    Returns:
+        The variables.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("PYTEST_")}
+    env.pop("GITHUB_ACTIONS", None)
+    return env
+
+
+def run_pytest(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the project's tests in a process of their own.
+
+    Args:
+        root: The project.
+        *arguments: pytest's.
+
+    Returns:
+        The process.
+    """
+    env = environment()
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", *arguments],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+
+
+def record(root: Path, *arguments: str) -> dict[str, object]:
+    """Record a run of the project.
+
+    Args:
+        root: The project.
+        *arguments: More of pytest's.
+
+    Returns:
+        The fragment.
+    """
+    target = root / "impact-fragment.json.gz"
+    done = run_pytest(root, "-p", "scripts.impact_plugin", "--impact-record", str(target), *arguments)
+    assert done.returncode in (0, 1), done.stdout + done.stderr
+    with gzip.open(target, "rt", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def project_at(root: Path) -> None:
+    """Make the fake project, with this checkout's recorder.
+
+    Args:
+        root: Where.
+    """
+    write(root, PROJECT)
+    for name in ("impact.py", "impact_plugin.py", "impact_recorder.py"):
+        shutil.copy(ROOT / "scripts" / name, root / "scripts" / name)
+    shutil.copytree(ROOT / "tests" / "_stay_home", root / "tests" / "_stay_home")
+
+
+@pytest.fixture(scope="module")
+def recorded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, dict[str, object]]]:
+    """The project and the record of one run of it.
+
+    Args:
+        tmp_path_factory: For the project.
+
+    Yields:
+        The project's folder and the store after its run.
+    """
+    root = tmp_path_factory.mktemp("project")
+    project_at(root)
+    # One process, so every file after the first finds the modules imported and the memos filled.
+    fragment = record(root)
+    tree = impact.Tree(root)
+    store, missed = impact.merge(tree, None, [fragment], str(fragment["global"]))
+    assert missed == []
+    yield root, store
+
+
+def selected(root: Path, store: dict[str, object]) -> set[str]:
+    """The test files the store no longer proves.
+
+    Args:
+        root: The project.
+        store: The store.
+
+    Returns:
+        Their names under `tests/`.
+    """
+    tree = impact.Tree(root)
+    global_hash = tree.global_hash(environment())
+    files = sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_*.py"))
+    return {path.removeprefix("tests/") for path in files if impact.state(tree, store, path, global_hash) != "proved"}
+
+
+ALL = {name.removeprefix("tests/") for name in PROJECT if name.startswith("tests/test_")}
+#: Its reads are not known: it runs every time.
+OPAQUE = {"test_opaque.py"}
+
+
+def test_an_unchanged_project_proves_every_file_but_the_opaque_one(recorded: tuple[Path, dict]) -> None:
+    root, store = recorded
+    assert selected(root, store) == OPAQUE
+    assert store["files"]["tests/test_opaque.py"]["opaque"] == ["starts sh"]
+
+
+def test_a_child_python_process_is_recorded_not_opaque(recorded: tuple[Path, dict]) -> None:
+    inputs = recorded[1]["files"]["tests/test_child.py"]["inputs"]
+    assert "f:personalscraper/lazy.py::value" in inputs
+    assert "f:scripts/tool.py::main" in inputs or "s:scripts/tool.py" in inputs
+
+
+def test_a_value_memoised_for_one_file_is_an_input_of_the_next(recorded: tuple[Path, dict]) -> None:
+    for name in ("tests/test_words_first.py", "tests/test_words_second.py"):
+        inputs = recorded[1]["files"][name]["inputs"]
+        assert "s:personalscraper/fr.json" in inputs, name
+        assert "f:personalscraper/words.py::_read" in inputs, name
+
+
+def test_what_ran_at_a_modules_import_is_an_input_of_every_importer(recorded: tuple[Path, dict]) -> None:
+    for name in ("tests/test_table.py", "tests/test_table_again.py"):
+        assert "f:personalscraper/table.py::_build" in recorded[1]["files"][name]["inputs"], name
+
+
+#: (the path, what it held, what it holds, the files that run again).
+MUTATIONS = {
+    "a function body executed": ("personalscraper/calc.py", "value + LIMIT", "value - LIMIT", {"test_calc.py"}),
+    "a function body never executed": ("personalscraper/calc.py", "return 41", "return 42", set()),
+    "a comment": ("personalscraper/calc.py", "# nothing", '"""Numbers."""\n# a comment', set()),
+    "a constant": ("personalscraper/calc.py", "LIMIT = 3", "LIMIT = 4", {"test_calc.py"}),
+    "a decorator": ("personalscraper/calc.py", "return function() * 2", "return function() * 3", {"test_calc.py"}),
+    "a decorator removed": ("personalscraper/calc.py", "@doubled\ndef one", "def one", {"test_calc.py"}),
+    "a function run at import": (
+        "personalscraper/table.py",
+        "{'size': 2}",
+        "{'size': 3}",
+        {"test_table.py", "test_table_again.py"},
+    ),
+    "a migration": (
+        "personalscraper/migrations/001.sql",
+        "create table films",
+        "create table shows",
+        {"test_store.py"},
+    ),
+    "a key of a data file": (
+        "personalscraper/fr.json",
+        "bonjour",
+        "salut",
+        {"test_words_first.py", "test_words_second.py"},
+    ),
+    "a memoised reader's callee": (
+        "personalscraper/words.py",
+        "return json.loads(",
+        "return dict(x=1) or json.loads(",
+        {"test_words_first.py", "test_words_second.py"},
+    ),
+    "a helper of tests": ("tests/_helper.py", "return 6", "return 7", {"test_calc.py"}),
+    "a conftest": ("tests/conftest.py", "return 10", "return 11", ALL),
+    "a monkeypatched target removed": (
+        "personalscraper/lazy.py",
+        "def value",
+        "def renamed",
+        {"test_patched.py", "test_lazy.py", "test_child.py"},
+    ),
+    "a lazily imported function": ("personalscraper/lazy.py", "return 7", "return 8", {"test_lazy.py", "test_child.py"}),
+    "the lock file": ("uv.lock", "version = 1", "version = 2", ALL),
+}
+
+
+@pytest.mark.parametrize("name", MUTATIONS)
+def test_a_mutation_runs_again_what_used_it_and_every_test_it_breaks(
+    name: str, recorded: tuple[Path, dict], tmp_path: Path
+) -> None:
+    source, store = recorded
+    path, before, after, expected = MUTATIONS[name]
+    root = tmp_path / "project"
+    shutil.copytree(source, root)
+    text = (root / path).read_text(encoding="utf-8")
+    if name == "a comment":
+        text = text.replace('"""Numbers."""', after)
+    else:
+        assert before in text
+        text = text.replace(before, after)
+    (root / path).write_text(text, encoding="utf-8")
+    again = selected(root, store)
+    assert again == expected | OPAQUE
+    done = run_pytest(root, "-rf")
+    red = {line.split()[1].split("::")[0].removeprefix("tests/") for line in done.stdout.splitlines() if line.startswith(("FAILED", "ERROR"))}
+    assert red <= again, done.stdout
+
+
+@pytest.mark.parametrize(
+    ("added", "expected"),
+    [
+        pytest.param("docs/second.md", {"test_docs.py"}, id="a file added to a listed folder"),
+        pytest.param("docs/absent.txt", {"test_exists.py", "test_docs.py"}, id="a file whose absence was checked"),
+        pytest.param("personalscraper/migrations/002.sql", {"test_store.py"}, id="a migration added"),
+        pytest.param("tests/_unrelated.py", set(), id="a file nothing reads"),
+    ],
+)
+def test_a_new_file_runs_again_what_listed_or_asked_for_it(
+    added: str, expected: set[str], recorded: tuple[Path, dict], tmp_path: Path
+) -> None:
+    source, store = recorded
+    root = tmp_path / "project"
+    shutil.copytree(source, root)
+    (root / added).write_text("create table extra (id integer);\n", encoding="utf-8")
+    assert selected(root, store) == expected | OPAQUE
+
+
+def test_xdist_workers_give_the_same_proofs(tmp_path: Path) -> None:
+    project_at(tmp_path)
+    fragment = record(tmp_path, "-n", "2")
+    files = fragment["files"]
+    assert {name.removeprefix("tests/") for name in files} == ALL
+    assert all(entry["green"] for entry in files.values())
+    assert "s:personalscraper/fr.json" in files["tests/test_words_second.py"]["inputs"]
+    assert files["tests/test_opaque.py"]["opaque"]
+
+
+def test_a_red_file_and_a_partial_run_prove_nothing(tmp_path: Path) -> None:
+    project_at(tmp_path)
+    (tmp_path / "tests" / "_helper.py").write_text("def expected():\n    return 0\n", encoding="utf-8")
+    fragment = record(tmp_path)
+    assert fragment["files"]["tests/test_calc.py"]["green"] is False
+    assert fragment["files"]["tests/test_table.py"]["green"] is True
+    narrowed = record(tmp_path, "-k", "test_size")
+    assert not any(entry["green"] for entry in narrowed["files"].values())
+    named = record(tmp_path, "tests/test_calc.py::test_one")
+    assert not any(entry["green"] for entry in named["files"].values())
+
+
+def test_a_store_that_cannot_be_read_proves_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "store.json.gz"
+    assert impact.load_store(path) is None
+    path.write_bytes(b"not gzip")
+    assert impact.load_store(path) is None
+    with gzip.open(path, "wt") as handle:
+        json.dump({"format": impact.FORMAT + 1, "global": "x", "keys": [], "files": {}}, handle)
+    assert impact.load_store(path) is None
+    write(tmp_path, {"tests/test_x.py": ""})
+    assert impact.state(impact.Tree(tmp_path), None, "tests/test_x.py", "x") == "new"
+
+
+def test_a_store_round_trips_and_a_red_file_that_held_a_proof_is_a_miss(tmp_path: Path) -> None:
+    write(tmp_path, {"tests/test_x.py": "1\n", "data.txt": "a"})
+    tree = impact.Tree(tmp_path)
+    inputs = {"s:data.txt": tree.hash("s:data.txt")}
+    green = {"global": "g", "files": {"tests/test_x.py": {"green": True, "opaque": [], "inputs": inputs}}}
+    store, missed = impact.merge(tree, None, [green], "g")
+    impact.save_store(tmp_path / "s.gz", store)
+    loaded = impact.load_store(tmp_path / "s.gz")
+    assert loaded == store and missed == []
+    assert impact.state(tree, loaded, "tests/test_x.py", "g") == "proved"
+    assert impact.state(tree, loaded, "tests/test_x.py", "other") == "changed"
+    red = {"global": "g", "files": {"tests/test_x.py": {"green": False, "opaque": [], "inputs": {}}}}
+    after, missed = impact.merge(tree, loaded, [red], "g")
+    assert missed == ["tests/test_x.py"] and after["files"] == {}
+    foreign, _ = impact.merge(tree, None, [{**green, "global": "elsewhere"}], "g")
+    assert foreign["files"] == {}
