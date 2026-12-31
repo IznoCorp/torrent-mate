@@ -1547,6 +1547,70 @@ class _SeedSubStore:
                 )
             yield
 
+    @contextmanager
+    def renaming_filed(self, old: Path, new: Path) -> Generator[None, None, None]:
+        """:meth:`moving_filed`, for a folder renamed in the block: a process killed at any instant leaves it owed for.
+
+        The rename is on the disk before the records are committed. Killed between the two, the folder bore a name no
+        record knew, and could be deleted while its torrent still owed its seeding. So its new name is written first,
+        as one that MAY hold those torrents (``loose_filing``): whichever name it is left with, the permit refuses it.
+
+        Args:
+            old: The library folder before its rename, in any spelling.
+            new: The folder after it.
+
+        Yields:
+            Nothing; the write transaction is open.
+
+        Raises:
+            sqlite3.Error: The store cannot be read or written: nothing moved.
+        """
+        announced = self._announce_filed(old, new)
+        try:
+            with self.moving_filed(old, new):
+                self._conn.executemany("DELETE FROM loose_filing WHERE rowid = ?", announced)
+                yield
+        except BaseException:
+            # Refused once renamed, the folder still bears the new name here: the doubt stays with it.
+            if announced and not os.path.lexists(new):
+                try:
+                    with _write_tx(self._conn):
+                        self._conn.executemany("DELETE FROM loose_filing WHERE rowid = ?", announced)
+                except sqlite3.Error:  # a doubt too many keeps, and frees nothing
+                    log.warning("acquire.seed.announced_name_kept", folder=str(new), exc_info=True)
+            raise
+
+    def _announce_filed(self, old: Path, new: Path) -> list[tuple[int]]:
+        """Write that a folder about to be renamed may be found by its new name, committed before it is.
+
+        Args:
+            old: The folder before its rename.
+            new: The folder after it.
+
+        Returns:
+            The rows written, one by torrent and path not said there already; none for a change of case alone, which
+            the permit reads as one name.
+        """
+        if path_key(old) == path_key(new):
+            return []
+        with _write_tx(self._conn):
+            loose = self._conn.execute(
+                "SELECT lower(info_hash), dispatch_path FROM loose_filing WHERE dispatch_path IS NOT NULL"
+            ).fetchall()
+            said = {(row[0], row[1]) for row in loose}
+            coming = {
+                (info_hash, there)
+                for info_hash, filed in (*self.filed_paths(), *said)
+                if (there := rebased(filed, old, new)) is not None
+            }
+            written: list[tuple[int]] = []
+            for one in sorted(coming - said):
+                row = self._conn.execute(
+                    "INSERT INTO loose_filing (info_hash, dispatch_path) VALUES (?, ?) RETURNING rowid", one
+                ).fetchone()
+                written.append((row[0],))
+            return written
+
     def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
         """Return the dispatched torrents the provenance knows and no obligation row names, in any state.
 
