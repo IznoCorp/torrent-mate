@@ -926,6 +926,8 @@ class KeptAside:
         """
         from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
+        if self.vertical_trailer:
+            return self._give_trailers_back(folder, kind, journal)
         names = self.files()
         try:
             self._end_exchanges(folder, written, journal)
@@ -970,6 +972,47 @@ class KeptAside:
                     self._end_exchanges(folder, written, journal)
                 except OSError as exc:  # what it replaced waits in the place: the next act on it ends the exchange
                     log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
+        clear_place(self.place)
+        log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
+        return GivenBack(tuple(back), tuple(kept))
+
+    def _give_trailers_back(self, folder: Path, kind: str, journal: DestructionPort) -> GivenBack:
+        """Put the vertical trailers back, each under its own name or a free one: nothing in place gives way.
+
+        No correction took them: the trailer that bears a name today is the folder's own, the one that stayed or the
+        one asked for since. So none is renamed to the medium's name, removed or exchanged.
+
+        Args:
+            folder: The media folder now, whose locks the caller holds.
+            kind: ``movie`` or ``tvshow``.
+            journal: The destructive journal.
+
+        Returns:
+            What became of each.
+
+        Raises:
+            OSError: What is kept cannot be listed: nothing moved.
+        """
+        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+        back: list[str] = []
+        kept: list[tuple[str, LeftKept]] = []
+        for name in self.files():
+            free = next(one for one in _other_places(name, name, kind, folder) if not os.path.lexists(folder / one))
+            try:
+                journaled(
+                    journal,
+                    op=OP_MOVE,
+                    path=self.place / name,
+                    actor="web",
+                    detail=f"{GIVEN_BACK_DETAIL}{folder / free}",
+                    act=partial(_move, self.place / name, folder / free),
+                )
+            except OSError as exc:
+                log.error("former_files.not_given_back", path=str(self.place / name), error=str(exc))
+                kept.append((name, LeftKept.NOT_MOVED))
+                continue
+            back.append(free)
         clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))

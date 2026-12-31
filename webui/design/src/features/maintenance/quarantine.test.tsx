@@ -195,6 +195,13 @@ describe("giving a corrected folder its files back", () => {
     expect(html).not.toContain("corrigée"); // french-ok: rendered
   });
 
+  it("says of a vertical trailer that the one in place does not change", () => {
+    askToReturn({ ...kept, verticalTrailer: true });
+    const text = JSON.stringify((seen.opened.at(-1) as DialogDescriptor).body);
+    expect(text).toContain("Les fichiers en place ne changent pas"); // french-ok: rendered
+    expect(text).not.toContain("supprimée"); // french-ok: rendered
+  });
+
   it("asks first, then says how many are back and why the others are not", async () => {
     seen.answer = { back: ["poster.jpg", "fanart.jpg"], kept: [{ name: "movie.nfo", reason: "names_another" }], act: null };
     askToReturn(kept);

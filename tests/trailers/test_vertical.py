@@ -15,6 +15,9 @@ import pytest
 from typer.testing import CliRunner
 
 from personalscraper import former_files
+from personalscraper.app.owed.trailer import TRAILER
+from personalscraper.app.store.owed_repository import OwedRow
+from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.staging import LibraryJournal
 from personalscraper.conf.sandbox_guard import SandboxGuardError
@@ -23,10 +26,11 @@ from personalscraper.former_files import kept_places
 from personalscraper.http_v1.models.staging import QuarantinedModel
 from personalscraper.indexer.destructive_journal import kept_of
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.owed import OwedKindId
 from personalscraper.trailers import vertical
 from personalscraper.trailers.vertical import Outcome, Shape, settle, shape_of
 from personalscraper.written_files import WrittenFiles
-from tests.unit.app.owed.conftest import Library, library  # noqa: F401 — the fixture
+from tests.unit.app.owed.conftest import DAY, NOW, Library, library  # noqa: F401 — the fixture
 
 _PROBED = {"width": 608, "height": 1080, "sample_aspect_ratio": "1:1"}
 
@@ -139,7 +143,11 @@ def _a_film(library: Library) -> tuple[Path, Path, Path]:  # noqa: F811
 
 
 def test_a_dry_run_names_and_touches_nothing(films: Library) -> None:
-    """Listed as it would go; no file, no kept place, no journal line."""
+    """Listed as it would go; no file, no kept place, no journal line.
+
+    Design: docs/reference/trailers.md#trailers-remove-vertical
+    Contract: A trial lists the vertical trailer and writes nothing.
+    """
     _film, tall, _good = _a_film(films)
     assert settle(films.config, apply=False) == [(tall, Outcome.WOULD_REMOVE)]
     assert tall.exists()
@@ -147,7 +155,11 @@ def test_a_dry_run_names_and_touches_nothing(films: Library) -> None:
 
 
 def test_apply_keeps_the_vertical_one_aside_and_the_others_in_place(films: Library) -> None:
-    """The vertical one leaves for the kept place, journaled and retired from the index; a sheet stays."""
+    """The vertical one leaves for the kept place, journaled and retired from the index; a sheet stays.
+
+    Design: docs/reference/trailers.md#trailers-remove-vertical
+    Contract: Only the vertical trailer leaves, to the kept place; the other files stay.
+    """
     film, tall, good = _a_film(films)
     sheet = tall.parent / "Lone Lamp (2001).nfo"
     sheet.write_text("<movie/>")
@@ -363,3 +375,95 @@ def test_the_quarantine_lists_it_as_a_vertical_trailer(films: Library) -> None:
     assert (entry.former, entry.vertical_trailer) == (True, True)
     body = QuarantinedModel.from_entry(entry, deletion_queued=False, return_queued=False)
     assert body.model_dump(by_alias=True)["verticalTrailer"] is True
+
+
+def _give_back(films: Library, folder: Path, kind: str) -> tuple[str, ...]:
+    """Give back what the one kept place holds; the files back, by the name they have now."""
+    (place,), _unread = kept_places([films.root], mounted=lambda _disk: True)
+    given = place.give_back(folder, kind, WrittenFiles(films.config.app_db_path), MagicMock())
+    assert not given.kept
+    return given.back
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    """Every file below a folder, with what it holds."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+@pytest.mark.parametrize("written", [True, False])
+@pytest.mark.parametrize(
+    ("kind", "folder", "good", "tall"),
+    [
+        (
+            "movie",
+            "films/Lone Lamp (2001)",
+            "Lone Lamp (2001)-trailer.mp4",
+            "Lone Lamp (2001) - trailer #1 -trailer.mp4",
+        ),
+        ("tvshow", "series/Tin Roof (2026)", "Trailers/Tin Roof (2026).mp4", "Trailers/old.mp4"),
+    ],
+)
+def test_a_give_back_leaves_the_good_trailer_that_never_left(
+    films: Library, monkeypatch: pytest.MonkeyPatch, kind: str, folder: str, good: str, tall: str, written: bool
+) -> None:
+    """The vertical one returns under its own name; the one in place is neither removed nor moved.
+
+    Design: docs/reference/trailers.md#trailers-remove-vertical
+    Contract: Giving a vertical trailer back moves and removes no trailer in place.
+    """
+    medium = films.root / folder
+    if kind == "movie":
+        _file(films, f"{folder}/{medium.name}.mkv", 1920, 1080)
+    kept = _file(films, f"{folder}/{good}", 1920, 1080)
+    kept.write_bytes(b"good")
+    _file(films, f"{folder}/{tall}")
+    if written:
+        AppStore(films.config.app_db_path).close()
+        WrittenFiles(films.config.app_db_path).note(kept)
+    settle(films.config, apply=True)
+    before = _contents(medium)
+    assert _give_back(films, medium, kind) == (tall,)
+    assert _contents(medium) == {**before, tall: b"v"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "folder", "name", "beside"),
+    [
+        ("movie", "films/Lone Lamp (2001)", "Lone Lamp (2001)-trailer.mp4", "Lone Lamp (2001) (1)-trailer.mp4"),
+        ("tvshow", "series/Tin Roof (2026)", "Trailers/Tin Roof (2026).mp4", "Trailers/Tin Roof (2026) (1).mp4"),
+    ],
+)
+def test_a_new_trailer_come_since_keeps_its_name(
+    films: Library, kind: str, folder: str, name: str, beside: str
+) -> None:
+    """The one asked again took the name: the vertical one returns beside it."""
+    medium = films.root / folder
+    if kind == "movie":
+        _file(films, f"{folder}/{medium.name}.mkv", 1920, 1080)
+    tall = _file(films, f"{folder}/{name}")
+    settle(films.config, apply=True)
+    tall.write_bytes(b"new")
+    WrittenFiles(films.config.app_db_path).note(tall)
+    assert _give_back(films, medium, kind) == (beside,)
+    assert (medium / name).read_bytes() == b"new"
+    assert (medium / beside).read_bytes() == b"v"
+
+
+def test_a_season_removed_after_the_shows_tries_ran_out_is_asked(films: Library) -> None:
+    """A debt whose tries are spent is opened anew: a trailer has just been taken out."""
+    item = films.index.item("Tin Roof", kind="show", tmdb="7")
+    films.index.movie_file(item, "series/Tin Roof/Saison 01", name="S01E01.mkv")
+    episode = films.root / "series/Tin Roof/Saison 01/S01E01.mkv"
+    episode.parent.mkdir(parents=True)
+    episode.write_bytes(b"e")
+    _file(films, "series/Tin Roof/Saison 01/Trailers/Tin Roof - Saison 01.mp4")
+    films.store.owed.save(OwedRow("tvshow:tmdb:7", OwedKindId.TRAILER, NOW, attempts=9, next_try=None))
+    kind = films.kind(lacks=TRAILER.lacks)
+
+    films.work(kind).run()
+    assert films.asked == []
+
+    settle(films.config, apply=True)
+    films.now += 2 * DAY
+    films.work(kind).run()
+    assert films.asked == ["Tin Roof"]

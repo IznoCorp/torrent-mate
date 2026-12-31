@@ -2904,7 +2904,8 @@
         "stillKept_other": "{{count}} files are still kept: they name the former medium. Correct the folder's identity first to have them back.",
         "returnConfirm": {
           "heading": "Give these files back to their folder?",
-          "text": "Each takes its place again, under the name the medium bears today. The file the application had put there is deleted; a file of yours is kept here in exchange.",
+          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file of yours is kept here in exchange.",
+          "verticalText": "Each vertical trailer comes back under its own name, or a free one. The files in place do not change.",
           "act": "Give the files back",
           "cancel": "Cancel"
         },

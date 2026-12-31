@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from personalscraper.app.owed.model import medium_keys
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.tunnels.filed_index import owe_written
@@ -31,8 +32,10 @@ from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH, in_trailers_fol
 from personalscraper.core.sqlite import SqliteLockError, connect_read_only
 from personalscraper.former_files import FormerAside, FormerOrder, place_held
 from personalscraper.indexer.deletion import tell_gone
+from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
+from personalscraper.owed import OwedKindId
 from personalscraper.trailers.lacking import vertical_trailers
 from personalscraper.written_files import WrittenFiles
 
@@ -129,6 +132,24 @@ def _clips(folder: Path) -> frozenset[Path]:
         OSError: The folder cannot be read.
     """
     return read_videos(folder).clips
+
+
+def _owe_anew(store: AppStore, index_db: Path, folders: list[Path]) -> None:
+    """Forget what the hourly job kept of these media's trailer: its tries, spent or not, were of another debt.
+
+    A debt whose tries are all spent is never tried again, and the trailer just taken out would not be asked for.
+    The job's next whole look opens the debt where one is missing.
+
+    Args:
+        store: ``app.db``.
+        index_db: The index.
+        folders: The media folders that lost a trailer.
+    """
+    with LibraryIndex(index_db).reader() as reader:
+        for item in reader.live_items():
+            if any(Path(mount) / name in folders for mount, name in reader.mounted_media_folders(item.item_id)):
+                for key in medium_keys(item.kind, dict(item.ids)):
+                    store.owed.forget(key, OwedKindId.TRAILER)
 
 
 def settle(
@@ -284,6 +305,7 @@ def _remove(
                 log.info("trailers_vertical_removed", folder=str(folder), place=str(aside.place))
                 changed.append(folder)
                 tell_gone(folder, config.indexer.db_path)
+        _owe_anew(store, config.indexer.db_path, changed)
         owe_written(config, changed)
         if changed:
             try:

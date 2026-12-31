@@ -210,10 +210,12 @@ a shape that cannot be read, a folder that cannot be listed, a video named `…-
 its film. A file the index reads as wide is not looked at, even one a rotation shows upright.
 
 It is not deleted: it moves to its disk's kept place (`.torrentmate-kept/`), one journal line each, where the
-maintenance page's quarantine gives it back or deletes it (the space is freed by that deletion only). The
+maintenance page's quarantine gives it back (under its own name
+or a free one: no trailer in place is moved or removed) or deletes it (the space is freed by that deletion only). The
 journal names the command line (`cli`) and « vertical trailer », never a correction. The other
 trailers stay, and so does every other file. The folder is held as by the hourly job: a writer of the library, a journey
-or another act on it leaves it (« folder in use »). The index is told at once.
+or another act on it leaves it (« folder in use »). The index is told at once, and what the
+hourly job kept of the medium's trailer is forgotten, its tries spent included.
 
 The hourly `owed-retry` job then asks for a trailer where none is left, at its next whole look (once a day). A season is
 owed one while its `Saison NN/Trailers/` folder is there and holds none, whatever `trailers.seasons.enabled` says: the

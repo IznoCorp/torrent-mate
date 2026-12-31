@@ -31,6 +31,13 @@
         "tests/trailers/test_film_named_trailer.py::test_the_purge_leaves_what_may_be_the_film_and_says_it"
       ]
     },
+    "trailers-remove-vertical": {
+      "tests": [
+        "tests/trailers/test_vertical.py::test_a_dry_run_names_and_touches_nothing",
+        "tests/trailers/test_vertical.py::test_a_give_back_leaves_the_good_trailer_that_never_left",
+        "tests/trailers/test_vertical.py::test_apply_keeps_the_vertical_one_aside_and_the_others_in_place"
+      ]
+    },
     "what-the-journey-says": {
       "tests": [
         "tests/unit/app/history/test_passages.py::test_a_filing_without_its_trailer_says_why_and_when_it_is_asked_for_again",

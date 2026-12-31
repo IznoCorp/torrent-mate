@@ -2904,7 +2904,8 @@
         "stillKept_other": "{{count}} fichiers restent gardés : ils nomment l'ancien média. Corrigez d'abord l'identité du dossier pour les reprendre.",
         "returnConfirm": {
           "heading": "Rendre ces fichiers à leur dossier ?",
-          "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. Le fichier que l'application avait mis à sa place est supprimé ; un fichier à vous est gardé ici en échange.",
+          "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. L'image que l'application avait mise à sa place est supprimée ; un fichier à vous est gardé ici en échange.",
+          "verticalText": "Chaque bande-annonce verticale revient sous son nom, ou sous un nom libre. Les fichiers en place ne changent pas.",
           "act": "Rendre les fichiers",
           "cancel": "Annuler"
         },
