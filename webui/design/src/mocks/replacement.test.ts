@@ -6,7 +6,9 @@
 // one that accepted a show or a film the library does not hold all fail here.
 import { beforeEach, describe, expect, it } from "vitest";
 import SEARCH_RESULTS from "./seeds/search-results.json";
+import ACCOUNTS from "./seeds/accounts.json";
 import { routes } from "./handlers";
+import { moveRequester, signedInId } from "./identity";
 import { resolve, settled } from "./router";
 import { mockState, resetMockState } from "./state";
 
@@ -64,6 +66,18 @@ describe("asking the replacement of a film", () => {
     expect(again.status).toBe(409);
     expect(again.payload.code).toBe("replacement.already_asked");
     expect(mockState().follows.filter((follow) => follow.title === HELD.title)).toHaveLength(1);
+  });
+
+  it("joins the replacement another account asked, still one follow", () => {
+    ask(bodyOf(HELD));
+    moveRequester(HELD.title, signedInId(), ACCOUNTS.accounts.find((one) => one.id !== signedInId())!.id);
+
+    const joined = ask(bodyOf(HELD));
+
+    expect(joined.status).toBe(200);
+    expect(joined.payload.replacing).toBe(true);
+    expect(mockState().follows.filter((follow) => follow.title === HELD.title)).toHaveLength(1);
+    expect(ask(bodyOf(HELD)).payload.code).toBe("replacement.already_asked");
   });
 
   it("refuses a show 400 `replacement.film_only` and writes nothing", () => {

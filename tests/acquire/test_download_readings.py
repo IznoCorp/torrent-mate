@@ -88,9 +88,9 @@ class _World:
         Args:
             store: The store.
         """
-        self.store, self.client, self.said = store, _Client(), 0
+        self.store, self.client, self.said, self.coming = store, _Client(), 0, 0
         bus = EventBus()
-        bus.subscribe(DownloadsMoved, lambda _event: self._count())
+        bus.subscribe(DownloadsMoved, self._count)
         ref = MediaRef(tvdb_id=99)
         follow = store.follow.add(FollowedSeries(media_ref=ref, title="An Invented Show", added_at=1))
         self.wanted_id = store.wanted.add(
@@ -103,9 +103,14 @@ class _World:
         """Have the client answer for long enough that it has loaded its torrents."""
         self.at(-10)
 
-    def _count(self) -> None:
-        """Count one event."""
+    def _count(self, event: DownloadsMoved) -> None:
+        """Count one event, and whether it says that what comes changed.
+
+        Args:
+            event: It.
+        """
         self.said += 1
+        self.coming += event.coming
 
     def at(self, minute: float) -> DownloadReading | None:
         """Run the cycle of a minute.
@@ -116,7 +121,7 @@ class _World:
         Returns:
             What is held of the torrent after it.
         """
-        self.said = 0
+        self.said = self.coming = 0
         self._reader.tick(_NOW + 60 * minute)
         return self.store.download_readings.get(_HASH)
 
@@ -370,3 +375,23 @@ def test_a_look_that_fails_never_stops_the_watch(world: _World) -> None:
         raise RuntimeError("store")
 
     DownloadReader(refuse, world.client.listed, world.client.every, EventBus()).tick(_NOW)
+
+
+def test_only_a_removal_and_a_return_say_that_what_comes_changed(world: _World) -> None:
+    """The figures are read again then, and not at each percent, pause or silence."""
+    world.client.items = {_HASH: _item(0.1)}
+    world.settled()
+    for minute, item in enumerate((_item(0.2), _item(0.3), _item(0.3, "pausedDL"))):
+        world.client.items = {_HASH: item}
+        world.at(minute)
+        assert (world.said, world.coming) == (1, 0)
+    world.client.items = {}
+    told = [(world.at(3 + step), world.coming)[1] for step in range(20)]
+    reading = world.store.download_readings.get(_HASH)
+    assert reading is not None and reading.removed_at is not None
+    assert sum(told) == 1
+
+    world.client.items = {_HASH: _item(0.3)}
+    world.at(30)
+
+    assert (world.said, world.coming) == (1, 1)

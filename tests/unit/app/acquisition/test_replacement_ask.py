@@ -139,19 +139,28 @@ class TestTheAsk:
 
         assert world.row(_follow_id(world)).replace_owned is True
 
-    def test_asked_while_a_replacement_stands_it_is_refused_and_changes_nothing(self, world: FollowWorld) -> None:
-        """``replacement.already_asked`` (409): one replacement at a time, whoever asks; the first ask is untouched."""
+    def test_asked_again_by_who_asks_it_it_is_refused_and_changes_nothing(self, world: FollowWorld) -> None:
+        """``replacement.already_asked`` (409): its own ask stands, untouched."""
         _ask(world, GRACE)
         followed_id = _follow_id(world)
 
-        for account in (GRACE, HEIDI):
-            with pytest.raises(AppConflict) as refusal:
-                _ask(world, account)
-            assert refusal.value.code is RefusalCode.REPLACEMENT_ALREADY_ASKED
+        with pytest.raises(AppConflict) as refusal:
+            _ask(world, GRACE)
 
+        assert refusal.value.code is RefusalCode.REPLACEMENT_ALREADY_ASKED
         assert len(world.store.wanted.list_for_followed(followed_id, kind="movie")) == 1
         assert set(world.requesters(followed_id)) == {GRACE}
         assert world.row(followed_id).replace_owned is True
+
+    def test_asked_by_another_it_is_joined(self, world: FollowWorld) -> None:
+        """One replacement at a time: a requester more on the one that runs, no want more."""
+        _ask(world, GRACE)
+        followed_id = _follow_id(world)
+
+        _ask(world, HEIDI)
+
+        assert len(world.store.wanted.list_for_followed(followed_id, kind="movie")) == 1
+        assert set(world.requesters(followed_id)) == {GRACE, HEIDI}
 
     def test_an_ended_replacement_can_be_asked_again(self, world: FollowWorld) -> None:
         """Once the flag is lowered (the replacement ended), the film is asked again: a requester already there.

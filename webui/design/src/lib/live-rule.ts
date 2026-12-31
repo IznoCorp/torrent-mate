@@ -51,7 +51,7 @@ export type LiveRule = {
    * measurement would be about the test rather than the map. The example is
    * the smallest payload the predicate accepts.
    */
-  sample?: Record<string, string>;
+  sample?: Record<string, string | boolean>;
   /** The least time between two reads of each of these keys, the last event always read; `LIVE_EVERY_MS` by default. */
   everyMs?: number;
   /**
@@ -126,6 +126,17 @@ export function showFiguresRules(key: unknown[]): readonly LiveRule[] {
       because:
         "a search asked again puts the episodes it looks for back among those asked, and withdraws « Récupérer la saison » " // french-ok: the act's name
         + "on every screen left open, another account's included",
+    },
+    {
+      types: ["DownloadsMoved"],
+      keys: [key],
+      everyMs: FIGURES_EVERY_MS,
+      // A DOWNLOAD MOVES EVERY TEN SECONDS, and its percents change no figure.
+      when: (data) => data.coming === true,
+      sample: { coming: true },
+      because:
+        "a torrent removed from the client brings its episodes no more, and one back in it brings them again: the "
+        + "engine's own word (`TorrentRemoved`) comes half an hour later",
     },
   ];
 }

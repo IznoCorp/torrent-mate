@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { chip } from "../../ui/variants";
 import { seasonLeadMark, upcomingMark } from "./variants";
-import { rungStanding } from "../../lib/download-standing";
+import { downloadCardLine, downloadChip, rungStanding } from "../../lib/download-standing";
 import { nothingToTakeWord } from "../../lib/follow-outcome";
 import type { SeasonRecovery } from "./asked-seasons";
 
@@ -21,6 +21,8 @@ import type { SeasonRecovery } from "./asked-seasons";
  *
  * STOPPED, IT SAYS SO, and at what: « Demandée · rangé dans la médiathèque » stood on a season nothing had filed.
  *
+ * ITS TORRENT REMOVED FROM THE CLIENT, it says what its card says: that it was, and what comes next.
+ *
  * A SEASON NOBODY ASKED FOR — a tunnel of a pack added by hand — says it is on its
  * way, never « Demandée » (row 414, D20).
  *
@@ -36,16 +38,17 @@ export function SeasonRequested({ title, season, recovery }: {
   title: string; season: number; recovery: SeasonRecovery;
 }): ReactElement {
   const { t } = useTranslation();
+  const removed = recovery.removed ? recovery.download : null;
   return (
     <span className={seasonLeadMark()} data-before-count>
       <span className={chip({ tone: recovery.stopped ? "danger" : "info" })} data-tone={recovery.stopped ? "danger" : "info"} data-part="season/asked" data-asked-season={`${title}|${season}`}>
-        {recovery.stopped ? t("screens.media.seasonStopped")
+        {removed != null ? downloadChip(removed) : recovery.stopped ? t("screens.media.seasonStopped")
           : t(recovery.asked ? "screens.media.seasonRequested" : "screens.media.seasonOnItsWay")}
       </span>
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
+          <span className={upcomingMark()} data-part="season/standing">{removed != null ? downloadCardLine(removed) : recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
         </>
       )}
     </span>

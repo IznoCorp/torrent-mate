@@ -581,6 +581,180 @@ class TestAHigherQualityAskedWhileALowerOneDownloads:
         assert world.follows.ask_higher_after() == 1
 
 
+class TestAReplacementAnotherAlreadyAsked:
+    """A replacement runs: another account joins it, whether or not it sees whose it is."""
+
+    def _ask(self, world: FollowWorld, account: AccountId, asked: QualityFloor | None = QualityFloor.P2160) -> int:
+        """An account asks the held film again.
+
+        Args:
+            world: The world.
+            account: The account.
+            asked: The quality asked.
+
+        Returns:
+            The follow.
+        """
+        view = world.follows.ask_replacement(actor(account), FILM, title="Film", year=1999, asked=asked)
+        assert view.replacing is True
+        (follow,) = world.store.follow.list_all()
+        assert follow.id is not None
+        world.settle_all()
+        return follow.id
+
+    @pytest.mark.parametrize("second", [BOB, DAVE])
+    def test_it_is_joined_with_no_second_search(self, world: FollowWorld, second: AccountId) -> None:
+        """Same quality: a requester more, the same request, nothing asked of the supervisor."""
+        _held(world, "1080p")
+        followed = self._ask(world, ALICE)
+        (want,) = _open(world, followed)
+        primes = world.primes()
+
+        assert self._ask(world, second) == followed
+
+        assert set(world.requesters(followed)) == {ALICE, second}
+        assert _open(world, followed) == [want] and world.primes() == primes
+
+    def test_a_lower_quality_joins_the_higher_search(self, world: FollowWorld) -> None:
+        """What arrives in 2160p answers who asked 1080p."""
+        _held(world, "720p")
+        followed = self._ask(world, ALICE)
+        (want,) = _open(world, followed)
+
+        self._ask(world, BOB, QualityFloor.P1080)
+
+        assert _open(world, followed) == [want]
+        assert _taken(world, want.id or 0) == {"2160p"}
+
+    def test_a_higher_quality_raises_the_search_once(self, world: FollowWorld) -> None:
+        """One row still, now searched in 2160p."""
+        _held(world, "720p")
+        followed = self._ask(world, ALICE, QualityFloor.P1080)
+        (want,) = _open(world, followed)
+        assert _taken(world, want.id or 0) == {"1080p", "2160p"}
+
+        self._ask(world, BOB)
+
+        assert [one.id for one in _open(world, followed)] == [want.id]
+        assert _taken(world, want.id or 0) == {"2160p"}
+
+    @pytest.mark.parametrize("again", [QualityFloor.P2160, QualityFloor.P1080, None])
+    def test_who_already_asks_it_is_refused_unless_it_asks_higher(
+        self, world: FollowWorld, again: QualityFloor | None
+    ) -> None:
+        """Its own ask stands: the same, a lower or no quality is refused; nothing is written."""
+        _held(world, "720p")
+        followed = self._ask(world, GRACE)
+        before = _open(world, followed)
+
+        with pytest.raises(AppConflict) as refusal:
+            world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, asked=again)
+
+        assert refusal.value.code is RefusalCode.REPLACEMENT_ALREADY_ASKED
+        assert _open(world, followed) == before
+
+    def test_who_already_asks_it_may_ask_higher(self, world: FollowWorld) -> None:
+        """Its own quality rises, and the search's with it."""
+        _held(world, "720p")
+        followed = self._ask(world, BOB, QualityFloor.P1080)
+        (want,) = _open(world, followed)
+
+        assert self._ask(world, BOB) == followed
+
+        assert [one.id for one in _open(world, followed)] == [want.id]
+        assert _taken(world, want.id or 0) == {"2160p"}
+        assert set(world.requesters(followed)) == {BOB}
+
+    def test_the_first_asker_leaves_and_the_second_stays(self, world: FollowWorld) -> None:
+        """The request goes on for who stays, in the quality who stays asked."""
+        _held(world, "720p")
+        followed = self._ask(world, ALICE)
+        self._ask(world, BOB, QualityFloor.P1080)
+        (want,) = _open(world, followed)
+
+        world.follows.remove(actor(ALICE), FILM)
+
+        assert set(world.requesters(followed)) == {BOB}
+        assert world.row(followed).replace_owned is True
+        assert [one.id for one in _open(world, followed)] == [want.id]
+        assert _taken(world, want.id or 0) == {"1080p", "2160p"}
+
+    def test_the_last_one_leaving_ends_it(self, world: FollowWorld) -> None:
+        """Nobody asks any more: the replacement ends, as it did for one asker."""
+        _held(world, "1080p")
+        followed = self._ask(world, ALICE)
+        self._ask(world, BOB)
+
+        world.follows.remove(actor(ALICE), FILM)
+        world.follows.remove(actor(BOB), FILM)
+
+        assert world.row(followed).replace_owned is False and _open(world, followed) == []
+
+    def test_joined_while_its_release_downloads_nothing_more_is_asked(self, world: FollowWorld) -> None:
+        """The same quality is already coming: it goes to its end, answers both, and no search follows."""
+        _held(world, "1080p")
+        followed = self._ask(world, ALICE)
+        (want,) = _open(world, followed)
+        assert world.store.wanted.mark_grabbed(want.id or 0, "c" * 40)
+
+        self._ask(world, BOB)
+        assert world.status(want.id or 0) == "grabbed"
+        _file(world, followed, want.id or 0, "2160p")
+        _daily_pass(world)
+
+        assert set(world.requesters(followed)) == {ALICE, BOB}
+        assert _open(world, followed) == []
+
+    @pytest.mark.parametrize("second", [BOB, GRACE])
+    def test_a_higher_one_asked_while_it_downloads_is_asked_once_after(
+        self, world: FollowWorld, second: AccountId
+    ) -> None:
+        """The 1080p on its way is filed over the 720p; then 2160p is asked, for who asked it alone."""
+        _held(world, "720p")
+        followed = self._ask(world, ALICE, QualityFloor.P1080)
+        (first,) = _open(world, followed)
+        assert world.store.wanted.mark_grabbed(first.id or 0, LOW_HASH)
+
+        self._ask(world, second)
+        assert [one.id for one in _open(world, followed)] == [first.id]
+        assert world.status(first.id or 0) == "grabbed"
+        _file(world, followed, first.id or 0, "1080p")
+        world.store.follow.clear_replace_owned(followed)
+        _daily_pass(world)
+
+        (want,) = _open(world, followed)
+        assert want.id != first.id and _taken(world, want.id or 0) == {"2160p"}
+        assert set(world.requesters(followed)) == {second}
+        _daily_pass(world)
+        assert [one.id for one in _open(world, followed)] == [want.id]
+
+    def test_a_replacement_asked_over_a_film_just_filed_is_not_asked_twice(self, world: FollowWorld) -> None:
+        """The film's first want is closed; the lower copy then picked by hand is the person's choice."""
+        followed = _follow(world, BOB, FILM)
+        first = _want(world, followed, "movie")
+        assert world.store.wanted.mark_grabbed(first, LOW_HASH)
+        world.store.wanted.mark_done(first)
+        _held(world, "720p")
+        self._ask(world, BOB)
+        (want,) = _open(world, followed)
+        assert world.store.wanted.mark_grabbed(want.id or 0, "c" * 40)
+
+        _file(world, followed, want.id or 0, "1080p")
+        _daily_pass(world)
+
+        assert _open(world, followed) == []
+
+    def test_a_quality_of_its_own_changed_moves_the_search(self, world: FollowWorld) -> None:
+        """The quality page writes the same ask: the running search follows it."""
+        _held(world, "720p")
+        followed = self._ask(world, BOB, QualityFloor.P1080)
+        (want,) = _open(world, followed)
+
+        world.follows.set_profile(actor(BOB), FILM, ChosenProfile(floor=QualityFloor.P2160))
+
+        assert _taken(world, want.id or 0) == {"2160p"}
+
+
 class TestASeasonOthersAskFor:
     """Asked of a show an unseen account follows, a season joins what stands, and says nothing of them."""
 
