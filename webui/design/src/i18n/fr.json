@@ -4408,6 +4408,7 @@
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
+    "panelSubjectGone": "Ce panneau s’est fermé : ce qu’il montrait n’est plus en cours, ou n’existe plus.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",
