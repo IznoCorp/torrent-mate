@@ -376,7 +376,7 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
-    asks: asksOf(completeness, seasonsRead.data),
+    asks: asksOf(completeness, seasonsRead.data, seasonsRead.isError),
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,
