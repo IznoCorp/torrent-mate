@@ -3776,7 +3776,7 @@
                         "settled",
                         null
                       ],
-                      "description": "where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, or when no acquisition request answers to it"
+                      "description": "where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, when no acquisition request answers to it, and for another account's ask, unless the account sees others' acquisitions"
                     },
                     "runError": {
                       "oneOf": [
@@ -3788,13 +3788,25 @@
                         }
                       ],
                       "description": "why the acquisition run named by `runUid`, once `settled`, did not do what it was asked, for the page that asked it: an account that may not read the runs learns there that the release it picked was not taken; null while it is not over, and when it did what it was asked"
+                    },
+                    "searchCounts": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SearchCounts"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "what the search of the run named by `runUid`, once `settled`, counted, for the account that asked it, so it hears how it ended without reading the runs; null while it is not over, when it searched nothing, and wherever `runState` is null"
                     }
                   },
                   "required": [
                     "cadence",
                     "nextSearch",
                     "runState",
-                    "runError"
+                    "runError",
+                    "searchCounts"
                   ]
                 }
               }
@@ -23012,6 +23024,74 @@
         },
         "required": [
           "seen"
+        ]
+      },
+      "SearchCounts": {
+        "type": "object",
+        "description": "WHAT A SEARCH COUNTED, and what its grab took.",
+        "properties": {
+          "available": {
+            "type": "integer",
+            "description": "items found with a release to take"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "items left waiting"
+          },
+          "waitingTried": {
+            "type": "integer",
+            "description": "of those, the ones that found only releases already tried"
+          },
+          "waitingRemoved": {
+            "type": "integer",
+            "description": "of those, the ones that found only releases somebody removed"
+          },
+          "unverified": {
+            "type": "integer",
+            "description": "items whose search did not conclude"
+          },
+          "unverifiedNoSeeders": {
+            "type": "integer",
+            "description": "of those, releases nobody shares"
+          },
+          "unverifiedKeyRefused": {
+            "type": "integer",
+            "description": "of those, a tracker refused the key"
+          },
+          "unverifiedNotAsked": {
+            "type": "integer",
+            "description": "of those, no tracker was asked"
+          },
+          "unverifiedSilent": {
+            "type": "integer",
+            "description": "of those, no tracker answered"
+          },
+          "unverifiedPartly": {
+            "type": "integer",
+            "description": "of those, a tracker did not answer"
+          },
+          "unverifiedFailed": {
+            "type": "integer",
+            "description": "of those, the search failed"
+          },
+          "grabbed": {
+            "type": "integer",
+            "description": "releases the grab took"
+          }
+        },
+        "required": [
+          "available",
+          "waiting",
+          "waitingTried",
+          "waitingRemoved",
+          "unverified",
+          "unverifiedNoSeeders",
+          "unverifiedKeyRefused",
+          "unverifiedNotAsked",
+          "unverifiedSilent",
+          "unverifiedPartly",
+          "unverifiedFailed",
+          "grabbed"
         ]
       },
       "SearchAsked": {

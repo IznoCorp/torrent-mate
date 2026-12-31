@@ -290,7 +290,7 @@
       },
       "AcquisitionStatusModel": {
         "additionalProperties": false,
-        "description": "The contract's ``readAcquisitionStatus`` answer.\n\nAttributes:\n    cadence: The cron the search pass runs on.\n    next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that\n        schedules none.\n    run_state: Where the acquisition run asked about stands; ``None`` when none is.\n    run_error: Why that run, once settled, did not do what it was asked; ``None`` when it did.",
+        "description": "The contract's ``readAcquisitionStatus`` answer.\n\nAttributes:\n    cadence: The cron the search pass runs on.\n    next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that\n        schedules none.\n    run_state: Where the acquisition run asked about stands; ``None`` when none is.\n    run_error: Why that run, once settled, did not do what it was asked; ``None`` when it did.\n    search_counts: What that run's search counted, once settled; ``None`` when it searched nothing.",
         "properties": {
           "cadence": {
             "description": "the cron expression the scheduler runs on",
@@ -321,7 +321,7 @@
             "description": "why the settled run named by `runUid` did not do what it was asked; null otherwise"
           },
           "runState": {
-            "description": "where the acquisition run named by `runUid` stands; null with no `runUid`, or when it names none",
+            "description": "where the acquisition run named by `runUid` stands; null with no `runUid`, or when it names none the account may hear of",
             "enum": [
               "queued",
               "running",
@@ -333,13 +333,25 @@
               "string",
               "null"
             ]
+          },
+          "searchCounts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the search of the settled run named by `runUid` counted; null when it searched nothing, or is not over"
           }
         },
         "required": [
           "cadence",
           "nextSearch",
           "runState",
-          "runError"
+          "runError",
+          "searchCounts"
         ],
         "title": "AcquisitionStatusModel",
         "type": "object"
@@ -13311,6 +13323,76 @@
           "refused"
         ],
         "title": "SearchAskedModel",
+        "type": "object"
+      },
+      "SearchCounts": {
+        "additionalProperties": false,
+        "description": "The contract's ``SearchCounts``: what a run's search counted and its grab took.\n\nAttributes:\n    available: Items found with a release to take.\n    waiting: Items left waiting.\n    waiting_tried: Those that found only releases already tried.\n    waiting_removed: Those that found only releases somebody removed.\n    unverified: Items whose search did not conclude.\n    unverified_no_seeders: Of those, releases nobody shares.\n    unverified_key_refused: Of those, a tracker refused the key.\n    unverified_not_asked: Of those, no tracker was asked.\n    unverified_silent: Of those, no tracker answered.\n    unverified_partly: Of those, a tracker did not answer.\n    unverified_failed: Of those, the search failed.\n    grabbed: Releases the grab took.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "grabbed": {
+            "title": "Grabbed",
+            "type": "integer"
+          },
+          "unverified": {
+            "title": "Unverified",
+            "type": "integer"
+          },
+          "unverifiedFailed": {
+            "title": "Unverifiedfailed",
+            "type": "integer"
+          },
+          "unverifiedKeyRefused": {
+            "title": "Unverifiedkeyrefused",
+            "type": "integer"
+          },
+          "unverifiedNoSeeders": {
+            "title": "Unverifiednoseeders",
+            "type": "integer"
+          },
+          "unverifiedNotAsked": {
+            "title": "Unverifiednotasked",
+            "type": "integer"
+          },
+          "unverifiedPartly": {
+            "title": "Unverifiedpartly",
+            "type": "integer"
+          },
+          "unverifiedSilent": {
+            "title": "Unverifiedsilent",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "waitingRemoved": {
+            "title": "Waitingremoved",
+            "type": "integer"
+          },
+          "waitingTried": {
+            "title": "Waitingtried",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "waiting",
+          "waitingTried",
+          "waitingRemoved",
+          "unverified",
+          "unverifiedNoSeeders",
+          "unverifiedKeyRefused",
+          "unverifiedNotAsked",
+          "unverifiedSilent",
+          "unverifiedPartly",
+          "unverifiedFailed",
+          "grabbed"
+        ],
+        "title": "SearchCounts",
         "type": "object"
       },
       "SearchDegradedModel": {

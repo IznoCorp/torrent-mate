@@ -88,7 +88,9 @@ describe("a maintenance command", () => {
 describe("a season's recovery", () => {
   it("says what its search came to", async () => {
     world.answer = { season: 2, absorbedCount: 3, queued: true, reused: false, runUid: "run-2" };
-    world.reads = [{ runState: "settled" }, run("success", { steps: [{ name: "search", counts: { available: 1, waiting: 1, unverified: 0 } }, { name: "grab", counts: { grabbed: 1 } }] })];
+    world.reads = [{ runState: "settled", searchCounts: {
+      available: 1, waiting: 1, waitingTried: 0, waitingRemoved: 0, unverified: 0, unverifiedNoSeeders: 0,
+      unverifiedKeyRefused: 0, unverifiedNotAsked: 0, unverifiedSilent: 0, unverifiedPartly: 0, unverifiedFailed: 0, grabbed: 1 } }];
     await grabSeason("Invented Show", 2, "tvdb:1");
     expect(askedOutcomes()).toMatchObject({ "run-2": { kind: "search", title: "Invented Show" } });
     await vi.advanceTimersByTimeAsync(30_000);

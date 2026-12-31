@@ -14,7 +14,7 @@ const verbs = new Map<string, (value: string, element?: unknown) => void>();
 const HELD_ANSWER = Symbol.for("test-held");
 let refusal: unknown = null;
 let answer: unknown;
-/** What the settled run counted; none for an account the run is not read by. */
+/** What the settled run counted; none where it searched nothing. */
 let counts: Record<string, number> | null = null;
 let grabbed: number | null = null;
 /** Whether its run has settled. */
@@ -28,8 +28,15 @@ vi.mock("../../lib/query-client", () => ({
     if (refusal !== null) throw refusal;
     return answer;
   },
-  read: async (path: string) => path.startsWith("/api/v1/pipeline/history/") ? { steps: [{ name: "acquire-search", counts }, ...(grabbed === null ? [] : [{ name: "acquire-grab", counts: { grabbed } }])] }
-    : { cadence: "20 3,15 * * *", nextSearch: null, runState: settled ? "settled" : "running" },
+  // A HOUSEHOLD MEMBER'S ACCOUNT: the runs are refused to it, so what its search came to is read with its status.
+  read: async (path: string) => {
+    if (path.startsWith("/api/v1/pipeline/history/")) throw { status: 403, code: "right.missing" };
+    const searchCounts = !settled || counts === null ? null : {
+      waitingTried: 0, waitingRemoved: 0, unverifiedNoSeeders: 0, unverifiedKeyRefused: 0, unverifiedNotAsked: 0,
+      unverifiedSilent: 0, unverifiedPartly: 0, unverifiedFailed: 0, ...counts, grabbed: grabbed ?? 0,
+    };
+    return { cadence: "20 3,15 * * *", nextSearch: null, runState: settled ? "settled" : "running", searchCounts };
+  },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     invalidateQueries: async ({ queryKey }: { queryKey: unknown }) => void stale.push(queryKey),
@@ -93,12 +100,12 @@ describe("« chercher maintenant »", () => {
 
   it.each([
     [{ available: 3, waiting: 14, unverified: 0, abandoned: 1 }, ["searchDone", { count: 17, found: 3 }]],
-    [{ available: 0, waiting: 0, unverified: 2, unverified_silent: 2 }, ["searchSilent", { count: 2 }]],
-    [{ available: 0, waiting: 0, unverified: 1, unverified_no_seeders: 1 }, ["searchNoSeeders", { count: 1 }]],
-    [{ available: 0, waiting: 0, unverified: 1, unverified_key_refused: 1 }, ["searchKeyRefused", { count: 1 }]],
-    [{ available: 0, waiting: 0, unverified: 3, unverified_not_asked: 3 }, ["searchNotAsked", { count: 3 }]],
-    [{ available: 0, waiting: 0, unverified: 1, unverified_partly: 1 }, ["searchPartly", { count: 1 }]],
-    [{ available: 0, waiting: 0, unverified: 1, unverified_failed: 1 }, ["searchFailed", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 2, unverifiedSilent: 2 }, ["searchSilent", { count: 2 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverifiedNoSeeders: 1 }, ["searchNoSeeders", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverifiedKeyRefused: 1 }, ["searchKeyRefused", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 3, unverifiedNotAsked: 3 }, ["searchNotAsked", { count: 3 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverifiedPartly: 1 }, ["searchPartly", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverifiedFailed: 1 }, ["searchFailed", { count: 1 }]],
     // A run recorded before the causes were counted.
     [{ available: 0, waiting: 0, unverified: 2 }, ["searchFailed", { count: 2 }]],
     [{ available: 0, waiting: 0, unverified: 0, abandoned: 1 }, ["searchNone", {}]],
@@ -125,7 +132,7 @@ describe("« chercher maintenant »", () => {
 
   it("says each cause in its own sentence, never one for another", async () => {
     answer = { queued: true, runUid: "run-1" };
-    counts = { available: 0, waiting: 2, unverified: 2, unverified_no_seeders: 1, unverified_key_refused: 1 };
+    counts = { available: 0, waiting: 2, unverified: 2, unverifiedNoSeeders: 1, unverifiedKeyRefused: 1 };
     await search();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said.at(-1)).toBe([["searchDone", { count: 2, found: 0 }], ["searchNoSeeders", { count: 1 }], ["searchKeyRefused", { count: 1 }]]
@@ -135,7 +142,7 @@ describe("« chercher maintenant »", () => {
 
   it("says of a search that found only releases already tried that they are not taken again", async () => {
     answer = { queued: true, runUid: "run-1" };
-    counts = { available: 0, waiting: 1, waiting_tried: 1, unverified: 0 };
+    counts = { available: 0, waiting: 1, waitingTried: 1, unverified: 0 };
     await search();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said.at(-1)).toContain(i18next.t("verbs.acquisition.searchOnlyTried", { title: "Lucky", count: 1 }));
@@ -143,7 +150,7 @@ describe("« chercher maintenant »", () => {
 
   it("says of a search that found only a release whose download was removed that it was", async () => {
     answer = { queued: true, runUid: "run-1" };
-    counts = { available: 0, waiting: 1, waiting_removed: 1, unverified: 0 };
+    counts = { available: 0, waiting: 1, waitingRemoved: 1, unverified: 0 };
     await search();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said.at(-1)).toContain(i18next.t("verbs.acquisition.searchOnlyRemoved", { title: "Lucky", count: 1 }));

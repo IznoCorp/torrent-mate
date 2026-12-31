@@ -30,9 +30,9 @@ vi.mock("../../lib/query-client", () => ({
   send: async () => ({ queued: false, runUid: "tunnel-run" }),
   read: async (address: string) => {
     world.reads.push(address);
-    if (address.startsWith("/api/v1/pipeline/history/"))
-      return { steps: [{ counts: { waiting: 0, available: 1 } }, { counts: { grabbed: 1 } }] };
-    if (address === "/api/v1/acquisition/status") return { nextSearch: world.nextSearch, runState: "settled" };
+    if (address === "/api/v1/acquisition/status") return { nextSearch: world.nextSearch, runState: "settled", searchCounts: {
+      available: 1, waiting: 0, waitingTried: 0, waitingRemoved: 0, unverified: 0, unverifiedNoSeeders: 0,
+      unverifiedKeyRefused: 0, unverifiedNotAsked: 0, unverifiedSilent: 0, unverifiedPartly: 0, unverifiedFailed: 0, grabbed: 1 } };
     return [{ rung: "identified", state: "done", blocks: [{ reason: "step_error", since: 5, resumedAt: 6, ...(world.search ? { search: world.search } : {}) }] }];
   },
 }));
