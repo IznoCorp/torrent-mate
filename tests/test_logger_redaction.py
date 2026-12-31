@@ -17,10 +17,13 @@ Two rules, tested independently, because either alone leaks:
 from __future__ import annotations
 
 import logging
+from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+from rich.traceback import Traceback
 
-from personalscraper.logger import redact_secrets
+from personalscraper.logger import configure_logging, get_logger, redact_secrets
 
 REDACTED = "***REDACTED***"
 
@@ -224,3 +227,23 @@ class TestTheRealWritePath:
         ``logger.warning("%s", url)``.
         """
         assert "SUPERSECRETKEY123" not in str(_redact(args=(LEAKED_URL,)))
+
+
+def test_an_error_on_the_console_is_plain_and_reads_no_source_file(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Rich highlighted every file of the stack again for each error: three seconds of the process that logged it."""
+    monkeypatch.setattr("personalscraper.logger.LOGS_DIR", tmp_path)
+    drawn = MagicMock(side_effect=AssertionError("rich drew the traceback"))
+    monkeypatch.setattr(Traceback, "from_exception", drawn)
+    configure_logging(verbose=False, quiet=False)
+
+    try:
+        raise ValueError("the client said no")
+    except ValueError:
+        get_logger("console").warning("fault", exc_info=True)
+
+    said = capsys.readouterr()
+    assert "Traceback (most recent call last)" in said.out + said.err
+    assert "ValueError: the client said no" in said.out + said.err
+    drawn.assert_not_called()

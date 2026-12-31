@@ -392,3 +392,24 @@ def signed_in_page(app_server: AppServer, context: BrowserContext) -> Page:
     """
     context.add_cookies([{"name": SESSION_COOKIE, "value": app_server.owner_session, "url": app_server.origin}])
     return context.new_page()
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keep one shard of this lane where continuous integration deals it to several machines.
+
+    ``APP_E2E_SHARD=2/3`` keeps the second of every three tests: neighbours are the long parametrized ones, so each
+    machine gets its part of them, and a test belongs to one shard whatever is added.
+
+    Args:
+        config: Pytest's configuration.
+        items: What was collected, cut in place.
+    """
+    asked = os.environ.get("APP_E2E_SHARD")
+    if not asked:
+        return
+    shard, shards = (int(part) for part in asked.split("/"))
+    here = Path(__file__).parent
+    lane = [item for item in items if here in item.path.parents]
+    left_out = {id(item) for index, item in enumerate(lane) if index % shards != shard - 1}
+    config.hook.pytest_deselected(items=[item for item in items if id(item) in left_out])
+    items[:] = [item for item in items if id(item) not in left_out]

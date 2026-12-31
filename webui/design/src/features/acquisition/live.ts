@@ -21,8 +21,11 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["ConfigurationChanged"],
-    keys: [ACQUISITION_STATUS_KEY],
-    because: "the search's hours are a setting: « Suivis » says the next one, and kept the former hour after a save",
+    keys: [ACQUISITION_STATUS_KEY, FOLLOWS_KEY, QUEUE_KEY],
+    because:
+      "the search's hours are a setting: « Suivis » says the next one, and kept the former hour after a save. Each "
+      + "follow and each card carries its own next search, computed from the same hours: read again with them, or one "
+      + "screen says two (played on a copy, 2026-12-31: « à 8 h 58 et 20 h 58 » above « prochaine recherche à 15 h 40 »)",
   },
   {
     types: ["RunSettled"],

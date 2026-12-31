@@ -22,7 +22,6 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
-from rich.traceback import install as install_traceback
 
 from personalscraper import __version__
 from personalscraper.cli_app import app, config_app
@@ -33,9 +32,6 @@ from personalscraper.commands.info import info_app
 from personalscraper.cron_align import align_to_cron_minute
 from personalscraper.i18n import t
 from personalscraper.logger import configure_logging, get_logger
-
-# Rich tracebacks for readable error output.
-install_traceback(show_locals=False)
 
 log = get_logger("cli")
 

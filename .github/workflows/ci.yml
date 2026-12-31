@@ -909,8 +909,8 @@ jobs:
   # The built client against a seeded v1 server, in a browser: every operation the
   # client asks of v1 is answered by v1 itself (tests/app_e2e, one file per surface).
   # It reads both ends, so a change to either runs it.
-  app-e2e:
-    name: app-e2e
+  app-e2e-shard:
+    name: app-e2e-shard
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
     # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
@@ -922,6 +922,11 @@ jobs:
       needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
+    strategy:
+      # Every shard reports: one red shard does not hide the others' reds.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -965,8 +970,48 @@ jobs:
         timeout-minutes: 10
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       # Each test has its own data directory, server and browser context: four at once.
+      # Every third test for each shard, dealt by tests/app_e2e/conftest.py: one machine took 5 min 18 s for them all.
       - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
+        env:
+          APP_E2E_SHARD: ${{ matrix.shard }}/3
+
+  # THE REQUIRED CHECK of the browser lane, as `test` is of the shards: red unless every shard passed.
+  app-e2e:
+    name: app-e2e
+    runs-on: ubuntu-latest
+    needs: [changes, app-e2e-shard]
+    # Stands down, with no runner, on a label's run whose head already passed: « The label gate ».
+    if: >-
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      (github.event.action == 'labeled' &&
+      contains(fromJSON('["run-ci-on-draft", "full-suite", "coverage-rollback"]'), github.event.label.name) &&
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))) &&
+      needs.changes.outputs.relied != github.run_attempt) &&
+      always() && !cancelled()
+    steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
+          exit 1
+      - name: Every shard passed
+        if: needs.changes.outputs.relied == ''
+        env:
+          SHARDS: ${{ needs.app-e2e-shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "app-e2e-shard ended '$SHARDS': a shard failed, or did not run (a red lint or typecheck skips them)."
+            exit 1
+          fi
+          echo "Every shard passed."
 
   # ── Stage 3: Coverage gate + upload ───────────────────
   coverage-merge:

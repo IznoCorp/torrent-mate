@@ -259,8 +259,10 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readConfigurationStatus",
             "readConfigurationFile",
             "readSchedulers",
-            # « Suivis » says when the next search runs, to every account.
+            # « Suivis » says when the next search runs, to every account, and each follow and each card says its own.
             "readAcquisitionStatus",
+            "readFollows",
+            "readAcquisitionQueue",
             "readSecrets",
             "readTrackers",
         ),

@@ -4045,6 +4045,7 @@
       "downloadRemoved": "download removed",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
+      "copyAwaited": "waiting to be copied",
       "rungsInProgress": {
         "requested": "requesting",
         "searched": "searching the trackers",

@@ -310,6 +310,16 @@ describe("a season on its way", () => {
     expect(row).not.toContain('data-part="season/missing"');
   });
 
+  // THE REST ASKED AN INSTANT AGO, its card read before the count: « Demandée » then « En file » for half a second, the one that comes dropped. // french-ok: operator's screen
+  it.each(SURFACES.flatMap((surface) => [["is searched", STAGES.searching.card], ["is queued", { ...STAGES.searching.card!, searchQueued: true }]]
+    .map(([how, card]) => [surface, how as string, card as QueueCard] as const)))("one episode comes and the rest was just asked, the %s says both while the season %s", async (surface, _how, card) => {
+    const row = rowOf(await drawn(surface, { ...waiting, brings: 1, card }), 3);
+
+    expect(row).toContain(`>${i18next.t("common.onItsWay", { count: 1 })} · ${i18next.t("common.onlyAsked", { count: 4 })}<`);
+    expect(row).not.toContain(`>${i18next.t("screens.media.seasonRequested")}<`);
+    expect(row).not.toContain('data-part="season/missing"');
+  });
+
   it.each(SURFACES)("the season whole under one recovery, the %s says no figure beside it", async (surface) => {
     const row = rowOf(await drawn(surface, { ...waiting, card: null, held: 0, brings: 10 }, "pending", { asked: [3], onlyAsked: { 3: NUMBERS } }), 3);
 

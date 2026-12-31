@@ -161,6 +161,52 @@ def _patch_json5_loads() -> None:
 _patch_json5_loads()
 
 
+def _patch_fastapi_routes() -> None:
+    """Read what one route takes and answers once per worker.
+
+    FastAPI reads them again for every application that includes the route, and nearly every test of
+    ``tests/http_v1`` builds one: ninety routes, nine answers each, two thirds of the time of a test file. An answer's
+    field made of a name, a type and a mode alone is a pure function of the three, and a route's parameters are one
+    of its path, its endpoint and its dependencies: nothing writes to either once built, and an application's
+    ``dependency_overrides`` are read at each request. Anything more is built as before.
+    """
+    import fastapi.routing
+
+    _original_create = fastapi.routing.create_model_field
+    built: dict[tuple[str, Any, str], Any] = {}
+
+    def _memoised_create(*args: Any, **kwargs: Any) -> Any:
+        if args or kwargs.keys() != {"name", "type_", "mode"}:
+            return _original_create(*args, **kwargs)
+        key = (kwargs["name"], kwargs["type_"], kwargs["mode"])
+        try:
+            known = built.get(key)
+        except TypeError:  # a type that cannot be a key
+            return _original_create(**kwargs)
+        if known is None:
+            known = built[key] = _original_create(**kwargs)
+        return known
+
+    _original_dependant = fastapi.routing._build_dependant_with_parameterless_dependencies
+    read: dict[tuple[Any, ...], Any] = {}
+
+    def _memoised_dependant(*, path: str, call: Any, dependencies: Any) -> Any:
+        key = (path, call, *dependencies)
+        try:
+            known = read.get(key)
+        except TypeError:  # a dependency that cannot be a key
+            return _original_dependant(path=path, call=call, dependencies=dependencies)
+        if known is None:
+            known = read[key] = _original_dependant(path=path, call=call, dependencies=dependencies)
+        return known
+
+    fastapi.routing.create_model_field = _memoised_create
+    fastapi.routing._build_dependant_with_parameterless_dependencies = _memoised_dependant
+
+
+_patch_fastapi_routes()
+
+
 def _patch_fakeredis_database() -> None:
     """Give every fake server its database before any thread can connect to it.
 
@@ -854,15 +900,16 @@ def _no_magicmock_files_leaked(tmp_path_factory: pytest.TempPathFactory):
             but ensures this fixture runs in the same session as the other
             session-scoped autouse fixtures.
     """
-    # Common cache/tooling dirs that are never leak targets — skip them to keep
-    # the rglob fast and avoid false positives on read-only vendor dirs.
-    _SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", ".tox", "node_modules", ".mypy_cache"})
-
+    # Directories no test writes to are not entered: filtered after a whole walk, they cost sixteen seconds a worker
+    # on a checkout holding worktrees and their ``node_modules``.
+    _SKIP_DIRS = frozenset({"__pycache__", ".git", ".claude", ".venv", ".tox", "node_modules", ".mypy_cache"})
     cwd = Path.cwd()
     yield
-    # Teardown: walk cwd recursively (including subdirs like .data/, logs/),
-    # but skip tooling directories that can never contain leaked state files.
-    leaked: list[Path] = [p for p in cwd.rglob("<MagicMock*") if not any(part in _SKIP_DIRS for part in p.parts)]
+    # Teardown: walk cwd recursively, its other subdirectories (.data/, logs/) included.
+    leaked: list[Path] = []
+    for folder, subfolders, files in os.walk(cwd):
+        subfolders[:] = [name for name in subfolders if name not in _SKIP_DIRS]
+        leaked += [Path(folder, name) for name in (*subfolders, *files) if name.startswith("<MagicMock")]
     if leaked:
         paths_str = "\n  ".join(str(p) for p in leaked)
         pytest.fail(

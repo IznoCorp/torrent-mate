@@ -52,7 +52,7 @@ describe("the ladder chip's tense", () => {
   });
 
   it("names a rung to run, or running, in the present", () => {
-    expect(chipOf(cardAt(4, "pending"))).toBe("copie dans la zone de tri"); // french-ok: the rendered words
+    expect(chipOf(cardAt(4, "now"))).toBe("copie dans la zone de tri"); // french-ok: the rendered words
     expect(chipOf(cardAt(6, "now"))).toBe("rangement dans la médiathèque"); // french-ok: the rendered words
   });
 
@@ -82,7 +82,7 @@ describe("the ladder chip's tense", () => {
   });
 
   it("names a rung stopped, waiting or set aside in the present too: only a finished rung is past", () => {
-    for (const [done, state, rung] of [[5, "blocked", "identified"], [4, "waiting", "arrived"], [6, "aside", "shelved"]] as const) {
+    for (const [done, state, rung] of [[5, "blocked", "identified"], [4, "blocked", "arrived"], [6, "aside", "shelved"]] as const) {
       expect(chipOf(cardAt(done, state))).toBe(i18next.t(`surfaces.ladder.rungsInProgress.${rung}`));
     }
   });
@@ -91,6 +91,11 @@ describe("the ladder chip's tense", () => {
     const waits = "en attente d'une recherche"; // french-ok: the rendered words
     expect(chipOf(cardAt(1, "pending"))).toBe(waits);
     expect(chipOf(cardAt(1, "now"))).toBe(i18next.t("surfaces.ladder.rungsInProgress.searched"));
+  });
+
+  it.each(["pending", "waiting"] as const)("says a finished download not taken up yet waits for its copy (%s)", (state) => {
+    expect(chipOf(cardAt(4, state))).toBe("en attente de copie"); // french-ok: the rendered words
+    expect(chipOf(cardAt(4, "now"))).toBe(i18next.t("surfaces.ladder.rungsInProgress.arrived"));
   });
 
   // A DOWNLOAD THE TRIAGE LEAVES ALONE IS NOT BEING COPIED (preprod reading of 2026-12-26, the « Avatar 5 » card):

@@ -29,6 +29,9 @@ export function currentRung(
   return Math.min(done + 1, ladder.length - 1);
 }
 
+/** The states of the copy to the triage area where nothing is being copied yet. */
+const NOT_COPYING: ReadonlySet<string> = new Set(["pending", "waiting"]);
+
 /**
  * The name a rung is spoken under on a card's chip and its panel's: in the present while the rung is not
  * done — to run, running, waiting, blocked or set aside (« identification », blocked) — in the past once it
@@ -38,11 +41,15 @@ export function currentRung(
  * A SEARCH NOT STARTED IS WAITED FOR, never named as one under way: « recherche sur les trackers » stood over a film
  * just asked for, whose first search the next pass runs.
  *
+ * NOR IS A COPY THAT WAITS ITS TURN: a finished download may stand a minute or two before it is taken up, and the card
+ * said « copie dans la zone de tri » with nothing being copied.
+ *
  * @param rung The rung's key.
  * @param state The rung's state.
  * @returns The rung's name.
  */
 export function rungName(rung: string, state: string): string {
   if (rung === "searched" && state === "pending") return i18next.t("surfaces.ladder.searchAwaited");
+  if (rung === "arrived" && NOT_COPYING.has(state)) return i18next.t("surfaces.ladder.copyAwaited");
   return i18next.t(`surfaces.ladder.${state === "done" ? "rungs" : "rungsInProgress"}.${rung}`);
 }

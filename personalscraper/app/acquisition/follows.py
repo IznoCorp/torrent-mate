@@ -142,7 +142,7 @@ from personalscraper.app.acquisition.states import (
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
-from personalscraper.app.tunnels.facts import next_search_of, searched_since, searches_under_way
+from personalscraper.app.tunnels.facts import coming_by_itself, next_search_of, searched_since, searches_under_way
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
@@ -223,6 +223,8 @@ _RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING_STATUS = "acquiring"
+#: A release found that no pass has taken yet.
+_TO_GRAB_STATUS = "to_grab"
 _ACQUIRING = frozenset({_ACQUIRING_STATUS, "absorbed"})
 
 
@@ -2428,6 +2430,29 @@ class FollowService:
         ]
         return any(searched_since(item, since) for item in rows) if rows else since > 0
 
+    def _taken_now(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a pass asked of a follow takes a release found for it: « En cours » says « choix de la release ».
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            It; false when the queue cannot be read (logged).
+        """
+        held = store.wanted.ids_with_grab_reason(HOLD_REASONS)
+        found = [
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == "available" and item.id not in held
+        ]
+        try:
+            return any(coming_by_itself(self._app_store.runs, item) for item in found)
+        except Exception:  # an unreadable queue only loses the « on its way » reading
+            log.warning("app.follows.queue_unreadable", exc_info=True)
+            return False
+
     def _ref(self, account: AccountId) -> AccountRef:
         """Name a requester.
 
@@ -2487,6 +2512,8 @@ class FollowService:
             store, ownership, row, card, awaited, coming
         )
         searched_now = self._searched_now(store, row, searches.get(int(follow.id)))
+        if status == _TO_GRAB_STATUS and self._taken_now(store, row):
+            status = _ACQUIRING_STATUS
         asks = self._ask_counts(store, row)
         # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
         # and a row of the follow still waits on a search (a season asked, an episode the catalogue does not
