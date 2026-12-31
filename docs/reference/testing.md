@@ -178,6 +178,20 @@ A test file runs again only when something it really executed or read changed si
 - **On this machine**: `make test-impact` runs, of the files in relation with the diff, those the local store
   (`.impact/`) does not prove; `ALL=1` takes every file. A CI proof does not count here: the platform differs.
 
+#### The nightly run
+
+`.github/workflows/nightly.yml`, every night on `develop` (and by hand: `gh workflow run nightly.yml`), runs every test
+with no proof read.
+
+- **Who reads it**: a session that promotes. `scripts/promote.sh` prints « last nightly run of every test: … » and says
+  `TO READ` for a red one, one older than 36 h, or none; it refuses nothing on it. The session opens the run and
+  repairs, or reports, before going on. GitHub also mails a failed scheduled run to the account that last changed its
+  cron.
+- **Seconds**: it keeps the seconds of each test file over the last five nights in the store, and every plan balances
+  its shards on their mean, `scripts/test-durations.json` being the fallback. Nobody rewrites that file by hand.
+- **Slowness**, in the job's summary: each test over 30 s, each file that took twice its mean. The run is red for a
+  test over 60 s that `scripts/slow-tests.json` does not name with its reason. A pull request's run only warns.
+
 **What the record does not see**, left to the nightly run: a file read by compiled code that was neither opened from
 Python nor asked about; an ignored file (a local `.env`); a tool's version on the runner (`ffmpeg`); a value kept by a
 memo that is neither a `functools` cache nor declared. A memo of `conftest.py` or of the product that runs repository
@@ -208,9 +222,8 @@ there is more than one short file. It is no gate: what it leaves out, CI runs.
 `python3 scripts/check-no-french.py --base origin/develop` reads only what changed since the fork (the whole package for
 the backend's counts, when a module changed; everything, when the guard itself changed). CI runs it whole.
 
-The shards are balanced on `scripts/test-durations.json`. When more than a tenth of the test files have no time in it,
-the `test-plan` job warns: rewrite it from a whole run (`gh run download <run> -p 'junit-*'`, then
-`python3 scripts/choose-tests.py durations --out scripts/test-durations.json junit-*/junit.xml`).
+The shards are balanced on the nightly runs' seconds (« The nightly run » above), `scripts/test-durations.json` being
+the fallback for a file no night has measured.
 
 ## The screen lane's list
 

@@ -36,6 +36,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 FORMAT = 1
 ROOT = Path(__file__).resolve().parents[1]
@@ -559,6 +560,126 @@ def lane_command(args: argparse.Namespace) -> int:
     return 0
 
 
+# ── Measured seconds ─────────────────────────────────────────────────────────
+
+#: How many nights a file's seconds are averaged over: a runner may be twice as slow as another.
+NIGHTS = 5
+#: A test slower than this is named; slower than the second, it needs a reason in `SLOW_TESTS`.
+SLOW_SECONDS = 30.0
+TOO_SLOW_SECONDS = 60.0
+#: A file is named when it takes more than twice its mean, by at least this much.
+DOUBLED_BY_SECONDS = 5.0
+#: The tests allowed past `TOO_SLOW_SECONDS`, each with its reason: `{"<file>::<name>": "why"}`.
+SLOW_TESTS = "scripts/slow-tests.json"
+
+
+def read_junit(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
+    """Each test's seconds, as one run's junit reports say them.
+
+    Args:
+        reports: The shards' reports.
+        root: The repository, where a class name's file is found.
+
+    Returns:
+        `<file>::<name>` to seconds; an unreadable report is left out.
+    """
+    seconds: dict[str, float] = {}
+    for report in reports:
+        try:
+            cases = ElementTree.parse(report).getroot().iter("testcase")
+        except (OSError, ElementTree.ParseError):
+            continue
+        for case in cases:
+            parts = case.get("classname", "").split(".")
+            for end in range(len(parts), 0, -1):
+                path = "/".join(parts[:end]) + ".py"
+                if (root / path).is_file():
+                    name = "::".join([*parts[end:], case.get("name", "")])
+                    seconds[f"{path}::{name}"] = seconds.get(f"{path}::{name}", 0.0) + float(case.get("time") or 0)
+                    break
+    return seconds
+
+
+def file_means(store: dict[str, Any] | None) -> dict[str, float]:
+    """Each test file's mean seconds over the kept nights.
+
+    Args:
+        store: The store, None when there is none.
+
+    Returns:
+        File to seconds.
+    """
+    return {test: sum(nights) / len(nights) for test, nights in (store or {}).get("history", {}).items() if nights}
+
+
+def slowness(tests: dict[str, float], before: dict[str, float], allowed: dict[str, str]) -> tuple[list[str], list[str]]:
+    """What a run's times say.
+
+    Args:
+        tests: `<file>::<name>` to seconds, this run.
+        before: Each file's mean of the former nights.
+        allowed: The tests allowed past `TOO_SLOW_SECONDS`, with their reasons.
+
+    Returns:
+        The lines to say (slow tests, files that doubled), and the tests too slow and not allowed.
+    """
+    files: dict[str, float] = {}
+    for name, seconds in tests.items():
+        path = name.partition("::")[0]
+        files[path] = files.get(path, 0.0) + seconds
+    said = []
+    too_slow = []
+    for name, seconds in sorted(tests.items(), key=lambda item: -item[1]):
+        if seconds <= SLOW_SECONDS:
+            break
+        reason = f" (allowed: {allowed[name]})" if name in allowed else ""
+        said.append(f"slow test: {name} took {seconds:.0f} s{reason}")
+        if seconds > TOO_SLOW_SECONDS and name not in allowed:
+            too_slow.append(name)
+    for path, seconds in sorted(files.items()):
+        mean = before.get(path)
+        if mean is not None and seconds > 2 * mean and seconds - mean >= DOUBLED_BY_SECONDS:
+            said.append(f"slower file: {path} took {seconds:.0f} s, its mean was {mean:.0f} s")
+    return said, too_slow
+
+
+def times_command(args: argparse.Namespace) -> int:
+    """Name what is slow in a run, and keep a night's seconds in the store.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        1 when a test not listed took over `TOO_SLOW_SECONDS` and `--warn` was not given, else 0.
+    """
+    tree = Tree()
+    store = load_store(args.store) or empty_store(tree.global_hash())
+    tests = read_junit(Path(report) for report in args.reports)
+    try:
+        allowed = json.loads((tree.root / SLOW_TESTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        allowed = {}
+    said, too_slow = slowness(tests, file_means(store), allowed)
+    said += [f"TOO SLOW: {name}: over {TOO_SLOW_SECONDS:.0f} s and not in {SLOW_TESTS}" for name in too_slow]
+    for line in said:
+        print(f"::warning::{line}")
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file:
+        with open(summary_file, "a", encoding="utf-8") as handle:
+            handle.write("## Test times\n\n" + "".join(f"- {line}\n" for line in said or ["Nothing became slow."]))
+    if args.warn:
+        return 0
+    files: dict[str, float] = {}
+    for name, seconds in tests.items():
+        files[name.partition("::")[0]] = files.get(name.partition("::")[0], 0.0) + seconds
+    history = {path: nights for path, nights in store["history"].items() if (tree.root / path).is_file()}
+    for path, seconds in files.items():
+        history[path] = [*history.get(path, []), round(seconds, 2)][-NIGHTS:]
+    store["history"] = history
+    save_store(args.store, store)
+    return 1 if too_slow else 0
+
+
 # ── What a recording means ────────────────────────────────────────────────────
 
 
@@ -692,7 +813,7 @@ def empty_store(global_hash: str) -> dict[str, Any]:
     Returns:
         The store.
     """
-    return {"format": FORMAT, "global": global_hash, "files": {}}
+    return {"format": FORMAT, "global": global_hash, "files": {}, "history": {}}
 
 
 def load_store(path: Path | str) -> dict[str, Any] | None:
@@ -717,7 +838,8 @@ def load_store(path: Path | str) -> dict[str, Any] | None:
                 files[test] = {"opaque": entry["opaque"]}
             else:
                 files[test] = {"inputs": {keys[i][0]: keys[i][1] for i in entry["inputs"]}}
-        return {"format": FORMAT, "global": str(raw["global"]), "files": files}
+        history = {test: [float(one) for one in nights] for test, nights in raw.get("history", {}).items()}
+        return {"format": FORMAT, "global": str(raw["global"]), "files": files, "history": history}
     except (OSError, EOFError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return None
 
@@ -739,6 +861,7 @@ def save_store(path: Path | str, store: dict[str, Any]) -> None:
                 "inputs": [numbers.setdefault(pair, len(numbers)) for pair in sorted(entry["inputs"].items())]
             }
     raw = {"format": FORMAT, "global": store["global"], "keys": [list(pair) for pair in numbers], "files": files}
+    raw["history"] = store.get("history", {})
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f"{target.name}.partial")
@@ -800,6 +923,8 @@ def merge(
         missed. A proof of a file that is gone is dropped.
     """
     store = empty_store(global_hash)
+    # The measured seconds outlive the proofs: a new lock file proves nothing and slows nothing.
+    store["history"] = dict((old or {}).get("history", {}))
     if old is not None and old["global"] == global_hash:
         store["files"] = {test: entry for test, entry in old["files"].items() if (tree.root / test).is_file()}
     missed: list[str] = []
@@ -953,6 +1078,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     folding.add_argument("--fail-on-miss", action="store_true")
     folding.add_argument("fragments", nargs="*")
     folding.set_defaults(handler=merge_command)
+    times = commands.add_parser("times", help="name what is slow and keep a night's seconds")
+    times.add_argument("--store", required=True)
+    times.add_argument("--warn", action="store_true", help="say it, keep nothing, stay green")
+    times.add_argument("reports", nargs="*")
+    times.set_defaults(handler=times_command)
     lane = commands.add_parser("lane", help="the fingerprint of the browser tests")
     lane.set_defaults(handler=lane_command)
     local = commands.add_parser("local", help="run what the local store does not prove")

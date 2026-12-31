@@ -26,8 +26,15 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
+      # The measured seconds of the former nights balance the shards; no proof is read on schedule.
+      - uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-store-
       - id: plan
-        run: python3 scripts/choose-tests.py plan --out test-plan --event schedule
+        run: python3 scripts/choose-tests.py plan --out test-plan --event schedule --store impact-store.json.gz
       - uses: actions/upload-artifact@v7
         with:
           name: test-plan
@@ -63,7 +70,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: >-
           python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto --cov=personalscraper --cov-branch
-          --cov-fail-under=0 -p scripts.impact_plugin --impact-record "impact-fragment-$SHARD.json.gz"
+          --cov-fail-under=0 --junitxml=junit.xml -p scripts.impact_plugin --impact-record "impact-fragment-$SHARD.json.gz"
       - run: mv .coverage coverage.dat
         if: "!cancelled()"
       - uses: actions/upload-artifact@v7
@@ -76,6 +83,11 @@ jobs:
         with:
           name: impact-fragment-${{ matrix.shard }}
           path: impact-fragment-${{ matrix.shard }}.json.gz
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: junit-${{ matrix.shard }}
+          path: junit.xml
 
   app-e2e:
     name: app-e2e
@@ -132,6 +144,15 @@ jobs:
       - run: >-
           python3 scripts/impact.py merge --store impact-store.json.gz --out impact-store.json.gz --fail-on-miss
           $(find fragments -name '*.json.gz')
+      - uses: actions/download-artifact@v8
+        if: "!cancelled()"
+        with:
+          pattern: junit-*
+          path: times
+      # What became slow, in the job's summary; this night's seconds kept for the next plans. Red for
+      # a test over 60 s that scripts/slow-tests.json does not name.
+      - run: python3 scripts/impact.py times --store impact-store.json.gz $(find times -name '*.xml')
+        if: "!cancelled()"
       - uses: actions/cache/save@v6
         if: "!cancelled()"
         with:

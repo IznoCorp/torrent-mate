@@ -860,17 +860,20 @@ def shards_for(plan: Plan, index: dict[str, Reach], durations: dict[str, float])
 # ── Proofs ───────────────────────────────────────────────────────────────────
 
 
-def proofs_refused(base_ref: str, labels: Sequence[str], switch: str) -> str | None:
+def proofs_refused(base_ref: str, labels: Sequence[str], switch: str, event: str = "") -> str | None:
     """Why this run reads no proof and runs every file it plans.
 
     Args:
         base_ref: The pull request's base branch, empty off a pull request.
         labels: Its labels.
         switch: The repository variable `CI_WHOLE_SUITE`.
+        event: The CI event.
 
     Returns:
         The reason, or None when proofs are read.
     """
+    if event == "schedule":
+        return "the nightly run"
     if switch.strip().lower() == "true":
         return f"the repository variable {WHOLE_SUITE_VARIABLE} is true"
     if base_ref in WHOLE_BASES:
@@ -880,7 +883,28 @@ def proofs_refused(base_ref: str, labels: Sequence[str], switch: str) -> str | N
     return None
 
 
-def apply_proofs(plan: Plan, index: Iterable[str], store: Path, root: Path = ROOT) -> Plan:
+def measured_durations(store: str) -> dict[str, float]:
+    """The committed table, each file the nights measured taken at their mean.
+
+    Args:
+        store: The proof store, empty for none.
+
+    Returns:
+        File to seconds; the committed table alone when the store cannot be read.
+    """
+    durations = load_durations()
+    if store:
+        try:
+            impact = runpy.run_path(str(Path(__file__).with_name("impact.py")))
+            durations.update(impact["file_means"](impact["load_store"](store)))
+        except Exception as error:  # noqa: BLE001 — times only balance the shards
+            print(f"::warning::the measured times were not read: {type(error).__name__}: {error}")
+    return durations
+
+
+def apply_proofs(
+    plan: Plan, index: Iterable[str], store: Path, root: Path = ROOT, durations: dict[str, float] | None = None
+) -> Plan:
     """Take out of a plan the test files the store proves (`scripts/impact.py`).
 
     Args:
@@ -888,6 +912,7 @@ def apply_proofs(plan: Plan, index: Iterable[str], store: Path, root: Path = ROO
         index: Every test file.
         store: The proof store; a missing or unreadable one proves nothing.
         root: The repository.
+        durations: Seconds per file, the committed table by default.
 
     Returns:
         The plan: the same when it runs nothing or nothing is proved, else its unproved files.
@@ -908,7 +933,7 @@ def apply_proofs(plan: Plan, index: Iterable[str], store: Path, root: Path = ROO
     run = [path for path, state in states.items() if state != "proved"]
     if not run and plan.mode == "whole":
         # A deployment reads a whole run that has a shard: the lightest file runs for it.
-        weights = _weights(states, load_durations())
+        weights = _weights(states, load_durations() if durations is None else durations)
         run = [min(sorted(states), key=weights.__getitem__)]
     proved = len(states) - len(run)
     return Plan(plan.mode, plan.reason, run if proved else plan.files, proved, said)
@@ -1031,16 +1056,17 @@ def plan_command(args: argparse.Namespace) -> int:
         index = build_index(ROOT) if narrowed else index_paths(ROOT)
         changes = read_diff(args.base, args.head) if narrowed else []
         plan = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
+        durations = measured_durations(args.store)
         if args.store:
-            refused = proofs_refused(args.base_ref, labels, switch)
+            refused = proofs_refused(args.base_ref, labels, switch, args.event)
             if refused:
                 print(f"no proof read: {refused}")
             else:
                 try:
-                    plan = apply_proofs(plan, index, Path(args.store))
+                    plan = apply_proofs(plan, index, Path(args.store), durations=durations)
                 except Exception as error:  # noqa: BLE001 — a proof that cannot be judged proves nothing
                     print(f"::warning::no proof read: {type(error).__name__}: {error}")
-        shards = shards_for(plan, index, load_durations())
+        shards = shards_for(plan, index, durations)
     except Exception as error:  # noqa: BLE001 — fail-closed on itself: any failure runs everything
         plan = Plan("whole", f"the chooser failed ({type(error).__name__}: {error})")
         try:
@@ -1049,7 +1075,7 @@ def plan_command(args: argparse.Namespace) -> int:
             shards = [["tests/"]]
     outputs = write_plan(out, plan, shards)
     print(outputs["line"])
-    measured = load_durations()
+    measured = measured_durations(args.store)
     unmeasured = len(set(index) - set(measured))
     if unmeasured * 10 > len(index):
         print(

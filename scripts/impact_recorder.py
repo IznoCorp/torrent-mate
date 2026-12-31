@@ -45,7 +45,7 @@ _PASSERS = (
 )
 #: Programs that read what their arguments name and nothing around them.
 _ARGUMENT_TOOLS = frozenset(
-    """ffmpeg ffprobe mediainfo unar lsar unrar 7z rsync cp mv rm mkdir ln chmod touch true false sleep kill
+    """ffmpeg ffprobe file mediainfo unar lsar unrar 7z rsync cp mv rm mkdir ln chmod touch true false sleep kill
     diskutil mount umount df du ps pgrep pkill lsof sysctl vm_stat uname which id hostname xattr""".split()
 )
 
@@ -474,6 +474,9 @@ class Recorder:
                 return
             self.add("opaque", f"a Python process the recorder cannot follow ({' '.join(words[1:3])[:80]})")
             return
+        # `git -C <folder>` works there, whatever this process's folder is.
+        if name == "git" and len(words) > 2 and words[1] == "-C":
+            cwd, words = words[2], [words[0], *words[3:]]
         # A bare name is looked up in PATH, not in this folder.
         found = program if os.sep in program else _which(program, environment)
         inside = os.sep in found and self.relative(found) is not None
@@ -604,3 +607,5 @@ def start_child() -> None:
     recorder = Recorder(root, log=log)
     _skipped("")
     recorder.start()
+    # Where the pytest plugin finds it: an xdist worker records itself and stops this one.
+    sys._tm_impact_child = recorder  # type: ignore[attr-defined]

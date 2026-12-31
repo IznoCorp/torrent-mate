@@ -863,6 +863,16 @@ jobs:
           python3 scripts/impact.py merge --store impact-store.json.gz --out impact-store.json.gz
           $(find fragments -name '*.json.gz' 2>/dev/null)
         if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+      - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success' && needs.test-plan.outputs.mode != 'none'
+        continue-on-error: true
+        with:
+          pattern: junit-*
+          path: times
+      # A slow test is said here and fails nothing: the nightly run is red for it.
+      - run: python3 scripts/impact.py times --warn --store impact-store.json.gz $(find times -name '*.xml' 2>/dev/null)
+        if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
+        continue-on-error: true
       - uses: actions/cache/save@v6
         if: needs.changes.outputs.relied == '' && needs.test-plan.result == 'success'
         with:

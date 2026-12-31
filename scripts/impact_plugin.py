@@ -84,6 +84,11 @@ class _Record:
         self.expected: dict[str, set[str]] = {}
         self.done: dict[str, set[str]] = {}
         self.red: set[str] = set()
+        # An xdist worker is a Python process the controller started, so it began recording itself as a
+        # child into the controller's log, which every file shares: everything would be every file's.
+        inherited = getattr(sys, "_tm_impact_child", None)
+        if self.worker and inherited is not None:
+            inherited.stop()
         self.recorder = impact_recorder.Recorder(self.root)
         self._child_log("c")
         self.recorder.start()

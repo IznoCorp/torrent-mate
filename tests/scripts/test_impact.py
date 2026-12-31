@@ -420,6 +420,9 @@ def test_xdist_workers_give_the_same_proofs(tmp_path: Path) -> None:
     assert all(entry["green"] for entry in files.values())
     assert "s:personalscraper/fr.json" in files["tests/test_words_second.py"]["inputs"]
     assert files["tests/test_opaque.py"]["opaque"]
+    # A worker is a process of its own, not a child of a test: what it does is not every file's.
+    assert "s:personalscraper/fr.json" not in files["tests/test_calc.py"]["inputs"]
+    assert files["tests/test_calc.py"]["opaque"] == []
 
 
 def test_a_red_file_and_a_partial_run_prove_nothing(tmp_path: Path) -> None:
@@ -468,3 +471,26 @@ def test_a_store_round_trips_and_a_red_file_that_held_a_proof_is_a_miss(tmp_path
     assert missed == ["tests/test_x.py"] and after["files"] == {}
     foreign, _ = impact.merge(tree, None, [{**green, "global": "elsewhere"}], "g")
     assert foreign["files"] == {}
+
+
+def test_a_night_keeps_its_seconds_and_names_what_became_slow(tmp_path: Path) -> None:
+    """Times outlive the proofs; a slow test is named, and one past the limit needs a listed reason."""
+    write(tmp_path, {"tests/test_x.py": ""})
+    report = tmp_path / "junit.xml"
+    report.write_text(
+        '<testsuites><testsuite><testcase classname="tests.test_x" name="a" time="70"/>'
+        '<testcase classname="tests.test_x.TestIt" name="b" time="31"/></testsuite></testsuites>',
+        encoding="utf-8",
+    )
+    tests = impact.read_junit([report, tmp_path / "missing.xml"], tmp_path)
+    assert tests == {"tests/test_x.py::a": 70.0, "tests/test_x.py::TestIt::b": 31.0}
+    said, too_slow = impact.slowness(tests, {"tests/test_x.py": 40.0}, {})
+    assert too_slow == ["tests/test_x.py::a"]
+    assert said[0].startswith("slow test: tests/test_x.py::a took 70 s")
+    assert said[-1] == "slower file: tests/test_x.py took 101 s, its mean was 40 s"
+    assert impact.slowness(tests, {}, {"tests/test_x.py::a": "a real disk"})[1] == []
+    store = {**impact.empty_store("g"), "history": {"tests/test_x.py": [10.0, 20.0]}}
+    assert impact.file_means(store) == {"tests/test_x.py": 15.0}
+    kept, _ = impact.merge(impact.Tree(tmp_path), store, [], "another global")
+    impact.save_store(tmp_path / "s.gz", kept)
+    assert impact.load_store(tmp_path / "s.gz")["history"] == store["history"]
