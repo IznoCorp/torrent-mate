@@ -2984,7 +2984,7 @@ export interface components {
             kind: "show";
             /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. The figure the follow's own row prints for the same show */
             onItsWay?: number;
-            /** @description of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes */
+            /** @description of `onItsWay`, how many are asked, no release taken for them yet: what a person asked for as long as the request stands, what a follow looks for by itself until searched in vain: said « demandés », apart from what comes */
             onlyAsked?: number;
         };
         /** @description What the library holds of ONE medium, named by its provider identity (operator ruling Q5 A: provider ids ARE the identity). */
@@ -3084,7 +3084,7 @@ export interface components {
             keptGoingBy?: components["schemas"]["AccountRef"][];
             /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Shows only; left out when none */
             onItsWay?: number;
-            /** @description of `onItsWay`, how many are asked, no release taken for them yet: a season asked whole, or an episode asked by itself whose card stands in the queue: said « demandés », apart from what comes. Left out when none */
+            /** @description of `onItsWay`, how many are asked, no release taken for them yet: what a person asked for as long as the request stands, what a follow looks for by itself until searched in vain: said « demandés », apart from what comes. Left out when none */
             onlyAsked?: number;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
@@ -4655,6 +4655,8 @@ export interface components {
             setAside?: number;
             /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are asked and not taken yet: neither held nor missing. Left out when none */
             onItsWay?: number;
+            /** @description of `onItsWay`, how many are asked, no release taken for them yet: said « demandés », apart from what comes. Read from this answer beside `onItsWay`, never crossed with another read's. Left out when none */
+            onlyAsked?: number;
         };
         FollowCompleteness: {
             /** @description the follow's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A), as every follow operation names it in its path */
@@ -6888,7 +6890,7 @@ export interface operations {
                         onItsWay?: {
                             [key: string]: number[];
                         };
-                        /** @description of `onItsWay`, the numbers no release is taken for yet, keyed by season number: a season asked whole, or an episode asked by itself for as long as its card stands in the queue. Counted « demandés », apart from what comes. A season with none is absent. */
+                        /** @description of `onItsWay`, the numbers no release is taken for yet, keyed by season number: what a person asked for as long as the request stands, what a follow looks for by itself until searched in vain. Counted « demandés », apart from what comes. A season with none is absent. */
                         onlyAsked?: {
                             [key: string]: number[];
                         };

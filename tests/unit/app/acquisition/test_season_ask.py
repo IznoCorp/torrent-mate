@@ -218,7 +218,9 @@ def test_a_season_of_a_paused_follow_says_the_pause_unless_it_downloads(
             assert refused.value.code is RefusalCode.FOLLOW_PAUSED
 
     assert world.app_store.runs.queued(Lane.ACQUISITION) == ()
-    assert world.store.wanted.list_for_followed(follow, kind="season") == rows
+    left = world.store.wanted.list_for_followed(follow, kind="season")
+    # WHAT DOWNLOADS IS THEIRS once they tapped, whoever opened its request; nothing else moved.
+    assert left == [replace(one, trigger="manual") if status == "grabbed" else one for one in rows]
 
 
 @pytest.mark.parametrize("taps", [1, 2])

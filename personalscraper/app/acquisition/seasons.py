@@ -407,8 +407,8 @@ class SeasonAsk:
                     # NO PASS TAKES A ROW OF A PAUSED FOLLOW, as a search asked of it is refused: nothing is written.
                     raise refuse_paused(key)
                 if covering is not None and covering.id is not None:
-                    # Theirs from now on: the engine's own reason for it is no longer why it comes.
-                    store.wanted.clear_season_reason(covering.id)
+                    # Theirs from now on, whoever opened it: searched in vain it stays asked, and is not missing.
+                    store.wanted.ask_by_person((covering.id,))
         self._announce(subject, season, written.season_id, written.absorbed, written.episodes, freed)
         if written.season_id is None and not written.episodes:
             # OPEN ROWS NOTHING BRINGS ARE SEARCHED AT ONCE, the season's or its episodes': searched in vain, or put
@@ -474,6 +474,7 @@ class SeasonAsk:
         if episodes:
             return _Written(episodes=episodes)
         asked = self._episode_rows(store, subject, season)
+        store.wanted.ask_by_person([row.id for one in lacking if (row := asked[one]).id is not None])
         return _Written(coming=all(coming_by_itself(self._app_store.runs, asked[one]) for one in lacking))
 
     def _not_coming(
@@ -640,6 +641,8 @@ class SeasonAsk:
         """
         rows = self._episode_rows(store, subject, season)
         asked: list[int] = []
+        # THEIRS FROM NOW ON, those a follow had opened and those given up included.
+        store.wanted.ask_by_person([row.id for one in lacking if (row := rows.get(one)) and row.id is not None])
         for episode in sorted(lacking):
             row = rows.get(episode)
             if row is not None and row.status in _TAKEN_IN:

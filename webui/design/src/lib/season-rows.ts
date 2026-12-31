@@ -329,27 +329,48 @@ export function comingInAll(coming: Record<number, number>): number {
   return Object.values(coming).reduce((sum, count) => sum + count, 0);
 }
 
-/** What a show is asked for and no release is taken for yet, as the seasons read serves it. */
-export type SeasonAsks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching">;
+/** What a show is asked for and no release is taken for yet. */
+export type SeasonAsks = Pick<SeasonsAnswer, "asked" | "searching"> & {
+  /** How many episodes of each season are only asked; a season with none is absent. */
+  onlyAsked?: Record<number, number>;
+};
+
+/**
+ * What a show is asked for, its counts from the very answer `comingBySeason` takes what comes from.
+ *
+ * TWO ANSWERS OF TWO INSTANTS said « 16 en cours » of seasons only asked, until the second came (preprod, 2026-12-31). // french-ok: operator's screen
+ *
+ * @param completeness What the follow's completeness answered; undefined for a show nobody follows.
+ * @param held What the seasons read answered.
+ * @returns The asks.
+ */
+export function asksOf(completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined): SeasonAsks {
+  const counts = completeness !== undefined
+    ? completeness.seasons.map((one) => [one.season, one.onlyAsked ?? 0] as const)
+    : Object.entries(held?.onlyAsked ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
+  return {
+    asked: held?.asked, searching: held?.searching,
+    onlyAsked: Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0)),
+  };
+}
 
 /**
  * What of one season is only asked: how many episodes, and whether a search or a take waits or runs for it now.
  *
- * @param asks What the seasons read answered.
+ * @param asks What `asksOf` answered.
  * @param season The season's number.
  * @returns Both, as `seasonStanding` reads them.
  */
 export function askedOf(asks: SeasonAsks | undefined, season: number): { onlyAsked: number; searching: boolean } {
-  return { onlyAsked: asks?.onlyAsked?.[String(season)]?.length ?? 0, searching: asks?.searching?.includes(season) === true };
+  return { onlyAsked: asks?.onlyAsked?.[season] ?? 0, searching: asks?.searching?.includes(season) === true };
 }
 
 /**
  * Of the episodes on their way, how many are only asked, their season whole or by themselves.
  *
- * @param held What the seasons read answered.
+ * @param asks What `asksOf` answered.
  * @returns The count.
  */
-export function onlyAskedInAll(held: SeasonAsks | undefined): number {
-  return Object.entries(held?.onlyAsked ?? {})
-    .reduce((sum, [season, numbers]) => sum + (Number(season) === SPECIALS_SEASON ? 0 : numbers.length), 0);
+export function onlyAskedInAll(asks: SeasonAsks | undefined): number {
+  return Object.values(asks?.onlyAsked ?? {}).reduce((sum, count) => sum + count, 0);
 }

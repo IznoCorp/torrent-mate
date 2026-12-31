@@ -56,7 +56,7 @@ from personalscraper.app.tunnels.read_model import (
     TrackerDown,
     WholeSeason,
     left_aside,
-    stands_in_the_queue,
+    still_asked,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -282,6 +282,7 @@ class AskedUnit:
         season: The season.
         episode: The episode asked by itself; ``None`` for the season whole.
         searching: Whether a search or a take of it waits or runs now.
+        missing: Whether the figures say it missing all the same: a follow looks for it again by itself.
         askers: Who asked for it.
     """
 
@@ -289,6 +290,7 @@ class AskedUnit:
     season: int
     episode: int | None
     searching: bool
+    missing: bool
     askers: tuple[CardRequester, ...]
 
     def left_aside_for(self, reader: Actor) -> bool:
@@ -432,13 +434,10 @@ class AcquireFacts:
     def asked(self) -> list[AskedUnit]:
         """What the shows are asked for, no release taken yet: the figures say it asked, and no screen missing.
 
-        A SEASON ASKED WHOLE, for as long as its request stands, whatever its last search found: read off the queue's
-        cards, it was « Demandée » one minute and missing the next, once another season was filed (preprod, 2026-12-31).
-
-        AN EPISODE ASKED BY ITSELF, for as long as its card stands in the queue, by the queue's own placing
-        (:func:`~personalscraper.app.tunnels.read_model.stands_in_the_queue`): « En cours » drew a card for each episode
-        a pack lacked while its season said them missing. Its search having found nothing, its card leaves and it is
-        missing again.
+        ONE RULE FOR A SEASON AND FOR AN EPISODE (:func:`~personalscraper.app.tunnels.read_model.still_asked`): what a
+        person asked for, for as long as the request stands; what a follow looks for by itself, until searched in vain.
+        An episode a person asked, taken into a season the engine asks, is theirs still. What is missing and searched
+        again is listed too, said so: its season is not to be asked while that search runs.
 
         Returns:
             Each season and each episode.
@@ -455,7 +454,7 @@ class AcquireFacts:
             follows = {follow.id: follow for follow in store.follow.list_all()}
             stopped = {one.id for one in follows.values() if one.removed_at is not None or not one.active}
             searches, takes = self._searched(), self._taken()
-            down = self._down() if any(item.kind == "episode" for item in waiting) else ()
+            down = self._down()
             requesters: dict[int, tuple[CardRequester, ...]] = {}
             found: list[AskedUnit] = []
             for item in waiting:
@@ -466,32 +465,31 @@ class AcquireFacts:
                 taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
                 if item.followed_id not in requesters:
                     requesters[item.followed_id] = self._requesters(store, follow)
-                if item.kind == "episode":
-                    # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
-                    acquisition = Acquisition(
-                        wanted_id=item.id,
-                        title="",
-                        kind=TunnelKind(item.kind),
-                        status=item.status,
-                        enqueued_at=item.enqueued_at,
-                        requesters=requesters[item.followed_id],
-                        last_search_at=item.last_search_at,
-                        last_search_outcome=item.last_search_outcome,
-                        last_search_found=item.last_search_found,
-                        search_under_way=under_way,
-                        take_under_way=taken,
-                    )
-                    if not stands_in_the_queue(acquisition, down):
-                        continue
-                found.append(
-                    AskedUnit(
-                        _asked_keys(item, follow),
-                        item.season,
-                        item.episode if item.kind == "episode" else None,
-                        under_way or taken or item.status == _SEARCHING_ROW,
-                        requesters[item.followed_id],
-                    )
+                # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
+                acquisition = Acquisition(
+                    wanted_id=item.id,
+                    title="",
+                    kind=TunnelKind(item.kind),
+                    status=item.status,
+                    enqueued_at=item.enqueued_at,
+                    requesters=requesters[item.followed_id],
+                    last_search_at=item.last_search_at,
+                    last_search_outcome=item.last_search_outcome,
+                    last_search_found=item.last_search_found,
+                    trigger=item.trigger,
                 )
+                keys, searching = _asked_keys(item, follow), under_way or taken or item.status == _SEARCHING_ROW
+                missing = not still_asked(acquisition, down)
+                if searching or not missing:
+                    found.append(
+                        AskedUnit(keys, item.season, item.episode, searching, missing, requesters[item.followed_id])
+                    )
+                if missing and item.kind == "season":
+                    found.extend(
+                        AskedUnit(keys, item.season, row.episode, searching, False, requesters[item.followed_id])
+                        for row in store.wanted.list_for_followed(item.followed_id, kind="episode")
+                        if row.absorbed_by == item.id and row.trigger == "manual"
+                    )
             return found
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:

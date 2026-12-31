@@ -23,7 +23,7 @@ import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membe
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
-import { comingBySeason, comingInAll, completenessQuery, onlyAskedInAll, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { asksOf, comingBySeason, comingInAll, completenessQuery, onlyAskedInAll, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
@@ -274,7 +274,7 @@ function comingSaid(target: MediumTarget, follow: Followed | undefined, cache: P
   const [seasons, completeness] = readsOf(target, follow);
   const answer = seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey);
   const counted = completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined;
-  return onItsWaySaid(comingInAll(comingBySeason(counted, answer)), onlyAskedInAll(answer));
+  return onItsWaySaid(comingInAll(comingBySeason(counted, answer)), onlyAskedInAll(asksOf(counted, answer)));
 }
 
 /**
