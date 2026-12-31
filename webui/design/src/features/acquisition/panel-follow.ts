@@ -23,7 +23,7 @@ import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membe
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
-import { comingBySeason, comingInAll, completenessQuery, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { comingBySeason, comingInAll, completenessQuery, onlyAskedInAll, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
@@ -244,13 +244,13 @@ function readsOf(target: MediumTarget, follow: Followed | undefined): PanelNeed[
  * @param target What the panel is about.
  * @param follow The follow that watches it, whose completeness counts it; else the seasons read does.
  * @param cache What the query cache holds.
- * @returns The count.
+ * @returns The words, what is only asked apart; null for none.
  */
-function comingOf(target: MediumTarget, follow: Followed | undefined, cache: PanelCache): number {
+function comingSaid(target: MediumTarget, follow: Followed | undefined, cache: PanelCache): string | null {
   const [seasons, completeness] = readsOf(target, follow);
-  return comingInAll(comingBySeason(
-    completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined,
-    seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey)));
+  const answer = seasons === undefined ? undefined : cache.held<SeasonsAnswer>(seasons.queryKey);
+  const counted = completeness !== undefined ? cache.held<FollowCompleteness>(completeness.queryKey) : undefined;
+  return onItsWaySaid(comingInAll(comingBySeason(counted, answer)), onlyAskedInAll(answer));
 }
 
 /**
@@ -308,7 +308,7 @@ function followPanel(
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
   // WHAT COMES, beside what is held: from the read the panel's seasons are drawn from, as the follow's card says it.
-  const coming = isFilm ? null : onItsWaySaid(comingOf(target, facts.isFollowed ? facts.follow : undefined, cache));
+  const coming = isFilm ? null : comingSaid(target, facts.isFollowed ? facts.follow : undefined, cache);
   // IDENTIFIED is the library's, a follow's or a sheet's identity (see the season note below).
   const identified = facts.hasSheet || facts.inLibrary || facts.isFollowed;
   // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).

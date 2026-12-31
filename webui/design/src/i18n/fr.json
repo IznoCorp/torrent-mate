@@ -62,6 +62,8 @@
     "heldEpisodes_one": "{{count}} épisode en médiathèque",
     "heldEpisodes_other": "{{count}} épisodes en médiathèque",
     "onItsWay": "{{count}} en cours",
+    "onlyAsked_one": "{{count}} demandé",
+    "onlyAsked_other": "{{count}} demandés",
     "missing": "manquant",
     "missingPlural": "manquants",
     "film": "Film",
@@ -1116,6 +1118,7 @@
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
       "onItsWay": "En cours d'arrivée",
+      "onlyAsked": "Demandés",
       "apart": "Hors catalogue ou sans date",
       "uncountedVideos": {
         "label": "Vidéos non comptées",

@@ -2971,8 +2971,10 @@ export interface components {
              * @enum {string}
              */
             kind: "show";
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. The figure the follow's own row prints for the same show */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. The figure the follow's own row prints for the same show */
             onItsWay?: number;
+            /** @description of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes */
+            onlyAsked?: number;
         };
         /** @description What the library holds of ONE medium, named by its provider identity (operator ruling Q5 A: provider ids ARE the identity). */
         LibraryMembership: {
@@ -3069,8 +3071,10 @@ export interface components {
             refusedByProfile?: number;
             /** @description who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody */
             keptGoingBy?: components["schemas"]["AccountRef"][];
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Shows only; left out when none */
             onItsWay?: number;
+            /** @description of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes. Left out when none */
+            onlyAsked?: number;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
         OwnedCopy: {
@@ -4638,7 +4642,7 @@ export interface components {
             episodes: components["schemas"]["EpisodeCompleteness"][];
             /** @description how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none */
             setAside?: number;
-            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Left out when none */
+            /** @description of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Left out when none */
             onItsWay?: number;
         };
         FollowCompleteness: {
@@ -6869,10 +6873,12 @@ export interface operations {
                         missing: {
                             [key: string]: number[];
                         };
-                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose card stands in the queue, keyed by season number: on their way, never said missing. A season with none is absent. */
+                        /** @description of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose request stands, keyed by season number: on their way, never said missing. A season with none is absent. */
                         onItsWay?: {
                             [key: string]: number[];
                         };
+                        /** @description the seasons asked whole whose request stands, no release taken yet, a search that found nothing included: each reads « Demandée » for as long as it is listed. Their episodes are in `onItsWay`. */
+                        asked?: number[];
                     };
                 };
             };

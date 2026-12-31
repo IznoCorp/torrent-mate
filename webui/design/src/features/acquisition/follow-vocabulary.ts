@@ -196,7 +196,7 @@ export function followFraction(follow: FollowSubject): string | null {
  */
 export function followFigures(follow: FollowSubject): string | null {
   const fraction = followFraction(follow);
-  return fraction === null ? null : [fraction, onItsWaySaid(follow.onItsWay)].filter((part) => part !== null).join(" · ");
+  return fraction === null ? null : [fraction, onItsWaySaid(follow.onItsWay, follow.onlyAsked)].filter((part) => part !== null).join(" · ");
 }
 
 /**

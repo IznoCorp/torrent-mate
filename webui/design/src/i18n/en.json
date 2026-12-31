@@ -62,6 +62,8 @@
     "heldEpisodes_one": "{{count}} episode in the library",
     "heldEpisodes_other": "{{count}} episodes in the library",
     "onItsWay": "{{count}} on the way",
+    "onlyAsked_one": "{{count}} requested",
+    "onlyAsked_other": "{{count}} requested",
     "missing": "missing",
     "missingPlural": "missing",
     "film": "Movie",
@@ -1116,6 +1118,7 @@
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
       "onItsWay": "On the way",
+      "onlyAsked": "Requested",
       "apart": "Off-catalogue or undated",
       "uncountedVideos": {
         "label": "Videos not counted",
