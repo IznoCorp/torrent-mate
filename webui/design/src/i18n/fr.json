@@ -5243,6 +5243,7 @@
         "bodyAfter": " sera mis en quarantaine dans la zone de tri et le déplacement journalisé. Rien n'est supprimé.",
         "ownBefore": "Les fichiers de ",
         "ownAfter": " seront mis en quarantaine dans la zone de tri et le déplacement journalisé. Rien n'est supprimé, et les autres fichiers du dossier y restent.",
+        "bodyLeft": " Reste à traiter dans ce dossier : {{left}}.",
         "bodyNone": "Aucun fichier du dossier n'est sûrement à ce parcours : rien ne sera déplacé, et il sera fermé.",
         "confirmNone": "Fermer le parcours",
         "doneNone": "« {{title}} » abandonné : aucun fichier n'a bougé.",

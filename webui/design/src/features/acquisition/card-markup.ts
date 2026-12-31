@@ -120,6 +120,8 @@ export type MediumCard = {
   episode?: number | null;
   /** Every episode or video its staged folder holds, when the folder holds more than this journey's own. */
   folderHolds?: string[];
+  /** The journeys stopped on its folder, itself among them, where this one card stands for several. */
+  standsFor?: string;
   /** What its files really hold, where that differs from what was asked or announced. */
   tracksRead?: Schemas["TracksRead"];
   /** What its scrape, though it passed, left for a person. */
@@ -950,7 +952,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
   // ITS OWN JOURNEY'S, NEVER ITS NEIGHBOUR'S: a season's card in a folder two seasons share named both (2026-12-30). All
   // the folder holds is said by its panel, beside the acts that reach it, and names a card with no season of its own.
-  const line = medium.secondaryLine ?? seasonCode(medium) ?? medium.folderHolds?.join(", ");
+  // BUT ONE CARD THAT STANDS FOR BOTH NAMES BOTH: in « À traiter », the other was named nowhere (2026-12-31).
+  const line = medium.standsFor ?? medium.secondaryLine ?? seasonCode(medium) ?? medium.folderHolds?.join(", ");
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value

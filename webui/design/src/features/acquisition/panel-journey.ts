@@ -26,11 +26,12 @@ import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { accountQuery, heldRights } from "../../lib/account";
+import { isOwn } from "../../lib/rights";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
-import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
+import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
 import { removalMedium, removalTarget } from "../../lib/staged-removal";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -427,6 +428,20 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
 }
 
 /**
+ * What « À traiter » names a journey's card by, where that card stands for others stopped on the same folder.
+ *
+ * @param own The sheet's card.
+ * @param queue The queue's answer, when held.
+ * @returns Every journey it stands for; undefined for one that stands for itself, or that another's card stands for.
+ */
+function namedInTodo(own: QueueCard, queue: AcquisitionQueue | undefined): string | undefined {
+  if (queue === undefined || own.journeyId == null) return undefined;
+  const rights = heldRights();
+  const drawn = todoCards(queue, (card) => isOwn(card, rights)).find((card) => card.journeyId === own.journeyId);
+  return drawn === undefined ? undefined : standsFor(queue, drawn);
+}
+
+/**
  * Builds one journey's descriptor.
  *
  * A JOURNEY PER ACQUISITION (Q14 = A): the subject is the id its card serves — its wanted row's, else
@@ -452,7 +467,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   if (own === undefined && decision === undefined) return null;
   // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
   const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
-  const item = own === undefined ? undefined : seasonCode(own);
+  const item = own === undefined ? undefined
+    : namedInTodo(own, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey)) ?? seasonCode(own);
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
   // THE YEAR IS ASKED OF WHOEVER MAY SEND IT: a field with no act under it would take what nobody can send.
