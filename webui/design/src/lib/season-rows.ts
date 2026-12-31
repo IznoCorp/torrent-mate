@@ -356,7 +356,9 @@ export function asksOf(
     : Object.entries(held?.onlyAsked ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
   // THE TWO READS LAND APART: the count of asked episodes came before the searches it goes with, and the take flashed.
   const unsettled = completeness === undefined || held === undefined || heldFailed ? [] : counts
-    .filter(([season, count]) => count > 0 && !held.onlyAsked?.[season]?.length && !held.searching?.includes(season))
+    // Only a season it lists as lacking episodes can catch up: with its provider silent it lists none, for as long.
+    .filter(([season, count]) => count > 0 && Boolean(held.missing?.[season]?.length)
+      && !held.onlyAsked?.[season]?.length && !held.searching?.includes(season))
     .map(([season]) => season);
   return {
     unsettled,

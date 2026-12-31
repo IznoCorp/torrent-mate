@@ -10,7 +10,7 @@ const completeness = (asked: number) => ({
 }) as unknown as FollowCompleteness;
 
 const seasons = (asked: number, searching: number[] = []) => ({
-  seasons: [], aired: { 1: 8 }, searching, asked: asked > 0 ? [1] : [],
+  seasons: [], aired: { 1: 8 }, missing: { 1: [1, 2, 3, 4, 5, 6, 7, 8] }, searching, asked: asked > 0 ? [1] : [],
   onlyAsked: asked > 0 ? { 1: Array.from({ length: asked }, (_, index) => index + 1) } : {},
   onItsWay: asked > 0 ? { 1: Array.from({ length: asked }, (_, index) => index + 1) } : {},
 }) as unknown as SeasonsAnswer;
@@ -46,5 +46,9 @@ describe("a season's take while its two reads land", () => {
     expect(standingOf(undefined, seasons(0)).takeable).toBe(true);
     // A REFETCH REFUSED keeps the answer of before: it will not catch up, and is waited for no longer.
     expect(standingOf(completeness(8), seasons(0), true).takeable).toBe(true);
+  });
+
+  it("is never hidden by a provider that lists no episode", () => {
+    expect(standingOf(completeness(8), { ...seasons(0), missing: {} } as SeasonsAnswer).takeable).toBe(true);
   });
 });
