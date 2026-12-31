@@ -115,6 +115,11 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
         f"app/library/deleting.py::LibraryDeletion.{act}": ((f"{_DELETION}.{act}", "_drain_outbox"),)
         for act in ("delete_media", "delete_confirmed", "delete_lesser_copies")
     },
+    # One file of an episode held twice: its rows are forgotten with it.
+    "app/library/deleting.py::LibraryDeletion.delete_episode_copies": (
+        (f"{_DELETION}._delete_episode_files", "forget_copy_files"),
+        (f"{_DELETION}._delete_episode_files", "_drain_outbox"),
+    ),
 }
 
 #: What takes a folder's lock and changes no file of it.
