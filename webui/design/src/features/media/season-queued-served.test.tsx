@@ -105,7 +105,7 @@ describe("« En file » on a season", () => {
         } as never),
       ),
     );
-    expect(html).toContain(fr.screens.media.seasonWaitingOnPipeline);
+    expect(html.replaceAll("&#x27;", "'")).toContain(fr.screens.media.seasonWaitingOnPipeline);
     expect(marks(html)).toEqual({ queued: 1, requested: 1 });
   });
 

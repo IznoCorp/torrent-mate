@@ -1289,6 +1289,17 @@ class TestOpenEngine:
         assert clients == [False]
         build.assert_called_once()
 
+    def test_a_search_by_hand_asks_for_the_client(self, test_config: Config) -> None:
+        """What it finds is taken at once, through the torrent client."""
+        clients: list[bool] = []
+        context = _Context(_Acquire(grab=_GrabCore()))
+        with (
+            patch("personalscraper.cli_helpers.per_step_boundary", self._boundary(context, clients)),
+            worker.open_engine(test_config, None, _SEARCH_7) as engine,  # type: ignore[arg-type]
+        ):
+            assert engine.grab is not None
+        assert clients == [True]
+
     def test_a_detect_builds_the_detect_service_and_asks_no_client(self, test_config: Config) -> None:
         """The detect pass runs the real :class:`DetectService` over the boundary's store."""
         from personalscraper.acquire.detect import DetectService

@@ -582,6 +582,17 @@ class TestOpenEngineSurroundings:
 
         assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
 
+    def test_a_search_by_hand_is_given_the_grab_and_never_reswitches(self, test_config: Config) -> None:
+        """It takes what it found (the operator, 2026-12-31), and no older download is burnt nor removed for it."""
+        order: list[str] = []
+        with _opened(test_config, AcquisitionJob(JobKind.SEARCH, followed_id=7), order) as engine:
+            assert engine.search is not None and engine.grab is not None
+            assert engine.before_grab() == ReconcileSummary(closed_owned=1)
+        assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
+
+        with _opened(test_config, AcquisitionJob(JobKind.SEARCH), []) as engine:
+            assert engine.grab is None, "the schedule's search takes nothing"
+
     def test_a_prime_held_to_rows_reconciles_and_never_reswitches(self, test_config: Config) -> None:
         """A reswitch removes torrents: a pass limited to the requests a profile refused never runs it."""
         order: list[str] = []

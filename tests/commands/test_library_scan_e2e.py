@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.commands._e2e_helpers import (
+    assert_ended_by_itself,
     assert_json_schema,
     assert_no_python_traceback,
     capture_event_bus,
@@ -279,7 +280,7 @@ def test_scan_corrupt_db_exits_gracefully(tmp_path, test_config) -> None:
     ):
         result = run_cli(["library-scan"])
     assert result.exit_code != 0
-    assert_no_python_traceback(result)
+    assert_ended_by_itself(result)
 
 
 def test_scan_nonexistent_disk_exits_gracefully(tmp_path, test_config) -> None:

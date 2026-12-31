@@ -12,6 +12,7 @@ import time
 from unittest.mock import patch
 
 from tests.commands._e2e_helpers import (
+    assert_ended_by_itself,
     assert_json_schema,
     assert_no_python_traceback,
     json_from_result,
@@ -197,7 +198,7 @@ def test_search_corrupt_db_exits_gracefully(tmp_path, test_config) -> None:
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
         result = run_cli(["library-search", "year:2020"])
     assert result.exit_code != 0
-    assert_no_python_traceback(result)
+    assert_ended_by_itself(result)
 
 
 # ── 6. Output ──

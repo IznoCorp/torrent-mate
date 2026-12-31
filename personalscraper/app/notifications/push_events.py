@@ -91,9 +91,12 @@ from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import StepErrored
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from personalscraper.acquire.detect import DetectAction
     from personalscraper.acquire.domain import BreachCause
     from personalscraper.app.accounts.model import Account
+    from personalscraper.app.notifications.askers import BetterCopy
     from personalscraper.app.notifications.push_memory import PushMemory
     from personalscraper.app.notifications.to_handle import WaitingItem
     from personalscraper.app.store.store import AppStore
@@ -135,6 +138,9 @@ _ARRIVED: Final = "acquisition.arrived"
 _ARRIVED_EPISODE: Final = "acquisition.arrived.episode"
 _ARRIVED_EPISODES: Final = "acquisition.arrived.episodes"
 _ARRIVED_COUNT: Final = "acquisition.arrived.episode_count"
+#: A better copy of a held film, told to who asked for it: with its quality when it is above the former one's.
+_BETTER: Final = "acquisition.arrived.better"
+_BETTER_QUALITY: Final = "acquisition.arrived.better_quality"
 _FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
 _BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
@@ -399,6 +405,20 @@ def _episodes_said(episodes: Sequence[tuple[int, int]]) -> tuple[str, dict[str, 
     return _ARRIVED_COUNT, {"count": len(episodes)}, f":{first}+{len(episodes)}"
 
 
+def _better_said(better: BetterCopy) -> tuple[str, dict[str, str | float | None], str]:
+    """Say the better copy a person asked for.
+
+    Args:
+        better: It.
+
+    Returns:
+        The push code, its parameters beside the title, and what tells this arrival from another of the medium.
+    """
+    if better.quality is None:
+        return _BETTER, {}, ":better"
+    return _BETTER_QUALITY, {"quality": better.quality}, f":better:{better.quality}"
+
+
 def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | None]]:
     """Say the follows a detection ended: each by its title, or the first few and how many others.
 
@@ -428,6 +448,19 @@ def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
     return ()
 
 
+def _no_better_copy(media_ref: MediaRef | None, folder: Path) -> BetterCopy | None:
+    """Say nobody asked for a better copy, for a relay given no lookup.
+
+    Args:
+        media_ref: Unused.
+        folder: Unused.
+
+    Returns:
+        ``None``.
+    """
+    return None
+
+
 class PushRelay:
     """Pushes the trackers', obligations' and system's events to the accounts that receive them."""
 
@@ -443,6 +476,7 @@ class PushRelay:
         disk_name_of: Callable[[str], str | None] = _no_disk_name,
         notices: PushNotices | None = None,
         asked_by: Callable[[MediaRef | None, str | None], Collection[str]] = _nobody,
+        better_copy_of: Callable[[MediaRef | None, Path], BetterCopy | None] = _no_better_copy,
         shown_title: Callable[[MediaRef | None, str | None, str], str] = _as_kept,
     ) -> None:
         """Build the relay; nothing is read until the first event.
@@ -461,11 +495,14 @@ class PushRelay:
                 it; it never raises.
             notices: Where a ``system.*`` push is kept readable; ``None`` keeps none.
             asked_by: The accounts that asked for a medium, by its ids and its kind; it never raises.
+            better_copy_of: The better copy asked for that a film's folder just received, by the film's ids and that
+                folder, ``None`` when nobody asked for it; it never raises.
             shown_title: The title every screen says of a medium, by its ids, its kind and the title the caller
                 holds, said when the library holds none; it never raises.
         """
         self._shown_title = shown_title
         self._asked_by = asked_by
+        self._better_copy_of = better_copy_of
         self._notices = notices
         self._accounts = accounts
         self._preferences = preferences
@@ -635,7 +672,8 @@ class PushRelay:
         without saying which episode. The episodes are the event's, those the filing put there.
 
         A film replacing its own filed copy, or a show merged with no episode it did not hold, adds nothing:
-        « est disponible » was already true. A run (the event's correlation id: ``Pipeline.run`` binds its run,
+        « est disponible » was already true. The better copy a person asked for is told to who asked for it, and to
+        nobody else (the operator, 2026-12-31). A run (the event's correlation id: ``Pipeline.run`` binds its run,
         ``per_step_boundary`` a fresh one per standalone step and per tunnel rung) says the same episodes once,
         here and in every process sharing the memory; one whose process died as it was sent is said again, and the
         device shows it in the former's place without ringing. Other episodes, in this run or a later one, are a new
@@ -645,9 +683,10 @@ class PushRelay:
         every acquisition. A follower of other titles was told what its neighbour had asked for.
 
         Args:
-            event: The filing; one that added nothing is not pushed.
+            event: The filing; one that added nothing nobody asked for is not pushed.
         """
-        if not event.adds_media:
+        better = self._better_copy(event)
+        if better is None and not event.adds_media:
             log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="nothing_new")
             return
         kind = _KIND_OF_FAMILY.get(event.source)
@@ -659,7 +698,7 @@ class PushRelay:
             medium = f"item:{event.item}"
             link = _LIBRARY_LINK
         memory = self._memory
-        code, brought, which = _episodes_said(event.episodes)
+        code, brought, which = _episodes_said(event.episodes) if better is None else _better_said(better)
         key = f"arrived:{medium}{which}:{event.correlation_id or event.event_id}"
         known = None if memory is None else memory.recall(key)
         if key in self._arrived or (known is not None and known != _SENDING):
@@ -696,11 +735,36 @@ class PushRelay:
             sending=sending,
             settled=settled,
             resent=known is not None,
-            only=lambda: {
-                *self._asked_by(event.media_ref, kind),
-                *(account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)),
-            },
+            only=lambda: self._told_of(event.media_ref, kind) if better is None else better.accounts,
         )
+
+    def _better_copy(self, event: ItemDispatched) -> BetterCopy | None:
+        """The better copy a person asked for, when the filing is it.
+
+        Args:
+            event: The filing.
+
+        Returns:
+            It; ``None`` for a filing that brought new media, or that nobody asked for.
+        """
+        if event.action != "replaced" or event.adds_media or event.target_path is None:
+            return None
+        return self._better_copy_of(event.media_ref, event.target_path)
+
+    def _told_of(self, media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
+        """The accounts an arrival is told to: who asked for the medium, and who reads every acquisition.
+
+        Args:
+            media_ref: Its provider ids.
+            kind: Its kind.
+
+        Returns:
+            Their ids.
+        """
+        return {
+            *self._asked_by(media_ref, kind),
+            *(account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)),
+        }
 
     def _relay_cross_seed(
         self,

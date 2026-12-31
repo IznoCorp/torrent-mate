@@ -37,6 +37,7 @@ from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.notifications.askers import BetterCopy, better_copy_of
 from personalscraper.app.tunnels.on_its_way import Coming
 from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.core.event_bus import EventBus
@@ -847,3 +848,87 @@ class TestASeasonOthersAskFor:
 
         with pytest.raises(AppNotFound):
             world.seasons.ask(actor(BOB), SHOW, 1)
+
+
+class TestTheBetterCopyIsTold:
+    """The operator, 2026-12-31: who asked for a better copy is told it arrived, and nobody else is."""
+
+    def _filed(self, world: FollowWorld, release: str, *, info_hash: str = "ab" * 20) -> int:
+        """The replacement's download is filed over the copy held; its want is not closed yet.
+
+        Args:
+            world: The world, its film asked again.
+            release: The release's name.
+            info_hash: Its torrent.
+
+        Returns:
+            The want.
+        """
+        (follow,) = world.store.follow.list_all()
+        assert follow.id is not None
+        (want,) = _open(world, follow.id)
+        assert want.id is not None
+        world.grabbed(want.id, info_hash)
+        world.store.provenance.upsert_grab(
+            info_hash,
+            followed_id=follow.id,
+            media_ref=follow.media_ref,
+            kind="movie",
+            release_name=release,
+            grabbed_at=NOW,
+        )
+        file_journey(world.store, info_hash, dispatch_path=str(FOLDER), dispatched_at=NOW + 1)
+        return want.id
+
+    def _told(self, world: FollowWorld) -> BetterCopy | None:
+        """What the filing in the film's folder tells.
+
+        Args:
+            world: The world.
+
+        Returns:
+            It.
+        """
+        return better_copy_of(world.open_store, world.app_store, FILM.ref(), FOLDER)
+
+    def test_who_asked_is_told_the_quality_and_a_mere_follower_is_not(self, world: FollowWorld) -> None:
+        """Before the sweep closes the want, and after it: the push reads the same."""
+        followed_id = _follow(world, ALICE, FILM)
+        _held(world, "1080p")
+        world.follows.ask_replacement(actor(BOB), FILM, title="Film", year=1999, asked=QualityFloor.P2160)
+        want = self._filed(world, "Film.1999.MULTi.2160p.WEB-DL.x265-GRP")
+
+        assert self._told(world) == BetterCopy(frozenset({str(BOB)}), "2160p")
+
+        world.store.wanted.mark_done(want)
+        world.store.follow.clear_replace_owned(followed_id)
+        assert self._told(world) == BetterCopy(frozenset({str(BOB)}), "2160p")
+
+    def test_a_better_source_of_one_quality_claims_no_new_quality(self, world: FollowWorld) -> None:
+        """« est maintenant en 1080p » was already true."""
+        _held(world, "1080p")
+        world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999)
+        self._filed(world, "Film.1999.MULTi.1080p.BluRay.x265-GRP")
+
+        assert self._told(world) == BetterCopy(frozenset({str(GRACE)}), None)
+
+    def test_a_copy_added_by_hand_since_is_told_to_nobody(self, world: FollowWorld) -> None:
+        """The last filing is no release anybody asked for here."""
+        _held(world, "1080p")
+        world.follows.ask_replacement(actor(BOB), FILM, title="Film", year=1999, asked=QualityFloor.P2160)
+        self._filed(world, "Film.1999.MULTi.2160p.WEB-DL.x265-GRP")
+        by_hand = "cd" * 20
+        world.store.provenance.upsert_grab(
+            by_hand, followed_id=None, media_ref=FILM.ref(), kind="movie", release_name="Film.720p", grabbed_at=NOW
+        )
+        file_journey(world.store, by_hand, dispatch_path=str(FOLDER), dispatched_at=NOW + 2)
+
+        assert self._told(world) is None
+
+    def test_the_first_copy_of_a_film_is_no_better_copy(self, world: FollowWorld) -> None:
+        """Nothing was held: its arrival is the ordinary one."""
+        followed_id = _follow(world, BOB, FILM)
+        _want(world, followed_id, "movie")
+        self._filed(world, "Film.1999.MULTi.2160p.WEB-DL.x265-GRP")
+
+        assert self._told(world) is None

@@ -70,7 +70,8 @@ export function CountLine(): ReactElement {
   const query = (state.q as string).trim();
   // NO COUNT OF A LIBRARY THAT WAS NOT READ (row 651): a first read still out, or refused, has no
   // figure to state, and « 0 sur 0 » is a figure. The list under it says which of the two it is.
-  if (listing.data === undefined) return <span id="libcount" />;
+  // ITS LINE KEEPS ITS ROOM MEANWHILE: empty, it was 14 px lower and pushed the list down when the figure came.
+  if (listing.data === undefined) return <span id="libcount">{"\u00a0"}</span>;
   return (
     <span id="libcount">
       {query === "" ? (

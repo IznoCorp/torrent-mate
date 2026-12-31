@@ -50,7 +50,7 @@ export function DiscoverTab(): ReactElement {
   // NOTHING ANSWERED YET IS NOT AN EMPTY DECK: the loading face, in every mode, never a blank body.
   const loading = !refused && (state.phase === "loading" || read.data === undefined);
   // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
-  const deckSource = <DeckSource source={read.data?.source} />;
+  const deckSource = <DeckSource source={refused ? null : read.data?.source} />;
   // THE SOURCE'S LAST OUTCOME IS SAID ABOVE THE DECK, in every mode (row 916): `./source-note`. The feed's empty mark
   // and foot under it are drawn again when it lands (`installSuggestionsLookup`).
   const { data: sources = [] } = useRecommendationSources();

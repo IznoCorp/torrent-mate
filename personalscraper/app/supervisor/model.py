@@ -371,7 +371,8 @@ class AcquisitionJob:
 
     A ``prime`` is the amorce of one follow: its detect, then its search, then its grab. A ``check`` is the
     detection a person asks: its detect, then the search and the grab of the rows that detect opened, and of no
-    other (the operator, 2026-12-26). The scheduled detection stays a ``detect``.
+    other (the operator, 2026-12-26). The scheduled detection stays a ``detect``. A ``search`` of one follow is a
+    person's: its grab follows (:attr:`asked_by_hand`); the scheduled one, of every follow, takes nothing.
 
     Attributes:
         kind: The pass.
@@ -398,6 +399,27 @@ class AcquisitionJob:
     release_id: str | None = None
     account: str | None = None
     wanted_ids: tuple[int, ...] = ()
+
+    @property
+    def asked_by_hand(self) -> bool:
+        """Whether it is a search of one acquisition: a person's own ask, which takes what it finds at once.
+
+        The operator, 2026-12-31: whoever taps « Chercher ce qui manque » wants it now, not at the next scheduled
+        pass, up to twelve hours later.
+
+        Returns:
+            It.
+        """
+        return self.kind is JobKind.SEARCH and self.followed_id is not None
+
+    @property
+    def grabs(self) -> bool:
+        """Whether it takes releases, which only a connected torrent client allows.
+
+        Returns:
+            It.
+        """
+        return self.asked_by_hand or self.kind in (JobKind.GRAB, JobKind.PRIME, JobKind.CHECK)
 
     def __post_init__(self) -> None:
         """Refuse a job no pass can run.

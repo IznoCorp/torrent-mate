@@ -185,7 +185,7 @@
     "help": "Lance la passe de recherche — établit la disponibilité des éléments wanted en attente.",
     "dry_run_help": "Affiche ce qui SERAIT cherché après filtrage par cadence. Aucun appel aux trackers, aucune écriture.",
     "limit_help": "Nombre maximal d'éléments wanted à chercher. Par défaut : tous ceux en attente.",
-    "followed_id_help": "Limite l'exécution aux éléments en attente d'une seule série suivie.",
+    "followed_id_help": "Limite l'exécution aux éléments en attente d'une seule série suivie ; sous un superviseur, ce qu'elle trouve est pris aussitôt.",
     "no_context": "AcquireContext indisponible.",
     "no_store": "Aucun magasin d'acquisition — impossible de lancer la recherche.",
     "complete_label": "Recherche terminée :",

@@ -41,8 +41,13 @@ function searchedWords(run: RunDetail, title: string): string | null {
   // A run recorded before the causes were counted has a total and no cause.
   const unnamed = unverified - UNREAD.reduce((sum, [key]) => sum + (counts[key] ?? 0), 0);
   const named = { title: baseTitle(title) };
+  // A SEARCH ASKED BY HAND TAKES WHAT IT FOUND, in the same run: said from the grab's own count, a release « to take »
+  // was said of one already downloading. None counted (no torrent client, a grab refused): nothing has started.
+  const grabbed = run.steps?.find((step) => step.counts?.grabbed !== undefined)?.counts?.grabbed ?? 0;
+  const taken = grabbed > 0 ? i18next.t("verbs.acquisition.searchTaken", { count: grabbed }) : i18next.t("verbs.acquisition.searchNotTaken");
   const said = [
     available + waiting > 0 ? i18next.t("verbs.acquisition.searchDone", { ...named, count: available + waiting, found: available }) : null,
+    available > 0 ? taken : null,
     (counts.waiting_tried ?? 0) > 0 ? i18next.t("verbs.acquisition.searchOnlyTried", { ...named, count: counts.waiting_tried }) : null,
     (counts.waiting_removed ?? 0) > 0 ? i18next.t("verbs.acquisition.searchOnlyRemoved", { ...named, count: counts.waiting_removed }) : null,
     ...UNREAD.map(([key, words]) => {

@@ -31,7 +31,7 @@ vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
     world.reads.push(address);
     if (address.startsWith("/api/v1/pipeline/history/"))
-      return { steps: [{ counts: { waiting: 0, available: 1 } }] };
+      return { steps: [{ counts: { waiting: 0, available: 1 } }, { counts: { grabbed: 1 } }] };
     if (address === "/api/v1/acquisition/status") return { nextSearch: world.nextSearch, runState: "settled" };
     return [{ rung: "identified", state: "done", blocks: [{ reason: "step_error", since: 5, resumedAt: 6, ...(world.search ? { search: world.search } : {}) }] }];
   },
@@ -50,7 +50,7 @@ const TITLE = "An Invented Show";
 const client = { refetchQueries: async () => undefined } as never;
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const words = (key: string, facts?: Record<string, unknown>) => i18next.t(key, facts);
-const found = () => words("verbs.acquisition.searchDone", { title: TITLE, count: 1, found: 1 });
+const found = () => `${words("verbs.acquisition.searchDone", { title: TITLE, count: 1, found: 1 })} ${words("verbs.acquisition.searchTaken", { count: 1 })}`;
 
 /** The card stopped on its question, or on another stop dated later. */
 const stopped = (since: number, code = "step.verify.audio_missing") => ({

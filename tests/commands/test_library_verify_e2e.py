@@ -14,6 +14,7 @@ import pytest
 
 from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
+    assert_ended_by_itself,
     assert_json_schema,
     assert_no_python_traceback,
     capture_event_bus,
@@ -360,7 +361,7 @@ def test_verify_corrupt_db_exits_gracefully(tmp_path, test_config) -> None:
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg), patch(_PATCH_GUARD, return_value=None):
         result = run_cli(["library-verify"])
     assert result.exit_code != 0
-    assert_no_python_traceback(result)
+    assert_ended_by_itself(result)
 
 
 def test_verify_nonexistent_disk_exits_gracefully(tmp_path, test_config) -> None:
@@ -370,7 +371,7 @@ def test_verify_nonexistent_disk_exits_gracefully(tmp_path, test_config) -> None
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg), patch(_PATCH_GUARD, return_value=None):
         result = run_cli(["library-verify", "--disk", "nonexistent_disk_xyz123"])
     assert result.exit_code != 0
-    assert_no_python_traceback(result)
+    assert_ended_by_itself(result)
 
 
 # ── 6. Output ──

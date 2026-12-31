@@ -1158,7 +1158,7 @@
       "creditUnread": "Crédit non lu",
       "unread": "non lu",
       "unreadFeminine": "non lue",
-      "seasonWaitingOnPipeline": "En file — pipeline en cours",
+      "seasonWaitingOnPipeline": "En file d'attente",
       "seasonQueued": "en file",
       "seasonRequested": "Demandée",
       "seasonOnItsWay": "En route",
@@ -5213,9 +5213,12 @@
     },
     "acquisition": {
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
-      "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
-      "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
-      "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
+      "searchQueued": "« {{title}} » : recherche en file — si une version convient, elle est téléchargée aussitôt.",
+      "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une version qui convient.",
+      "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une version qui convient.",
+      "searchTaken_one": "Téléchargement lancé.",
+      "searchTaken_other": "{{count}} téléchargements lancés.",
+      "searchNotTaken": "Aucun téléchargement n'est lancé pour l'instant.",
       "searchOnlyTried_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyTried_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties déjà essayées, qui ne sont pas reprises automatiquement.",
       "searchOnlyRemoved_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties dont le téléchargement a été retiré, qui ne sont pas reprises automatiquement.",
@@ -5384,7 +5387,7 @@
       "seasonAskedNone": "Saison {{season}} de « {{title}} » demandée — aucun épisode à récupérer.",
       "seasonAskedOneOff": "Saison {{season}} de « {{title}} » demandée — suivez-la dans « En cours ».",
       "seasonAlreadyAsked": "Saison {{season}} de « {{title}} » déjà demandée — sa récupération est en cours.",
-      "seasonQueued": "Saison {{season}} de « {{title}} » en file — pipeline en cours.",
+      "seasonQueued": "Saison {{season}} de « {{title}} » ajoutée à la file d'attente.",
       "seasonHeld": "Saison {{season}} de « {{title}} » demandée — en attente du réseau, elle partira au retour.",
       "seasonRefused": "Saison {{season}} de « {{title}} » : la demande n'a pas abouti.",
       "rescrapeAsked": "Métadonnées de « {{title}} » re-demandées aux fournisseurs.",
@@ -6343,6 +6346,14 @@
       "arrived": {
         "title": "Rangé dans la médiathèque",
         "body": "{{title}} est disponible.",
+        "better": {
+          "title": "Meilleure version rangée",
+          "body": "Une meilleure version de {{title}} est arrivée."
+        },
+        "better_quality": {
+          "title": "Meilleure version rangée",
+          "body": "{{title}} est maintenant en {{quality}}."
+        },
         "follows_ended": {
           "title": "Suivis terminés",
           "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}}."

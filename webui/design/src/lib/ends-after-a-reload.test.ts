@@ -88,11 +88,11 @@ describe("a maintenance command", () => {
 describe("a season's recovery", () => {
   it("says what its search came to", async () => {
     world.answer = { season: 2, absorbedCount: 3, queued: true, reused: false, runUid: "run-2" };
-    world.reads = [{ runState: "settled" }, run("success", { steps: [{ name: "search", counts: { available: 1, waiting: 1, unverified: 0 } }] })];
+    world.reads = [{ runState: "settled" }, run("success", { steps: [{ name: "search", counts: { available: 1, waiting: 1, unverified: 0 } }, { name: "grab", counts: { grabbed: 1 } }] })];
     await grabSeason("Invented Show", 2, "tvdb:1");
     expect(askedOutcomes()).toMatchObject({ "run-2": { kind: "search", title: "Invented Show" } });
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(world.said.slice(1)).toEqual([i18next.t("verbs.acquisition.searchDone", { title: "Invented Show", count: 2, found: 1 })]);
+    expect(world.said.slice(1)).toEqual([`${i18next.t("verbs.acquisition.searchDone", { title: "Invented Show", count: 2, found: 1 })} ${i18next.t("verbs.acquisition.searchTaken", { count: 1 })}`]);
   });
 });
 
