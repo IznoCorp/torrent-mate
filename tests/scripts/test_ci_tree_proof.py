@@ -335,3 +335,22 @@ def test_a_push_in_doubt_writes_nothing_and_says_why(
     data[PULLS] = []
     assert _rely(tmp_path, monkeypatch, data) == ""
     assert "no merged pull request" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("head", "handed"),
+    [
+        pytest.param("IznoCorp/torrent-mate", "artifacts=11\n", id="a branch of this repository"),
+        pytest.param("someone/torrent-mate", "", id="a fork"),
+    ],
+)
+def test_only_a_run_of_this_repository_hands_its_test_proofs_to_develop(
+    head: str, handed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork's run may be relied on as a CI run; the test proofs it wrote never reach develop's cache."""
+    data = answers()
+    for listed in next(value for key, value in data.items() if "head_sha" in key)["workflow_runs"]:
+        listed["repository"] = {"full_name": "IznoCorp/torrent-mate"}
+        listed["head_repository"] = {"full_name": head}
+    written = _rely(tmp_path, monkeypatch, data)
+    assert written == f"proof=https://github.test/actions/runs/11\n{handed}"
