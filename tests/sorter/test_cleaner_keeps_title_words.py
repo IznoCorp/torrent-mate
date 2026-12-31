@@ -233,3 +233,16 @@ def test_the_staging_rename_leaves_a_filed_name_whole(tmp_path: Path, cleaner: N
     assert folder.is_dir()
     assert sorted(child.name for child in tmp_path.iterdir()) == [name]
     assert result.report.renames == {}
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("Matrix.1999-2003.Trilogy.1080p.BluRay-GRP", "Matrix (2003)"),
+        ("Matrix.Trilogy.1999-2003.MULTi.1080p", "Matrix Trilogy (2003)"),
+    ],
+)
+def test_a_run_of_years_gives_one_year(cleaner: NameCleaner, raw: str, expected: str) -> None:
+    """A name stating a run of years, with no season, takes its last: guessit answers the two as a list."""
+    assert cleaner.clean_for_folder(raw) == expected
+    assert cleaner.extract_year(raw) == 2003
