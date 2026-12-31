@@ -60,8 +60,9 @@ class _CandidateSubStore:
                 """
                 INSERT INTO wanted_candidate
                   (wanted_id, rank, provider, title, info_hash, size_bytes, seeders,
-                   resolution, source, language, score, season, episode, searched_at, freeleech, download_factor)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   resolution, source, language, score, season, episode, searched_at, freeleech, download_factor,
+                   first_for_cost)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -81,6 +82,7 @@ class _CandidateSubStore:
                         c.searched_at,
                         c.freeleech,
                         c.download_factor,
+                        c.first_for_cost,
                     )
                     for c in rows
                 ],
@@ -133,7 +135,8 @@ class _CandidateSubStore:
         rows = self._conn.execute(
             """
             SELECT rank, provider, title, info_hash, size_bytes, seeders, resolution,
-                   source, language, score, season, episode, searched_at, freeleech, download_factor
+                   source, language, score, season, episode, searched_at, freeleech, download_factor,
+                   first_for_cost
             FROM wanted_candidate
             WHERE wanted_id = ?
             ORDER BY rank

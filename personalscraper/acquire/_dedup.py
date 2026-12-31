@@ -420,7 +420,12 @@ def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:
 # ---------------------------------------------------------------------------
 
 
-def dedup(results: list[TrackerResult], choice: CopyChoice | None = None) -> list[TrackerResult]:
+def dedup(
+    results: list[TrackerResult],
+    choice: CopyChoice | None = None,
+    *,
+    copies: dict[int, list[TrackerResult]] | None = None,
+) -> list[TrackerResult]:
     """Collapse exact-hash and fuzzy duplicates; return, of each release, the copy to take.
 
     **Pass 1 — info_hash primary key.** Results sharing the same non-empty,
@@ -444,6 +449,8 @@ def dedup(results: list[TrackerResult], choice: CopyChoice | None = None) -> lis
             in tracker-priority order.
         choice: What tells two copies of one release apart; ``None`` knows no
             ranking and no rule, and leaves the fixed order alone to decide.
+        copies: Filled, when given, with every copy of each release returned, the one returned first and the
+            others in the order they would be taken; keyed by ``id()`` of the one returned.
 
     Returns:
         Deduplicated list — one representative per detected release.
@@ -453,8 +460,14 @@ def dedup(results: list[TrackerResult], choice: CopyChoice | None = None) -> lis
     for r in results:
         place.setdefault(r.provider, len(place))
 
+    held: dict[int, list[TrackerResult]] = {}
+
     def best(group: list[TrackerResult]) -> TrackerResult:
-        return max(group, key=lambda result: chosen_by.key(result, place))
+        kept = max(group, key=lambda result: chosen_by.key(result, place))
+        if copies is not None:
+            every = [copy for one in group for copy in held.get(id(one), [one])]
+            held[id(kept)] = sorted(every, key=lambda result: chosen_by.key(result, place), reverse=True)
+        return kept
 
     # --- Pass 1: exact info_hash (primary key) ------------------------------
     hash_groups: dict[str, list[TrackerResult]] = {}
@@ -487,6 +500,9 @@ def dedup(results: list[TrackerResult], choice: CopyChoice | None = None) -> lis
     for key in fuzzy_order:
         for cluster in _cluster_by_size(fuzzy_groups[key]):
             survivors.append(best(cluster))
+
+    if copies is not None:
+        copies.update({id(one): held[id(one)] for one in survivors})
 
     log.debug(
         "dedup_complete",

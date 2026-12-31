@@ -1043,6 +1043,8 @@ class WantedCandidate:
         download_factor: The share of the size the tracker counts (0 freeleech, 0.5 silverleech, 1
             whole), ``None`` when it did not say, and for a counted candidate stored before the factor
             was kept (migration 054).
+        first_for_cost: Why what it costs in ratio put it first, where the ranking alone put another:
+            ``freeleech`` or ``tracker`` (migration 064); ``None`` when cost did not decide.
     """
 
     rank: int
@@ -1060,6 +1062,7 @@ class WantedCandidate:
     searched_at: int
     freeleech: bool | None = None
     download_factor: float | None = None
+    first_for_cost: str | None = None
 
     @property
     def ratio_cost(self) -> RatioCost:

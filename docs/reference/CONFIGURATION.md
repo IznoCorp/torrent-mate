@@ -227,6 +227,7 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | `acquire.max_film_size_gb` | number above zero | 15 | The same for a film. The whole torrent counts, since all of it is downloaded: a collection weighs the collection. |
 | `acquire.max_season_size_gb` | number above zero | 50 | The same for a whole season. A pack of several seasons is refused whatever it weighs. |
 | `acquire.freeleech_only_trackers` | list of tracker names | `[]` | The trackers, by their `tracker.providers` name, of which only a release the tracker itself states freeleech is taken. A release it states counted is refused, and so is one it says nothing of: unknown is never free. The same hard filter as above (`not_freeleech`). Names are lowercased; a name that is no configured tracker is refused at load. |
+| `acquire.prefer_low_ratio_cost` | boolean | `false` | Among releases of one quality for the profile (resolution, codec, container, source, language, channels), take freeleech first, then the one of the tracker whose ratio stands best (`economy` of its `tracker.providers` block against its last reading), then the smallest, even where the preferred one is heavier. The ranking's freeleech and silverleech bonuses then count for nothing, so cost never lifts a lesser quality. A release of unknown cost is never free; the counted releases move only when every cost and standing among them is read. Refuses nothing (`acquire/cost_order.py`). `scripts/replay_ratio_pick.py` replays it over the stored candidates. |
 
 ### `metadata.json5` and `providers.json5`
 

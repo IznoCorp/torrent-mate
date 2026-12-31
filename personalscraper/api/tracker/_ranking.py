@@ -10,7 +10,7 @@ threshold parsing lets config authors write ``at: "1GB"`` and get the integer
 byte value at validation time.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import Final
 
 from personalscraper.api.tracker._base import TrackerResult
@@ -196,10 +196,39 @@ def _mark(release: TrackerResult, field: str) -> frozenset[str] | None:
     return None if token is None else spellings_of(field, token)
 
 
+def _picture(release: TrackerResult, language_of: Callable[[TrackerResult], str | None]) -> tuple[Hashable, ...]:
+    """Name a release's picture and language: its resolution, codec, container, source and French."""
+    return (
+        *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
+        release.language,
+        language_of(release),
+        dub_of_multi(release.title) if release.language == "MULTI" else None,
+    )
+
+
+def quality_of(
+    release: TrackerResult, language_of: Callable[[TrackerResult], str | None] | None = None
+) -> tuple[Hashable, ...]:
+    """Name the quality of a release for the profile: its picture, its language and its channels.
+
+    Two releases that share it are the same quality: only their weight, their tracker and what they cost in ratio
+    tell them apart.
+
+    Args:
+        release: The release.
+        language_of: Names the language it scores as, as :func:`rank` takes it.
+
+    Returns:
+        A hashable name.
+    """
+    return (*_picture(release, language_of or (lambda result: result.language)), _sound_place(release))
+
+
 def _lightest_first(
     scored: list[tuple[TrackerResult, int]],
     language_of: Callable[[TrackerResult], str | None],
     audio_points: Callable[[TrackerResult], int],
+    cost_apart: bool,
 ) -> list[tuple[TrackerResult, int]]:
     """Put the lightest release of each quality first, the qualities staying where the ranking puts them.
 
@@ -216,20 +245,15 @@ def _lightest_first(
         scored: The releases and their scores, best first.
         language_of: Names the language each release scores as.
         audio_points: The points the ranking gives a release's audio codec, its weight counted.
+        cost_apart: Whether the freeleech state parts no two releases: cost is ordered after (:func:`rank`).
 
     Returns:
         The same pairs, reordered.
     """
     pictures: dict[object, list[tuple[tuple[int, bool, int, int], int, tuple[TrackerResult, int]]]] = {}
     for place, (release, score) in enumerate(scored):
-        picture = (
-            *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
-            release.language,
-            language_of(release),
-            dub_of_multi(release.title) if release.language == "MULTI" else None,
-            release.is_freeleech,
-            release.is_silverleech,
-        )
+        leech = () if cost_apart else (release.is_freeleech, release.is_silverleech)
+        picture = (*_picture(release, language_of), *leech)
         size = release.size.bytes
         key = (
             _sound_place(release),
@@ -259,6 +283,7 @@ def rank(
     *,
     exclude_hashes: frozenset[str] = frozenset(),
     language_of: Callable[[TrackerResult], str | None] | None = None,
+    cost_apart: bool = False,
 ) -> list[tuple[TrackerResult, int]]:
     """Score tracker results, apply bonuses, drop sub-min-seeders, put the best first, the lightest of its quality.
 
@@ -290,6 +315,8 @@ def rank(
             map: for one whose NAME carries no mark, from what else tells it (its tracker's label, the
             medium's original language, row 863); for one that carries several, the one to score.
             ``None`` (default) scores the release's own ``language``, and 0 when it has none.
+        cost_apart: Rank by quality and weight alone, the freeleech state giving no point and parting no two
+            releases: for a pick that orders cost after (``acquire/cost_order.py``).
 
     Returns:
         The (result, score) pairs, the one to take first.
@@ -334,9 +361,9 @@ def rank(
                     applicable = [t for t in c.thresholds if numeric >= t.at]
                 pts = max((t.score for t in applicable), default=0)
             total += int(pts * c.weight)
-        if r.is_freeleech:
+        if r.is_freeleech and not cost_apart:
             total += ranking.bonuses.freeleech
-        if r.is_silverleech:
+        if r.is_silverleech and not cost_apart:
             total += ranking.bonuses.silverleech
         scored.append((r, total))
     # Row 670: at an equal score the trackers' answering order decided, and the search and the grab, each
@@ -352,4 +379,4 @@ def rank(
             if c.field == "audio" and cf is not None and release.audio is not None
         )
 
-    return _lightest_first(scored, language_of or (lambda result: result.language), audio_points)
+    return _lightest_first(scored, language_of or (lambda result: result.language), audio_points, cost_apart)

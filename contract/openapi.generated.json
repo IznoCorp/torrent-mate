@@ -11372,7 +11372,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether its name states no year, for a film or a show whose title carries its year.\n    first_for_cost: Why what it costs in ratio put it first, ``None`` when cost did not decide.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -11384,6 +11384,18 @@
               }
             ],
             "title": "Episode"
+          },
+          "firstForCost": {
+            "enum": [
+              "freeleech",
+              "tracker",
+              null
+            ],
+            "title": "Firstforcost",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "freeleech": {
             "anyOf": [
@@ -11465,7 +11477,8 @@
           "ratioCost",
           "season",
           "episode",
-          "yearUnsaid"
+          "yearUnsaid",
+          "firstForCost"
         ],
         "title": "ReleaseModel",
         "type": "object"

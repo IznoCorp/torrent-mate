@@ -141,6 +141,9 @@ class TrackerResult:
             ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
             ``provider`` is scored. ``None`` everywhere until a criterion names it,
             and for a tracker with no ratio read.
+        first_for_cost: Why what it costs in ratio put this release first, where the ranking alone put another
+            (``acquire/cost_order.py``): ``freeleech`` or ``tracker``. Never set by a
+            tracker client; ``None`` for every release the ranking put where it is.
     """
 
     provider: str
@@ -167,6 +170,7 @@ class TrackerResult:
     tracker_language: str | None = None
     tmdb_id: int | None = None
     tracker_ratio_state: str | None = None
+    first_for_cost: str | None = None
 
     @property
     def freeleech(self) -> bool | None:

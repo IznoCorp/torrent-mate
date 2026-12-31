@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -171,6 +172,8 @@ class TestReadReleases:
             "episode": 5,
             # An episode is told by its number: only a film's name owes a year.
             "yearUnsaid": False,
+            # Cost decided nothing here: the setting is off by default.
+            "firstForCost": None,
         }
         assert (second["name"], second["resolution"], second["source"], second["language"]) == (
             "Silo.S02E05.720p",
@@ -207,6 +210,25 @@ class TestReadReleases:
 
         assert response.status_code == 200
         assert [one["freeleech"] for one in response.json()] == [True, False, None]
+
+    def test_a_release_says_why_cost_put_it_first(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """The stored reason is served with its release, and null with the others."""
+        wanted = _seed_episode_candidates(acquire, MediaRef(tvdb_id=81189), asked_by="account-1")
+        acquire.candidates.replace(
+            wanted,
+            [
+                replace(_candidate(1, "Silo.S02E05.free", season=2, episode=5), first_for_cost="freeleech"),
+                _candidate(2, "Silo.S02E05.other", season=2, episode=5),
+            ],
+        )
+
+        response = v1_client(rights=_PILOT).get(
+            "/acquisition/releases", params={"followedId": "tvdb:81189", "season": 2, "episode": 5}
+        )
+
+        assert [one["firstForCost"] for one in response.json()] == ["freeleech", None]
 
     def test_a_whole_season_and_a_film_carry_a_null_episode_and_season(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
