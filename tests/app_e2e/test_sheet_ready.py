@@ -11,12 +11,14 @@ import struct
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, expect
 
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page
 
 pytestmark = pytest.mark.app_e2e
 
@@ -152,6 +154,8 @@ def _open_list(page: Page, origin: str, where: str, *, wide: str = WIDE) -> None
         where: Which list.
         wide: The wide picture its sheet is given.
     """
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
     drawn = {"POSTER": POSTER, "WIDE": wide, "FOLLOW": FOLLOW}
     page.add_init_script("".join(f"const {name} = {json.dumps(value)};" for name, value in drawn.items()) + RECORDER)
     page.goto(origin + {"library": "/media", "follows": "/acquisition?tab=follows", "search": "/add"}[where])

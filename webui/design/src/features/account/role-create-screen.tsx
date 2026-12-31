@@ -69,7 +69,7 @@ export function nameTaken(typed: string, roles: readonly Pick<Schemas["Role"], "
  * « Nouveau rôle »' screen: a role's creation form, its name empty, no right chosen.
  *
  * @returns The form. Its route draws it to whoever holds `accounts.manage`, and unmounts it with
- * the right: what was typed, a password included, goes with it.
+ * the right: what was typed goes with it.
  */
 export function RoleCreateScreen(): ReactElement {
   const { t } = useTranslation();
