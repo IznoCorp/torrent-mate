@@ -4208,7 +4208,8 @@
       "finishing": "Copy to {{disk}} done ({{total}}), being put in place",
       "unread": "Copying to {{disk}}: {{total}} to copy, progress cannot be measured",
       "turn": "“{{item}}”, medium {{position}} of {{queue}} in this run",
-      "destination": "Destination: {{disk}}, folder {{folder}}"
+      "destination": "Destination: {{disk}}, folder {{folder}}",
+      "toward": "to {{disk}}"
     },
     "download": {
       "chip": {
