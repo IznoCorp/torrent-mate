@@ -5288,6 +5288,7 @@
           "kept": {
             "enum": [
               "kept-apart",
+              "vertical-trailer",
               "put-back",
               "given-back",
               "exchanged",
@@ -9573,7 +9574,7 @@
       },
       "QuarantinedModel": {
         "additionalProperties": false,
-        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.\n    former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.",
+        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.\n    former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.\n    vertical_trailer: Whether what was moved out is a vertical trailer taken out by hand, no identity corrected.",
         "properties": {
           "deletionQueued": {
             "title": "Deletionqueued",
@@ -9644,6 +9645,10 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "verticalTrailer": {
+            "title": "Verticaltrailer",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9657,7 +9662,8 @@
           "kept",
           "deletionQueued",
           "returnQueued",
-          "former"
+          "former",
+          "verticalTrailer"
         ],
         "title": "QuarantinedModel",
         "type": "object"

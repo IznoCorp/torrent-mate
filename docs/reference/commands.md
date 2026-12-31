@@ -148,8 +148,8 @@ is busy (the caller may retry).
 
 ## Trailers
 
-`personalscraper trailers scan|download|audit|purge`: the options, the exit codes and the state file are in
-[`trailers.md`](trailers.md).
+`personalscraper trailers scan|download|audit|purge|remove-vertical`: the options, the exit codes and the state file are
+in [`trailers.md`](trailers.md). `remove-vertical` is a preview unless `--apply` is given (FS, DB).
 
 ## Acquisition
 

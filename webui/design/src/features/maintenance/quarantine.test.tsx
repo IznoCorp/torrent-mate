@@ -32,7 +32,7 @@ const { QuarantineSection } = await import("./quarantine");
 const { askToEmpty, askToReturn } = await import("./quarantine-act");
 
 const entry = (id: string, over: Partial<QuarantinedEntry> = {}): QuarantinedEntry => ({
-  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, returnQueued: false, former: false, ...over,
+  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, returnQueued: false, former: false, verticalTrailer: false, ...over,
 });
 
 /** The section as drawn over what the quarantine answered. */
@@ -187,6 +187,19 @@ describe("giving a corrected folder its files back", () => {
     expect(drawn([{ ...kept, deletionQueued: true }])).not.toContain("quarantine/return");
     seen.may = false;
     expect(drawn([kept])).not.toContain("quarantine/return");
+  });
+
+  it("says a vertical trailer was taken out, not that an identity was corrected", () => {
+    const html = drawn([{ ...kept, verticalTrailer: true }]);
+    expect(html).toContain("bande-annonce verticale retirée, venait de Disk1:films/Heat (1995)"); // french-ok: rendered
+    expect(html).not.toContain("corrigée"); // french-ok: rendered
+  });
+
+  it("says of a vertical trailer that the one in place does not change", () => {
+    askToReturn({ ...kept, verticalTrailer: true });
+    const text = JSON.stringify((seen.opened.at(-1) as DialogDescriptor).body);
+    expect(text).toContain("Les fichiers en place ne changent pas"); // french-ok: rendered
+    expect(text).not.toContain("supprimée"); // french-ok: rendered
   });
 
   it("asks first, then says how many are back and why the others are not", async () => {

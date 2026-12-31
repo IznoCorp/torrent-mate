@@ -172,7 +172,7 @@ function actWords(rows: DeletionJournal["rows"]): string {
     const did = row.kept ? (row.kept === "exchanged" && row.op === "delete" ? "exchanged-deleted" : row.kept) : "renamed";
     counts.set(did, (counts.get(did) ?? 0) + 1);
   }
-  return ["kept-apart", "put-back", "given-back", "exchanged-deleted", "exchanged", "renamed"]
+  return ["kept-apart", "vertical-trailer", "put-back", "given-back", "exchanged-deleted", "exchanged", "renamed"]
     .filter((did) => counts.has(did))
     .map((did) => i18next.t(`screens.maintenance.act.${did}`, { count: counts.get(did) }))
     .join(", ");

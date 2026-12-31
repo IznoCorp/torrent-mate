@@ -7301,7 +7301,7 @@
         "tags": [
           "staging"
         ],
-        "description": "The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.",
+        "description": "The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of what was moved out of its folders (`former`): the folders whose identity was corrected, and the vertical trailers taken out by hand (`verticalTrailer`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.",
         "responses": {
           "200": {
             "description": "what the quarantine holds, the heaviest first",
@@ -14242,13 +14242,14 @@
             ],
             "enum": [
               "kept-apart",
+              "vertical-trailer",
               "put-back",
               "given-back",
               "exchanged",
               "discarded",
               null
             ],
-            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
+            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, taken out by hand as a vertical trailer (`vertical-trailer`, no folder corrected), put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
           },
           "act": {
             "type": [
@@ -21888,7 +21889,11 @@
           },
           "former": {
             "type": "boolean",
-            "description": "whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete`"
+            "description": "whether it is what was moved out of a library folder and kept on its disk: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete`"
+          },
+          "verticalTrailer": {
+            "type": "boolean",
+            "description": "whether what was moved out is a vertical trailer taken out by hand: no identity was corrected"
           }
         },
         "required": [
@@ -21902,7 +21907,8 @@
           "kept",
           "deletionQueued",
           "returnQueued",
-          "former"
+          "former",
+          "verticalTrailer"
         ]
       },
       "QuarantinedDeletion": {

@@ -2892,6 +2892,7 @@
           "cancel": "Annuler"
         },
         "formerOrigin": "écartés quand l'identité a été corrigée, venaient de {{origin}}",
+        "verticalOrigin": "bande-annonce verticale retirée, venait de {{origin}}",
         "giveBack": "Rendre au dossier",
         "giveBackOf": "Rendre les fichiers de {{title}} à leur dossier",
         "givingBack": "Restitution des fichiers de « {{title}} »…",
@@ -2904,6 +2905,7 @@
         "returnConfirm": {
           "heading": "Rendre ces fichiers à leur dossier ?",
           "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. L'image que l'application avait mise à sa place est supprimée ; un fichier à vous est gardé ici en échange.",
+          "verticalText": "Chaque bande-annonce verticale revient sous son nom, ou sous un nom libre. Les fichiers en place ne changent pas.",
           "act": "Rendre les fichiers",
           "cancel": "Annuler"
         },
@@ -2960,17 +2962,20 @@
       },
       "kept": {
         "kept-apart": "« {{file}} » mis de côté : son dossier est devenu celui d'un autre média",
-        "put-back": "« {{file}} » remis à sa place : la correction n'a pas abouti",
+        "vertical-trailer": "« {{file}} » mis de côté : bande-annonce verticale",
+        "put-back": "« {{file}} » remis à sa place : la mise de côté n'a pas abouti",
         "given-back": "« {{file}} » rendu à son dossier",
         "exchanged": "« {{file}} » mis de côté : le fichier rendu au dossier a pris sa place",
         "exchanged-deleted": "« {{file}} » supprimé : le fichier rendu au dossier a pris sa place",
-        "discarded": "fichiers mis de côté lors d'une correction, supprimés définitivement"
+        "discarded": "fichiers mis de côté, supprimés définitivement"
       },
       "act": {
         "kept-apart_one": "{{count}} fichier mis de côté : son dossier est devenu celui d'un autre média",
         "kept-apart_other": "{{count}} fichiers mis de côté : leur dossier est devenu celui d'un autre média",
-        "put-back_one": "{{count}} fichier remis à sa place : la correction n'a pas abouti",
-        "put-back_other": "{{count}} fichiers remis à leur place : la correction n'a pas abouti",
+        "vertical-trailer_one": "{{count}} bande-annonce verticale mise de côté",
+        "vertical-trailer_other": "{{count}} bandes-annonces verticales mises de côté",
+        "put-back_one": "{{count}} fichier remis à sa place : la mise de côté n'a pas abouti",
+        "put-back_other": "{{count}} fichiers remis à leur place : la mise de côté n'a pas abouti",
         "given-back_one": "{{count}} fichier rendu à son dossier",
         "given-back_other": "{{count}} fichiers rendus à leur dossier",
         "exchanged-deleted_one": "dont {{count}} à la place de celui que l'application avait mis",

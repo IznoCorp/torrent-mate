@@ -1694,7 +1694,7 @@ export interface paths {
         };
         /**
          * What is kept apart: the staging's quarantine, and the files of corrected folders
-         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.
+         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of what was moved out of its folders (`former`): the folders whose identity was corrected, and the vertical trailers taken out by hand (`verticalTrailer`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.
          */
         get: operations["readQuarantine"];
         put?: never;
@@ -3357,10 +3357,10 @@ export interface components {
             /** @description the name a `move` gave; null for another operation, or when the row does not say */
             renamedTo?: string | null;
             /**
-             * @description what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of
+             * @description what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, taken out by hand as a vertical trailer (`vertical-trailer`, no folder corrected), put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of
              * @enum {string|null}
              */
-            kept?: "kept-apart" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
+            kept?: "kept-apart" | "vertical-trailer" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
             /** @description what the rows of one act on one medium share, opaque: a correction writes a row for each file it keeps apart, their return one for each file given back or exchanged, a renumbering one for each file renamed. Rows that follow each other within moments and share it are one act; the same act done again another day bears the same value. Null for a row that stands alone */
             act?: string | null;
         };
@@ -5641,8 +5641,10 @@ export interface components {
             deletionQueued: boolean;
             /** @description whether its return to its folder is asked already and waits its turn, or runs */
             returnQueued: boolean;
-            /** @description whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete` */
+            /** @description whether it is what was moved out of a library folder and kept on its disk: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete` */
             former: boolean;
+            /** @description whether what was moved out is a vertical trailer taken out by hand: no identity was corrected */
+            verticalTrailer: boolean;
         };
         /** @description What became of one entry whose deletion was asked. */
         QuarantinedDeletion: {

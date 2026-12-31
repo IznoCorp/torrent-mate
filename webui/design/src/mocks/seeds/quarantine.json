@@ -8,7 +8,8 @@
     "files": 5,
     "state": "seed-1",
     "kept": null,
-    "former": false
+    "former": false,
+    "verticalTrailer": false
   },
   {
     "id": "Example Show (2021) [1785758400]",
@@ -19,7 +20,8 @@
     "files": 12,
     "state": "seed-2",
     "kept": null,
-    "former": false
+    "former": false,
+    "verticalTrailer": false
   },
   {
     "id": "Sample.Release.1080p",
@@ -30,6 +32,7 @@
     "files": 1,
     "state": "seed-3",
     "kept": "torrent_held",
-    "former": false
+    "former": false,
+    "verticalTrailer": false
   }
 ]

@@ -2892,6 +2892,7 @@
           "cancel": "Cancel"
         },
         "formerOrigin": "set aside when the identity was corrected, came from {{origin}}",
+        "verticalOrigin": "vertical trailer taken out, came from {{origin}}",
         "giveBack": "Give back to the folder",
         "giveBackOf": "Give the files of {{title}} back to their folder",
         "givingBack": "Giving back the files of “{{title}}”…",
@@ -2904,6 +2905,7 @@
         "returnConfirm": {
           "heading": "Give these files back to their folder?",
           "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file of yours is kept here in exchange.",
+          "verticalText": "Each vertical trailer comes back under its own name, or a free one. The files in place do not change.",
           "act": "Give the files back",
           "cancel": "Cancel"
         },
@@ -2960,17 +2962,20 @@
       },
       "kept": {
         "kept-apart": "“{{file}}” set aside: its folder became another medium's",
-        "put-back": "“{{file}}” put back in its place: the correction did not go through",
+        "vertical-trailer": "“{{file}}” set aside: vertical trailer",
+        "put-back": "“{{file}}” put back in its place: setting it aside did not go through",
         "given-back": "“{{file}}” given back to its folder",
         "exchanged": "“{{file}}” set aside: the file given back to the folder took its place",
         "exchanged-deleted": "“{{file}}” deleted: the file given back to the folder took its place",
-        "discarded": "files set aside by a correction, deleted for good"
+        "discarded": "files set aside, deleted for good"
       },
       "act": {
         "kept-apart_one": "{{count}} file set aside: its folder became another medium's",
         "kept-apart_other": "{{count}} files set aside: their folder became another medium's",
-        "put-back_one": "{{count}} file put back: the correction did not go through",
-        "put-back_other": "{{count}} files put back: the correction did not go through",
+        "vertical-trailer_one": "{{count}} vertical trailer set aside",
+        "vertical-trailer_other": "{{count}} vertical trailers set aside",
+        "put-back_one": "{{count}} file put back: setting them aside did not go through",
+        "put-back_other": "{{count}} files put back: setting them aside did not go through",
         "given-back_one": "{{count}} file given back to its folder",
         "given-back_other": "{{count}} files given back to their folder",
         "exchanged-deleted_one": "{{count}} of them in place of the one the application had put there",

@@ -130,7 +130,8 @@ function sayWhatWent(entries: readonly QuarantinedEntry[], ends: readonly Schema
 }
 
 /**
- * Asks before the files of a corrected folder go back to it: what bears their names by now gives its place.
+ * Asks before the files of a corrected folder go back to it: what bears their names by now gives its place,
+ * save for a vertical trailer.
  *
  * @param entry What is kept of the folder.
  * @param control The control tapped.
@@ -141,7 +142,8 @@ export function askToReturn(entry: QuarantinedEntry, control?: Element | null): 
     heading: say("returnConfirm.heading"),
     body: [
       { type: "manifest", entries: [{ text: entry.title, value: sizeOf(entry.sizeBytes) }] },
-      { type: "paragraph", runs: [{ text: say("returnConfirm.text") }] },
+      // A VERTICAL TRAILER TAKES NO PLACE: what is in the folder stays as it is.
+      { type: "paragraph", runs: [{ text: say(entry.verticalTrailer ? "returnConfirm.verticalText" : "returnConfirm.text") }] },
     ],
     actions: [
       { text: say("returnConfirm.act"), tone: "primary", run: () => giveBack(entry, control) },
