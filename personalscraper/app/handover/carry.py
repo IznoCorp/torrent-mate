@@ -27,7 +27,13 @@ from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.handover.records import carry_exclusions, carry_media_records, insert, unindexed
+from personalscraper.app.handover.records import (
+    carry_exclusions,
+    carry_media_records,
+    insert,
+    missing_records,
+    unindexed,
+)
 from personalscraper.app.handover.selection import (
     Follow,
     HandoverRefused,
@@ -1363,4 +1369,5 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
     for info_hash in sorted(hashes):
         wrong.extend(_wrong_torrent(preprod, prod, info_hash, found.get(info_hash), journal))
     wrong.extend(_wrong_follows(preprod, prod, selection, journal))
+    wrong.extend(missing_records(preprod, prod, journal, selection.cut, hashes))
     return wrong
