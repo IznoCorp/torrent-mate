@@ -1716,7 +1716,7 @@ class EpisodeCorrections:
                 folder,
                 correction.made,
                 record=lambda path: self._journal.record_strict(
-                    op=OP_DELETE, path=path, actor=by, detail="made for a correction"
+                    op=OP_DELETE, path=path, actor=by, detail="correction-folder"
                 ),
             )
         except Exception as exc:

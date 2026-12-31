@@ -24,7 +24,7 @@ describe("what each of these events refreshes", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it.each([
-    ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
+    ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
     ["SeriesUnfollowed",
       ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/rules", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions", "/api/v1/acquisition/rules"]],
@@ -36,7 +36,7 @@ describe("what each of these events refreshes", () => {
     ["LibraryEpisodesCorrected",
       [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/acquisition/followed", JOURNAL]],
     ["LibraryItemsDeleted",
-      [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
+      [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions"]],
     ["ConfigurationChanged", ["/api/v1/config/schema", "/api/v1/config/status", "/api/v1/config/secrets",
       "/api/v1/config/files/ranking.json5", "/api/v1/acquisition/status", "/api/v1/maintenance/schedulers", "/api/v1/trackers"]],
     ["RosterChanged", ["/api/v1/accounts"]],

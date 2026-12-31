@@ -48,7 +48,7 @@ const WITH_PRECISION: Readonly<Record<string, string>> = {
 
 describe("settingInWords", () => {
   it("has a corpus, and says every field of it", () => {
-    expect(FIELDS.length).toBe(172);
+    expect(FIELDS.length).toBe(174);
     for (const field of FIELDS) {
       const words = settingInWords(field.type, field.raw, field.precision);
       expect(words, field.key).not.toBe("");
@@ -108,7 +108,7 @@ describe("settingInWords", () => {
     // The corpus floor for the kind that had none: one cadence per scheduled job,
     // and a rendering that is not the raw expression.
     const withASchedule = FIELDS.filter((field) => field.type === "schedule");
-    expect(withASchedule.length).toBe(13);
+    expect(withASchedule.length).toBe(14);
     for (const field of withASchedule) {
       expect(settingInWords(field.type, field.raw)).not.toBe(String(field.raw));
     }

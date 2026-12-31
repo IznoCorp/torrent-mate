@@ -510,7 +510,7 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -3220,7 +3220,7 @@
           "several_other": "Ce fichier contient {{count}} épisodes à la suite : donnez le premier.",
           "act": "Renommer",
           "show": "Série",
-          "showSame": "La même série : {{title}}",
+          "showSame": "La même série : {{title}}",
           "search": "Chercher une autre série",
           "notHeld": "{{title}} · nouvelle",
           "searchNone": "Aucune série ne porte ce titre."
@@ -3249,7 +3249,7 @@
           "name_too_long": "Le nouveau nom est trop long pour un disque.",
           "number_unreadable": "Un numéro à partir de 10000 n'est pas relu dans un nom de fichier.",
           "unknown_show": "Cette série n'est pas dans la médiathèque avec son catalogue.",
-          "no_folder": "Le dossier de cette série ne peut pas être créé : le fournisseur ne répond pas, aucun disque n'a la place, ou un dossier porte déjà ce nom.",
+          "no_folder": "Le dossier de cette série ne peut pas être créé : le fournisseur ne répond pas, aucun disque n'a la place, ou un dossier porte déjà ce nom.",
           "no_space": "Le disque de cette série n'a pas la place nécessaire."
         },
         "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
@@ -3276,9 +3276,9 @@
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier.",
-        "newFolder": "La médiathèque n'a pas cette série : son dossier « {{folder}} » est créé sur {{disk}}, avec sa fiche et ses images. Cela passe en file.",
-        "copies": "Ce dossier est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
-        "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
+        "newFolder": "La médiathèque n'a pas cette série : son dossier « {{folder}} » est créé sur {{disk}}, avec sa fiche et ses images. Cela passe en file.",
+        "copies": "Ce dossier est sur un autre disque ({{disk}}) : les fichiers y sont copiés, vérifiés, puis retirés d'ici. Cela prend le temps de la copie, en file.",
+        "holds": "Déjà à cet épisode, et jamais remplacé : {{names}}."
       },
       "owed": {
         "heading_one": "{{count}} média auquel il manque quelque chose, ici ou dans Plex",
