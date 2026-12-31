@@ -11,7 +11,7 @@ import SEARCH_RESULTS from "../seeds/search-results.json";
 import { field, text } from "./shared";
 import { withAcquisitionFacts } from "./requesters";
 import { newFollow } from "./new-follow";
-import { claimRequest } from "../identity";
+import { claimRequest, signedInRights } from "../identity";
 import { mockState } from "../state";
 import { refused, type MockRequest } from "../router";
 import type { components } from "../../contract/types";
@@ -19,11 +19,15 @@ import type { components } from "../../contract/types";
 type Follow = components["schemas"]["Follow"];
 
 const BAD_REQUEST = 400;
+const FORBIDDEN = 403;
 const CONFLICT = 409;
 const FILM = "movie";
 const WAITING = "pending";
 const FILM_ONLY = "Only a film is replaced.";
 const NOT_HELD = "The library holds no film under this identity.";
+const NOT_BETTER = "The quality asked is not above the one of the copy in place.";
+const MISSING = "The signed-in account holds none of the rights this operation asks for.";
+const QUALITY_UNKNOWN = "The quality of the copy in place is not known.";
 const ALREADY_ASKED = "A replacement of this film is already asked.";
 
 /**
@@ -33,7 +37,7 @@ const ALREADY_ASKED = "A replacement of this film is already asked.";
  * @param providerId The id at that provider.
  * @returns Its seeded result when the library holds it, else undefined.
  */
-function heldFilm(provider: unknown, providerId: unknown) {
+export function heldFilm(provider: unknown, providerId: unknown) {
   if (typeof provider !== "string" || providerId === undefined || providerId === null) return undefined;
   return SEARCH_RESULTS.results.find((result) => result.kind === FILM && result.owned
     && String((result.ids as Record<string, unknown>)[provider]) === String(providerId));
@@ -51,6 +55,16 @@ export function askReplacement(request: MockRequest): unknown {
   }
   const held = heldFilm(field(request.body, "provider"), field(request.body, "providerId"));
   if (held === undefined) return refused(CONFLICT, NOT_HELD, "replacement.not_held");
+  // WHO MAY NOT DELETE FROM THE LIBRARY asks a quality, and only one above the copy in place.
+  const asked = field(request.body, "resolution");
+  if (typeof asked !== "string" && !signedInRights().holds("library.delete")) {
+    return refused(FORBIDDEN, MISSING, "right.missing", { rights: ["library.delete"] });
+  }
+  if (typeof asked === "string") {
+    const quality = (held as { ownedCopy?: { quality?: string | null } }).ownedCopy?.quality;
+    if (quality == null) return refused(CONFLICT, QUALITY_UNKNOWN, "replacement.quality_unknown");
+    if (parseInt(asked, 10) <= parseInt(quality, 10)) return refused(CONFLICT, NOT_BETTER, "replacement.not_better", { held: quality });
+  }
   const state = mockState();
   const title = text(request.body, "title") || held.title;
   const found = state.follows.find((follow) => follow.title === title);

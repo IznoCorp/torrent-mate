@@ -13,11 +13,11 @@ from personalscraper.acquire.events import AcquisitionChanged, TorrentRemoved
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
-from personalscraper.app.errors import AppConflict, AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from tests._aired import seed_show
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, OWNER, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 HASH = "a" * 40
@@ -259,15 +259,34 @@ def test_a_torrent_whose_journey_opened_is_the_journey_s(world: FollowWorld) -> 
 
 
 def test_the_client_is_asked_nothing_for_somebody_else(world: FollowWorld) -> None:
-    """Refused, as an unknown one is to who may not see it, before anything is read of its torrent."""
+    """Refused to who sees the follow and is not in it, before anything is read of its torrent."""
     row = _taken(world)
     asked = len(world.asked_of_client)
 
-    with pytest.raises(AppNotFound):
-        world.seasons.ask(actor(BOB), SHOW, SEASON)
+    with pytest.raises(AppForbidden):
+        world.seasons.ask(actor(DAVE), SHOW, SEASON)
 
     assert len(world.asked_of_client) == asked
     assert _still_taken(world, row)
+
+
+@pytest.mark.parametrize("client", ["gone", "back", "silent"])
+def test_who_joins_unseen_is_told_nothing_of_the_torrent(world: FollowWorld, client: str) -> None:
+    """Searched again when it is gone, joined as it stands otherwise: the same answer each time."""
+    row = _taken(world)
+    aired = frozenset(AIRED)
+    world.shows.shows["tvdb:81189"] = HeldShow(
+        title="Breaking Bad", year=2008, ref=SHOW.ref(), aired=aired, owned=frozenset()
+    )
+    if client == "back":
+        world.gone.clear()
+    world.client_silent = client == "silent"
+
+    answer = world.seasons.ask(actor(BOB), SHOW, SEASON)
+
+    assert (answer.queued, answer.reused) == (True, False)
+    assert set(world.requesters(1)) == {ALICE, BOB}
+    assert _still_taken(world, row) is (client != "gone")
 
 
 def test_a_search_puts_back_an_episode_and_twice_asks_one_run(world: FollowWorld) -> None:

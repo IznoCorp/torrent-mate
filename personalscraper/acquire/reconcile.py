@@ -136,14 +136,14 @@ def _list_open_rows(store: AcquireStore) -> list[WantedItem]:
 
 
 def _end_finished_requests(store: AcquireStore, *, now: int) -> int:
-    """Remove every one-off request whose season is closed and whose rows are all closed (DESIGN § 2.7).
+    """Remove every one-off request whose rows are all closed (DESIGN § 2.7).
 
-    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when its season
-    wanted row has closed (``done``, ``abandoned`` or ``fallback_episodes``) AND nothing of
-    it is open any more, the episodes a fallback re-queued included. A request with no
-    season row at all is never ended: the ask writes that row in the same transaction as the
-    request, so none means nothing was asked yet, and ending it on that silence would end it
-    before it began. The row, its wanted rows and its history stay (``removed_at``, inactive).
+    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when nothing of it is
+    open any more (``done``, ``abandoned`` or ``fallback_episodes``): its season row and the
+    episodes a fallback re-queued, or the episodes alone of a season mostly held. A request with
+    no row at all is never ended: the ask writes its rows in the same transaction as the request,
+    so none means nothing was asked yet, and ending it on that silence would end it before it
+    began. The row, its wanted rows and its history stay (``removed_at``, inactive).
 
     The conditions are checked by :meth:`end_request` inside its own write, never from a
     snapshot read here: a row a concurrent pass opens meanwhile keeps the request standing.

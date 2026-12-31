@@ -905,20 +905,20 @@ class TestPrime:
 
     def test_a_follow_names_who_keeps_it_going_beside_the_reader(self, world: FollowWorld) -> None:
         """The pause of one says who still follows; once the other pauses too, nobody does (operator, 2026-12-30)."""
-        _create(world, ALICE)
+        _create(world, DAVE)
         _create(world, CAROL)
 
-        assert [one.id for one in world.follows.read_follows(actor(ALICE))[0].kept_going_by] == [CAROL]
-        first = world.follows.set_pause(actor(ALICE), SHOW, True)
+        assert [one.id for one in world.follows.read_follows(actor(DAVE))[0].kept_going_by] == [CAROL]
+        first = world.follows.set_pause(actor(DAVE), SHOW, True)
         assert (first.paused, [one.id for one in first.kept_going_by]) == (False, [CAROL])
         last = world.follows.set_pause(actor(CAROL), SHOW, True)
         assert (last.paused, last.kept_going_by) == (True, ())
         # ONE RESUMES: it goes on again, and the other reads who keeps it going.
         world.follows.set_pause(actor(CAROL), SHOW, False)
-        again = world.follows.read_follows(actor(ALICE))[0]
+        again = world.follows.read_follows(actor(DAVE))[0]
         assert (again.paused, [one.id for one in again.kept_going_by]) == (False, [CAROL])
         world.follows.remove(actor(CAROL), SHOW)
-        left = world.follows.read_follows(actor(ALICE))[0]
+        left = world.follows.read_follows(actor(DAVE))[0]
         assert (left.paused, left.kept_going_by) == (True, ())
 
     def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
@@ -1958,16 +1958,16 @@ class TestADeletedAccount:
     def test_its_follow_stands_and_names_it_as_removed(self, world: FollowWorld) -> None:
         """The follow is still there, its requester named as it was and said removed; the others are not."""
         _create(world, ALICE)
-        _create(world, BOB)
+        _create(world, DAVE)
         name = world.app_store.accounts.account(ALICE)
         assert name is not None
 
         world.delete_account(ALICE)
 
-        (view,) = world.follows.read_follows(actor(BOB))
+        (view,) = world.follows.read_follows(actor(DAVE))
         assert [(one.id, one.name, one.removed) for one in view.requesters] == [
             (ALICE, name.name, True),
-            (BOB, world.app_store.accounts.account(BOB).name, False),  # type: ignore[union-attr]
+            (DAVE, world.app_store.accounts.account(DAVE).name, False),  # type: ignore[union-attr]
         ]
 
     def test_what_it_had_set_stays_in_force(self, world: FollowWorld) -> None:

@@ -489,6 +489,8 @@ _ATTR_DISPATCH_DISK = "dispatch_disk"
 #: Attribute key for the full filesystem path of the media item root directory
 #: as seen by the dispatch layer (e.g. ``"/Volumes/Disk1/movies/Inception (2010)"``).
 _ATTR_DISPATCH_PATH = "dispatch_path"
+#: The same key, for a service of the application that writes an item.
+ATTR_DISPATCH_PATH = _ATTR_DISPATCH_PATH
 
 #: Attribute key for the NFC-normalized, lowercased title used as the dispatch
 #: lookup key.  Stored as an attribute so that cross-filesystem Unicode

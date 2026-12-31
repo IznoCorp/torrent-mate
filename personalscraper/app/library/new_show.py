@@ -24,7 +24,7 @@ from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.conf import resolver
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import connect_read_only
-from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
+from personalscraper.indexer.repos.item_repo import ATTR_DISPATCH_PATH
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 
@@ -322,7 +322,7 @@ class NewShows(ShowFolders):
                 " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
                 " WHERE f.deleted_at IS NULL AND (r.item_id = a.item_id OR s.item_id = a.item_id)"
                 " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, ?) != ?)",
-                (_ATTR_DISPATCH_PATH, str(folder), len(below), below),
+                (ATTR_DISPATCH_PATH, str(folder), len(below), below),
             ).fetchall()
         remove_items(db_path, [ItemId(row[0]) for row in rows], journal=None, actor="correction", reason="user_removed")
 

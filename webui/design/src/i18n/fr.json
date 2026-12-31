@@ -5667,6 +5667,9 @@
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
       "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
       "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
+      "onlyAbove": "Seule une version d'une qualité supérieure à celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé. Choisissez laquelle demander.",
+      "askIn": "Demander en {{quality}}",
+      "nothingAbove": "« {{title}} » est déjà dans votre médiathèque, en {{quality}} : aucune qualité supérieure n'est à demander.",
       "uncompared": {
         "heading": "Qualité en place inconnue.",
         "text": "La qualité de la version en place n'a pas pu être lue : la nouvelle version ne lui sera pas comparée. Elle sera choisie par votre profil et votre classement seuls, et peut être de qualité inférieure ou identique."
@@ -6101,6 +6104,7 @@
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
+      "held": "« {{title}} » est déjà dans votre médiathèque : rien n'a été téléchargé de nouveau.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
       "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
@@ -6120,6 +6124,8 @@
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
       "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer.",
       "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'à ce que la nouvelle version soit rangée.",
+      "not_better": "Ce film est déjà dans votre médiathèque, en {{held}} : seule une qualité supérieure se redemande.",
+      "quality_unknown": "La qualité du film en place n'est pas connue : on ne peut pas dire laquelle serait supérieure. Rien n'a été demandé.",
       "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé. Réessayez dans un instant."
     },
     "staging": {

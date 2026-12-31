@@ -46,7 +46,9 @@ export function withRequesters<Row extends { title: string }>(rows: Row[]): (Row
   const sees = signedInRights().holds("acquisition.see.others");
   return rows
     .map((row) => ({ ...row, requesters: requestersOf(row.title) }))
-    .filter((row) => sees || row.requesters.some((one) => one.id === signedInId()));
+    .filter((row) => sees || row.requesters.some((one) => one.id === signedInId()))
+    // NAMED NOBODY ELSE: who reads its own alone follows as if it were alone (operator, 2026-12-31).
+    .map((row) => (sees ? row : { ...row, requesters: row.requesters.filter((one) => one.id === signedInId()) }));
 }
 
 /**
@@ -61,7 +63,9 @@ export function withRequesters<Row extends { title: string }>(rows: Row[]): (Row
  */
 function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "quality" | "ownPaused" | "paused" | "keptGoingBy"> {
   const preferences = preferencesOf(title);
-  const holders = (right: Right) => requestersOf(title)
+  const sees = signedInRights().holds("acquisition.see.others");
+  const asked = requestersOf(title).filter((one) => sees || one.id === signedInId());
+  const holders = (right: Right) => asked
     .map((one) => one.id)
     .filter((id) => rightsOfAccount(id).holds(right));
   const floors = holders("acquisition.quality.own")
@@ -72,7 +76,7 @@ function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "qual
   const own = preferences[signedInId()] ?? {};
   // WHO ELSE FOLLOWS IT AND HAS NOT PAUSED IT: while there is one, the caller's pause stops nothing.
   const going = pausers.filter((id) => id !== signedInId() && preferences[id]?.paused !== true);
-  const keptGoingBy = requestersOf(title).filter((one) => going.includes(one.id));
+  const keptGoingBy = asked.filter((one) => going.includes(one.id));
   return {
     ...(keptGoingBy.length === 0 ? {} : { keptGoingBy }),
     ownQuality: own.quality ?? null,

@@ -1569,6 +1569,22 @@ def _latest(instants: Iterable[int | None]) -> int | None:
     return max((one for one in instants if one is not None), default=None)
 
 
+def _as_served(actor: Actor, cards: Iterable[Card]) -> tuple[Card, ...]:
+    """The cards an actor reads: one without ``acquisition.see.others`` is named no other asker.
+
+    Args:
+        actor: The reader.
+        cards: Cards it may read.
+
+    Returns:
+        Them, in their order; its own ask alone on each for such a reader (the operator, 2026-12-31).
+    """
+    if actor.holds(Right.ACQUISITION_SEE_OTHERS):
+        return tuple(cards)
+    mine = actor.account_id
+    return tuple(replace(card, requesters=tuple(r for r in card.requesters if r.account_id == mine)) for card in cards)
+
+
 def _requesters_of(acquisitions: Sequence[Acquisition]) -> tuple[CardRequester, ...]:
     """Who asked for any of several acquisitions, each account once, in the order first met.
 
@@ -1885,10 +1901,10 @@ class CardReads:
         buckets, held = self._before_a_tunnel(actor, tunnels, left_as_is, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
-            takeable=tuple(buckets[_Bucket.TAKEABLE]),
-            blocked=tuple(buckets[_Bucket.BLOCKED]),
-            in_flight=tuple(buckets[_Bucket.IN_FLIGHT]),
-            arrivals=tuple(arrivals),
+            takeable=_as_served(actor, buckets[_Bucket.TAKEABLE]),
+            blocked=_as_served(actor, buckets[_Bucket.BLOCKED]),
+            in_flight=_as_served(actor, buckets[_Bucket.IN_FLIGHT]),
+            arrivals=_as_served(actor, arrivals),
             outages=tuple(
                 TrackerOutage(one.tracker, one.since, held[one.tracker] + stopped[one.tracker])
                 for one in down
@@ -1913,7 +1929,7 @@ class CardReads:
         """
         latest = sorted(past, key=lambda one: one.closed_at or 0, reverse=True)
         cards = (self._tunnel_card(one, owners=owners, reader=actor, settled=True) for one in latest)
-        return tuple(islice((card for card in cards if self._readable(actor, card)), _MOST_CLOSED))
+        return _as_served(actor, islice((card for card in cards if self._readable(actor, card)), _MOST_CLOSED))
 
     def _sight_of(self, tunnel: Tunnel) -> ClosureSeen | None:
         """Who marked a closed tunnel seen.
@@ -2169,7 +2185,7 @@ class CardReads:
                 card, bucket = self._tunnel_card(closed, folder, owners=owners, reader=actor), stuck
             if self._readable(actor, card) and (card.closure is None or card.closure.seen is None):
                 bucket.append(card)
-        return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
+        return StagingBuckets(*(_as_served(actor, cards) for cards in (stuck, moving, settled)))
 
     @requires("readAcquisitionQueue")
     def waiting_for_a_hand(self, actor: Actor) -> tuple[WaitingItem, ...]:

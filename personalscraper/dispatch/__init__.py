@@ -10,11 +10,21 @@ Orphan recovery of interrupted staging is the single-owner
 and so is :func:`folder_size_gb`.
 """
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from personalscraper.dispatch._identity import media_ref_from_nfo, read_media_ref, record_folder_medium
 
-__all__ = ["copied_already_gb", "folder_size_gb", "media_ref_from_nfo", "read_media_ref", "record_folder_medium"]
+__all__ = [
+    "copied_already_gb",
+    "filesystem_type",
+    "folder_size_gb",
+    "linking",
+    "media_ref_from_nfo",
+    "read_media_ref",
+    "record_folder_medium",
+]
 
 
 def copied_already_gb(destination: Path) -> float:
@@ -45,3 +55,35 @@ def folder_size_gb(folder: Path) -> float:
     from personalscraper.dispatch._transfer import dir_size_gb  # noqa: PLC0415 — the template pulls the engine in
 
     return dir_size_gb(folder)
+
+
+@contextmanager
+def linking(allow_copy: bool) -> Generator[None]:
+    """File the block's transfers by hard link (:func:`personalscraper.dispatch._transfer.linking`).
+
+    Args:
+        allow_copy: Copy what cannot be linked. Otherwise such a transfer fails, and nothing moves.
+
+    Yields:
+        Once, the mode in place.
+    """
+    from personalscraper.dispatch import _transfer  # noqa: PLC0415 — the template pulls the engine in
+
+    with _transfer.linking(allow_copy):
+        yield
+
+
+def filesystem_type(path: Path) -> str:
+    """The type of the volume an existing path is on, as the engine names it.
+
+    Args:
+        path: The path.
+
+    Returns:
+        Its type.
+    """
+    from personalscraper.core.sqlite import probe_mount  # noqa: PLC0415 — nothing else here needs it
+    from personalscraper.indexer._fs_capability import resolve_capability  # noqa: PLC0415 — pulls the engine in
+
+    mount = probe_mount(str(path))
+    return resolve_capability(str(path), None if mount is None else mount.fs_type).fs_type

@@ -414,6 +414,10 @@ class WantedSubStore(Protocol):
         """Write a row's search criteria, whole (a replacement's held copy, row 1012)."""
         ...
 
+    def list_higher_after(self) -> list[WantedItem]:
+        """Return the closed wants whose film is to be asked again above the copy they filed."""
+        ...
+
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
         ...

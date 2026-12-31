@@ -13,11 +13,16 @@ import { seasonAskKey } from "./season-ask-key";
 const shown: string[] = [];
 let followed: string[] = [];
 let absorbed = 23;
+let reused = false;
+let refused: { status: number; code: string } | null = null;
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
-  isRequestFailure: () => false,
-  send: async () => ({ season: 5, absorbedCount: absorbed, queued: false, reused: false, runUid: null }),
+  isRequestFailure: (failure: unknown) => failure === refused,
+  send: async () => {
+    if (refused !== null) throw refused;
+    return { season: 5, absorbedCount: absorbed, queued: false, reused, runUid: null };
+  },
 }));
 
 // THE KEY CROSSING is the module `lib/follow-key.test.ts` proves; here it answers a key, so the verb's own words are what is read.
@@ -61,6 +66,30 @@ describe("grabSeason's sentence", () => {
     followed = ["Silo"];
     await grabSeason("Silo", 5, "tvdb:1");
     expect(shown).toEqual([i18next.t("verbs.media.seasonAsked", { season: 5, count: 23, title: "Silo" })]);
+  });
+});
+
+describe("a season asked again", () => {
+  beforeEach(() => {
+    shown.length = 0;
+    absorbed = 3;
+    followed = ["Silo"];
+    return () => { reused = false; refused = null; };
+  });
+
+  it.each([
+    { state: "searched in vain, so searched again", again: false, said: () => i18next.t("verbs.media.seasonAsked", { season: 5, count: 3, title: "Silo" }) },
+    { state: "queued, being searched or downloading", again: true, said: () => i18next.t("verbs.media.seasonAlreadyAsked", { season: 5, title: "Silo" }) },
+  ])("$state: says what the server did", async ({ again, said }) => {
+    reused = again;
+    await grabSeason("Silo", 5, "tvdb:1");
+    expect(shown).toEqual([said()]);
+  });
+
+  it("paused by its followers: says the pause, and that nothing was searched", async () => {
+    refused = { status: 409, code: "follow.paused" };
+    await grabSeason("Silo", 5, "tvdb:1");
+    expect(shown).toEqual([i18next.t("refusals.follow.paused")]);
   });
 });
 

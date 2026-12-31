@@ -17,6 +17,7 @@ import redis.asyncio as aioredis
 
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import GAP_TYPE as GAP_TYPE  # the stream's own word, for the HTTP layer
 from personalscraper.subscribers.redis_stream import UNKNOWN_ORIGIN
 
 logger = get_logger(__name__)

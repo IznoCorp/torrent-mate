@@ -411,3 +411,21 @@ def test_the_marks_of_before_settle_for_everybody(tmp_path: Path) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("DELETE FROM account WHERE id = 'first'")
         assert conn.execute("SELECT closure_seen_at FROM tunnel WHERE id = 'seen'").fetchone() == (200,)
+
+
+def test_a_member_is_named_nobody_else_who_follows(house: dict[str, TestClient]) -> None:
+    """A title shared with an account it does not see: no name in any read, before and after its own pause."""
+    [shared] = [one for one in house[MEMBER].get("/acquisition/followed").json() if one["title"] == "Show shared"]
+    assert [one["id"] for one in shared["requesters"]] == [MEMBER]
+    paused = house[MEMBER].put("/acquisition/followed/tvdb:9003/pause", json={"paused": True})
+    assert paused.status_code == 200, paused.text
+    # AS IF IT WERE ALONE: its pause is the follow's to it, while the others, who read who follows, see it go on.
+    assert (paused.json()["paused"], paused.json()["status"]) == (True, "disabled")
+    [seen] = [one for one in house[SEER].get("/acquisition/followed").json() if one["title"] == "Show shared"]
+    assert seen["paused"] is False
+    assert {one["id"] for one in seen["requesters"]} == {MEMBER, ADMIN}
+    for operation, (path, parameters) in _reads().items():
+        for address, query in _addresses(path, parameters):
+            answered = house[MEMBER].get(address, params=query)
+            if answered.status_code == 200 and "json" in answered.headers["content-type"]:
+                assert f'"{ADMIN}"' not in answered.text, operation

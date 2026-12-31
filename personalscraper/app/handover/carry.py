@@ -46,14 +46,12 @@ from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only, open_db
-from personalscraper.core.sqlite._fs_probe import probe_mount
-from personalscraper.dispatch import _transfer
+from personalscraper.dispatch import filesystem_type, linking
 from personalscraper.dispatch.commit_record import settle_cut_filings
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
 from personalscraper.dispatch.run import dispatch_one
-from personalscraper.indexer._fs_capability import resolve_capability
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.ingest.tracker import tracker_file
 from personalscraper.io_utils import atomic_write_json
@@ -214,8 +212,7 @@ def can_link(source: Path, dest: Path) -> bool:
     existing = next(one for one in (dest, *dest.parents) if one.exists())
     if existing.stat().st_dev != source.stat().st_dev:
         return False
-    mount = probe_mount(str(existing))
-    return resolve_capability(str(existing), None if mount is None else mount.fs_type).fs_type in _LINKING
+    return filesystem_type(existing) in _LINKING
 
 
 @contextmanager
@@ -395,7 +392,7 @@ def _file_title(
         "follows": list(title.follow_ids),
     }
     atomic_write_json(journal_path(prod), journal)
-    with _transfer.linking(allow_copy) if linked else nullcontext():
+    with linking(allow_copy) if linked else nullcontext():
         result = _file(prod, title, settings, event_bus)
     if result.action not in _FILED or result.destination is None:
         report.problem(f"{source}: {result.action}, {result.reason}")

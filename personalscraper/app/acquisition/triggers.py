@@ -28,12 +28,14 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
+from personalscraper.acquire.reconcile import owned_for
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
+    refuse_held,
     refuse_not_found,
     refuse_not_own,
     refuse_not_released,
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.acquisition.model import AcquisitionKey, Follow
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.core.run_history_port import RunErrorCode
@@ -125,6 +128,7 @@ class AcquisitionRuns:
         clock: Callable[[], float] = time.time,
         schedules: Callable[[], SchedulesConfig] = SchedulesConfig,
         failure_of: Callable[[RunUid], RunErrorCode | None] = _failure_unread,
+        open_ownership: Callable[[], OwnershipReader] | None = None,
         removed: RemovedDownloads | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
@@ -137,8 +141,11 @@ class AcquisitionRuns:
             clock: The epoch clock.
             schedules: Reads the ``schedules`` configuration; the scheduler off by default.
             failure_of: Reads the code a settled run's history closed under.
+            open_ownership: Opens the library's ownership reader for one call (closed after it): a release is not
+                picked for what the library holds. ``None`` looks at nothing.
             removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
         """
+        self._open_ownership = open_ownership
         self._failure_of = failure_of
         self._open_store = open_store
         self._runs = runs
@@ -262,7 +269,8 @@ class AcquisitionRuns:
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
                 ``acquisition.release_unavailable`` when the picked release's row takes no pick;
-                ``acquisition.release_chosen`` when a release was picked for it an instant before.
+                ``acquisition.release_chosen`` when a release was picked for it an instant before;
+                ``acquisition.held`` when the library holds what the release would bring.
         """
         release: str | None = None
         wanted_id: int | None = None
@@ -271,6 +279,7 @@ class AcquisitionRuns:
             row = store.follow.get(int(follow.id))
             if release_id is not None:
                 wanted_id, release = _picked(store, int(follow.id), key, release_id)
+                self._refuse_held(store, wanted_id, key, "" if row is None else row.shown_title)
         job = AcquisitionJob(
             JobKind.GRAB,
             followed_id=int(follow.id),
@@ -283,6 +292,34 @@ class AcquisitionRuns:
         except ReleaseChosen as exc:
             log.info("app.acquisition.release_chosen", followed_id=job.followed_id, wanted_id=wanted_id)
             raise refuse_release_chosen(key, "" if row is None else row.shown_title) from exc
+
+    def _refuse_held(self, store: AcquireStore, wanted_id: int, key: AcquisitionKey, title: str) -> None:
+        """Refuse a pick for what the library holds already: it would be downloaded a second time.
+
+        A replacement's row reads as not held (:func:`~personalscraper.acquire.reconcile.owned_for`): its pick goes
+        on, above the copy in place. A library that gives no answer refuses nothing: the pass closes what it owns
+        before it takes anything.
+
+        Args:
+            store: The open acquire store.
+            wanted_id: The row the release is picked for.
+            key: The medium's key.
+            title: Its title.
+
+        Raises:
+            AppConflict: ``acquisition.held``.
+        """
+        item = store.wanted.get(wanted_id)
+        if self._open_ownership is None or item is None:
+            return
+        try:
+            with closing(self._open_ownership()) as ownership:
+                held = owned_for(store, ownership, item)
+        except Exception:
+            log.warning("app.acquisition.pick_ownership_unread", wanted_id=wanted_id, exc_info=True)
+            return
+        if held:
+            raise refuse_held(key, title)
 
     @requires("readAcquisitionStatus")
     def status(self, actor: Actor, run_uid: str | None = None) -> AcquisitionSchedule:

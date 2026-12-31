@@ -1276,6 +1276,8 @@ class FollowRules:
         except Exception as exc:
             # THE TITLES ALREADY ASKED FOR ARE TOLD, whatever this one ran into; and this one is asked for when its
             # follow was committed, though reading it back failed.
+            if isinstance(exc, AppRefusal) and exc.code is RefusalCode.ACQUISITION_HELD:
+                return "held"  # filed since the proposals were read
             expected = isinstance(exc, (AppRefusal, FollowAmbiguous))
             log.warning(
                 "app.follow_rules.request_failed",
@@ -1525,10 +1527,12 @@ class FollowRules:
         return [told(one) for one in views]
 
     def _asked_by_hand(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
-        """Whether a follow the actor reads holds a title: standing, or one it left itself.
+        """Whether the actor follows a title: standing, or one it left itself.
+
+        ONE OTHERS FOLLOW IS STILL ITS OWN TO FOLLOW (the operator, 2026-12-31): its rule joins them, as a hand does.
 
         Args:
-            actor: The reader; another account's follow says nothing to it.
+            actor: The rule's account; another account's follow says nothing to it.
             store: The open store.
             row: The follow's row; a one-off season request asks for no follow and never counts.
 
@@ -1542,7 +1546,9 @@ class FollowRules:
             if left is not None:
                 return left.account_id == actor.account_id or actor.holds(Right.ACQUISITION_SEE_OTHERS)
         follow = FollowRepository(store).get_by_id(FollowId(row.id))
-        return follow is not None and follow.readable_by(actor, self._owner())
+        if follow is None:
+            return False
+        return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(self._owner()))
 
     def _sized(self, views: Sequence[MatchView]) -> list[MatchView]:
         """Estimate what each proposal would weigh, from what the library's own titles weigh.

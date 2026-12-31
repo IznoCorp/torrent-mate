@@ -23,7 +23,7 @@ from personalscraper.app.accounts.authorise import authorise
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Requirement, Right, SignedIn
 from personalscraper.app.errors import AppForbidden
-from personalscraper.subscribers.redis_stream import GAP_TYPE
+from personalscraper.app.relay import GAP_TYPE
 
 
 @dataclass(frozen=True)

@@ -62,6 +62,7 @@ ERIN = AccountId("account-erin")
 FRANK = AccountId("account-frank")
 GRACE = AccountId("account-grace")
 HEIDI = AccountId("account-heidi")
+IVAN = AccountId("account-ivan")
 
 #: What an ordinary member's role holds: ask, follow, pilot its own, set its own quality and pause.
 MEMBER_RIGHTS = frozenset(
@@ -86,6 +87,8 @@ WATCHER = RoleId("role-watcher")
 ASKER = RoleId("role-asker")
 #: A member who may also delete from the library: a replacement replaces the copy held (row 1012).
 LIBRARIAN = RoleId("role-librarian")
+#: A member who does not choose its own quality (no ``acquisition.quality.own``).
+GUEST = RoleId("role-guest")
 
 ROLES: dict[RoleId, frozenset[Right]] = {
     MEMBER: MEMBER_RIGHTS,
@@ -95,6 +98,7 @@ ROLES: dict[RoleId, frozenset[Right]] = {
     WATCHER: MEMBER_RIGHTS - {Right.ACQUISITION_REQUEST},
     ASKER: MEMBER_RIGHTS - {Right.ACQUISITION_FOLLOW},
     LIBRARIAN: MEMBER_RIGHTS | {Right.LIBRARY_DELETE},
+    GUEST: MEMBER_RIGHTS - {Right.ACQUISITION_QUALITY_OWN},
 }
 ACCOUNTS: dict[AccountId, RoleId] = {
     ALICE: MEMBER,
@@ -105,6 +109,7 @@ ACCOUNTS: dict[AccountId, RoleId] = {
     FRANK: WATCHER,
     GRACE: LIBRARIAN,
     HEIDI: LIBRARIAN,
+    IVAN: GUEST,
 }
 
 #: The system actor, the owner's: who primes a follow a re-projection turns on.

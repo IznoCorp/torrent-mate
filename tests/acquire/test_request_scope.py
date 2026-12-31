@@ -527,7 +527,33 @@ class TestEndRequest:
         assert store.follow.end_request(request_id, now=500) is False
         assert not _removed(store, request_id)
 
-    def test_no_season_row_keeps_the_request(self, store: ConcreteAcquireStore) -> None:
+    @pytest.mark.parametrize("closed", ["done", "abandoned"])
+    def test_episodes_alone_end_it_once_all_are_closed(self, store: ConcreteAcquireStore, closed: str) -> None:
+        """A season mostly held is asked by its episodes, with no season row: the last one closed ends it."""
+        request_id = _request(store, 100)
+        rows = [
+            store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=100),
+                    kind="episode",
+                    status="pending",
+                    enqueued_at=_ENQUEUED_AT,
+                    followed_id=request_id,
+                    season=1,
+                    episode=episode,
+                )
+            )
+            for episode in (2, 3)
+        ]
+        store.wanted.set_status(rows[0], "done")
+        assert store.follow.end_request(request_id, now=500) is False
+
+        store.wanted.set_status(rows[1], closed)  # type: ignore[arg-type]
+
+        assert store.follow.end_request(request_id, now=500) is True
+        assert _removed(store, request_id)
+
+    def test_no_row_at_all_keeps_the_request(self, store: ConcreteAcquireStore) -> None:
         """Nothing asked yet: never ended on silence."""
         request_id = _request(store, 100)
 
