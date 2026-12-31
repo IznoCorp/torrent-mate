@@ -79,11 +79,11 @@ describe("a suggestion's reason", () => {
 
 describe("a suggestion's facts line", () => {
   it("says the year and the kind in the interface's words", () => {
-    expect(factsLine({ year: 2020, kind: "movie" })).toBe("2020 · Film");
-    expect(factsLine({ year: 2024, kind: "show" })).toBe("2024 · Série"); // french-ok: the rendered words this test asserts
+    expect(factsLine({ year: 2020, kind: "movie", standing: null })).toBe("2020 · Film");
+    expect(factsLine({ year: 2024, kind: "show", standing: null })).toBe("2024 · Série"); // french-ok: the rendered words this test asserts
   });
 
   it("says the kind alone when no year is known", () => {
-    expect(factsLine({ year: null, kind: "show" })).toBe("Série"); // french-ok: the rendered words this test asserts
+    expect(factsLine({ year: null, kind: "show", standing: null })).toBe("Série"); // french-ok: the rendered words this test asserts
   });
 });

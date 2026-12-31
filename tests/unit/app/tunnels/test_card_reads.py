@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import SeasonReason
 from personalscraper.acquire.download_readings import DownloadStanding
 from personalscraper.acquire.ratio_cost import RatioCost
@@ -1482,6 +1483,19 @@ def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
     assert found[LadderRung.SHELVED].state is StageState.DONE
     assert found[LadderRung.VERIFIED].state is StageState.ASIDE
     assert found[LadderRung.VERIFIED].at == 150
+
+
+@pytest.mark.parametrize(("held", "said"), [("a" * 40, "Silo.S02E05.1080p-GRP"), ("b" * 40, "Silo (2023) S02E05")])
+def test_a_card_names_the_release_its_request_took_before_and_after_it_arrives(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, held: str, said: str
+) -> None:
+    """Arriving, the card changed to the torrent's own name; a request that took another since names it no more."""
+    acquisitions.add(_acquisition(1, ALICE, release_name="Silo.S02E05.1080p-GRP", grabbed_hash=held))
+    repository.save(_tunnel("t", wanted_id=1, info_hash="a" * 40, release_name="Silo (2023) S02E05"))
+
+    (card,) = reads.queue(_actor(ALICE)).arrivals
+
+    assert card.release == said
 
 
 def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
@@ -3604,13 +3618,13 @@ def test_a_tracker_outage_is_one_card_naming_its_waiting_searches(
     The Rookie's searches, each left inconclusive by c411's outage, made a card each; the outage is one
     card naming the tracker, since when it does not answer and how many searches wait on it.
     """
-    for wanted_id, outcome in enumerate(("trackers_unavailable", "circuit_open", "trackers_degraded"), start=1):
+    for wanted_id, outcome in enumerate(sorted(OUTAGE_OUTCOMES), start=1):
         acquisitions.add(_searched_in_outage(wanted_id, ALICE, outcome))
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     queue = reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
 
-    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=3),)
+    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=4),)
     assert queue.blocked == ()
 
 

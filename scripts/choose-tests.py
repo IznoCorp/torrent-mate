@@ -135,6 +135,8 @@ DESTROYING = (
     # An episode file renamed with its companions.
     "personalscraper/app/library/episode_moves.py",
     "personalscraper/app/library/episode_correction.py",
+    "personalscraper/app/library/new_show.py",
+    "personalscraper/app/handover/carry.py",
     "personalscraper/indexer/deletion.py",
     "personalscraper/indexer/outbox/_apply.py",
     "personalscraper/app/supervisor/hold.py",
@@ -144,7 +146,6 @@ DESTROYING = (
     "personalscraper/http_v1/routes/maintenance.py",
     # A torrent deleted with its data, and what decides it.
     "personalscraper/api/torrent/qbittorrent.py",
-    "personalscraper/api/torrent/transmission.py",
     "personalscraper/api/torrent/_contracts.py",
     "personalscraper/acquire/delete_authority.py",
     "personalscraper/acquire/obligations.py",

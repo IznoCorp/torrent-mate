@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.app.library.copies import read_folder
 from personalscraper.app.tunnels.model import ClosureReason, Resumes, Tunnel, TunnelState
 from personalscraper.core import ApiError
+from personalscraper.episode_names import covered_episodes
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.naming_patterns import release_key
 
@@ -220,8 +221,6 @@ def _episodes(name: str) -> frozenset[tuple[int, int]]:
     Returns:
         The ``(season, episode)`` pairs.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
     return frozenset(covered_episodes(PurePosixPath(name).name, marked_only=True))
 
 
@@ -234,8 +233,6 @@ def episodes_covered(tunnel: Tunnel) -> frozenset[tuple[int, int]]:
     Returns:
         The ``(season, episode)`` pairs; none when neither its name nor its sort says them.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — idem
-
     return frozenset(covered_episodes(tunnel.release_name or "") or tunnel.carried)
 
 

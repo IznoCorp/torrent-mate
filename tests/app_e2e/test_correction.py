@@ -623,10 +623,10 @@ def test_a_sign_out_asked_for_is_never_said_an_expired_session(
 
     page.route("**/api/v1/**", answer)
 
-    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
-    page.locator('[data-part="avatar"]').click()
-    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
-    page.locator('[role="dialog"] [data-signout]').click()
+    # BY THE KEYBOARD, which is never refused: a tap is while the panel slides in, and one lost to a late slide reads as
+    # a sign-out that never ends.
+    page.locator('[data-part="avatar"]').press("Enter")
+    page.locator('[role="dialog"] [data-signout]').press("Enter")
     page.locator('[data-part="login"]').wait_for()
     over.append(True)
     for route in held:
@@ -781,14 +781,14 @@ def test_correct_is_never_offered_then_taken_away_while_the_sheet_loads(
         f'<movie><title>Magnolia</title><uniqueid type="tmdb" default="true">{_MAGNOLIA}</uniqueid></movie>',
         encoding="utf-8",
     )
+    # The sheet's own read takes its time, as over a slow network: held until the act awaited was seen, never a delay.
+    # HELD BEFORE THE PANEL OPENS: the sheet is read ahead from there, and one read already leaves nothing to await.
+    held: list[Route] = []
+    page.route(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*", held.append)
     page.goto(app_server.origin + f"/acquisition?tab=todo&panel=journey:{tunnel.id}")
     link = page.locator(f'button[data-mediasheet][data-provider-id="{_MAGNOLIA}"]', has_text=re.compile("sheet", re.I))
     link.wait_for()
     page.evaluate(_HEAR_CORRECT)
-    # The sheet's own read takes its time, as over a slow network: held until the act awaited was seen, never a delay.
-    held: list[Route] = []
-    page.route(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*", held.append)
-
     page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
     link.click()
     page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")

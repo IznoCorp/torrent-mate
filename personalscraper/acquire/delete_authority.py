@@ -66,8 +66,8 @@ if TYPE_CHECKING:
 
         ``record_dispatch`` only needs to enumerate completed torrents
         (:meth:`TorrentLister.get_completed`) and inspect their seeding state
-        (:meth:`TorrentStateInspector.is_seeding`). Both ``QBitClient`` and
-        ``TransmissionClient`` compose these two capabilities, so this
+        (:meth:`TorrentStateInspector.is_seeding`). ``QBitClient``
+        composes these two capabilities, so this
         intersection expresses the exact requirement without coupling to a
         concrete client.
         """

@@ -33,6 +33,7 @@ import { onTheirWayBlocks, readOnTheirWay, sayAsideAlone, setAsideFirst, settabl
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import { followedAs } from "../../lib/titles";
 import { actIsTaken, takeAct } from "../../lib/act-taken";
+import { SHEETS_KEY } from "../../lib/query-keys";
 
 /** The act of deleting, one at a time for the whole library. */
 const DELETING = "library-delete";
@@ -173,7 +174,7 @@ function leaveTheSheetOf(gone: Doomed[]): void {
   // says which medium of that number is open: the film's sheet and the show's are two sheets.
   const addressed = mediaSearch(Object.fromEntries(new URLSearchParams(currentSearch() ?? ""))).kind;
   const shown = sharedQueryClient?.getQueryData<{ ids?: Record<string, string | number>; kind?: string } | null>(
-    ["/api/v1/media", provider, id, addressed ?? null]);
+    [...SHEETS_KEY, provider, id, addressed ?? null]);
   const openKind = addressed ?? asMediaKind(shown?.kind) ?? undefined;
   const identities: Record<string, string>[] = [{ [provider]: id }];
   if (shown?.ids) identities.push(Object.fromEntries(Object.entries(shown.ids).map(([name, value]) => [name, String(value)])));

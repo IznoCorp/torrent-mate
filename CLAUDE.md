@@ -198,7 +198,7 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | Trailers | `docs/reference/trailers.md` |
 | Indexer, JSON column shapes | `docs/reference/indexer.md`, `docs/reference/indexer-json-shapes.md` |
 | Cross-provider IDs, ratings | `docs/reference/external-ids-flow.md` |
-| Providers and clients | `docs/reference/<provider>-api.md` (tmdb, tvdb, omdb, trakt, qbittorrent, transmission, c411, plex, healthchecks, ffprobe) |
+| Providers and clients | `docs/reference/<provider>-api.md` (tmdb, tvdb, omdb, trakt, qbittorrent, c411, plex, healthchecks, ffprobe) |
 | Insights | `docs/reference/insights.md` |
 | Maintenance ops | `docs/reference/maintenance.md` |
 | Config overlay, every config key and environment variable | `docs/reference/config-overlay-layout.md`, `docs/reference/CONFIGURATION.md` |

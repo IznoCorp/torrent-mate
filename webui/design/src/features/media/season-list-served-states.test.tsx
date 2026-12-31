@@ -24,7 +24,7 @@ const ANSWER: FollowCompleteness = {
   followedId: "tvdb:77041",
   title: TITLE,
   kind: "show",
-  source: "cache",
+  source: "catalogue",
   providerCatalogEmpty: false,
   seasons: [
     {

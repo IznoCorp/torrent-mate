@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone, identity_of
 from personalscraper.app.tunnels.folder_mark import interrupted_marks
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import ENDED_STATES, BlockReason, ClosureReason, Rung, Tunnel, TunnelState
 from personalscraper.app.tunnels.steps import TunnelStore, tunnel_lock_key
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.core.sqlite import is_mounted
@@ -245,7 +245,7 @@ class VanishedTunnels:
             ended, or when the torrent has none.
         """
         tunnel = self._tunnels.by_hash(info_hash)
-        if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
+        if tunnel is None or tunnel.state in ENDED_STATES:
             return False
         if owned is None:
             # Neither owned nor gone for certain: closing it would write « torrent removed » on a guess.
@@ -261,7 +261,7 @@ class VanishedTunnels:
         try:
             # Read again under the lock: an execution that ended meanwhile may have moved it.
             tunnel = self._tunnels.get(tunnel.id)
-            if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
+            if tunnel is None or tunnel.state in ENDED_STATES:
                 return False
             if carries_its_medium(tunnel):
                 return True

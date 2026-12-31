@@ -928,24 +928,6 @@
         "raw": 8081
       },
       {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.enabled",
-        "type": "boolean",
-        "raw": false
-      },
-      {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.host",
-        "type": "text",
-        "raw": "localhost"
-      },
-      {
-        "file": "torrent",
-        "key": "torrent.clients.transmission.port",
-        "type": "number",
-        "raw": 9091
-      },
-      {
         "file": "watch_seed",
         "key": "cross_seed.enabled",
         "type": "boolean",
@@ -1533,6 +1515,19 @@
         "type": "schedule",
         "raw": "35 * * * *",
         "fallback": "35 * * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.plex-watchlist-refresh.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.plex-watchlist-refresh.cron",
+        "type": "schedule",
+        "raw": "5 * * * *",
+        "fallback": "5 * * * *"
       }
     ]
   }

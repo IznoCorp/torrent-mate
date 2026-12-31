@@ -20,7 +20,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus, current_run_uid
-from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
+from personalscraper.core.filing_port import FiledRecords, JourneysToo, NoFiledRecords
 from personalscraper.core.image_file import image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.logger import get_logger
@@ -399,11 +399,12 @@ def filed_records(config: Config, store: "ConcreteAcquireStore | None") -> Filed
         store: The store opened for the scrape (:func:`_open_provenance_store`).
 
     Returns:
-        The store's; :class:`~personalscraper.core.filing_port.NoFiledRecords` when no store is configured;
+        The store's, with the journeys' of ``app.db``;
+        :class:`~personalscraper.core.filing_port.NoFiledRecords` when no store is configured;
         ``None`` when the one configured could not be opened: what a folder owes is then unknown.
     """
     if store is not None:
-        return store.seed
+        return JourneysToo(store.seed, config.app_db_path)
     configured = isinstance(getattr(config.acquire, "db_path", None), (str, Path))
     return None if configured else NoFiledRecords()
 

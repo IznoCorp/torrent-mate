@@ -137,6 +137,7 @@ another heavy one. A cadence is changed per job under `schedules.jobs`, either k
 | `seed-purge` | not run | `0 2 * * *` | |
 | `cross-seed-sweep` | `25 * * * *` | `55 * * * *` | |
 | `owed-retry` | `35 * * * *` | `55 * * * *` | |
+| `plex-watchlist-refresh` | `5 * * * *` | `55 * * * *` | |
 
 The table is `app/schedulers/jobs.py`'s; the file wins if they differ. The seed purge deletes torrents and their files, so
 it exists only in the sandboxes and the command is refused in prod. `pipeline.tunnels.enabled` (in `pipeline.json5`) turns
@@ -301,6 +302,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
 | D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget`, which reads the new files and, by itself, every video whose tracks or codec are not known ([below](#the-switchovers-index-step)) | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes; `personalscraper library-doctor` says every video has its tracks read, or names the few left and why | 318 s (940 s on a loaded machine), 9 s, then *13 min* for the 3,747 videos to read again | as D5 |
 | D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
+| D8b | What the preprod holds that is kept: `pm2 stop personalscraper-preprod-watch` (and no tunnel still open there), then `<python> scripts/switchover_handover.py --since <follow id or date of his cut>`, **read by the operator**; the same with `--apply`, twice; then `--verify` ([The preprod's media and follows](#the-preprods-media-and-follows)) | the dry run names every folder, follow and torrent, and those that stay; the second `--apply` files nothing; `--verify` says « the handover holds » | seconds a folder on one volume | `personalscraper reprise --from <v0 data> --undo <the folder it printed>` puts v1's stores back; the files and torrents are moved back by hand from `handover.json` |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
 | D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h (four on the data of 2026-12-30, all read by one run). Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list** | 1 min, 37 s | as D8. **The last step after which going back loses nothing** |
@@ -387,6 +389,58 @@ follow asks for. Where a closed row stood at the same episode as a carried one, 
 earlier run already carried included, and changes none of its carried rows. `--verify` writes nothing, so it does not: after
 an update of v1's code it says the rule on the stores is broken, and no other, until `--apply` is run again.
 
+## The preprod's media and follows
+
+The operator follows real things on the preprod so as not to spend his ratio twice: at the switchover, what was asked from
+his cut on goes to production. `scripts/switchover_handover.py` does it, run by hand in production's environment
+(`PERSONALSCRAPER_ENV=prod`, `PERSONALSCRAPER_CONFIG`, `PERSONALSCRAPER_ENV_FILE`), with `--preprod-config` when the preprod's
+is not `~/.torrentmate/config-staging`. `--since` has no default: a preprod follow's id (from the instant it was followed,
+included) or an ISO date.
+
+**What leaves, two rules.**
+
+- **A folder of the preprod's library** leaves when a follow asked for from the cut on asked for it, standing or removed since;
+  or, when no follow is known, when it was taken or filed from the cut on. It is then listed « carried without a follow ».
+  `--include <folder name>` takes one more. What stays is listed with why.
+- **A follow** leaves when it is standing, was asked for from the cut on and somebody asks for it. Its row, its requesters and
+  what it still wants are copied; production's follow of the same medium keeps its own values and gains the requesters.
+  Accounts are matched by Plex id, else by e-mail: one not signed in to production, or two different answers, **holds** the
+  follow, named. It is carried by a later run, once that person has signed in, running or paused as its owner left it; the media do
+  not wait for it.
+- The preprod's history (runs, journeys, closed obligations of removed media) stays. So do the **follow rules**, which ask
+  by themselves: the dry run counts them, and their owner makes them again. What becomes of each table of `acquire.db` and
+  `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
+
+**What it does.**
+
+- Media are filed by the engine's own dispatch (a show is merged, a film replaced), by **hard link** on one volume: no byte is
+  read or written. On a disk that cannot link it files nothing and says so; `--allow-copy` copies instead. Production's Plex is
+  asked for a partial scan of each folder, and of the preprod's parent folder. Watched state is Plex's own, keyed on the
+  matched title: nothing is done for it, and it was not tried (it would write to Plex).
+- Each torrent of those media is moved under production's complete folder (`setLocation`, a rename: nothing is rechecked), its
+  seed obligation is copied whole (since when, what was served), its provenance, cross-seed rows and ingest tracker entry with
+  it; then it takes production's tags and **loses the preprod's category last**. Refused by qBittorrent, not finished within
+  10 minutes, or its media not filed: it stays the preprod's **with its debt**, nothing of it is written in production, and
+  the next run takes it.
+- The preprod's carried follows, and those whose media left, are paused: the only write in the preprod's stores. Both
+  environments' supervisors are stopped, and a journey still open or a torrent still downloading refuses `--apply`: wait for
+  its end.
+
+With a follow goes what its owner stopped waiting for; with a torrent, the other folders its files went to, its cost, its
+upload and what was published of it; with a filed medium, what the app wrote in it, still owes it and was accepted for it.
+A filed folder stays owed to the index, and to Plex, until each took it: a failed one is said, and the next run asks again.
+
+**Before the first write** it copies production's stores into a `reprise-before-<date>/` folder, which it prints.
+`handover.json` in production's data folder holds each folder filed (from, to, its files) and each torrent's former save path
+and tags. A run cut anywhere is run again, and so is a run after `--undo`: a number the first run writes in `acquire.db`'s
+header tells the stores were put back, and the follows are carried again. `--verify` is for right after: it checks each file at its new place, each torrent's
+marks and debt, each follow and requester, and writes nothing.
+
+**Going back** before D12: the `--undo` of D8b restores the stores, never the files. Each folder is moved back to the `source`
+`handover.json` names (a film that replaced production's copy has no older copy left), and each torrent back with « Set
+location » to its `save_path`, its category and tags restored. After D12, [the way back](#the-way-back) is unchanged: `--back`
+tells the previous version the handed-over hashes, so it does not ingest them again.
+
 ## The way back
 
 Production's branch only moves forward: `prod` takes fast-forwards, so a bad release is mended by a hotfix PR into `prod`,
@@ -431,6 +485,22 @@ the application, while it is kept.
 - When the way back is given up, on the operator's word, the previous version's clone, environment, configuration and data
   are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted, the `seed-pure` mark leaves the torrents, and
   the reprise, `--back` and the one-off code are deleted from the repository.
+
+## The way back from one aired catalogue
+
+`acquire.db` 062 folds the follows' own episode lists (`aired_episode`, `aired_season_undated`,
+`followed_series.series_status`) into `catalogue_show` / `catalogue_episode` and drops them. What differed between the two
+lists is kept in the store:
+
+```bash
+sqlite3 <data dir>/acquire-<env>.db 'SELECT difference, COUNT(*) FROM catalogue_union_difference GROUP BY difference'
+```
+
+The code before 062 refuses a store at 062. To go back to it, the two apps stopped, put back the snapshot the migration
+wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
+previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
+obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
+client with no obligation the restored store knows: list the client against the store before anything is deleted.
 
 ## The backups
 

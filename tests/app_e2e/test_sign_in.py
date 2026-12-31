@@ -46,6 +46,24 @@ def test_a_visitor_lands_on_the_gate(app_server: AppServer, context: BrowserCont
     assert page.locator('script[type="module"]').count() == 0
 
 
+def test_plex_refusing_is_said_in_plex_s_words(app_server: AppServer, context: BrowserContext) -> None:
+    """The code of a refused sign-in is both doors': at Plex's, nothing is said of a password nobody typed."""
+    page = context.new_page()
+    page.route(
+        "**/api/v1/auth/plex/start",
+        lambda route: route.fulfill(
+            status=401, content_type="application/problem+json", body='{"status": 401, "code": "auth.refused"}'
+        ),
+    )
+    page.goto(app_server.origin + "/")
+
+    page.click('[data-part="login/plex-submit"]')
+
+    refusal = page.locator('[data-part="login/plex-refusal"]')
+    refusal.wait_for()
+    assert "serveur Plex" in refusal.inner_text() or "Plex server" in refusal.inner_text()
+
+
 def test_the_owner_signs_in_with_the_password(app_server: AppServer, context: BrowserContext) -> None:
     """The fallback password signs the owner in: v1 sets the session and the page gives way to the app."""
     page = context.new_page()

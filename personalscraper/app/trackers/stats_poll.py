@@ -4,9 +4,8 @@
 :class:`~personalscraper.api.tracker.AccountStatsReadable`, it makes ONE ``account_stats()`` call through that
 client's own transport, then:
 
-- keeps the reading in ``tracker_observation``;
-- keeps a finite ratio as the latest in ``ratio_state`` and emits ``RatioMeasured``, and removes the tracker's
-  row when the ratio it published is infinite or absent;
+- keeps the reading in ``tracker_observation``, the one place an account's ratio is read from;
+- emits ``RatioMeasured`` for a finite ratio;
 - records the call's outcome in the tracker's health, a failure writing no figure.
 
 A key that lacks the right to the statistics alone (C411's without the profile scope) gets a second call,
@@ -27,7 +26,7 @@ from typing import TYPE_CHECKING, Final
 
 import requests
 
-from personalscraper.acquire.domain import TRACKER_STATS_REFUSAL_SCOPE, RatioState, TrackerObservation
+from personalscraper.acquire.domain import TRACKER_STATS_REFUSAL_SCOPE, TrackerObservation
 from personalscraper.acquire.events import RatioMeasured
 from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, failure_kind
 from personalscraper.app.trackers.activation import PROBE_FAILURES, lacks_statistics_right
@@ -182,19 +181,7 @@ class AccountStatsPoll:
             )
         )
         if ratio is None:
-            # ``ratio_state.observed_ratio`` is NOT NULL: an infinite or absent ratio has no row to be, and an
-            # earlier finite one is no longer the tracker's figure, so the standing reads unknown again.
-            self._store.ratio.delete(name)
             return True
-        self._store.ratio.upsert(
-            RatioState(
-                tracker_name=name,
-                observed_ratio=ratio,
-                accumulated_seed_time_s=0,
-                hnr_count=stats.hnr_count or 0,
-                updated_at=observed_at,
-            )
-        )
         economy = self._economy.get(name)
         target = economy.target_ratio if economy is not None else DEFAULT_ALERT_THRESHOLD
         self._bus.emit(RatioMeasured(tracker=name, observed_ratio=ratio, target_ratio=target))

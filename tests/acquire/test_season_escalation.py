@@ -29,6 +29,7 @@ from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 from tests.conftest import LoggedEvents
 
 _NOW = 1_700_003_600
@@ -68,7 +69,7 @@ def _follow(store: ConcreteAcquireStore, *, future_last: bool = False) -> None:
     """Follow the show and catalogue season 3 (five episodes); the last one airs in 2099 when asked."""
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=_TVDB), title="Test Show", added_at=1))
     rows = [(3, n, f"E{n:02d}", "2099-01-01" if future_last and n == 5 else "2023-01-29") for n in range(1, 6)]
-    store.aired.replace_for_followed(_FID, rows, now=_ENQUEUED)
+    seed_aired(store, _FID, rows, now=_ENQUEUED)
 
 
 def _episode(episode: int = 5, *, status: str = "pending", attempts: int = 0) -> WantedItem:

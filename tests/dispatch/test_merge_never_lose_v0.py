@@ -20,7 +20,7 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.dispatch import _tv
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import merge_landings_in
 
 
@@ -69,8 +69,8 @@ def test_the_purge_keeps_a_file_whose_markers_disagree(tmp_path: Path, staged: l
 @pytest.mark.parametrize("name", ["S01E10-05 - Old.mkv", "S01E10-E05 - Old.mkv", "S01E05-05 - Old.mkv"])
 def test_a_reversed_or_equal_span_reads_unknown_but_its_marker_stays_readable(name: str) -> None:
     """The coverage is unknown (``None``); read on its marker alone, the first episode stays (never ``None``)."""
-    assert _covered_episodes(name) is None
-    assert _covered_episodes(name, marked_only=True) == ((1, int(name[4:6])),)
+    assert covered_episodes(name) is None
+    assert covered_episodes(name, marked_only=True) == ((1, int(name[4:6])),)
 
 
 def _landing_on_both_sides(tmp_path: Path) -> tuple[Path, Path]:

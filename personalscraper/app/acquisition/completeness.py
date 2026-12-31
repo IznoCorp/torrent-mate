@@ -1,10 +1,9 @@
 """``FollowCompleteness``: what a follow has aired against what the library holds, season by season (v1).
 
 v1's twin of ``web/acquisition/completeness.py`` (v1 never imports ``web/``), over the same facts and
-the same derivation: the detect-written ``aired_episode`` cache (never a provider poll, NE-DOIT-PAS-8),
-or, while a follow's cache is empty, the library catalogue (``catalogue_episode``) under the same
-admission, the library's ownership by provider id, and the follow's ``wanted`` rows, whose governing row per
-episode :func:`~personalscraper.app.acquisition.states.governing_facts_by_episode` picks. Every
+the same derivation: the one aired catalogue (``acquire.catalogue``; never a provider poll,
+NE-DOIT-PAS-8), the library's ownership by provider id, and the follow's ``wanted`` rows, whose governing
+row per episode :func:`~personalscraper.app.acquisition.states.governing_facts_by_episode` picks. Every
 episode's state comes from :func:`~personalscraper.app.acquisition.states.derive_episode_state`.
 
 :func:`episode_states` is the ONE read both surfaces of a follow use: the completeness matrix here,
@@ -14,10 +13,10 @@ episode. Read only; each source fail-soft (an unreadable cache is ignorance, nev
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
@@ -37,7 +36,8 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import AiredEpisodeRow, FollowedSeries, WantedItem
+    from personalscraper.acquire.catalogue import CatalogueEpisode
+    from personalscraper.acquire.domain import FollowedSeries, WantedItem
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.library.one_title import OneTitle
@@ -46,11 +46,8 @@ if TYPE_CHECKING:
 log = get_logger("app.acquisition.completeness")
 
 #: Which table answered « which episodes aired »: the follow's cache, the library catalogue, or neither.
-CompletenessSource = Literal["cache", "catalogue", "unknown"]
-
 __all__ = [
     "Completeness",
-    "CompletenessSource",
     "EpisodeCompleteness",
     "FollowCompleteness",
     "HeldReader",
@@ -119,6 +116,34 @@ class HeldReader(OwnershipReader, Protocol):
             Whether it does; False on a read error.
         """
         ...
+
+
+class _Holds(Protocol):
+    """What :func:`is_held` asks of the ownership checker."""
+
+    def owns(self, media_ref: MediaRef, *, kind: Literal["movie", "episode"]) -> bool:
+        """Whether a live file holds a film."""
+        ...
+
+    def holds_show(self, media_ref: MediaRef) -> bool:
+        """Whether the library holds a show's folder."""
+        ...
+
+
+def is_held(ownership: _Holds, ref: MediaRef | None, kind: str) -> bool:
+    """Whether the library holds a medium nobody follows: what a card of the search or of the discovery says.
+
+    Args:
+        ownership: The library's ownership reader.
+        ref: The medium; ``None`` when no id the library knows names it.
+        kind: ``"movie"``, else a show.
+
+    Returns:
+        ``True`` for a film a live file holds, or a show with a folder in the library, as its sheet says it.
+    """
+    if ref is None:
+        return False
+    return ownership.owns(ref, kind="movie") if kind == "movie" else ownership.holds_show(ref)
 
 
 @dataclass(frozen=True)
@@ -190,10 +215,7 @@ class Completeness:
         title: Its title.
         kind: ``"show"`` or ``"movie"`` (a film has no seasons).
         seasons: Its seasons, newest first; empty for a film or with no cached catalogue.
-        source: ``"cache"`` when the follow's aired cache was read, ``"catalogue"`` when the library
-            catalogue answered for an empty cache, ``"unknown"`` when neither holds the show.
-        catalog_refreshed_at: Epoch seconds the answering table was written at (the detect pass, or the
-            catalogue's fetch), ``None`` without one.
+        catalog_refreshed_at: Epoch seconds the show was last read at its provider, ``None`` without a reading.
     """
 
     follow_id: int
@@ -201,25 +223,7 @@ class Completeness:
     title: str
     kind: str
     seasons: tuple[SeasonCompleteness, ...]
-    source: CompletenessSource
     catalog_refreshed_at: float | None
-
-
-def _parse_iso(value: str | None) -> date | None:
-    """Parse an ISO ``YYYY-MM-DD`` air date, tolerating garbage.
-
-    Args:
-        value: The cached air date, or ``None``.
-
-    Returns:
-        The date, or ``None`` when absent or malformed (the episode then reads as aired).
-    """
-    if not value:
-        return None
-    try:
-        return datetime.strptime(value, "%Y-%m-%d").date()
-    except (ValueError, TypeError):
-        return None
 
 
 def episode_states(
@@ -227,47 +231,35 @@ def episode_states(
     ownership: OwnershipReader,
     row: FollowedSeries,
     today: date,
-    kept: Callable[[Collection[str]], Collection[str]] | None = None,
     coming: Coming = NOTHING_COMING,
-) -> tuple[list[EpisodeCompleteness], float | None, CompletenessSource]:
+) -> tuple[list[EpisodeCompleteness], float | None]:
     """Derive the state of every aired-catalogue episode of a followed show.
 
-    The follow's ``aired_episode`` cache answers; while it is empty (no detect pass has reached
-    the follow yet), the library catalogue does, its rows admitted by the cache's own rule
-    (``AiredSubStore.list_from_catalogue``). Either way the rows go through the one derivation
-    below, so a show both tables hold reads the same.
+    The show's episodes are read in the one catalogue (``acquire.catalogue``), under the follow's own
+    numbering, or its other id's while that one was never read.
 
     Args:
-        store: The acquire store (aired cache, library catalogue, wanted rows).
+        store: The acquire store (catalogue, wanted rows).
         ownership: What the library holds.
         row: The follow's row, its id set.
         today: The reference date for the aired / announced split.
-        kept: Of the hashes given, those the download client holds and the triage keeps (row 866), read in
-            one call; ``None`` reads none kept.
         coming: What is on its way, read BEFORE the ownership: an episode filed between the two is then held,
             never missing.
 
     Returns:
-        The episodes, by season then number, the epoch the answering table was written at, and
-        which table answered; ``([], None, "unknown")`` for a film, a row without id, when neither
-        table holds the show, or when the cache cannot be read.
+        The episodes, by season then number, and the epoch the show was last read at; ``([], None)`` for a
+        film, a row without id, a show never read, or a catalogue that cannot be read.
     """
     if row.kind != "show" or row.id is None:
-        return [], None, "unknown"
-    source: CompletenessSource = "cache"
+        return [], None
     try:
-        cached = store.aired.list_for_followed(row.id)
-        if not cached:
-            source = "catalogue"
-            cached = store.aired.list_from_catalogue(row.id, row.media_ref, today)
-    except Exception:  # fail-soft: a broken cache read is ignorance, not a 500
-        log.warning("app.acquisition.completeness_cache_unreadable", followed_id=row.id, exc_info=True)
-        return [], None, "unknown"
-    if not cached:
-        return [], None, "unknown"
-    unique: dict[tuple[int, int], AiredEpisodeRow] = {}
-    for one in cached:
-        unique.setdefault((one.season, one.episode), one)
+        known = store.catalogue.followed(row.id, borrow=True, today=today)
+    except Exception:  # fail-soft: a broken catalogue read is ignorance, not a 500
+        log.warning("app.acquisition.completeness_catalogue_unreadable", followed_id=row.id, exc_info=True)
+        return [], None
+    if not known.episodes:
+        return [], None
+    unique: dict[tuple[int, int], CatalogueEpisode] = {(one.season, one.episode): one for one in known.episodes}
     try:
         episode_rows = [
             (r.id or 0, r.season, r.episode, r.status, r.last_search_outcome, r.last_search_found, r.absorbed_by)
@@ -289,7 +281,6 @@ def episode_states(
         facts = {}
         season_facts = {}
         held = {}
-    kept_hashes = _kept(kept, held)
     aside = _set_aside(store, row.id)
     owned = ownership.owned_pairs(row.media_ref)
     episodes: list[EpisodeCompleteness] = []
@@ -300,24 +291,24 @@ def episode_states(
                 season=season,
                 episode=number,
                 title=one.title,
-                air_date=one.air_date or None,
+                air_date=one.air_date.isoformat() if one.air_date else None,
                 state=derive_episode_state(
                     owned=(season, number) in owned,
                     wanted_status=status,
                     last_search_outcome=outcome,
                     last_search_found=found,
-                    air_date=_parse_iso(one.air_date),
+                    air_date=one.air_date,
                     today=today,
                 ),
                 last_search_outcome=outcome,
             )
         )
-        if episodes[-1].state == "acquiring" and _torrent_of(held, season, number) in kept_hashes:
+        if episodes[-1].state == "acquiring" and (_torrent_of(held, season, number) or "").lower() in coming.refused:
             episodes[-1] = replace(episodes[-1], kept=True)
         # SET ASIDE BY HAND, and not held: an episode the library holds is simply held, whatever was asked.
         if episodes[-1].state != "in_library" and ((season, number) in aside or (season, None) in aside):
             episodes[-1] = replace(episodes[-1], set_aside=True)
-    return _with_coming(episodes, coming, row.media_ref), float(max(one.updated_at for one in cached)), source
+    return _with_coming(episodes, coming, row.media_ref), known.fetched_at
 
 
 def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: MediaRef) -> list[EpisodeCompleteness]:
@@ -337,12 +328,9 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
     lacking = [(one.season, one.episode) for one in episodes if one.state not in ("in_library", "announced")]
     taken, on_its_way = brought(coming.taken(ref), lacking), brought(coming.of(ref), lacking)
     return [
-        replace(
-            one,
-            state="acquiring" if (one.season, one.episode) in taken else one.state,
-            on_its_way=True,
-            only_asked=(one.season, one.episode) not in taken,
-        )
+        replace(one, state="acquiring", on_its_way=True, kept=False)
+        if (one.season, one.episode) in taken
+        else replace(one, on_its_way=True, only_asked=True)
         if (one.season, one.episode) in on_its_way
         else replace(one, state="pending")
         if one.state in _TAKEN and not one.kept and coming is not NOTHING_COMING
@@ -436,28 +424,6 @@ def _torrent_of(held: Mapping[tuple[int, int | None], str | None], season: int, 
     return held[(season, number)] if (season, number) in held else held.get((season, None))
 
 
-def _kept(
-    kept: Callable[[Collection[str]], Collection[str]] | None, held: Mapping[tuple[int, int | None], str | None]
-) -> set[str]:
-    """The held torrents the triage keeps, in one read; none when nothing reads it, nothing is held, or it fails.
-
-    Args:
-        kept: The client's read (:func:`episode_states`).
-        held: The torrents the follow's rows hold.
-
-    Returns:
-        The kept hashes, lowercase.
-    """
-    hashes = {one for one in held.values() if one is not None}
-    if kept is None or not hashes:
-        return set()
-    try:
-        return {one.lower() for one in kept(hashes)}
-    except Exception:  # fail-soft: a client that cannot say what it keeps says nothing kept, never hides the episodes
-        log.warning("app.acquisition.completeness_kept_unreadable", torrents=len(hashes), exc_info=True)
-        return set()
-
-
 def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness, ...]:
     """Group episodes by season and tally each, newest season first.
 
@@ -474,7 +440,7 @@ def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness,
         SeasonCompleteness(
             season=season,
             owned=sum(1 for e in eps if e.state == "in_library"),
-            queued=sum(1 for e in eps if e.state in _IN_MOTION),
+            queued=sum(1 for e in eps if e.state in _IN_MOTION and not e.kept),
             total=sum(1 for e in eps if e.state != "announced"),
             announced=sum(1 for e in eps if e.state == "announced"),
             episodes=tuple(eps),
@@ -496,7 +462,6 @@ class FollowCompleteness:
         open_ownership: Callable[[], OwnershipReader],
         owner: Callable[[], AccountId],
         today: Callable[[], date] = date.today,
-        kept: Callable[[Collection[str]], Collection[str]] | None = None,
         titles: OneTitle | None = None,
         on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
     ) -> None:
@@ -507,7 +472,6 @@ class FollowCompleteness:
             open_ownership: Opens the library's ownership reader for one call (closed after it).
             owner: The account a follow with no requester is the ask of (ruling 9).
             today: Today's date.
-            kept: Of the hashes given, those the triage keeps (row 866); ``None`` reads none kept.
             titles: The titles the library says (row 811); without it the follow's own title is said.
             on_its_way: Reads what is on its way, as an account reads it; nothing is without it.
         """
@@ -517,7 +481,6 @@ class FollowCompleteness:
         self._open_ownership = open_ownership
         self._owner = owner
         self._today = today
-        self._kept = kept
 
     @requires("readFollowCompleteness")
     def read(self, actor: Actor, key: AcquisitionKey) -> Completeness:
@@ -548,9 +511,7 @@ class FollowCompleteness:
                 raise refuse_not_found(key)
             coming = self._on_its_way(actor)
             with closing(self._open_ownership()) as ownership:
-                episodes, refreshed_at, source = episode_states(
-                    store, ownership, row, self._today(), self._kept, coming
-                )
+                episodes, refreshed_at = episode_states(store, ownership, row, self._today(), coming)
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,
@@ -559,6 +520,5 @@ class FollowCompleteness:
             else self._titles.book().of(row.media_ref, row.kind, row.shown_title),
             kind=row.kind,
             seasons=seasons_of(episodes),
-            source=source,
             catalog_refreshed_at=refreshed_at,
         )

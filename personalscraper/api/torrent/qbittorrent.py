@@ -1035,6 +1035,43 @@ class QBitClient(
                 message=f"qBittorrent remove_tags failed: {exc}",
             ) from exc
 
+    def set_location(self, hashes: Sequence[str], location: Path) -> None:
+        """Have qBittorrent move torrents' files; the move goes on after the call returns.
+
+        On one volume it is a rename: nothing is read, and nothing is checked again.
+
+        Args:
+            hashes: The torrents; one this scope does not own is left out.
+            location: Their new save path.
+
+        Raises:
+            ApiError: qBittorrent refused (no right on the folder, or it cannot create it).
+        """
+        owned = [one for one in hashes if not self._foreign("set_location", one)]
+        if not owned:
+            return
+        try:
+            self._client.torrents_setLocation(torrent_hashes=owned, location=str(location))
+        except qbittorrentapi.APIError as exc:
+            raise _map_qbit_api_error("set_location", exc) from exc
+
+    def set_category(self, info_hash: str, category: str) -> None:
+        """Set a torrent's category; ``""`` removes it.
+
+        Args:
+            info_hash: The torrent; one this scope does not own is left as it is.
+            category: The category.
+
+        Raises:
+            ApiError: qBittorrent refused.
+        """
+        if self._foreign("set_category", info_hash):
+            return
+        try:
+            self._client.torrents_setCategory(torrent_hashes=info_hash, category=category)
+        except qbittorrentapi.APIError as exc:
+            raise _map_qbit_api_error("set_category", exc) from exc
+
     # -- Auth ----------------------------------------------------------------
 
     def login(self) -> None:

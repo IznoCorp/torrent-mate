@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.core.video_length import played_minutes, video_minutes
-from personalscraper.dispatch._item import _covered_episodes
 from personalscraper.dispatch.specials import goes_with, videos_of
+from personalscraper.episode_names import covered_episodes
 from personalscraper.logger import get_logger
 from personalscraper.verify.unplaced import is_unplaced
 
@@ -102,8 +102,8 @@ def _of_season(filed: list[Path], staged: list[Path]) -> tuple[dict[Path, Path],
     Returns:
         Those that go, each with its double, and those that stay.
     """
-    arriving = {name: set(_covered_episodes(name) or ()) for name in videos_of(staged)}
-    in_place = {name: set(_covered_episodes(name) or ()) for name in videos_of(filed)}
+    arriving = {name: set(covered_episodes(name) or ()) for name in videos_of(staged)}
+    in_place = {name: set(covered_episodes(name) or ()) for name in videos_of(filed)}
     folder = {one.name: one for one in filed}
     going: dict[str, Path] = {}
     staying: set[str] = set()

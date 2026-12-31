@@ -14,6 +14,7 @@ import type { Right } from "../../lib/rights";
 import type { FiledDecision, Subject } from "../../lib/decision-resolution";
 import { openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
+import { DECISIONS_KEY } from "../../lib/query-keys";
 
 /** What the decisions read answers with, once it wears the engine's names. */
 export type Decisions = {
@@ -47,7 +48,7 @@ export function useDecisionsAwaited(): boolean {
 
 /** The decisions read as a query definition, for a panel that needs it before it draws. */
 export const DECISIONS_QUERY = {
-  queryKey: ["/api/v1/decisions/"],
+  queryKey: DECISIONS_KEY,
   queryFn: async () => {
     const answer = await read<{ pending: PendingDecision[]; settled: SettledDecision[] }>("/api/v1/decisions/");
     return {
@@ -74,9 +75,9 @@ export const DECISIONS_QUERY = {
  */
 export function installDecisionLookup(queryClient: QueryClient): void {
   pendingDecisions = () =>
-    (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.pending ?? [];
+    (queryClient.getQueryData(DECISIONS_KEY) as Decisions | undefined)?.pending ?? [];
   settledDecisions = () =>
-    (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.settled ?? [];
+    (queryClient.getQueryData(DECISIONS_KEY) as Decisions | undefined)?.settled ?? [];
 }
 
 /**

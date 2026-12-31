@@ -39,7 +39,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
 import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
-import { filingDetails, filingLine } from "../../lib/filing-progress";
+import { filingCardLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { causeSentence, plexCheckSaid } from "./card-markup";
 import { requesterName } from "../../lib/co-followers";
@@ -53,6 +53,7 @@ import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
 import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
 import { tracksSaid } from "../../lib/real-tracks";
+import { JOURNEYS_KEY } from "../../lib/query-keys";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -332,7 +333,7 @@ async function rungsAfterItsCard(ladderId: string): Promise<Stage[]> {
  */
 function journeyQuery(ladderId: string): PanelNeed {
   return {
-    queryKey: ["/api/v1/acquisition/journeys", ladderId],
+    queryKey: [...JOURNEYS_KEY, ladderId],
     queryFn: async () => {
       const card = await servedCardWhere(ofLadder(ladderId));
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
@@ -544,6 +545,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
+  const copy = stages.find((stage) => stage.filing != null)?.filing ?? undefined;
   const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
   return {
     address: "ladder:" + subject,
@@ -649,20 +651,20 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             const line = stageLine(step, translate("surfaces.ladder.step", {
               name: translate(`surfaces.ladder.steps.${step.rung}`),
             }), true, closed);
-            return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
+            if (failed.length > 0) return { ...line, v: failedWords(step, failed) };
+            // THE MOVE UNDER WAY NAMES ITS DISK: since when it runs, « rangé » above says it.
+            return step.rung === "shelved" && copy !== undefined ? { ...line, v: translate("surfaces.filing.toward", { disk: copy.disk }) } : line;
           }),
-        ]).concat(
-          // THE COPY UNDER WAY, how much, how long still, and the folder it goes to: under the whole ladder, since it comes
-          // while the sheet is read, and no rung may move under the eye.
-          stages.flatMap(({ filing }) => (filing ? [filingLine(filing), ...filingDetails(filing)] : []))
-            .map((sentence) => ({ c: sentence, v: "", pip: STAGE_PIP.now, terne: false })),
-        ),
+        ]),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
       identifiedDone(stages) ? { type: "decision", subject: title } : null,
       // A CLOSED JOURNEY HAS NOTHING « à venir »: the note that explains the word would speak of none.
-      stages.length === 0 || closed ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
+      // THE COPY UNDER WAY TAKES ITS PLACE, in one line: it begins while the sheet is read, and neither a rung nor an act may
+      // move under the finger. Its whole sentence and its folder are on its run's page.
+      stages.length === 0 || closed ? null
+        : { type: "note", text: copy === undefined ? translate("panels.journey.provenanceNote") : filingCardLine(copy) },
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
       // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
       own?.failedStep == null && !isStop(own?.failedReason) ? null

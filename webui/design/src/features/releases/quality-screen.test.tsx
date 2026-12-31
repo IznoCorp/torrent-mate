@@ -17,6 +17,8 @@ const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
 const held = vi.hoisted(() => ({
   follow: undefined as Record<string, unknown> | undefined,
   ambiguous: false,
+  // Whether what stands at the address is a season asked once.
+  request: false,
   // Why the follows were not read, when their read is refused.
   failure: undefined as unknown,
   audio: { identifier: "acquire:acquire.accepted_audio", value: ["VF"] } as {
@@ -52,10 +54,13 @@ vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() },
 }));
 vi.mock("../../lib/own-quality", () => ({
+  FOLLOW_KEY_ADDRESS: /^[a-z]+:[^:\s]+$/,
+  useJoinedProfile: () => ({ data: held.requester ? { joins: false } : { joins: true, subtitlesAccepted: false, override: { sources: ["BluRay"] } } }),
   useFollowOf: () => held.follow,
   useFollowAt: () => ({
     follow: held.follow,
     ambiguous: held.ambiguous,
+    request: held.request,
     read: held.failure === undefined,
     ...(held.failure === undefined ? {} : { failure: held.failure }),
   }),
@@ -134,6 +139,7 @@ beforeEach(() => {
   route.search = {};
   held.follow = undefined;
   held.ambiguous = false;
+  held.request = false;
   held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
   held.rights = true;
   held.requester = true;
@@ -657,5 +663,71 @@ describe("the quality screen over a read that failed", () => {
     } finally {
       held.audio = kept;
     }
+  });
+});
+
+describe("the quality screen of a season asked once", () => {
+  it("draws the same choices and save, in the request's own words", async () => {
+    route.name = "tvdb:4242";
+    held.follow = { ...DUNE, title: "Nebula", kind: "show", ids: { tvdb: 4242 } };
+    held.request = true;
+
+    const { text, html } = await readQualityScreen();
+
+    expect(html).toContain("data-save-profile");
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    for (const key of ["requestNote", "scopeThisRequest", "requestRulenote"])
+      expect(text).toContain(i18next.t(`screens.profile.${key}`));
+    expect(text).not.toContain(i18next.t("screens.profile.followNote"));
+    expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
+  });
+});
+
+describe("the add address of a season asked once", () => {
+  const ASKED = { ...DUNE, title: "Nebula", kind: "show", ids: { tvdb: 4242 }, addedAt: 0, profileOverride: { sources: ["BluRay"] } };
+
+  /** The page reached from « Choisir le profil » of a show a season of which was asked once. */
+  async function addPage(follow: typeof ASKED | undefined, requester: boolean) {
+    route.name = "tvdb:4242";
+    route.search = { title: "Nebula", kind: "show" };
+    held.follow = follow;
+    held.request = follow !== undefined;
+    held.requester = requester;
+    const page = await readQualityScreen();
+    expect(page.html).toContain('data-follow="Nebula"');
+    expect(page.html).not.toContain("data-save-profile");
+    expect(page.html).not.toMatch(/data-follow="Nebula"[^>]*disabled/);
+    return page;
+  }
+
+  it("keeps the follow with a profile for its asker, over the request's own choices", async () => {
+    const { html, text } = await addPage(ASKED, true);
+
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    expect(text).toContain("BluRay seulement"); // french-ok: screens.profile.only
+    // UNCHANGED, NOTHING IS SENT: the request's row keeps what it holds.
+    expect(html).not.toContain("data-follow-profile");
+  });
+
+  it("sends what the asker takes back, cleared", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    keepDraft("/quality/tvdb:4242", { floor: null, override: {} });
+    const { html } = await addPage(ASKED, true);
+    keepDraft("/quality/tvdb:4242", {});
+
+    expect(html).toContain('data-follow-profile="{&quot;floor&quot;:null,&quot;override&quot;:{}}"');
+  });
+
+  it("offers another member who sees the request their own resolution, the rest read as in force", async () => {
+    // Another's floor is read as nobody's own: `ownQuality` is the reader's.
+    const { html, text } = await addPage({ ...ASKED, ownQuality: undefined as unknown as string }, false);
+
+    expect(checked(html, "data-qres")).not.toContain("1080p");
+    expect(text).toContain("BluRay seulement"); // french-ok: screens.profile.only
+    expect(html).not.toContain("data-qkeep");
+  });
+
+  it("offers the follow to a member who sees only their own", async () => {
+    await addPage(undefined, false);
   });
 });

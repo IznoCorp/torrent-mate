@@ -85,7 +85,7 @@ from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed
 from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, OwnershipUnknown, reason_of
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, OwnershipUnknown, TellsUnknown, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -239,7 +239,7 @@ def season_ownership(
     if row.season is None:
         return SeasonOwnership(aired=0, missing=None)
     try:
-        aired = store.aired.list_for_followed(row.followed_id)
+        aired = store.catalogue.followed(row.followed_id).episodes
     except Exception as exc:  # noqa: BLE001 — fail-soft: no catalog is no answer
         log.warning("acquire.reconcile.season_catalog_error", wanted_id=row.id, error=str(exc))
         return SeasonOwnership(aired=0, missing=None)
@@ -273,6 +273,9 @@ def missing_of_season(
     if ownership is None:
         return None
     try:
+        # A screen's checker says « not owned » of a library it cannot read: no gap, and the engine's says so.
+        if isinstance(ownership, TellsUnknown) and (why := ownership.why_unknown()) is not None:
+            raise OwnershipUnknown(why)
         return season_ownership(store, ownership, row).missing
     except OwnershipUnknown as exc:
         log.warning("acquire.reconcile.season_library_unread", wanted_id=row.id, reason=reason_of(exc))

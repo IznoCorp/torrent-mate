@@ -34,6 +34,7 @@ const RECORDED = {
   "owed-retry": ["found", "tried", "obtained", "still_owed", "plex_told_again", "plex_still_lists", "plex_disks_unread",
     "posters_for_plex", "episode_images_for_plex", "episode_images_not_kept",
     "episode_images_production_only"],
+  "plex-watchlist-refresh": ["accounts", "refused", "unreachable", "titles", "unidentified"],
   rescrape: ["artwork_downloaded", "fixed", "skipped", "errors", "artwork_recovered", "rescraped", "failed"],
   requeue: ["requeued"],
   engine: ["rc"],

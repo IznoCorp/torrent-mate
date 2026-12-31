@@ -46,7 +46,6 @@ secret never deactivates anything.
 | Variable | Used by | Role |
 | --- | --- | --- |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | qBittorrent | Gating, both. Host and port are `torrent.clients.qbittorrent.host` and `.port`. |
-| `TRANSMISSION_USERNAME`, `TRANSMISSION_PASSWORD` | Transmission | Gating, both; used when `torrent.active` is `transmission`. |
 | `TMDB_API_KEY` | TMDB | Gating. The Bearer token of the v4 API. |
 | `TVDB_API_KEY` | TVDB | Gating. |
 | `OMDB_API_KEY` | OMDb, IMDb, Rotten Tomatoes | Gating for the three: IMDb and Rotten Tomatoes are façades over OMDb and share its key and its budget. Empty: no ratings backfill. |
@@ -248,10 +247,10 @@ served only by a provider that owns the match's id.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `torrent.active` | string | `""` | The client used: `qbittorrent` or `transmission`. |
+| `torrent.active` | string | `""` | The client used: `qbittorrent`, the only one implemented. |
 | `torrent.clients.<name>.enabled` | bool | true | Whether the client is configured. |
 | `torrent.clients.<name>.host` | string | `localhost` | The client's host. |
-| `torrent.clients.<name>.port` | int | 8080 | The client's port (9091 for Transmission in the template). |
+| `torrent.clients.<name>.port` | int | 8080 | The client's port. |
 | `torrent.clients.<name>.scope` | object | none | The part of a **shared** client this instance owns (a sandbox environment): `category`, `download_root`, `instance_tags` (default `["tm-preprod"]`; `seed-pure` and `seed-only` are refused there) and the deprecated `v0_seed_pure` (default true). |
 | `torrent.clients.<name>.production_scope` | object | none | Production's share of a client it shares with sandboxes: the whole client less their categories. `sandbox_categories` (required) and `instance_tags` (default `["tm-prod"]`). Refused in `staging` and `dev`, and beside `scope`. v1's processes refuse to start in `prod` on a client without it. |
 | `torrent.clients.<name>.sandbox_categories` | list | `()` | On an unscoped instance only: the sandboxes' categories, whose hashes it refuses to grab. Refused on a scoped instance. |

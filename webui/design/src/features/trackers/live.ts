@@ -7,21 +7,7 @@
 // injection, a refusal, a search's outcome and a draft's move a torrent's pairs
 // and its tracker's counts, and the media sheet's block that reads the same pairs (L18).
 import type { LiveRule } from "../../lib/live-rule";
-
-const TRACKERS_KEY = ["/api/v1/trackers"];
-
-const LEDGER_KEY = ["/api/v1/trackers/ledger"];
-
-// Spelt here as every key of this table is: the relay's guard reads a key only where it is written out.
-const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"];
-
-const YIELDS_KEY = ["/api/v1/trackers/yields"];
-
-const DOWNLOADS_KEY = ["/api/v1/acquisition/downloads"];
-
-const OBLIGATIONS_KEY = ["/api/v1/acquisition/obligations"];
-
-const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"];
+import { DOWNLOADS_KEY, LEDGER_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, RATIO_COSTS_KEY, TRACKERS_KEY, YIELDS_KEY } from "../../lib/query-keys";
 
 /** Every rule this feature contributes to the relay. */
 export const trackersLiveRules: readonly LiveRule[] = [

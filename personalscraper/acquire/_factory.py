@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent.qbittorrent import QBitClient
-    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import OutcomeCallback
     from personalscraper.api.transport._policy import CircuitPolicy
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
@@ -161,7 +160,7 @@ def build_orchestrator_resolvers(
     def _episode_count_resolver(item: WantedItem) -> int | None:
         if item.season is None:
             return None
-        aired = store.aired.list_for_followed(item.followed_id)
+        aired = store.catalogue.followed(item.followed_id).episodes
         # Aired by today (row 706): the cache holds the announced episodes too.
         return len(aired_of_season(aired, item.season)) or None
 
@@ -172,15 +171,15 @@ def build_orchestrator_resolvers(
     def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
         if item.season is None:
             return None
-        return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+        return season_year_window(store.catalogue.followed(item.followed_id).episodes, item.season)
 
-    # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
-    # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
+    # Ratio standing of a tracker (K3): its newest reading's ratio against the tracker's
+    # economy. Built per call so the store is not opened at boot. The ``grab --dry-run``
     # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
     # is the real run's); a call is made only when a ranking criterion names
-    # ``tracker_ratio_state``, and a tracker with no ``ratio_state`` row reads None.
+    # ``tracker_ratio_state``, and a tracker with no reading reads None.
     def _tracker_ratio_state(tracker: str) -> str | None:
-        return RatioStanding(store.ratio, economy).of(tracker)
+        return RatioStanding(store.tracker_observations, economy).of(tracker)
 
     # Other-series resolver (row 798): a release that adds words to the followed show's title is
     # refused when the provider's catalogue knows a series of exactly that title under another id.
@@ -279,7 +278,7 @@ def build_acquire_context(
     *,
     event_bus: EventBus,
     cb_policy: CircuitPolicy,
-    torrent_client: QBitClient | TransmissionClient | None = None,
+    torrent_client: QBitClient | None = None,
     ownership: OwnershipChecker | None = None,
     store: ConcreteAcquireStore | None = None,
     health: Callable[[str], bool] | None = None,
@@ -463,8 +462,8 @@ def build_acquire_context(
         grab = GrabCore(service=service, orchestrator=orchestrator)
 
     # CrossSeedService: cross-seed orchestration handle.  Built ONLY when the
-    # torrent_client satisfies ALL four required capabilities.  Transmission
-    # lacks TorrentInjector → cross_seed stays None (logged at debug).  The
+    # torrent_client satisfies ALL four required capabilities.  A client
+    # that lacks TorrentInjector leaves cross_seed None (logged at debug).  The
     # service holds no closeable resources of its own — its torrent client,
     # store, and registry are all borrowed from this context.
     cross_seed: CrossSeedService | None = None

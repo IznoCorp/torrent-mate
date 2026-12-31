@@ -13,6 +13,7 @@ import { hashKey } from "@tanstack/react-query";
 import { read } from "./query-client";
 import type { MediaRef } from "./membership";
 import type { Schemas } from "./contract-schemas";
+import { SHEETS_KEY } from "./query-keys";
 
 /** What a deletion of one held medium would remove, as the server measured it. */
 export type MediaFiles = Schemas["MediaFiles"];
@@ -25,7 +26,7 @@ export type MediaFiles = Schemas["MediaFiles"];
  */
 export function mediaFilesQuery(ref: MediaRef) {
   return {
-    queryKey: ["/api/v1/media", ref.provider, ref.providerId, "files"] as const,
+    queryKey: [...SHEETS_KEY, ref.provider, ref.providerId, "files"] as const,
     queryFn: () =>
       read<MediaFiles>(
         `/api/v1/media/${encodeURIComponent(ref.provider)}/${encodeURIComponent(ref.providerId)}/files`,

@@ -1,17 +1,21 @@
 // « C'est un autre épisode » — what the file is said to be, and every new name before anything is renamed.
 //
-// THE FORM OFFERS ONLY WHAT THE CATALOGUE HOLDS OF THIS SHOW: the seasons are its own, the specials among them. A file
-// of another show is not handled here, and the form says so. The names are read
+// THE SHOW FIRST: its own, or another, held by the library or found at the providers (its folder is then made). The seasons offered are that
+// show's, the specials among them. The names are read
 // from the server at each change, never composed here: what is shown is what is done.
 import { useEffect, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRights } from "../../lib/account";
 import { useFlights } from "../../lib/acts-in-flight";
 import { correctionWords, failureWords } from "../../lib/refusal";
 import { actionButton, factDetail, fieldError, fieldHint, formControl, formField, creationForm } from "../../ui/variants";
 import {
-  ANSWERING, correct, say, seasonNamed, useCorrectionPreview, type CorrectionPreview, type OffCatalogueFile,
-  type OffCatalogueShow, type Target,
+  ANSWERING, correct, say, seasonNamed, useCorrectionPreview, useOtherSeasons, useOtherShows, type CorrectionPreview,
+  type OffCatalogueFile, type OffCatalogueShow, type OtherShow, type Target,
 } from "./off-catalogue-acts";
+
+/** What tells one show of the list from another. */
+const keyOf = (one: OtherShow): string => `${one.ref.provider}:${one.ref.providerId}`;
 
 /** How long after the last key what is typed is asked, in milliseconds. */
 const SETTLES = 350;
@@ -66,7 +70,12 @@ export function isReading(target: Target | null, settled: boolean, fetching: boo
  * @returns The lines.
  */
 export function PreviewLines({ preview }: { preview: CorrectionPreview }): ReactElement {
-  if (preview.block !== null) return <p className={fieldError()} role="alert">{correctionWords(preview.block, preview.takenBy)}</p>;
+  if (preview.block !== null) return (
+    <div data-part="off-catalogue/blocked">
+      <p className={fieldError()} role="alert">{correctionWords(preview.block, preview.takenBy)}</p>
+      {preview.holds.length > 0 ? <p className={fieldHint()}>{say("holds", { names: preview.holds.join(", ") })}</p> : null}
+    </div>
+  );
   const named = preview.episodes.filter((one) => one !== null).join(", ");
   return (
     <div className={factDetail()} data-part="off-catalogue/preview" aria-live="polite">
@@ -81,6 +90,9 @@ export function PreviewLines({ preview }: { preview: CorrectionPreview }): React
       </ul>
       {preview.left.length > 0
         ? <p className="mt-3">{say("left", { count: preview.left.length, names: preview.left.join(", ") })}</p> : null}
+      {preview.newFolder === null ? null
+        : <p className="mt-3">{say("newFolder", { folder: preview.newFolder, disk: preview.newFolderDisk ?? "" })}</p>}
+      {preview.copiesTo === null ? null : <p className="mt-3">{say("copies", { disk: preview.copiesTo })}</p>}
       {preview.rewritesNfo ? <p className="mt-3">{say("rewritesNfo")}</p> : null}
       {preview.replacesNfo === null ? null : <p className="mt-3">{say("replacesNfo", { name: preview.replacesNfo })}</p>}
       <p className="mt-3">{say("watched")}</p>
@@ -99,9 +111,19 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
   const client = useQueryClient();
   const [season, setSeason] = useState(show.seasons.some((one) => one.season === file.season) ? String(file.season) : "");
   const [typed, setTyped] = useState("");
+  const [search, setSearch] = useState("");
+  const [other, setOther] = useState<OtherShow | null>(null);
+  const found = useOtherShows(useSettled(search), show.ref, useRights().holds("acquisition.request"));
+  const seasons = useOtherSeasons(other);
+  const offered = other === null
+    ? show.seasons.map((one) => ({ season: one.season, name: say("form.seasonOption", { season: seasonNamed(one.season), last: one.last }) }))
+    : (seasons.data?.seasons ?? []).map((one) => ({ season: one.number, name: seasonNamed(one.number) }));
+  const shows = [...(other === null || found?.some((one) => keyOf(one) === keyOf(other)) ? [] : [other]), ...(found ?? [])];
   const held = useFlights().has(ANSWERING);
   const settled = useSettled(typed);
-  const target = targetOf(season, settled, file);
+  const to = other === null ? {} : { to: other.ref };
+  const whole = targetOf(season, settled, file);
+  const target = whole === null ? null : { ...whole, ...to };
   const { data: preview, error, isFetching } = useCorrectionPreview(file.id, target);
   // WHAT IS SHOWN IS OF WHAT IS TYPED: a preview a key behind the field never opens the act.
   const reading = isReading(targetOf(season, typed, file), settled === typed, isFetching);
@@ -111,17 +133,29 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
       event.preventDefault();
       if (ready && !held) void correct(client, show, file, target, preview.seen);
     }}>
-      <p className={fieldHint()}>{say("form.sameShowOnly")}</p>
+      <div className={formField()}>
+        <label htmlFor={`off-search-${file.id}`}>{say("form.search")}</label>
+        <input id={`off-search-${file.id}`} className={formControl()} type="search" autoComplete="off" value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)} />
+        {found?.length === 0 ? <p className={fieldHint()}>{say("form.searchNone")}</p> : null}
+      </div>
+      <div className={formField()}>
+        <label htmlFor={`off-show-${file.id}`}>{say("form.show")}</label>
+        <select id={`off-show-${file.id}`} className={formControl()} value={other === null ? "" : keyOf(other)}
+          onChange={(event) => {
+            setOther(shows.find((one) => keyOf(one) === event.currentTarget.value) ?? null);
+            setSeason("");
+          }}>
+          <option value="">{say("form.showSame", { title: show.title })}</option>
+          {shows.map((one) => <option key={keyOf(one)} value={keyOf(one)}>{one.title}</option>)}
+        </select>
+      </div>
       <div className={formField()}>
         <label htmlFor={`off-season-${file.id}`}>{say("form.season")}</label>
         <select id={`off-season-${file.id}`} className={formControl()} value={season}
           onChange={(event) => setSeason(event.currentTarget.value)}>
           <option value="">{say("form.choose")}</option>
-          {show.seasons.map((one) => (
-            <option key={one.season} value={one.season}>
-              {say("form.seasonOption", { season: seasonNamed(one.season), last: one.last })}
-            </option>
-          ))}
+          {offered.map((one) => <option key={one.season} value={one.season}>{one.name}</option>)}
         </select>
       </div>
       <div className={formField()}>

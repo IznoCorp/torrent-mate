@@ -10,11 +10,11 @@ the value; what it does not answer stays as the previous NFO said it.
 
 import copy
 import re
-import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
+from personalscraper.core.letters import title_letters
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import read_nfo_roots
 from personalscraper.scraper.nfo_generator import render_nfo
@@ -215,8 +215,7 @@ def _names(root: ET.Element, *tags: str) -> set[str]:
         The titles, without case, accents, punctuation nor the year in brackets at their end.
     """
     said = (re.sub(r"\s*\(\d{4}\)$", "", _text(element)) for tag in tags for element in root.findall(tag))
-    plain = ("".join(c for c in unicodedata.normalize("NFKD", title).casefold() if c.isalnum()) for title in said)
-    return {title for title in plain if title}
+    return {plain for title in said if (plain := title_letters(title))}
 
 
 def _year(root: ET.Element) -> int | None:

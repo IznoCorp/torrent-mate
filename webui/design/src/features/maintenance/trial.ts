@@ -7,6 +7,7 @@
 import { read } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { Rights } from "../../lib/rights";
+import { HISTORY_KEY } from "../../lib/query-keys";
 
 /** How long a successful trial opens the real run, from its end — the server's own figure. */
 export const TRIAL_VALID_MS = 30 * 60 * 1000;
@@ -35,7 +36,7 @@ export type TrialRead = { degraded: boolean; trial: Trial | null };
  */
 export function trialQuery(action: string) {
   return {
-    queryKey: ["/api/v1/pipeline/history", "trial", action],
+    queryKey: [...HISTORY_KEY, "trial", action],
     staleTime: 0,
     queryFn: async (): Promise<TrialRead> => {
       const page = await read<Schemas["RunHistory"]>(

@@ -326,10 +326,10 @@ function heldIn(list: "accounts" | "roles"): (id: string, cache: PanelCache) => 
 
 // THEY FOLLOW THE EVENTS (`RosterChanged`): what is typed in them stays, the same subject drawn again keeps its fields.
 registerProducer("roster", {
-  produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts"), followsEvents: true,
+  produce: accountPanel, needs: () => [accountsQuery, accountQuery], holds: heldIn("accounts"), followsEvents: true,
 });
 registerProducer("role", {
-  produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles"), followsEvents: true,
+  produce: rolePanel, needs: () => [accountsQuery, accountQuery], holds: heldIn("roles"), followsEvents: true,
 });
 
 /**

@@ -15,8 +15,8 @@ import pytest
 
 from personalscraper.acquire._provenance_store import ProvenanceRow
 from personalscraper.acquire._wanted_store import _WantedSubStore
+from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.store import _FollowSubStore
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.carried import (
     carry_follow,
@@ -28,6 +28,7 @@ from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_status
 from tests.fixtures.acquire_rows import remove_follow_row
 from tests.unit.app.acquisition.follow_world import OWNER, FollowWorld
 
@@ -194,7 +195,7 @@ def test_a_follow_v1_changed_differs_and_is_left(world: FollowWorld) -> None:
 def test_a_metadata_v0_never_knew_is_no_difference(world: FollowWorld) -> None:
     """A poster or a status v1 resolved since does not make the line differ."""
     followed_id = _carry_show(world)
-    world.store.follow.set_series_status(followed_id, "Continuing")
+    seed_status(world.store, followed_id, "Continuing")
 
     assert carry_follow(world.open_store, _series()) is CarriedAnswer.ALREADY_THERE
 
@@ -217,7 +218,7 @@ def test_a_follow_of_the_other_kind_under_the_same_ids_is_never_overwritten(worl
 
 def test_a_follow_cut_before_its_end_leaves_nothing(world: FollowWorld) -> None:
     """The follow and its metadata are one write: a cut run is simply run again."""
-    with patch.object(_FollowSubStore, "set_series_status", side_effect=RuntimeError("cut")):
+    with patch.object(CatalogueStore, "note_status", side_effect=RuntimeError("cut")):
         with pytest.raises(RuntimeError):
             carry_follow(world.open_store, _series(), series_status="Ended")
 

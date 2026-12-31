@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.acquisition.model import AcquisitionKey, Follow
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.tunnels.on_its_way import Coming
     from personalscraper.core.run_history_port import RunErrorCode
 
 log = get_logger("app.acquisition.triggers")
@@ -131,6 +132,7 @@ class AcquisitionRuns:
         failure_of: Callable[[RunUid], RunErrorCode | None] = _failure_unread,
         open_ownership: Callable[[], OwnershipReader] | None = None,
         removed: RemovedDownloads | None = None,
+        on_its_way: Callable[[], Coming] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -145,6 +147,8 @@ class AcquisitionRuns:
             open_ownership: Opens the library's ownership reader for one call (closed after it): a release is not
                 picked for what the library holds. ``None`` looks at nothing.
             removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
+            on_its_way: Reads what is on its way to the library, for the downloads that will never be filed;
+                ``None`` with no torrent client.
         """
         self._open_ownership = open_ownership
         self._failure_of = failure_of
@@ -155,6 +159,7 @@ class AcquisitionRuns:
         self._clock = clock
         self._schedules = schedules
         self._removed = removed
+        self._on_its_way = on_its_way
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
@@ -183,7 +188,10 @@ class AcquisitionRuns:
 
     @requires("searchForFollow")
     def search(self, actor: Actor, key: AcquisitionKey) -> str:
-        """Ask a search of one acquisition, its requests whose torrent was removed from the client included.
+        """Ask a search of one acquisition, its requests whose torrent brings nothing included.
+
+        THE SEASON'S OWN ASK DOES THE SAME: a torrent removed from the client, or whose complete download will never be
+        filed, no longer counts as coming on any screen.
 
         Args:
             actor: Who asks; a requester of it, or ``acquisition.pilot.any``.
@@ -213,10 +221,12 @@ class AcquisitionRuns:
                 gone = self._removed.absent(key, follow_id)
             except AppRefusal as exc:  # what else waits is searched all the same
                 unconfirmed = exc
+        # BEFORE THE TRANSACTION: it asks the download client, which can wait out a timeout.
+        refused = frozenset() if self._on_its_way is None else self._on_its_way().refused
         freed = Freed()
         with closing(self._open_store()) as store, store.transaction():
             if self._removed is not None:
-                freed = self._removed.requeue(store, follow_id, gone)
+                freed = self._removed.requeue(store, follow_id, gone, refused=refused)
             try:
                 _refuse_idle_search(store, follow_id, key, date.fromtimestamp(self._clock()))
             except AppRefusal as idle:

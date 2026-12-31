@@ -9,6 +9,7 @@ import pytest
 
 from personalscraper.acquire._ports import AcquireStore as AcquireStoreProtocol
 from personalscraper.acquire.store import ConcreteAcquireStore
+from tests._aired import seed_aired
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 
 
@@ -393,9 +394,7 @@ class TestSeasonYearsWiring:
         try:
             media_ref = MediaRef(tvdb_id=402542)
             follow_id = ctx.store.follow.add(FollowedSeries(media_ref=media_ref, title="Les Groos", added_at=1))
-            ctx.store.aired.replace_for_followed(
-                follow_id, [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04")], now=1
-            )
+            seed_aired(ctx.store, follow_id, [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04")], now=1)
             item = WantedItem(
                 media_ref=media_ref,
                 kind="season",

@@ -39,6 +39,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.core.units import ByteSize
+from tests._aired import seed_aired
 
 #: The items' enqueue clock and the pinned service clock one hour later: every
 #: fresh row is in the Hot tier, due, and far from the cutoff.
@@ -420,7 +421,7 @@ def test_search_conversion_writes_its_season_row_automatic(store: ConcreteAcquir
     """The conversion still absorbs, and its season row is ``automatic``."""
     fid = _follow(store)
     eid = _episode_row(store, fid, 3, 5, attempts=1)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    seed_aired(store, fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -680,7 +681,7 @@ def test_search_conversion_points_a_grabbed_sibling(store: ConcreteAcquireStore)
     grabbed_id = _episode_row(store, fid, 3, 1)
     store.wanted.mark_grabbed(grabbed_id, "abcd1234")
     eid = _episode_row(store, fid, 3, 5, attempts=1)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    seed_aired(store, fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -751,7 +752,7 @@ def test_the_search_conversion_announces_its_season_with_its_trigger(store: Conc
     """The conversion's ``WantedEnqueued(season)`` carries ``trigger='automatic'``."""
     fid = _follow(store)
     _episode_row(store, fid, 3, 5, attempts=1)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    seed_aired(store, fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -829,7 +830,7 @@ def test_a_season_split_by_the_search_is_searched_in_the_same_pass(
             media_ref=_REF, kind="season", status="pending", enqueued_at=1, followed_id=fid, season=2, episode=None
         )
     )
-    store.aired.replace_for_followed(fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3, 4)], now=1)
+    seed_aired(store, fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3, 4)], now=1)
     orchestrator = MagicMock(spec=GrabOrchestrator)
     orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
     service = AcquisitionService(
@@ -870,7 +871,7 @@ def test_a_store_locked_while_the_split_is_read_does_not_stop_the_pass(
                 episode=None,
             )
         )
-    store.aired.replace_for_followed(fid, [(2, 1, "E1", "2020-01-01"), (3, 1, "E1", "2020-02-01")], now=1)
+    seed_aired(store, fid, [(2, 1, "E1", "2020-01-01"), (3, 1, "E1", "2020-02-01")], now=1)
     orchestrator = MagicMock(spec=GrabOrchestrator)
     service = AcquisitionService(
         store=store,  # type: ignore[arg-type]
@@ -901,7 +902,7 @@ def test_a_season_whose_only_missing_episodes_are_set_aside_is_closed(store: Con
     """
     fid = _follow(store)
     season = _season_row(store, fid, 2)
-    store.aired.replace_for_followed(fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3)], now=1)
+    seed_aired(store, fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3)], now=1)
     for number in (None,) if whole else (1, 3):
         store.set_aside.mark(fid, 2, number, at=1, account_id=None)
     orchestrator = MagicMock(spec=GrabOrchestrator)

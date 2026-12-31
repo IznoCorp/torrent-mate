@@ -14,9 +14,6 @@ import type { components } from "../../contract/types";
 import type { QueueCard } from "../../lib/engine-queue";
 import { inFlightCards } from "../../lib/arrival-slots";
 
-/** The pipeline status's address — Système's key, one cached answer. */
-export const PIPELINE_STATUS_KEY = ["/api/v1/pipeline/status"];
-
 /** The pipeline's status, as `readPipeline` answers it. */
 export type PipelineStatus = components["schemas"]["Pipeline"];
 

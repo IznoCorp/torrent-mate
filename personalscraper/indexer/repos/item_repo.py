@@ -22,6 +22,7 @@ from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 log = get_logger("indexer.item")
 
@@ -41,14 +42,6 @@ _EXTERNAL_ID_JSON_PATHS: dict[str, str] = {
     "tmdb": "$.tmdb.series_id",
     "imdb": "$.imdb.series_id",
 }
-
-# Placeholder / non-identifying values that historical scrapes leaked into NFO
-# ``<uniqueid>`` elements (a literal ``0`` or ``None``). They are stored verbatim
-# in ``external_ids_json`` (``"0".isdigit()`` is true; imdb is stored unfiltered),
-# so an id match on one of them would join *every* row carrying the same
-# placeholder and trigger a false merge/replace. :func:`find_by_external_id`
-# refuses to match on them.
-_PLACEHOLDER_PROVIDER_IDS = frozenset({"", "0", "none"})
 
 
 def _canonical_title(title: str) -> str:
@@ -93,7 +86,7 @@ def holds_provider_id(external_ids_json: str | None) -> bool:
         values = [str((ids.get(provider) or {}).get("series_id") or "") for provider in _EXTERNAL_ID_JSON_PATHS]
     except (json.JSONDecodeError, AttributeError):
         return False
-    return any(value.strip().lower() not in _PLACEHOLDER_PROVIDER_IDS for value in values)
+    return any(value.strip().lower() not in INVALID_UNIQUEID_VALUES for value in values)
 
 
 def _set_row_factory(conn: sqlite3.Connection) -> None:
@@ -270,7 +263,7 @@ def find_by_external_id(
         return None
     # Never match on a placeholder id (``0``/``None``): it would join every
     # unrelated row carrying the same leaked value and cause a false dispatch.
-    if series_id.strip().lower() in _PLACEHOLDER_PROVIDER_IDS:
+    if series_id.strip().lower() in INVALID_UNIQUEID_VALUES:
         return None
     _set_row_factory(conn)
     # Fetch up to two rows to detect (and surface) an ambiguous id — two on-disk
@@ -335,7 +328,7 @@ def _canonical_series_id(row: MediaItemRow) -> tuple[str, str] | None:
     if series_id is None:
         return None
     text = str(series_id).strip()
-    if text.lower() in _PLACEHOLDER_PROVIDER_IDS:
+    if text.lower() in INVALID_UNIQUEID_VALUES:
         return None
     return provider, text
 
@@ -496,6 +489,8 @@ _ATTR_DISPATCH_DISK = "dispatch_disk"
 #: Attribute key for the full filesystem path of the media item root directory
 #: as seen by the dispatch layer (e.g. ``"/Volumes/Disk1/movies/Inception (2010)"``).
 _ATTR_DISPATCH_PATH = "dispatch_path"
+#: The same key, for a service of the application that writes an item.
+ATTR_DISPATCH_PATH = _ATTR_DISPATCH_PATH
 
 #: Attribute key for the NFC-normalized, lowercased title used as the dispatch
 #: lookup key.  Stored as an attribute so that cross-filesystem Unicode
@@ -1148,6 +1143,32 @@ def ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[i
         (_ATTR_DISPATCH_PATH, _like_skeleton(dispatch_path)),
     ).fetchall()
     return [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
+
+
+def ids_filed_nowhere_but_below(conn: sqlite3.Connection, folder: str) -> list[int]:
+    """Return every item recording a folder as its own that has no live file filed anywhere else.
+
+    For a folder that is gone: the rows of what was in it stay until a scan strikes them, so only a file filed
+    elsewhere keeps its item.
+
+    Args:
+        conn: Open SQLite connection.
+        folder: The folder, as the item records it.
+
+    Returns:
+        Their ids.
+    """
+    below = f"{folder}/"
+    rows = conn.execute(
+        "SELECT a.item_id FROM item_attribute a WHERE a.key = ? AND a.value = ? AND NOT EXISTS"
+        " (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
+        " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+        " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+        " WHERE f.deleted_at IS NULL AND (r.item_id = a.item_id OR s.item_id = a.item_id)"
+        " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, ?) != ?)",
+        (_ATTR_DISPATCH_PATH, folder, len(below), below),
+    ).fetchall()
+    return [int(row[0]) for row in rows]
 
 
 def name_by_folder(conn: sqlite3.Connection, item_id: int, title: str, year: int | None) -> None:

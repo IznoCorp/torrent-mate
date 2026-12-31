@@ -23,7 +23,6 @@ upload policy) is unread, and none of it is guessed here.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from typing import Any, Final
@@ -34,10 +33,12 @@ from personalscraper.api.tracker._publish import (
     Publication,
     PublicationRules,
     Published,
-    Refused,
     RulesUnread,
-    Unanswered,
-    clean_words,
+    answered_json,
+    nfo_text,
+    not_taken,
+    ready_to_send,
+    said_words,
 )
 from personalscraper.api.tracker._quality import after_title
 from personalscraper.api.tracker.digitalcore import DIGITALCORE_BASE_URL, DIGITALCORE_DOWNLOAD_PATH
@@ -100,14 +101,6 @@ _NFO_CLOSE: Final = re.compile(r"\[/nfo\]", re.IGNORECASE)
 _WORD_KEYS: Final = ("error", "message")
 
 
-def _decoded(body: str) -> Any:
-    """Decode an answer's JSON, ``None`` when it is not JSON."""
-    try:
-        return json.loads(body)
-    except ValueError:
-        return None
-
-
 def _identifier(value: Any) -> str | None:
     """Return a sheet's identifier as the digits of its path, ``None`` when it is not a positive number."""
     if isinstance(value, bool) or not isinstance(value, (int, str)):
@@ -118,37 +111,24 @@ def _identifier(value: Any) -> str | None:
 
 def _published(body: str) -> Published:
     """Read what a 2xx says of the sheet: the ``id`` of its object. The site's answer holds no hash."""
-    answer = _decoded(body)
+    answer = answered_json(body)
     return Published(site_id=_identifier(answer.get("id")) if isinstance(answer, dict) else None)
 
 
 def _words(body: str) -> str:
     """Return what a refusal says: the duplicate's sentence, else its string, ``error``, ``message`` or body."""
-    answer = _decoded(body)
-    if isinstance(answer, str) and answer:
-        return answer
-    if isinstance(answer, dict):
-        said = answer.get("error")
-        if said == "Duplicate":
-            name = str(answer.get("torrent_name") or "").replace("_", " ").strip()
-            where = f" (torrent {answer['torrent_id']})" if answer.get("torrent_id") not in (None, "") else ""
-            return f"Duplicate: {name}{where}" if name else f"Duplicate{where}"
-        for key in _WORD_KEYS:
-            said = answer.get(key)
-            if isinstance(said, str) and said:
-                return said
-        data = answer.get("data")
-        if isinstance(data, dict) and isinstance(data.get("message"), str) and data["message"]:
-            return str(data["message"])
-    return body
-
-
-def _text(data: bytes) -> str:
-    """Read an NFO as text: UTF-8, else the DOS code page the scene's banners are drawn in."""
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("cp437", "replace")
+    answer = answered_json(body)
+    if not isinstance(answer, dict):
+        return said_words(body, _WORD_KEYS)
+    if answer.get("error") == "Duplicate":
+        name = str(answer.get("torrent_name") or "").replace("_", " ").strip()
+        where = f" (torrent {answer['torrent_id']})" if answer.get("torrent_id") not in (None, "") else ""
+        return f"Duplicate: {name}{where}" if name else f"Duplicate{where}"
+    said = said_words(body, _WORD_KEYS)
+    data = answer.get("data")
+    if said == body and isinstance(data, dict) and isinstance(data.get("message"), str) and data["message"]:
+        return str(data["message"])
+    return said
 
 
 class DigitalCorePublisher:
@@ -272,11 +252,9 @@ class DigitalCorePublisher:
             NotSent: Nothing left.
             Unanswered: No usable answer came back, a 3xx or a 5xx included.
         """
-        if publication.torrent is None:
-            raise ValueError("the torrent is not built")
-        issues = self._issues(publication)
-        if issues or self._transport is None:
-            raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
+        torrent = ready_to_send(_PROVIDER, publication, self._issues(publication))
+        if self._transport is None:
+            raise NotSent(f"{_PROVIDER}: upload_key_missing")
         fields = {
             "category": str(self._category_id(publication)),
             "anonymousUpload": "false",
@@ -285,14 +263,11 @@ class DigitalCorePublisher:
             **({"mediainfo": publication.mediainfo} if publication.mediainfo else {}),
             **({"firstpic": publication.poster_url} if publication.poster_url else {}),
         }
-        files = {"file": (f"{publication.title}.torrent", publication.torrent, "application/x-bittorrent")}
+        files = {"file": (f"{publication.title}.torrent", torrent, "application/x-bittorrent")}
         answer = self._transport.post_form_once(_UPLOAD_PATH, fields, files, header=_KEY_HEADER, prefix="")
         if 200 <= answer.status < 300:
             return _published(answer.body)
-        if 400 <= answer.status < 500:
-            secrets = (self._api_key or "", self._passkey or "")
-            raise Refused(clean_words(_words(answer.body), secrets))
-        raise Unanswered(f"{_PROVIDER}: status {answer.status}")
+        raise not_taken(_PROVIDER, answer, _words(answer.body), (self._api_key, self._passkey))
 
     def fetch(self, published: Published) -> bytes:
         """Download digitalcore's own ``.torrent`` of a sheet: the one it rewrote, which is never ours.
@@ -418,7 +393,7 @@ class DigitalCorePublisher:
         Returns:
             The BBCode, the NFO's closing tag defused so that it cannot end the block early.
         """
-        nfo = _text(publication.nfo).strip("\r\n")
+        nfo = nfo_text(publication.nfo).strip("\r\n")
         if not nfo.strip() or nfo.strip() == publication.mediainfo.strip():
             return publication.description
         return f"{publication.description}\n\n[nfo]{_NFO_CLOSE.sub('[/ nfo]', nfo)}[/nfo]"

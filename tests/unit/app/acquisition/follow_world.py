@@ -44,6 +44,7 @@ from personalscraper.core import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import LiveTitles
+from tests._aired import seed_aired
 
 NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 READ_ONLY = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
@@ -188,6 +189,14 @@ class FakeOwnership:
             A copy of the held pairs.
         """
         return set(self.pairs)
+
+    def why_unknown(self) -> str | None:
+        """Why the library cannot answer.
+
+        Returns:
+            What the test says.
+        """
+        return self.unknown
 
     def live_titles(self) -> LiveTitles:
         """Every title held: the ids the test names, or any film (``movies``) and any show (``pairs``).
@@ -350,7 +359,10 @@ class FollowWorld:
             acquire_db=self.acquire_db,
             asked=lambda: facts.asked(),
             unindexed=lambda: index_owed(tmp_path),
+            never_filed=lambda torrents: self.never_filed(torrents),
         )
+        #: Of the torrents taken, those whose complete download will never be filed: none by default.
+        self.never_filed: Callable[[Mapping[str, int | None]], Collection[str]] = lambda torrents: ()
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
@@ -365,6 +377,7 @@ class FollowWorld:
             cadence=CADENCE,
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
+            shows=self.shows,
             journeys=FilmJourneys(tmp_path / "app.db"),
             on_its_way=self.on_its_way.read,
             read_show=lambda ref, title, today: self.read_show(ref, title, today),
@@ -661,8 +674,8 @@ class FollowWorld:
             followed_id: The follow.
             pairs: ``(season, episode, ISO air date)`` each.
         """
-        self.store.aired.replace_for_followed(
-            followed_id, [(season, number, None, day) for season, number, day in pairs], now=NOW - 100
+        seed_aired(
+            self.store, followed_id, [(season, number, None, day) for season, number, day in pairs], now=NOW - 100
         )
 
 

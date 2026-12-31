@@ -17,6 +17,7 @@ from personalscraper.app.composition import LazyProviders, build_app_services
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import CastFact, GenreId, MediaStatus
 from personalscraper.app.library.folder_look import FolderLook
+from personalscraper.app.library.reread import SheetReread
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.app.owed.model import Cause
 from personalscraper.app.owed.reads import OwedThing
@@ -872,3 +873,29 @@ def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: 
 
     assert sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "Un synopsis."
     assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "An English synopsis."
+
+
+@pytest.mark.parametrize(("age_days", "reread"), [(31, True), (29, False)])
+def test_opening_a_sheet_reads_an_old_catalogue_again_without_waiting(
+    world: World, age_days: int, reread: bool
+) -> None:
+    """A reading older than a month is asked again behind the sheet, which answers from what is held."""
+    catalogued(world.store, "tvdb", "391101", {1: [date(2022, 4, 15)]})
+    world.tvdb.shows["391101"] = _show_details()
+    read_at = world.view.read_at(("tvdb", "391101"))
+    assert read_at is not None
+    asked: list[tuple[str, str]] = []
+    reread_of = SheetReread(
+        db_path=world.data_dir / "acquire.db",
+        providers=world.sheets._providers,
+        clock=lambda: read_at + age_days * 86400,
+        spawn=lambda work: asked.append(("tvdb", "391101")),
+    )
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path), view=world.view, providers=world.sheets._providers, reread=reread_of.ask
+    )
+
+    sheet = sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert sheet.episodes is not None
+    assert asked == ([("tvdb", "391101")] if reread else [])

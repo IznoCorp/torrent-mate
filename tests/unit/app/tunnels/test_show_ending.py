@@ -36,6 +36,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._aired import listed, seed_aired, seed_status
 from tests.unit.app.library.world import FixtureIndex
 
 _REF = MediaRef(tvdb_id=20_001)
@@ -198,14 +199,15 @@ class _World:
         Args:
             age_s: How long ago, in seconds.
         """
-        self.acquire.aired.replace_for_followed(
+        seed_aired(
+            self.acquire,
             self.follow,
             [(season, one, None, aired.isoformat() if aired else "") for season, one, aired in self.episodes],
             now=int(time.time()) - age_s,
             undated_seasons=self.undated,
         )
         if self.status is not None:
-            self.acquire.follow.set_series_status(self.follow, self.status)
+            seed_status(self.acquire, self.follow, self.status)
 
 
 @pytest.fixture
@@ -246,7 +248,7 @@ def test_a_dry_run_says_the_show_would_leave_and_ends_nothing(world: _World) -> 
 
     assert world.followed
     assert world.said == []
-    assert world.acquire.aired.list_for_followed(world.follow) == []
+    assert listed(world.acquire, world.follow) == []
 
 
 @pytest.mark.parametrize("reason", ["not over", "not in Plex", "a file gone", "an ask open", "a season asked"])

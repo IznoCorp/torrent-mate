@@ -832,7 +832,7 @@ def test_a_failed_delete_settles_nothing(store: ConcreteAcquireStore) -> None:
 
 
 def test_a_mark_older_than_the_grab_is_void_when_the_client_gives_no_add_time(store: ConcreteAcquireStore) -> None:
-    """Auditor 9: no added_on (Transmission): a mark older than the row's grab time counts for nothing."""
+    """Auditor 9: no added_on: a mark older than the row's grab time counts for nothing."""
     rowid = _grab_row(store, "trns0001")
     store.stall_watch.mark("trns0001", 1_800_000_000, 0.4)
     item = _stalled("trns0001", progress=0.4, added_on_ts=_NOW - 6 * _HOUR)

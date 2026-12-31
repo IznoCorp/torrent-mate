@@ -234,7 +234,7 @@ def _walked(at: int, since: float, filing: dict[str, Any] | None = None) -> list
 def test_a_journey_holds_still_from_its_ask_to_its_end(
     test_config: Config, app_server: AppServer, signed_in_page: Page
 ) -> None:
-    """Its sheet left open: no line moves when another begins, runs or ends (16 px at each)."""
+    """Its sheet left open: a step begins, a copy runs or ends, and no line, note nor button moves."""
     with closing(sqlite3.connect(test_config.app_db_path)) as database, database:
         database.execute("UPDATE account SET language = 'fr'")
     page, queue = signed_in_page, {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
@@ -258,7 +258,15 @@ def test_a_journey_holds_still_from_its_ask_to_its_end(
         page.goto(f"{app_server.origin}/acquisition?panel=ladder:4")
         rows = page.locator("[data-part=key-value]")
         rows.nth(11).wait_for()
-        tops[name] = rows.evaluate_all("(rows) => rows.slice(0, 12).map((row) => row.offsetTop - rows[0].offsetTop)")
+        tops[name] = rows.evaluate_all(
+            """(rows) => {
+              const [ladder, top] = [rows[0].parentElement, (one) => one.getBoundingClientRect().top];
+              const button = [...document.querySelectorAll(".sheet button")].find(
+                (one) => ladder.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING);
+              const read = [...rows.slice(0, 12), ladder.nextElementSibling, button];
+              return read.map((one) => Math.round(top(one) - top(rows[0])));
+            }"""
+        )
     # A PIXEL IS A ROUNDING: the rows' heights are fractions.
     moved = {
         name: rows

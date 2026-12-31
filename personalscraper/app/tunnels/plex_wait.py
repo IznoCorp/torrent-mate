@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import MOVING_STATES, Rung, Tunnel
 
 __all__ = [
     "CAUSE_NOT_FOUND",
@@ -89,7 +89,7 @@ def plex_check(tunnel: Tunnel) -> PlexCheck | None:
     Returns:
         It; ``None`` for a tunnel not queued or running on its Plex rung.
     """
-    if tunnel.rung is not Rung.PLEX or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+    if tunnel.rung is not Rung.PLEX or tunnel.state not in MOVING_STATES:
         return None
     stay = tunnel.rungs[-1] if tunnel.rungs else None
     if stay is None or stay.left_at is not None:

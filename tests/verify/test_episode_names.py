@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import MAX_BARE_SPAN
 from personalscraper.verify.episode_names import episode_nfo_paths, is_episode_file_name
 
@@ -64,16 +64,16 @@ def test_a_bare_range_within_dispatchs_bound_is_accepted() -> None:
     name = f"S01E10-{end} - Invented Title.mkv"
 
     assert is_episode_file_name(name)
-    assert _covered_episodes(name) == tuple((1, episode) for episode in range(10, end + 1))
+    assert covered_episodes(name) == tuple((1, episode) for episode in range(10, end + 1))
 
 
 def test_a_bare_range_beyond_dispatchs_bound_is_refused() -> None:
-    """One episode past dispatch's bound, dispatch reads the first episode alone: verify refuses it."""
+    """One episode past dispatch's bound, what the name covers is in doubt: verify refuses it, no step takes it."""
     end = 10 + MAX_BARE_SPAN + 1
     name = f"S01E10-{end} - Invented Title.mkv"
 
     assert not is_episode_file_name(name)
-    assert _covered_episodes(name) == ((1, 10),)
+    assert covered_episodes(name) is None
 
 
 def test_a_bare_range_ending_below_its_start_is_refused() -> None:

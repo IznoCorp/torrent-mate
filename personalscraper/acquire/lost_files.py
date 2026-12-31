@@ -51,7 +51,7 @@ BROKEN_MARK: Final = "files_lost_at:"
 #: …and when the files of a broken row were read back while the client seeds nothing yet.
 BACK_MARK: Final = "files_back_since:"
 
-#: The client's states in which it offers the torrent's files (qBittorrent, then Transmission), lower-case.
+#: The client's states in which it offers the torrent's files, lower-case.
 _SEEDING_STATES: Final = frozenset(
     {"uploading", "stalledup", "forcedup", "queuedup", "seeding", "seed_pending", "seed pending"}
 )

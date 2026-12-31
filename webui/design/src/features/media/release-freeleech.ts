@@ -9,9 +9,7 @@ import { read } from "../../lib/query-client";
 import { unreadOf, type Unread } from "../../lib/unread";
 import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
-
-/** The downloads' cache key, the Trackers page's own. */
-const DOWNLOADS_KEY = ["/api/v1/acquisition/downloads"];
+import { DOWNLOADS_KEY } from "../../lib/query-keys";
 
 /** The kind a film's entry carries. */
 const FILM = "movie";

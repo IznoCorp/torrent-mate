@@ -24,7 +24,7 @@ from typing import Literal
 
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
-from personalscraper.core.ownership import LiveTitles, OwnershipUnknown
+from personalscraper.core.ownership import LiveTitles, OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -726,6 +726,20 @@ class IndexerOwnershipChecker:
             log.warning("indexer.ownership.live_titles_failed", db_path=str(self._db_path), error=str(exc))
             return LiveTitles(frozenset(ids), unknown="unreadable")
         return LiveTitles(frozenset(ids))
+
+    def why_unknown(self) -> str | None:
+        """Say why the index cannot answer now, whatever the checker's mode: a screen reads « not owned » then.
+
+        Returns:
+            One of :class:`OwnershipUnknown`'s reasons; ``None`` when it can.
+        """
+        try:
+            if not self._db_path.exists():
+                return "index_missing"  # never let sqlite create an empty index
+            self._require_known(self._ensure_open())
+        except Exception as exc:  # noqa: BLE001 — said in the answer, never raised into the caller
+            return reason_of(exc)
+        return None
 
     def shows_of(self, year: int) -> list[HeldShow]:
         """Read the shows held that began in one year — fail-soft.

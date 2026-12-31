@@ -913,3 +913,38 @@ class TestMachineIdentifier:
         assert all(r.exc_info is None for r in caplog.records)
         assert server.machine_identifier() == MACHINE
         assert len(session.calls) == 2
+
+
+class TestWatchlist:
+    """``watchlist`` — the shape read on a real account on 2026-12-31, its titles and ids invented."""
+
+    @staticmethod
+    def _page(*entries: dict[str, Any], total: int) -> _Response:
+        """One page of the list."""
+        return _Response(200, {"MediaContainer": {"totalSize": total, "size": len(entries), "Metadata": list(entries)}})
+
+    def test_the_pages_are_read_to_the_end_with_the_ids_each_entry_carries(self) -> None:
+        """Two pages make one list; the token is in the header alone."""
+        film = {"type": "movie", "title": "A film", "year": 2001, "Guid": [{"id": "tmdb://1"}, {"id": "imdb://tt1"}]}
+        show = {"type": "show", "title": "A show", "Guid": [{"id": "tvdb://2"}]}
+        client, session = _client(self._page(film, total=101), self._page(show, total=101))
+
+        titles = client.watchlist("the-token")
+
+        assert [(one.kind, one.title, one.year, dict(one.ids)) for one in titles] == [
+            ("movie", "A film", 2001, {"tmdb": "1", "imdb": "tt1"}),
+            ("show", "A show", None, {"tvdb": "2"}),
+        ]
+        assert [one["params"]["X-Plex-Container-Start"] for one in session.calls] == ["0", "100"]
+        assert all(one["url"].startswith("https://discover.provider.plex.tv/") for one in session.calls)
+        assert all("the-token" not in str(one["params"]) for one in session.calls)
+
+    def test_a_list_read_in_part_is_no_list_and_a_401_is_a_refusal(self) -> None:
+        """A second page that fails is never taken for the list's end."""
+        client, _ = _client(self._page({"type": "movie", "title": "A film"}, total=101), _Response(503, None))
+        with pytest.raises(PlexAccountUnreachable):
+            client.watchlist("the-token")
+
+        client, _ = _client(_Response(401, None))
+        with pytest.raises(PlexTokenRefused):
+            client.watchlist("the-token")

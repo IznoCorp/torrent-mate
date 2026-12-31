@@ -168,8 +168,7 @@ def _poll_completed(torrent_client: TorrentLister, scope: ClientScope | None = N
 #: (product-intent §14.3 quiescence gate): a torrent paused by the operator, or broken
 #: because its data vanished, would otherwise hold the pipeline until the 24 h safety
 #: net — a wait with no cause the operator could see. Matched on a lowercase substring
-#: so both clients' vocabularies are covered (qBittorrent ``pausedDL`` / ``stoppedDL`` /
-#: ``missingFiles``, Transmission ``stopped``).
+#: so every variant is covered (qBittorrent ``pausedDL`` / ``stoppedDL`` / ``missingFiles``).
 _INERT_STATE_MARKERS: tuple[str, ...] = ("paused", "stopped", "error", "missingfiles", "moving")
 
 
@@ -188,7 +187,7 @@ def _is_actively_downloading(item: TorrentItem) -> bool:
 
     A queued or checking torrent (``queuedDL``, ``checkingDL``, often ``metaDL``) reports a
     speed of 0 and so does not count either: it is not advancing. A speed of ``None``
-    means the client did not report one (Transmission does not). That case keeps the
+    means the client did not report one. That case keeps the
     old count: anything unfinished and not inert counts, since it may still complete,
     and the operator asked to wait for the batch to be over.
 
@@ -364,13 +363,14 @@ def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> f
     return items[0].size_bytes / _GIB if items else None
 
 
-def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> str:
+def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str, config: Config) -> str:
     """Name a followed download as the operator follows it: ``Show S03E04``, fail-soft.
 
     Args:
         store: The acquisition store (its ``follow`` sub-store names the follow).
         row: The journey's ``staging_provenance`` row.
         fallback: The name used when the follow cannot be read (the release's name).
+        config: Names the library, whose title is said of a medium it holds.
 
     Returns:
         The follow's title with what the grab holds of it, or *fallback*.
@@ -384,9 +384,11 @@ def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> s
         return fallback
     if followed is None:
         return fallback
-    label = _followed_item_label(row)
+    from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — read for this alert alone
+
+    title, label = titles_of(config).of_follow(followed), _followed_item_label(row)
     # ``S03E04`` / ``S03`` name a part of the show; a bare kind (``movie``) adds nothing to the title.
-    return f"{followed.shown_title} {label}" if label.startswith("S") else followed.shown_title
+    return f"{title} {label}" if label.startswith("S") else title
 
 
 def _alert_followed_space_deferrals(
@@ -482,7 +484,7 @@ def _alert_followed_space_deferrals(
                     disk_path=ingest_dir,
                     free_bytes=free_bytes,
                     threshold_bytes=int(needed_gib * _GIB),
-                    item=_followed_title(store, row, name),
+                    item=_followed_title(store, row, name, config),
                 )
             )
         except Exception:  # advisory: a subscriber's fault never breaks the watch

@@ -185,10 +185,16 @@ def _insert_wanted(
 
 
 def _insert_aired(conn: sqlite3.Connection, followed_id: int, season: int, episode: int) -> None:
-    """Insert one aired_episode cache row."""
+    """Insert one episode of a follow's show in the aired catalogue."""
+    blob = conn.execute("SELECT media_ref_json FROM followed_series WHERE id = ?", (followed_id,)).fetchone()[0]
+    key = ("tvdb", str(json.loads(blob)["tvdb_id"]))
     conn.execute(
-        "INSERT INTO aired_episode (followed_id, season, episode, title, air_date, updated_at) VALUES (?,?,?,?,?,?)",
-        (followed_id, season, episode, f"Ep {season}x{episode}", "2026-01-01", NOW),
+        "INSERT OR IGNORE INTO catalogue_show (provider, provider_id, fetched_at, last_attempt_at) VALUES (?,?,?,?)",
+        (*key, NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO catalogue_episode (provider, provider_id, season, episode, air_date) VALUES (?,?,?,?,?)",
+        (*key, season, episode, "2026-01-01"),
     )
 
 

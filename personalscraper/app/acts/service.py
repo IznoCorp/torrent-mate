@@ -362,22 +362,27 @@ class HandActs:
         Raises:
             AppRefusal: Any refusal of the act but ``library.locked``; nothing is renamed nor queued.
         """
-        try:
-            return self._corrections.correct(actor, file_id, target, seen=seen, wait_s=DIRECT_WAIT_S)
-        except AppConflict as exc:
-            if exc.code not in _HELD:
-                raise
+        # A COPY BETWEEN TWO DISKS takes its turn: no request is held open for the length of one.
+        if not self._corrections.copies(file_id, target, seen):
+            try:
+                return self._corrections.correct(actor, file_id, target, seen=seen, wait_s=DIRECT_WAIT_S)
+            except AppConflict as exc:
+                if exc.code not in _HELD:
+                    raise
         going = self._corrections.going(file_id, target, seen)
         act = HandAct(
             verb=ActVerb.CORRECT_EPISODE,
             # Another number for the same file is another act: it is judged at its turn, never taken for this one.
-            target=f"{file_id}:{target.season}:{target.first}-{target.last}",
+            target=":".join(
+                (f"{file_id}:{target.season}:{target.first}-{target.last}", *(target.show or ())),
+            ),
             title=going.title,
             confirmed={
                 "file_id": file_id,
                 "season": target.season,
                 "first": target.first,
                 "last": target.last,
+                "show": None if target.show is None else list(target.show),
                 "seen": seen,
             },
             paths=going.paths,
@@ -399,11 +404,12 @@ class HandActs:
         Raises:
             AppRefusal: Any refusal of the act but ``library.locked``; nothing is renamed nor queued.
         """
-        try:
-            return self._corrections.undo(actor, correction_id, seen=seen, wait_s=DIRECT_WAIT_S)
-        except AppConflict as exc:
-            if exc.code not in _HELD:
-                raise
+        if not self._corrections.undo_copies(correction_id, seen):
+            try:
+                return self._corrections.undo(actor, correction_id, seen=seen, wait_s=DIRECT_WAIT_S)
+            except AppConflict as exc:
+                if exc.code not in _HELD:
+                    raise
         going = self._corrections.going_back(correction_id, seen)
         act = HandAct(
             verb=ActVerb.UNDO_CORRECTION,
@@ -1017,7 +1023,9 @@ class HandActs:
             self._corrections.correct(
                 actor,
                 said["file_id"],
-                EpisodeTarget(said["season"], said["first"], said["last"]),
+                EpisodeTarget(
+                    said["season"], said["first"], said["last"], tuple(said["show"]) if said.get("show") else None
+                ),
                 seen=said["seen"],
                 wait_s=0,
             )

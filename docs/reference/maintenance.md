@@ -124,7 +124,7 @@ LibraryRescrapeResult`.
    episodes' images), the episodes (a show's video with no
    `SxxExx` marker). `only` (`nfo`, `artwork`, `episodes`) narrows it to one.
 2. Nothing needed: the item is reported skipped as `already_conforming`.
-3. Resolve the provider id: from the existing NFO first (`extract_nfo_ids`, no confidence gate), else by matching again
+3. Resolve the provider id: from the existing NFO first (`extract_nfo_metadata`, no confidence gate), else by matching again
    through the registry's clients. A match under `HIGH_CONFIDENCE` is refused (`low_confidence_match`) unless
    `interactive` is set, where the operator is asked; no match at all is `no_match`.
 4. Apply the fixes independently: regenerate the NFO (and the episodes' NFOs), download the missing artwork, rename the
@@ -306,7 +306,7 @@ A person says it is another episode of the same show (`app/library/episode_corre
 act's states, where each failure lands and what protects a file): every new name is shown first (`previewEpisodeCorrection`),
 then `correctEpisode` renames the video and its companions (subtitles, NFO, images: `app/library/episode_moves.py`), writes the
 episode's NFO again, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow. A file
-of another show is not handled, and the form says so.
+of another show is moved to that show, in the library or new to it (`app/library/new_show.py` makes its folder).
 
 - What goes along is of a known kind only. What is of the episode but may be another video's stays, and is named in the preview
   (`left`). Hidden files (macOS's `._`) count for nothing. Names are compared in one Unicode form: HFS+ lists them decomposed.
@@ -315,8 +315,10 @@ of another show is not handled, and the form says so.
 - A correction is listed (`corrections`) and undone for thirty days (`episode_correction`, `app.db`). Its state is read on the
   disk: `under_way`, `corrected`, or `stopped`, which stays listed whatever its age, with where each file is (`stays`, null when
   the disk cannot be read). One whose undo cannot go says why (`block`); when it will not go by itself (`closable`: the video
-  replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is touched, the former NFO's
-  text is dropped, and the journal says so (`correction-closed`), with the correction's own files. An NFO that came after the correction stays at the undo (`leaves`).
+  replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is renamed, a show folder a
+  stopped act made goes only when it holds nothing but what the act put there, the former NFO's text is dropped, and the
+  journal says so (`correction-closed`), with the correction's own files. An NFO that came after the correction stays at the
+  undo (`leaves`).
 - An NFO that stands alone under a corrected name (its video went, or an undo left it) refuses the next correction to that
   episode, `name_taken`, and is named (`takenBy`): it is never overwritten. One that an earlier correction wrote, letter for
   letter, as the digest in the journal's intent proves, gives way to the video's own NFO (`replacesNfo`), or becomes the NFO of

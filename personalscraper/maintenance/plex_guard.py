@@ -50,8 +50,10 @@ from typing import Final
 
 from personalscraper.api.plex import PlexClient, PlexItem
 from personalscraper.conf.sandbox_guard import under_own_root
+from personalscraper.core.letters import title_letters
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 log = get_logger("maintenance.plex_guard")
 
@@ -62,10 +64,6 @@ log = get_logger("maintenance.plex_guard")
 #: ``{provider}-{id}`` match hint.
 _PROVIDERS_BY_KIND: dict[str, tuple[str, str]] = {"movie": ("tmdb", "tvdb"), "show": ("tvdb", "tmdb")}
 
-#: Placeholder series ids the indexer refuses to treat as identity — the same
-#: values as ``item_repo._PLACEHOLDER_PROVIDER_IDS``, applied the same way
-#: (stripped and lowercased before the comparison).
-_PLACEHOLDER_IDS = frozenset({"", "0", "none"})
 
 #: Post-match verification: how many re-reads, how far apart. The live server
 #: proved the match is eventual-consistent: the first re-read still showed the
@@ -136,24 +134,6 @@ def norm_path(path: str) -> str:
 
 #: The year Plex appends to a title it displays: « Vina (2025) ».
 _TITLE_YEAR: Final = re.compile(r"\s*\((?:18|19|20)\d{2}\)\s*$")
-
-
-def _norm_title(title: str) -> str:
-    """Fold a title for comparison: NFC + casefold + punctuation stripped.
-
-    Titles on Plex and in the indexer can differ cosmetically (accents,
-    case, apostrophes, punctuation). The guard never matches ON the title —
-    the id is the identity — but it compares titles to SURFACE a suspicious
-    pair, and that comparison must not cry wolf over cosmetics.
-
-    Args:
-        title: A stored or displayed title.
-
-    Returns:
-        The folded form.
-    """
-    folded = unicodedata.normalize("NFC", title).casefold()
-    return "".join(ch for ch in folded if ch.isalnum())
 
 
 @dataclass
@@ -523,7 +503,7 @@ def _canonical_ids(target: _Target) -> tuple[str, str] | None:
         return None
     for provider in providers:
         raw_id = getattr(ids, provider).series_id
-        if isinstance(raw_id, str) and raw_id.strip().lower() not in _PLACEHOLDER_IDS:
+        if isinstance(raw_id, str) and raw_id.strip().lower() not in INVALID_UNIQUEID_VALUES:
             return provider, raw_id.strip()
     return None
 
@@ -688,12 +668,13 @@ def _check_target(
     # for Band of Brothers) do not read as suspicious.
     if guid_aligned:
         base.state = STATE_ALIGNED
-        if full_item.title and _norm_title(full_item.title):
-            stored = {_norm_title(target.title)}
+        if full_item.title and title_letters(full_item.title):
+            # A suspicious pair is surfaced, and what differs by its accents or its punctuation alone is none.
+            stored = {title_letters(target.title)}
             if target.original_title:
-                stored.add(_norm_title(target.original_title))
+                stored.add(title_letters(target.original_title))
             # OUR TITLE AND A YEAR IS OUR TITLE: Plex adds the year where several media bear one name.
-            shown = {_norm_title(full_item.title), _norm_title(_TITLE_YEAR.sub("", full_item.title))}
+            shown = {title_letters(full_item.title), title_letters(_TITLE_YEAR.sub("", full_item.title))}
             if stored.isdisjoint(shown):
                 base.title_suspect = True
         return base
@@ -837,7 +818,9 @@ def show_tvdb_id(folder: Path) -> str | None:
     if not nfo.is_file():
         return None
     tvdb_id = extract_nfo_metadata(nfo)["tvdb_id"]
-    return tvdb_id if isinstance(tvdb_id, str) and tvdb_id.isdigit() and tvdb_id not in _PLACEHOLDER_IDS else None
+    return (
+        tvdb_id if isinstance(tvdb_id, str) and tvdb_id.isdigit() and tvdb_id not in INVALID_UNIQUEID_VALUES else None
+    )
 
 
 def align_dispatched_show(

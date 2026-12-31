@@ -552,6 +552,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     """
     from personalscraper.acquire import build_search_service  # noqa: PLC0415 — the engine loads only when a pass runs
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
+    from personalscraper.app.acquisition.follows import reproject_before_detection  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
@@ -572,6 +573,8 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         acquire = context.acquire
         if acquire is None or acquire.store is None:
             raise AcquisitionUnavailable("the acquisition store is not wired")
+        if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK):
+            reproject_before_detection(config, acquire.store)
         detect = (
             DetectService(
                 store=acquire.store,
@@ -1131,8 +1134,8 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
         :data:`KILLED_EXIT`.
     """
     from personalscraper.app.tunnels.model import (  # noqa: PLC0415 — the tunnels load only for a tunnel
+        MOVING_STATES,
         TunnelId,
-        TunnelState,
     )
     from personalscraper.app.tunnels.steps import block_failed_execution  # noqa: PLC0415
 
@@ -1144,7 +1147,7 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
     if not blocked and release_tunnel_locks_of(os.getpid(), tunnel_locks_dir_for(context.data_dir)):
         blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop, reason=reason)
     tunnel = context.tunnels.get(tunnel_id)
-    if not blocked and tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
+    if not blocked and tunnel is not None and tunnel.state in MOVING_STATES:
         log.error("worker.tunnel_kill_unblocked", uid=request.uid, tunnel_id=job.tunnel_id, state=tunnel.state)
     else:
         log.warning("worker.tunnel_killed", uid=request.uid, tunnel_id=job.tunnel_id, blocked=blocked)

@@ -46,6 +46,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.config import Settings
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_show
 
 ClientFactory = Callable[..., TestClient]
 
@@ -160,17 +161,19 @@ def _offer(client: TestClient, title: str, status: str = "available") -> tuple[i
 
 
 @pytest.fixture
-def owned_show(monkeypatch: pytest.MonkeyPatch) -> None:
+def owned_show(monkeypatch: pytest.MonkeyPatch, test_config: Config) -> None:
     """The library owns :data:`OWNED_KEY` (season 1 aired 1–3, episode 1 held), nobody follows it.
 
     Args:
         monkeypatch: pytest's patcher.
+        test_config: The served configuration.
     """
+    assert test_config.acquire.db_path is not None
+    seed_show(test_config.acquire.db_path, 4242, [(1, 1), (1, 2), (1, 3)])
     held = HeldShow(
         title="Owned Show",
         year=2020,
         ref=MediaRef(tvdb_id=4242),
-        aired=frozenset({(1, 1), (1, 2), (1, 3)}),
         owned=frozenset({(1, 1)}),
     )
     monkeypatch.setattr(IndexedShows, "held_show", lambda self, ref: held if ref.tvdb_id == 4242 else None)
@@ -388,7 +391,7 @@ def test_a_one_off_season_of_a_show_the_catalogue_ignores_is_a_409(
     v1_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Held, unfollowed, never catalogued: 409 ``acquisition.season_unknown``, no request opened, no prime."""
-    held = HeldShow(title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), aired=None, owned=frozenset())
+    held = HeldShow(title="Owned Show", year=2020, ref=MediaRef(tvdb_id=4242), owned=frozenset())
     monkeypatch.setattr(IndexedShows, "held_show", lambda self, ref: held)
     client = v1_client()
 

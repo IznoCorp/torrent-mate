@@ -220,6 +220,7 @@ of each is in `app/schedulers/jobs.py` and overridable in `schedules.json5`.
 | `seed-sweep`, `seed-purge` | `seed sweep`, `seed purge` (the purge in the sandboxes only) |
 | `library-catalogue-refresh` | `library-catalogue-refresh` |
 | `owed-retry` | none: what the filed media miss, tried again ([`maintenance.md`](maintenance.md)) |
+| `plex-watchlist-refresh` | none: each account's Plex watchlist, read only ([`plex-account-api.md`](plex-account-api.md)) |
 | `cross-seed-sweep` | the supervisor's cross-seed lane asked a bounded share of `cross-seed --sweep` |
 
 ## Coherence checks

@@ -60,6 +60,7 @@ from personalscraper.app.tunnels.read_model import (
     watch_refusal,
 )
 from personalscraper.core import ApiError
+from personalscraper.core.identity import keys_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -75,7 +76,6 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
-    from personalscraper.core.identity import MediaRef
 
 __all__ = [
     "AcquireFacts",
@@ -92,19 +92,6 @@ log = get_logger("app.tunnels.facts")
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
-
-
-def keys_of(ref: MediaRef) -> frozenset[str]:
-    """The key a medium has at each provider that names it.
-
-    Args:
-        ref: The medium's ids.
-
-    Returns:
-        ``"<provider>:<id>"`` for each id held.
-    """
-    ids = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id, "imdb": ref.imdb_id}
-    return frozenset(f"{provider}:{value}" for provider, value in ids.items() if value)
 
 
 def _owns(store: AcquireStore, ownership: OwnershipReader, item: WantedItem) -> bool:
@@ -181,6 +168,47 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
     return found
 
 
+def next_search_of(
+    items: Sequence[WantedItem],
+    follow: FollowedSeries | None,
+    card: FollowCard | None,
+    *,
+    cadence: Cadence | None,
+    search_fire: Callable[[float], int | None] | None,
+    now: float,
+) -> int | None:
+    """When the search pass takes some waiting rows of a follow again: THE ONE DATE of « Suivis » and of each card.
+
+    The pass gates every row by its own tier, the follow's cadence override first, so the scheduler's next fire is
+    not the date a row is searched: a row searched an hour ago is skipped by the pass that fires next (row 611).
+
+    Args:
+        items: The rows, ``pending``.
+        follow: Their follow, if any.
+        card: The follow's card facts: a film's release, which it is searched every day after.
+        cadence: The global cadence policy.
+        search_fire: The search pass that fires at or after a due instant.
+        now: The epoch.
+
+    Returns:
+        The instant of the first pass that finds one due, epoch seconds; ``None`` with no row, when one was never
+        searched (the next pass takes it), when the follow is paused (no pass does), with no cadence policy, or where
+        no pass is scheduled.
+    """
+    if cadence is None or not items or not all(item.searched for item in items):
+        return None
+    if follow is not None and not follow.active:
+        return None
+    override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
+    return next_search(
+        items,
+        effective_cadence(override, cadence),
+        now=int(now),
+        search_fire=search_fire,
+        released_at=released_at(card) if items[0].kind == "movie" else None,
+    )
+
+
 def _asked_keys(item: WantedItem, follow: FollowedSeries | None) -> frozenset[str]:
     """Name a row's medium at every provider the row and its follow know it by.
 
@@ -215,7 +243,8 @@ def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
     """Whether an open row needs no new search: it holds a torrent, or a pass asked or running takes it further.
 
     A row searched in vain, or found and left with no pass to take it, does not come by itself: only the schedule
-    would look at it again.
+    would look at it again. A torrent that brings nothing (removed, or never to be filed) is taken off its row before
+    this is asked (:meth:`RemovedDownloads.requeue`).
 
     Args:
         runs: The supervisor's queue.
@@ -641,7 +670,11 @@ class AcquireFacts:
             last_search_outcome=item.last_search_outcome,
             last_search_found=item.last_search_found,
             # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
-            next_search_at=None if awaited is not None else self._next_search_at(item, follow, card),
+            next_search_at=None
+            if awaited is not None or item.status != _PENDING_ROW
+            else next_search_of(
+                (item,), follow, card, cadence=self._cadence, search_fire=self._search_fire, now=self._clock()
+            ),
             release_date=awaited.release_date if awaited is not None else None,
             release_undated=awaited is not None and awaited.release_date is None,
             release_unread=awaited is not None and awaited.release_date is None and not awaited.read,
@@ -724,35 +757,6 @@ class AcquireFacts:
         if item.status != "grabbed" or item.grabbed_hash is None:
             return None
         return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
-
-    def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None, card: FollowCard | None) -> int | None:
-        """When the search pass takes a waiting row again: the first pass at or after its own cadence's date.
-
-        The follow's cadence override comes first. « Suivis » reads the same two facts the same way
-        (``FollowService``), so a film says one date everywhere.
-
-        Args:
-            item: The wanted row.
-            follow: Its follow, if any.
-            card: The follow's card facts: a film's release, which it is searched every day after.
-
-        Returns:
-            The instant, epoch seconds; ``None`` for a row not ``pending``, never searched (the next pass
-            takes it), whose follow is paused (no pass takes it), read with no cadence policy or where no pass is
-            scheduled.
-        """
-        if self._cadence is None or item.status != "pending" or not item.searched:
-            return None
-        if follow is not None and not follow.active:
-            return None
-        override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
-        return next_search(
-            (item,),
-            effective_cadence(override, self._cadence),
-            now=int(self._clock()),
-            search_fire=self._search_fire,
-            released_at=released_at(card) if item.kind == "movie" else None,
-        )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.
@@ -1118,6 +1122,20 @@ class NeverTaken:
         return TorrentsReading(never_taken=frozenset(never_taken), absent=frozenset(absent), gone=frozenset(gone))
 
 
+def never_filed(read: NeverTaken) -> Callable[[Mapping[str, int | None]], Collection[str]]:
+    """Give « what is on its way » its reading of the downloads that will never be filed.
+
+    Args:
+        read: The reader.
+
+    Returns:
+        Of some torrents and the instants their requests took them, those; none while the client does not answer.
+    """
+    return lambda torrents: (
+        read(torrents.keys(), {torrent: at for torrent, at in torrents.items() if at is not None}).never_taken
+    )
+
+
 def _files(tunnel: Tunnel | None, grabbed_at: int | None) -> bool:
     """Whether a journey files a torrent the client no longer holds, or filed it for the ask that took it.
 
@@ -1354,23 +1372,3 @@ class SharedTorrentClient:
             raise
         except TORRENT_LISTING_ERRORS as exc:
             raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
-
-    def kept_of(self, hashes: Collection[str]) -> set[str]:
-        """Of *hashes*, those the client holds and the instance's own triage leaves alone (row 866), in one call.
-
-        Args:
-            hashes: The hashes asked.
-
-        Returns:
-            The kept hashes, lowercase; none when the client does not answer (fail-soft: nothing is said kept).
-        """
-        try:
-            held = self._read_whole(set(hashes))
-        except ApiError:
-            return set()
-        scope = self._torrent.active_scope()
-        return {
-            str(getattr(one, "hash", "")).lower()
-            for one in held
-            if triage_skip_reason(one, scope) is not None  # type: ignore[arg-type]  # a client item
-        }

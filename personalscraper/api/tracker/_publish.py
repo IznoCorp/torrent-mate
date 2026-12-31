@@ -25,13 +25,16 @@ digitalcore's :mod:`~personalscraper.api.tracker.digitalcore_publish`, draupnirr
 from __future__ import annotations
 
 import html
+import json
 import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
-from personalscraper.api.transport._http import NotSent, Unanswered
+from personalscraper.api.transport._http import FormAnswer, NotSent, Unanswered
+
+_INFO_HASH = re.compile(r"[0-9a-fA-F]{40}")
 
 #: Longest text kept of what a tracker wrote.
 _MAX_WORDS = 300
@@ -334,6 +337,87 @@ def clean_words(text: str, secrets: Iterable[str]) -> str:
     return " ".join(words.split())[:_MAX_WORDS].rstrip()
 
 
+def answered_json(body: str) -> Any:
+    """Decode a tracker's answer, ``None`` when it is not JSON."""
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def said_words(body: str, keys: Iterable[str]) -> str:
+    """Return what a refusal says.
+
+    Args:
+        body: The answer's body.
+        keys: Where the tracker writes its sentence, the first it fills read.
+
+    Returns:
+        Its sentence, whether the answer is one or holds one; else the whole body.
+    """
+    answer = answered_json(body)
+    if isinstance(answer, str) and answer:
+        return answer
+    if isinstance(answer, dict):
+        for key in keys:
+            said = answer.get(key)
+            if isinstance(said, str) and said:
+                return said
+    return body
+
+
+def not_taken(provider: str, answer: FormAnswer, words: str, secrets: Iterable[str | None]) -> Refused | Unanswered:
+    """Say what a writing's answer that is no 2xx is: a refusal, with the tracker's words, or no usable answer.
+
+    Args:
+        provider: The transport's name.
+        answer: The answer.
+        words: What it says, as the tracker writes it.
+        secrets: Every secret the request carried, taken out of the words.
+
+    Returns:
+        The exception to raise: a 4xx says that nothing is online, a 3xx or a 5xx does not.
+    """
+    if 400 <= answer.status < 500:
+        return Refused(clean_words(words, [secret for secret in secrets if secret]))
+    return Unanswered(f"{provider}: status {answer.status}")
+
+
+def ready_to_send(provider: str, publication: Publication, issues: Iterable[str]) -> bytes:
+    """Return the torrent of a publication that nothing stops.
+
+    Args:
+        provider: The transport's name.
+        publication: The publication.
+        issues: What stops it.
+
+    Returns:
+        The torrent.
+
+    Raises:
+        ValueError: It is not built.
+        NotSent: Something stops it.
+    """
+    if publication.torrent is None:
+        raise ValueError("the torrent is not built")
+    if said := ", ".join(issues):
+        raise NotSent(f"{provider}: {said}")
+    return publication.torrent
+
+
+def info_hash_of(value: object) -> str | None:
+    """Return an info-hash in lower case, ``None`` when the value is not 40 hexadecimal digits."""
+    return value.lower() if isinstance(value, str) and _INFO_HASH.fullmatch(value) else None
+
+
+def nfo_text(data: bytes) -> str:
+    """Read an NFO as text: UTF-8, else the DOS code page the scene's banners are drawn in."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp437", "replace")
+
+
 __all__ = [
     "AudioTrack",
     "CategoryNamer",
@@ -349,5 +433,11 @@ __all__ = [
     "RulesUnread",
     "TorrentPublisher",
     "Unanswered",
+    "answered_json",
     "clean_words",
+    "info_hash_of",
+    "nfo_text",
+    "not_taken",
+    "ready_to_send",
+    "said_words",
 ]

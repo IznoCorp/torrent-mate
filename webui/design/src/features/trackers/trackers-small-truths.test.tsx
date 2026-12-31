@@ -11,7 +11,8 @@ import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 import { MediaCrossSeed } from "./media-cross-seed";
 import { offWord } from "./panel-selector";
-import { trackersKey, type Tracker } from "./queries";
+import { type Tracker } from "./queries";
+import { TRACKERS_KEY } from "../../lib/query-keys";
 
 const held = vi.hoisted(() => ({ engineEnabled: true }));
 
@@ -26,7 +27,7 @@ const PAIRS = {
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: (options: { queryKey: readonly unknown[] }) =>
-    JSON.stringify(options.queryKey) === JSON.stringify(trackersKey)
+    JSON.stringify(options.queryKey) === JSON.stringify(TRACKERS_KEY)
       ? { data: [{ name: "c411", crossSeed: { engineEnabled: held.engineEnabled } }], error: null }
       : { data: PAIRS, error: null },
 }));

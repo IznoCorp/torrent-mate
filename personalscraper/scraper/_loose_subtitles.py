@@ -26,6 +26,7 @@ from personalscraper.core.media_types import (
     is_sample_filename,
     is_trailer_filename,
 )
+from personalscraper.episode_names import covered_episodes, episode_span, episodes_said
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
@@ -505,13 +506,11 @@ class _Episodes:
             root: The show's folder.
             videos: Its videos, by path below it.
         """
-        from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — it imports the names
-
         self.placed: dict[tuple[int, int], list[Path]] = {}
         self.videos: list[Path] = []
         self.unplaced: list[Path] = []
         for below in videos:
-            span = episode_name_span(below.name) if _is_placed(below) else None
+            span = episode_span(below.name) if _is_placed(below) else None
             if span is None:
                 self.unplaced.append(below)
                 continue
@@ -567,13 +566,9 @@ class _Episodes:
         """
         if not episodes:
             return bool(self.unplaced)
-        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
 
         # What a name certainly says first counts too: « S01E01 & E02 » holds the first at the least.
-        return any(
-            episodes & {*(covered_episodes(one.name) or ()), *covered_episodes(one.name, marked_only=True)}
-            for one in self.unplaced
-        )
+        return any(episodes & episodes_said(one.name) for one in self.unplaced)
 
     def seasons(self) -> set[int]:
         """The seasons the show has here, the ones of the videos that wait among them.
@@ -693,8 +688,6 @@ def attach_episode_subtitles(
     Returns:
         Whether a subtitle was moved.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
-
     tree = _read_tree(show_dir)
     episodes = _Episodes(show_dir, tree.videos)
     formers = {one: video.stem for video in found for one in covered_episodes(video.name) or ()}

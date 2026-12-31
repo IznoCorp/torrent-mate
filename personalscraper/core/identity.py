@@ -14,6 +14,7 @@ Import direction: stdlib + typing only (mirror core/_contracts.py).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NewType
 
@@ -62,3 +63,21 @@ class MediaRef:
 
 
 __all__ = ["ItemId", "MediaRef"]
+
+
+def keys_of(ids: MediaRef | Mapping[str, object]) -> frozenset[str]:
+    """Name a medium by each id it is known by, as a journey names it: THE ONE spelling two media are compared by.
+
+    Args:
+        ids: Its reference, or its ids by provider (``tvdb``, or ``tvdb_id`` as a stored reference spells it).
+
+    Returns:
+        ``"<provider>:<id>"`` for each id held.
+    """
+    if isinstance(ids, MediaRef):
+        ids = {"tvdb": ids.tvdb_id, "tmdb": ids.tmdb_id, "imdb": ids.imdb_id}
+    return frozenset(
+        f"{provider}:{value}"
+        for provider in ("tvdb", "tmdb", "imdb")
+        if (value := ids.get(provider, ids.get(f"{provider}_id"))) is not None
+    )

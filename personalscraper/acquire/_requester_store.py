@@ -8,7 +8,7 @@ the acquisition model's repository (``save_follow``: the requesters and their pr
 follow's row in one transaction).
 
 Lives in its own module to keep ``store.py`` from growing — same pattern as
-``_aired_store.py`` / ``_wanted_store.py``. Reads are lock-free (WAL); writes use
+``_set_aside_store.py`` / ``_wanted_store.py``. Reads are lock-free (WAL); writes use
 ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager.
 """
 

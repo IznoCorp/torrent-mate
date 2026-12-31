@@ -48,6 +48,13 @@ log = get_logger("api.plex_account")
 
 PLEX_TV = "https://plex.tv"
 PLEX_AUTH_APP = "https://app.plex.tv/auth"
+#: Where an account's watchlist is served (undocumented by Plex; the host its own applications and
+#: python-plexapi read).
+PLEX_DISCOVER = "https://discover.provider.plex.tv"
+
+#: Titles asked per page of a watchlist, and the most pages one reading takes.
+_WATCHLIST_PAGE = 100
+_WATCHLIST_PAGES = 100
 
 #: Connect / read budget. A person waits at the sign-in: bounded, and one attempt.
 _TIMEOUT: tuple[float, float] = (3.0, 10.0)
@@ -111,6 +118,23 @@ class PlexAccount:
     confirmed: bool = False
 
 
+@dataclass(frozen=True)
+class PlexWatchlistTitle:
+    """One title of an account's watchlist.
+
+    Attributes:
+        kind: ``"movie"`` or ``"show"``.
+        title: Plex's title.
+        year: The release or first-air year, None when Plex gives none.
+        ids: ``"tmdb"`` / ``"tvdb"`` / ``"imdb"`` → the id as text, for those Plex gives.
+    """
+
+    kind: str
+    title: str
+    year: int | None
+    ids: Mapping[str, str]
+
+
 class PlexAccountError(Exception):
     """Base. Its text never carries a token, a PIN code or an e-mail."""
 
@@ -158,6 +182,7 @@ class PlexAccountClient:
         label: str,
         token: str | None = None,
         params: Mapping[str, str] | None = None,
+        host: str = PLEX_TV,
     ) -> tuple[int, Any]:
         """Issue one request to plex.tv and parse its body.
 
@@ -167,6 +192,7 @@ class PlexAccountClient:
             label: The path as it may be logged — a template, never a value (``/api/v2/pins/{id}``).
             token: A Plex token, sent in ``X-Plex-Token`` only — never in the URL or the params.
             params: Query parameters — never a token.
+            host: The plex.tv service asked.
 
         Returns:
             The status and the parsed JSON body, or ``None`` for a body that is not JSON.
@@ -186,7 +212,7 @@ class PlexAccountClient:
         try:
             response = self._session.request(
                 method,
-                f"{PLEX_TV}{path}",
+                f"{host}{path}",
                 params=params,
                 headers=headers,
                 timeout=_TIMEOUT,
@@ -312,6 +338,52 @@ class PlexAccountClient:
             confirmed=body.get("confirmed") is True,
         )
 
+    def watchlist(self, token: str) -> list[PlexWatchlistTitle]:
+        """Read an account's watchlist whole, the last added first. Reads only.
+
+        ``includeGuids`` has each entry carry its ids at TMDB, TVDB and IMDb: no call per title.
+
+        Args:
+            token: The user's Plex token.
+
+        Returns:
+            The films and shows.
+
+        Raises:
+            PlexTokenRefused: plex.tv answered 401.
+            PlexAccountUnreachable: Any other failure. A list that could not be read to its end is
+                one: a part of it is never taken for the whole.
+        """
+        label = "/library/sections/watchlist/all"
+        titles: list[PlexWatchlistTitle] = []
+        for page in range(_WATCHLIST_PAGES):
+            status, body = self._call(
+                "GET",
+                label,
+                label=label,
+                token=token,
+                host=PLEX_DISCOVER,
+                params={
+                    "includeGuids": "1",
+                    "sort": "watchlistedAt:desc",
+                    "X-Plex-Container-Start": str(page * _WATCHLIST_PAGE),
+                    "X-Plex-Container-Size": str(_WATCHLIST_PAGE),
+                },
+            )
+            if status == 401:
+                raise PlexTokenRefused("plex.tv refused the token")
+            container = body.get("MediaContainer") if status == 200 and isinstance(body, dict) else None
+            total = container.get("totalSize") if isinstance(container, dict) else None
+            if not isinstance(container, dict) or not isinstance(total, int):
+                raise self._unreachable("GET", label, status)
+            entries = container.get("Metadata") or []
+            titles.extend(one for one in map(_watched, entries) if one is not None)
+            if (page + 1) * _WATCHLIST_PAGE >= total:
+                return titles
+            if not entries:
+                break
+        raise self._unreachable("GET", label, 200)
+
     def server_access(self, token: str, machine_identifier: str) -> PlexServerAccess:
         """Tell what the account is to this server: ``GET /api/v2/resources?includeHttps=1``.
 
@@ -348,6 +420,28 @@ class PlexAccountClient:
         if any(_flag(r.get("owned")) for r in matches):
             return PlexServerAccess.OWNER
         return PlexServerAccess.HOME if _flag(matches[0].get("home")) else PlexServerAccess.SHARED
+
+
+def _watched(entry: object) -> PlexWatchlistTitle | None:
+    """Read one entry of a watchlist.
+
+    Args:
+        entry: One element of the answer's ``Metadata``.
+
+    Returns:
+        The title, or None for what is neither a film nor a show, or has no name.
+    """
+    if not isinstance(entry, dict) or entry.get("type") not in ("movie", "show"):
+        return None
+    title, year = entry.get("title"), entry.get("year")
+    if not isinstance(title, str) or not title:
+        return None
+    ids: dict[str, str] = {}
+    for guid in entry.get("Guid") or ():
+        provider, _, its_id = str(guid.get("id", "") if isinstance(guid, dict) else "").partition("://")
+        if provider in ("tmdb", "tvdb", "imdb") and its_id:
+            ids.setdefault(provider, its_id)
+    return PlexWatchlistTitle(kind=entry["type"], title=title, year=year if isinstance(year, int) else None, ids=ids)
 
 
 def _stateless_session() -> requests.Session:

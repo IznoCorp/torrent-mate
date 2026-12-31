@@ -119,11 +119,18 @@ class TestDue:
         store.replace_show("tvdb", "3", None, [], NOW - 8 * DAY)  # no status = ignorance, not ended
         assert store.due(NOW) == [("tvdb", "2"), ("tvdb", "3")]
 
-    def test_ended_show_is_never_due_again(self, store: CatalogueStore) -> None:
-        """An ended show fetched once is never refreshed, however old."""
-        store.replace_show("tvdb", "1", "Ended", [_ep(1, 1)], NOW - 900 * DAY)
-        store.replace_show("tmdb", "2", "Canceled", [_ep(1, 1)], NOW - 900 * DAY)
-        assert store.due(NOW) == []
+    def test_ended_show_is_read_again_after_thirty_days(self, store: CatalogueStore) -> None:
+        """An ended show may come back: it is due once its reading is a month old, not before."""
+        store.replace_show("tvdb", "1", "Ended", [_ep(1, 1)], NOW - 31 * DAY)
+        store.replace_show("tmdb", "2", "Canceled", [_ep(1, 1)], NOW - 29 * DAY)
+        assert store.due(NOW) == [("tvdb", "1")]
+
+    def test_a_run_takes_a_thirtieth_of_the_ended_shows_stalest_first(self, store: CatalogueStore) -> None:
+        """Ended shows all due at once are spread over the month, never asked in one run, and never starved."""
+        for number in range(61):
+            store.replace_show("tvdb", str(number), "Ended", [_ep(1, 1)], NOW - (100 - number) * DAY)
+        store.replace_show("tvdb", "running", "Continuing", [_ep(1, 1)], NOW - 8 * DAY)
+        assert store.due(NOW) == [("tvdb", "0"), ("tvdb", "1"), ("tvdb", "2"), ("tvdb", "running")]
 
     def test_ended_show_stored_with_no_episode_stays_due(self, store: CatalogueStore) -> None:
         """An empty answer for an ended show is doubt, not closure: it is retried after the period."""
@@ -281,7 +288,7 @@ class TestRefresh:
     def test_fresh_and_ended_shows_are_not_polled(self, store: CatalogueStore) -> None:
         """The politeness rule is applied: nothing due, nothing polled."""
         store.replace_show("tvdb", "1", "Continuing", [], NOW - DAY)
-        store.replace_show("tvdb", "2", "Ended", [_ep(1, 1)], NOW - 900 * DAY)
+        store.replace_show("tvdb", "2", "Ended", [_ep(1, 1)], NOW - 29 * DAY)
         tvdb = FakeClient({})
         index = _index([("tvdb", {"tvdb": "1"}), ("tvdb", {"tvdb": "2"})])
         report = refresh_catalogue(store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=10)
@@ -550,3 +557,18 @@ class TestAnUnreadableTitleNeverStopsTheCatalogue:
 
         with pytest.raises(ProviderTitleUnreadableError, match=f"series/{UNREADABLE_ID}"):
             client.get_tv(UNREADABLE_ID)
+
+
+def test_a_kept_reading_waits_and_leaves_the_next_run_to_another_show(store: CatalogueStore) -> None:
+    """An ended show whose answer is refused is not asked again the next day, ahead of every other."""
+    store.replace_show("tvdb", "1", "Ended", [_ep(1, 1, "2020-01-01")], NOW - 100 * DAY)
+    store.replace_show("tvdb", "2", "Ended", [_ep(1, 1, "2020-01-01")], NOW - 90 * DAY)
+    tvdb = FakeClient({"1": ("Ended", {}), "2": ("Ended", {1: [(1, "ok", "2020-01-01")]})})
+    index = _index([("tvdb", {"tvdb": "1"}), ("tvdb", {"tvdb": "2"})])
+
+    for day in (0, 1):
+        refresh_catalogue(store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW + day * DAY, max_shows=10)
+
+    assert tvdb.calls == ["1", "2"]
+    assert store.fetched_at("tvdb", "1") == NOW - 100 * DAY
+    assert store.due(NOW + 7 * DAY) == [("tvdb", "1")]

@@ -12,7 +12,7 @@ The typed errors are the model's; the follow service maps them to refusal codes 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import IntEnum, StrEnum
 from typing import Final, NewType
@@ -249,6 +249,19 @@ class Unset:
 UNSET: Final = Unset()
 
 
+def may_read(actor: Actor, askers: Iterable[AccountId]) -> bool:
+    """Whether an actor reads what some accounts asked for: ``acquisition.see.others``, else being one of them.
+
+    Args:
+        actor: The reader.
+        askers: The accounts that asked, the owner's for what nobody asked for.
+
+    Returns:
+        Whether it does.
+    """
+    return actor.holds(Right.ACQUISITION_SEE_OTHERS) or actor.account_id in set(askers)
+
+
 @dataclass(frozen=True)
 class Follow:
     """The aggregate: one subject row and the accounts that asked for it.
@@ -394,9 +407,7 @@ class Follow:
         Returns:
             True when the actor holds ``see.others`` or is among the requesters.
         """
-        if actor.holds(Right.ACQUISITION_SEE_OTHERS):
-            return True
-        return any(one.account_id == actor.account_id for one in self.requesters_or_owner(owner))
+        return may_read(actor, (one.account_id for one in self.requesters_or_owner(owner)))
 
     def with_requester(self, account: AccountId, via: Via, now: int, *, owner: AccountId) -> Follow:
         """An account asks for the follow: it joins, or nothing changes if it already asked.

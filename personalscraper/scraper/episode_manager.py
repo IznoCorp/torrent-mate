@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
+from personalscraper.episode_names import covered_episodes, episode_span, episodes_read, first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
@@ -33,28 +34,6 @@ if TYPE_CHECKING:
     from personalscraper.reports.reasons import StepReason
 
 log = get_logger("episode_manager")
-
-# Spelled out, French or English, accented or not: "Saison 1 Épisode 4", "Season.01.Episode.04".
-# Some web releases name episodes this way only. It names the first episode alone: a double spelled
-# « Saison 1 Episode 1 & Episode 2 » reads as E01, so its coverage is unknown.
-# french-ok: matches French release titles
-_SPELLED_SE_RE = re.compile(
-    r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,4})(?!\d)",  # french-ok: releases
-    re.IGNORECASE,
-)
-
-# Regex patterns for extracting season/episode from filenames
-# Ordered by specificity: most specific patterns first
-_SE_PATTERNS = [
-    # S01E04, s01e04, S01E01E02 (captures first episode of double), S1946E14 (a year-numbered season). The number
-    # is read whole, as dispatch reads it: ``S01E1015`` is no episode 101.
-    re.compile(r"[Ss](\d{1,2}|\d{4})[Ee](\d{1,4})(?!\d)"),
-    # 1x04 format. Each number is read whole (no digit before, none after): the tail of a frame size
-    # (``1920x1080`` held a ``20x108``, ``720x576`` a ``20x576``) is no season and episode, and a
-    # whole frame size never fits these widths (``personalscraper.naming_patterns.is_frame_size``).
-    re.compile(r"(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)"),
-    _SPELLED_SE_RE,
-]
 
 
 def _episode_facts(ep_info: dict[str, Any]) -> dict[str, str]:
@@ -73,27 +52,6 @@ def _episode_facts(ep_info: dict[str, Any]) -> dict[str, str]:
         for key, value in ep_info.items()
         if value and (key.endswith("_episode_id") or key in ("overview", "air_date"))
     }
-
-
-def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
-    """Extract season and episode numbers from a filename.
-
-    Supports common patterns: S01E04, s01e04, 1x04, S01E01E02.
-    For double episodes, returns the first episode number. A frame size (``1920x1080``) is no ``NxM``
-    marker: ``Show - 04 [1920x1080]`` carries no season and episode.
-
-    Args:
-        name: Raw media filename or directory name.
-
-    Returns:
-        Tuple of (season, episode), both None if not found.
-    """
-    name = unicodedata.normalize("NFC", name)  # a decomposed accent must still match
-    for pattern in _SE_PATTERNS:
-        match = pattern.search(name)
-        if match:
-            return int(match.group(1)), int(match.group(2))
-    return None, None
 
 
 # Already-a-range pattern: a file this feature previously renamed (``S02E01-E151 - Title``, or a
@@ -157,29 +115,6 @@ def titled_with_part(info: Mapping[str, Any]) -> str:
     return f"{info['api_title']}{info.get('part', '')}"
 
 
-def episode_name_span(name: str) -> tuple[int, int, int] | None:
-    """The episodes a file name covers, as one span, read as dispatch reads them.
-
-    Args:
-        name: The file's name.
-
-    Returns:
-        ``(season, first, last)``, ``first == last`` for one episode; ``None`` when the name carries no
-        episode, when what it covers is unknown (:func:`personalscraper.dispatch._item._covered_episodes`
-        gives ``None``), or when its episodes are not consecutive (``S01E01E03``): no name the scraper
-        writes would hold them all.
-    """
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — dispatch imports this module
-
-    covered = _covered_episodes(name)
-    if not covered:
-        return None
-    numbers = [number for _, number in covered]
-    if numbers != list(range(numbers[0], numbers[-1] + 1)):
-        return None
-    return covered[0][0], numbers[0], numbers[-1]
-
-
 #: What a name writes its episodes with, once a frame size and a codec are taken out: a season, a number after « E »,
 #: « x » or « episode », and the bare end of a span.
 _LOOSE_NOISE_RE: Final = re.compile(r"\d{3,4}\s*x\s*\d{3,4}|[xh][\s.]?26\d", re.IGNORECASE)
@@ -210,9 +145,7 @@ def may_hold_episodes(name: str, season: int, numbers: Collection[int]) -> bool:
     Returns:
         Whether it may; ``False`` when the name carries no episode, or others only.
     """
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — dispatch imports this module
-
-    covered = _covered_episodes(name)
+    covered = covered_episodes(name)
     if covered is not None:
         return any((season, number) in covered for number in numbers)
     plain = _LOOSE_NOISE_RE.sub(" ", name)
@@ -232,10 +165,8 @@ def title_after_episode(name: str) -> str | None:
     Returns:
         The rest of the name; ``None`` when no number is read in it.
     """
-    from personalscraper.dispatch._item import _COVERED_RE, _bare_marker  # noqa: PLC0415 — idem
-
-    marker = _COVERED_RE.search(name) or _bare_marker(name)
-    return None if marker is None else name[marker.end() :]
+    read = episodes_read(name)
+    return None if read is None else name[read.end :]
 
 
 # Season-only patterns (no episode number) — used ONLY for season-pack
@@ -260,7 +191,7 @@ def _extract_season_only(name: str) -> int | None:
     Returns:
         The season number, or ``None``.
     """
-    _, ep = _extract_season_episode(name)
+    _, ep = first_episode(name)
     if ep is not None:  # a real SxxExx — not a season-only name
         return None
     for pattern in _SEASON_ONLY_PATTERNS:
@@ -272,7 +203,7 @@ def _extract_season_only(name: str) -> int | None:
 
 def _file_season(name: str) -> int | None:
     """Return a file's season via SxxExx first, else the season-only token."""
-    season, _ = _extract_season_episode(name)
+    season, _ = first_episode(name)
     if season is not None:
         return season
     return _extract_season_only(name)
@@ -485,7 +416,7 @@ def may_be_another_special(one: str, other: str) -> bool:
     """
     if fold_text(one) == fold_text(other):
         return False
-    numbers = [_extract_season_episode(name) for name in (one, other)]
+    numbers = [first_episode(name) for name in (one, other)]
     if all(season != 0 for season, _ in numbers):
         return False
     said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
@@ -513,7 +444,7 @@ def released_as(video: Path) -> str | None:
     Raises:
         SheetUnread: The sheet is there and unreadable, malformed or empty.
     """
-    _, episode = _extract_season_episode(video.name)
+    _, episode = first_episode(video.name)
     if _words_of_special(video.name, episode or 0) is None:
         return video.name
     try:
@@ -546,7 +477,7 @@ def _release_to_keep(video: Path) -> str | None:
         return video.name if said is None and not placed and not video.with_suffix(".nfo").exists() else said
     except SheetUnread as exc:
         log.warning("special_release_unread", filename=video.name, error=str(exc))
-        _, episode = _extract_season_episode(video.name)
+        _, episode = first_episode(video.name)
         return f"S00E{episode or 0:02d}{video.suffix}"
 
 
@@ -561,7 +492,7 @@ def words_of_release(name: str) -> str | None:
     """
     from guessit import guessit  # noqa: PLC0415 — heavy import, a doubt on a special only
 
-    _, episode = _extract_season_episode(name)
+    _, episode = first_episode(name)
     said = guessit(name, {"type": "episode", "excludes": ["date", "country"]}).get("episode_title")
     if not isinstance(said, str):
         return _words_of_special(name, episode or 0)
@@ -579,7 +510,7 @@ def special_is_proved(name: str, released: str) -> bool:
     Returns:
         Whether both say the same words: ``False`` for a release that gives a number alone, or another title.
     """
-    _, episode = _extract_season_episode(name)
+    _, episode = first_episode(name)
     own, given = _words_of_special(name, episode or 0), words_of_release(released)
     return own is not None and given is not None and _one_spelling(own) == _one_spelling(given)
 
@@ -611,7 +542,7 @@ def is_untitled_special(name: str) -> bool:
     Returns:
         Whether it is.
     """
-    season, episode = _extract_season_episode(name)
+    season, episode = first_episode(name)
     return season == 0 and _words_of_special(name, episode or 0) is None
 
 
@@ -626,7 +557,7 @@ def bears_title(name: str, title: str) -> bool:
         Whether it does; ``False`` for any other name, whose words are never kept.
     """
     span = _extract_season_episode_range(Path(name).stem)
-    season, episode = _extract_season_episode(name)
+    season, episode = first_episode(name)
     words = span[3] if span is not None else _words_of_special(name, episode or 0) if season == 0 else None
     return bool(words) and bool(title) and _one_spelling(words or "") == _one_spelling(title)
 
@@ -761,7 +692,7 @@ def match_episode_files(
             caller has no such list: only the seasons present in
             ``api_episodes`` count as known (legacy behavior).
         coverage_unknown: When given, receives every file left out because what its name covers is
-            unknown (:func:`episode_name_span`): renaming it would name its first episode alone.
+            unknown (:func:`episode_span`): renaming it would name its first episode alone.
         titled_for_another: The specials the application itself named, after the medium their folder was first taken
             for: their words are that one's, and are not kept.
         pieces: When given, receives each file that is no whole episode (a bonus, a part whose others are missing)
@@ -823,7 +754,7 @@ def match_episode_files(
             }
             continue
 
-        season, episode = _extract_season_episode(video_path.name)
+        season, episode = first_episode(video_path.name)
         if season is None or episode is None:
             # Season-pack path: a genuine whole-season single file (episode
             # absent) may be range-matched. Gated behind season_pack_markers
@@ -841,7 +772,7 @@ def match_episode_files(
         # not renamed at all, since the name written would hold its first episode alone.
         # The span starts at the smallest episode, the marker read above at the first one written: a
         # double written in reverse (``S01E02E01``) disagrees, and is of unknown coverage too.
-        span = episode_name_span(video_path.name)
+        span = episode_span(video_path.name)
         if span is None or span[:2] != (season, episode):
             log.warning("episode_coverage_unknown", filename=video_path.name)
             if coverage_unknown is not None:

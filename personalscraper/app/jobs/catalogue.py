@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -14,8 +15,10 @@ from personalscraper.acquire.catalogue import (
     ProviderClients,
     TvCatalogueClient,
     fill_missing_catalogue,
+    learn_library_ids,
     refresh_catalogue,
 )
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.metadata.registry import ProviderRegistry, UnknownProviderError
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.core.event_bus import EventBus
@@ -99,6 +102,7 @@ def fill_after_dispatch(
         store = CatalogueStore(Path(config.acquire.db_path))
         clients = ProviderClients(tvdb=_client_of(registry, "tvdb"), tmdb=_client_of(registry, "tmdb"))
         index = _open_index(config)
+        _learn_ids(config, index)
         return fill(store, index, clients, now=time.time(), max_shows=max_shows, filed=filed)
     except Exception as exc:  # noqa: BLE001 — fail-soft: the catalogue never fails a filing
         log.warning("app.jobs.catalogue.fill_after_dispatch_failed", error=str(exc))
@@ -108,6 +112,20 @@ def fill_after_dispatch(
             index.close()
         if store is not None:
             store.close()
+
+
+def _learn_ids(config: Config, index: sqlite3.Connection) -> None:
+    """Complete the follows of the shows the library has just learnt. Fail-soft.
+
+    Args:
+        config: Loaded configuration.
+        index: An open connection to ``library.db``.
+    """
+    try:
+        with closing(build_acquire_store(config.acquire)) as store:
+            learn_library_ids(store.follow, index)
+    except Exception as exc:  # noqa: BLE001 — the next detection pass completes them
+        log.warning("app.jobs.catalogue.learn_ids_failed", error=str(exc))
 
 
 def _open_index(config: Config) -> sqlite3.Connection:

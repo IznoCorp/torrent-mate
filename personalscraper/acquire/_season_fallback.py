@@ -123,7 +123,7 @@ def fall_back_to_episodes(
     season_number = item.season
 
     if episodes is None:
-        aired_rows = store.aired.list_for_followed(followed_id)
+        aired_rows = store.catalogue.followed(followed_id).episodes
         # Aired by the pass's day (row 706): an announced episode is not searchable, and gets no row.
         episode_numbers = sorted(
             int(r.episode) for r in aired_of_season(aired_rows, season_number, date.fromtimestamp(now))
@@ -179,7 +179,7 @@ def _is_answered(store: AcquireStore, item: WantedItem, missing: set[int], *, no
         ``True`` when the library holds an aired episode that no mark covers.
     """
     assert item.season is not None
-    aired = aired_of_season(store.aired.list_for_followed(item.followed_id), item.season, date.fromtimestamp(now))
+    aired = aired_of_season(store.catalogue.followed(item.followed_id).episodes, item.season, date.fromtimestamp(now))
     return any(
         not store.set_aside.holds(item.followed_id, item.season, int(row.episode))
         for row in aired

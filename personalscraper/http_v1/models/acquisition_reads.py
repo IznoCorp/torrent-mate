@@ -346,7 +346,7 @@ class SuggestionReasonModel(ContractModel):
             for the first seed that recommended it).
     """
 
-    code: Literal["similar_to_owned", "similar_to_followed"]
+    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist"]
     titles: list[str]
     count: int | None
 
@@ -364,6 +364,8 @@ class SuggestionModel(ContractModel):
         ids: Its provider identity, ``None`` when it has none the library knows.
         poster: The poster's address, ``None`` when none is known.
         poster_high_definition: The full-screen poster, ``None``: the deck keeps none.
+        standing: What already stands of a title of the reader's watchlist: ``held`` by the library,
+            ``followed``, or ``requested`` (a film asked for); ``None`` when nothing does.
     """
 
     id: str
@@ -375,6 +377,7 @@ class SuggestionModel(ContractModel):
     ids: ProviderIdsOrNull
     poster: str | None
     poster_high_definition: str | None
+    standing: Literal["held", "followed", "requested"] | None
 
     @classmethod
     def from_card(cls, card: SuggestedMedium) -> SuggestionModel:
@@ -396,6 +399,7 @@ class SuggestionModel(ContractModel):
             ids=ids_of(card.ids),
             poster=card.poster,
             poster_high_definition=None,
+            standing=card.standing,
         )
 
 

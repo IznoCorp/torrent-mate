@@ -25,8 +25,12 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration.files import MASTER_NAME, load_files
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.api_config import RETIRED_TORRENT_CLIENT
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobScheduleConfig, SchedulesConfig
+
+#: The settings an overlay may still hold for the removed torrent client: none is offered.
+_RETIRED_PREFIX: Final = f"torrent.clients.{RETIRED_TORRENT_CLIENT}."
 
 
 class TopicId(StrEnum):
@@ -527,6 +531,7 @@ class SettingsCatalogue:
                     settings.extend(
                         (topic, replace(setting, file=owner, choices=self._choices(setting, contents, owners)))
                         for setting in _walk(field.annotation, value, fallback, key, {})
+                        if not setting.key.startswith(_RETIRED_PREFIX)
                     )
                 if home == MASTER_NAME:
                     overlays = list(contents[MASTER_NAME].get(_OVERLAYS_KEY, []))

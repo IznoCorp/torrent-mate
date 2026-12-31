@@ -23,9 +23,8 @@ screen left open offers it still: written again, the season would be searched an
 a season a journey carries answers ``reused``; one of a season the library holds whole answers a count of 0 and no
 request. Neither writes anything.
 
-``absorbedCount`` counts the season's AIRED episodes the library does not hold (B-380), from the
-follow's aired cache, or for a request from the library's aired catalogue — not the rows absorbed.
-A request whose show neither that catalogue nor an aired cache knows is refused
+``absorbedCount`` counts the season's AIRED episodes the library does not hold (B-380), from the one
+aired catalogue — not the rows absorbed. A show that catalogue never read is refused
 ``409 acquisition.season_unknown``, a ``reused`` ask included, never answered 0.
 """
 
@@ -61,7 +60,6 @@ from personalscraper.app.acquisition.refusals import (
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
-from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.app.tunnels.facts import coming_by_itself
 from personalscraper.app.tunnels.on_its_way import Coming, brought
@@ -107,15 +105,15 @@ class HeldShow:
         title: Its title.
         year: Its year, ``None`` when unknown.
         ref: Every provider id the library knows it by.
-        aired: The ``(season, episode)`` pairs its aired catalogue lists, ``None`` when never catalogued.
         owned: The pairs the library holds live files of.
+        canonical_provider: The provider the library numbers it by.
     """
 
     title: str
     year: int | None
     ref: MediaRef
-    aired: frozenset[tuple[int, int]] | None
     owned: frozenset[tuple[int, int]]
+    canonical_provider: str | None = None
 
 
 class HeldShows(Protocol):
@@ -134,19 +132,17 @@ class HeldShows(Protocol):
 
 
 class IndexedShows:
-    """The library's shows, read through the indexer (``library.db``, never by SQL) and the aired catalogue."""
+    """The library's shows, read through the indexer (``library.db``, never by SQL) and its ownership."""
 
-    def __init__(self, *, index: LibraryIndex, view: CatalogueView, today: Callable[[], date] = date.today) -> None:
+    def __init__(self, *, index: LibraryIndex, view: CatalogueView) -> None:
         """Hold the index and the catalogue view; nothing is opened yet.
 
         Args:
             index: The library index.
             view: The aired catalogue crossed with the library (shared, closed by its owner).
-            today: Today's date.
         """
         self._index = index
         self._view = view
-        self._today = today
 
     def held_show(self, ref: MediaRef) -> HeldShow | None:
         """The show the library holds live files of under the reference, if any.
@@ -170,15 +166,14 @@ class IndexedShows:
         held_ref = held.media_ref()
         if held_ref is None:
             return None
-        episodes = self._view.catalogue_of(held)
         owned: set[tuple[int, int]] = set()
         for row in shows:
             owned |= self._view.owned_pairs(row)
         return HeldShow(
+            canonical_provider=held.canonical_provider,
             title=held.title,
             year=held.year,
             ref=held_ref,
-            aired=frozenset(aired_pairs(episodes, self._today())) if episodes is not None else None,
             owned=frozenset(owned),
         )
 
@@ -374,6 +369,8 @@ class SeasonAsk:
         """
         now = int(self._clock())
         gone = self._torrents_gone(actor, key, season)
+        # BEFORE THE TRANSACTION: it asks the download client, which can wait out a timeout.
+        way = self._on_its_way()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             with store.transaction():
                 try:
@@ -390,7 +387,7 @@ class SeasonAsk:
                     raise refuse_season_unknown(key)
                 aired, lacking = listed
                 absorbed_count = len(lacking)
-                freed = self._put_back(store, follow_id, gone, season)
+                freed = self._put_back(store, follow_id, gone, way.refused, season)
                 covering = SeasonRecovery(store).covering(follow_id, season)
                 started = subject.started
                 if covering is None and subject.follow.legacy is not None:
@@ -398,7 +395,7 @@ class SeasonAsk:
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
                 if covering is None:
-                    written = self._write(store, subject, season, aired, lacking, now)
+                    written = self._write(store, subject, season, aired, lacking, now, way)
                 else:
                     written = _Written(coming=coming_by_itself(self._app_store.runs, covering))
                 coming = written.coming and not freed
@@ -445,6 +442,7 @@ class SeasonAsk:
         aired: frozenset[int],
         lacking: frozenset[int],
         now: int,
+        way: Coming,
     ) -> _Written:
         """Write what a season no open row covers asks for (inside the transaction).
 
@@ -455,6 +453,7 @@ class SeasonAsk:
             aired: Its aired episodes.
             lacking: Those the library does not hold.
             now: Epoch seconds of the ask.
+            way: What is on its way to the library.
 
         Returns:
             What was written; nothing when it comes already, or when each episode it lacks was asked before.
@@ -463,7 +462,7 @@ class SeasonAsk:
             _NothingToTake: See :meth:`_not_coming`.
         """
         mostly_held = 2 * len(lacking) < len(aired)
-        lacking, coming = self._not_coming(subject, season, aired, lacking)
+        lacking, coming = self._not_coming(subject, season, aired, lacking, way)
         if coming:
             return _Written(coming=True)
         if not mostly_held:
@@ -478,7 +477,7 @@ class SeasonAsk:
         return _Written(coming=all(coming_by_itself(self._app_store.runs, asked[one]) for one in lacking))
 
     def _not_coming(
-        self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int]
+        self, subject: _Subject, season: int, aired: frozenset[int], lacking: frozenset[int], way: Coming
     ) -> tuple[frozenset[int], bool]:
         """Leave out of what a season lacks the episodes already on their way to the library.
 
@@ -490,6 +489,7 @@ class SeasonAsk:
             season: The season.
             aired: Its aired episodes.
             lacking: Those the library does not hold.
+            way: What is on its way to the library.
 
         Returns:
             What nothing brings: one episode is enough to search; and whether all of it comes, for a subject the
@@ -499,7 +499,7 @@ class SeasonAsk:
         Raises:
             _NothingToTake: The season is held whole, or on its way and the actor may see it; the ask is undone.
         """
-        taken = self._on_its_way().taken(subject.row.media_ref)
+        taken = way.taken(subject.row.media_ref)
         coming = brought(taken, ((season, one) for one in lacking))
         on_its_way = (season, None) in taken or (bool(lacking) and len(coming) == len(lacking))
         if (on_its_way and not subject.unseen) or (aired and not lacking):
@@ -545,19 +545,26 @@ class SeasonAsk:
         except AppRefusal:
             return frozenset()  # it joins what stands, and is told nothing of the torrent somebody unseen holds
 
-    def _put_back(self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], season: int) -> Freed:
-        """Put back in the queue the season's requests whose torrent is gone (inside the transaction).
+    def _put_back(
+        self, store: AcquireStore, follow_id: FollowId, gone: frozenset[str], refused: frozenset[str], season: int
+    ) -> Freed:
+        """Put back in the queue the season's requests whose torrent brings nothing (inside the transaction).
+
+        The screens' own reading: what they no longer count as coming is not « already asked » here.
 
         Args:
             store: The open store, its transaction open.
             follow_id: The subject's row.
             gone: What :meth:`_torrents_gone` answered.
+            refused: The torrents whose complete download will never be filed.
             season: The season.
 
         Returns:
             What was put back.
         """
-        return Freed() if self._removed is None else self._removed.requeue(store, int(follow_id), gone, season)
+        if self._removed is None:
+            return Freed()
+        return self._removed.requeue(store, int(follow_id), gone, season, refused=refused)
 
     def _announce(
         self,
@@ -576,7 +583,7 @@ class SeasonAsk:
             season_id: The season row written; ``None`` when an open one was reused.
             absorbed: The episode rows the season row absorbed.
             episodes: The episodes asked one by one, of a season mostly held.
-            freed: What was put back in the queue, its torrent gone.
+            freed: What was put back in the queue, its torrent gone or never to be filed.
         """
         if self._removed is not None:
             self._removed.tell(freed)
@@ -851,9 +858,8 @@ class SeasonAsk:
     ) -> tuple[frozenset[int], frozenset[int]] | None:
         """The season's aired episodes, and those of them the library does not hold (B-380).
 
-        A follow reads its aired cache; a request reads the library's aired catalogue, and its own
-        cache when the library has none. A request with neither does not know; a follow whose cache
-        is empty lists none until its first poll fills it.
+        Read in the one catalogue: a follow in its own numbering (none listed until the show is read), a
+        request in its other id's too while its own was never read.
 
         Args:
             store: The open store.
@@ -862,24 +868,22 @@ class SeasonAsk:
             season: The season.
 
         Returns:
-            Both, by number; ``None`` for a request whose show nothing lists the episodes of.
+            Both, by number; ``None`` for a request whose show was never read.
         """
-        held = subject.held
-        if subject.follow.scope is Scope.REQUEST and held is not None and held.aired is not None:
-            listed = {pair for pair in held.aired if pair[0] == season}
-            return _numbers(listed), _numbers(listed - held.owned)
-        today = self._today().isoformat()
-        cached = store.aired.list_for_followed(subject.follow.id)
-        if subject.follow.scope is Scope.REQUEST and not cached:
+        today = self._today()
+        request = subject.follow.scope is Scope.REQUEST
+        # A request shows a title the library holds, whose catalogue may be under its other id until detected.
+        known = store.catalogue.followed(subject.follow.id, borrow=request, today=today)
+        if request and known.fetched_at is None:
             return None
-        aired = {
-            (one.season, one.episode)
-            for one in cached
-            if one.season == season and (not one.air_date or one.air_date <= today)
-        }
+        aired = {(one.season, one.episode) for one in known.episodes if one.season == season and one.aired(today)}
         if not aired:
             return frozenset(), frozenset()
-        return _numbers(aired), _numbers(aired - ownership.owned_pairs(subject.row.media_ref))
+        owned = ownership.owned_pairs(subject.row.media_ref)
+        if request and subject.held is not None:
+            # A show the library holds under two rows: what either holds is held.
+            owned |= subject.held.owned
+        return _numbers(aired), _numbers(aired - owned)
 
     def _ask_prime(self, actor: Actor, follow_id: FollowId) -> str | None:
         """Ask the supervisor for a prime of the subject; a refusal or a failure is logged.

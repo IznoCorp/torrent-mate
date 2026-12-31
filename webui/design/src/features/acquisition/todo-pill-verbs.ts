@@ -9,11 +9,12 @@ import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { TODO_FILTERS, TODO_SORTS, todoCounts, type TodoFilter, type TodoSort } from "./todo-order";
 import { asksOf, todoList } from "./todo-list";
-import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus } from "./trigger-wait";
+import { triggerOff, type PipelineStatus } from "./trigger-wait";
 import { registerVerb } from "../../lib/verbs";
 import { CHOICES_STAND, registerProducer, type PanelCache } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import { FILTER_MEMORY, SORT_MEMORY, TODO_SEARCH_KEY, todoFilterInForce, todoSortInForce } from "./todo-pills";
+import { PIPELINE_KEY } from "../../lib/query-keys";
 
 /**
  * The queue's answer the tab draws, from the cache.
@@ -37,7 +38,7 @@ registerProducer("todo-filter", {
     const state = store.read().state;
     const rights = heldRights();
     const { cards, outages, holds, lost } = todoList(queue, rights,
-      triggerOff(cache.held<PipelineStatus>(PIPELINE_STATUS_KEY)));
+      triggerOff(cache.held<PipelineStatus>(PIPELINE_KEY)));
     const counts = todoCounts(cards, String(state[TODO_SEARCH_KEY] ?? ""), outages, holds, lost,
       (item) => asksOf(item, rights));
     const current = todoFilterInForce(state);

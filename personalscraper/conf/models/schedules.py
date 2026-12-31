@@ -31,6 +31,7 @@ class JobId(StrEnum):
     CATALOGUE_REFRESH = "library-catalogue-refresh"
     CROSS_SEED_SWEEP = "cross-seed-sweep"
     OWED_RETRY = "owed-retry"
+    PLEX_WATCHLIST = "plex-watchlist-refresh"
 
 
 class JobScheduleConfig(_StrictModel):

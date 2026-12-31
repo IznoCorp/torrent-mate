@@ -12,6 +12,7 @@ from personalscraper.acquire.domain import AiredEpisode, SeriesCatalog
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired, seed_status
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, SEER, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -128,11 +129,11 @@ def test_an_account_joins_a_standing_follow_whatever_the_show(world: FollowWorld
 def test_a_card_never_says_ended_of_a_show_with_a_season_to_come(world: FollowWorld) -> None:
     """The status word reads the undated season the provider lists, and no old undated episode."""
     row = world.legacy_follow(SHOW.ref())
-    world.store.follow.set_series_status(row, "Ended")
+    seed_status(world.store, row, "Ended")
 
     def status(undated: tuple[int, ...]) -> str:
-        world.store.aired.replace_for_followed(
-            row, [(1, 1, None, "2020-01-01"), (1, 2, None, "2020-01-02")], now=1, undated_seasons=undated
+        seed_aired(
+            world.store, row, [(1, 1, None, "2020-01-01"), (1, 2, None, "2020-01-02")], now=1, undated_seasons=undated
         )
         (view,) = world.follows.read_follows(actor(ALICE, role=SEER))
         return view.status

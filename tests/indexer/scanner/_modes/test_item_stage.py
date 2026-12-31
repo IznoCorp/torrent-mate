@@ -1531,7 +1531,7 @@ def test_unreadable_nfo_yields_no_provider_read_date(tmp_path: Path, monkeypatch
     def _raise(*_args: object, **_kwargs: object) -> None:
         raise ET.ParseError("not well-formed")
 
-    monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage.ET.parse", _raise)
+    monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage.read_nfo_root", _raise)
 
     assert _nfo_facts(movie / "Arrival.nfo") == {"overview": None, "poster_url": None, "date_provider_read": None}
 

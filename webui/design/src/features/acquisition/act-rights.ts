@@ -17,6 +17,7 @@ import { icons } from "../../lib/shell-doors";
 import { FOLLOW_KEY } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import type { Action } from "../../ui/panel/contract";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /**
  * What one verb asks for. `sole` adds « and nobody else asked for it »: an act on
@@ -170,9 +171,9 @@ export function heldAcquisition(title: string): { requesters?: readonly { id: st
   // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's requesters
   // are the same in each.
   const follows = client.getQueriesData<{ title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>(
-    { queryKey: ["/api/v1/acquisition/followed"] }).flatMap(([, answer]) => answer ?? []);
+    { queryKey: FOLLOWS_KEY }).flatMap(([, answer]) => answer ?? []);
   const queues = client.getQueriesData<Record<string, { title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>>(
-    { queryKey: ["/api/v1/acquisition/to-handle"] }).map(([, answer]) => answer ?? {});
+    { queryKey: QUEUE_KEY }).map(([, answer]) => answer ?? {});
   const rows = [...follows, ...queues.flatMap((queue) => Object.values(queue).flat())];
   return rows.find((row) => row.title === title) ?? {};
 }

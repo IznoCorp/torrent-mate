@@ -14,6 +14,7 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { listed, readStagedFolder, removalMedium, type StagedFolder } from "../../lib/staged-removal";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
+import { QUARANTINE_KEY, QUEUE_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 /** A new copy of a doomed medium. */
 export type OnItsWay = {
@@ -192,7 +193,7 @@ export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<SetAside
       else sayAsideAlone(said, words("nothingDeletedNamed", { title: one.title, why }));
       return { then: "", said, whole: false };
     } finally {
-      for (const queryKey of [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/api/v1/staging/quarantine"]])
+      for (const queryKey of [QUEUE_KEY, STAGING_KEY, QUARANTINE_KEY])
         void sharedQueryClient?.invalidateQueries({ queryKey });
     }
   }

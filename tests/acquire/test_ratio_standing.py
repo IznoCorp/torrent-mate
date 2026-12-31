@@ -5,7 +5,7 @@ economy's ``account_min_ratio`` (rows 826/832: never its per-torrent ``min_ratio
 below its ``target_ratio``, ``comfortable`` from there up,
 ``None`` when the tracker declares no economy or no ratio was ever observed. The orchestrator fills
 ``TrackerResult.tracker_ratio_state`` from it before ``rank()``; with no resolver wired (prod today,
-nobody writes ``ratio_state`` until K5) every state stays ``None`` and no score moves (O-8 A).
+nobody reads an account until K5) every state stays ``None`` and no score moves (O-8 A).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._factory import build_acquire_context
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import RatioState, WantedItem
+from personalscraper.acquire.domain import TrackerObservation, WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator, rank_candidates
 from personalscraper.acquire.standing import RatioStanding
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -178,42 +178,23 @@ class TestClassify:
 class TestOf:
     """``RatioStanding.of(tracker)``: the store's ratio read through the tracker's economy."""
 
-    @staticmethod
-    def _state(tracker: str, ratio: float) -> RatioState:
-        """Build a ``ratio_state`` row.
-
-        Args:
-            tracker: The tracker's name.
-            ratio: The observed ratio.
-
-        Returns:
-            The row.
-        """
-        return RatioState(
-            tracker_name=tracker,
-            observed_ratio=ratio,
-            accumulated_seed_time_s=0,
-            hnr_count=0,
-            updated_at=1_700_000_000,
-        )
-
     def test_reads_the_stored_ratio_against_the_economy(self, store: ConcreteAcquireStore) -> None:
         """A stored ratio under the tracker's floor reads ``under_floor``."""
-        store.ratio.upsert(self._state("c411", 0.4))
+        store.tracker_observations.append(TrackerObservation("c411", 1, 2, 5, ratio=0.4))
 
-        standing = RatioStanding(store.ratio, {"c411": _ECONOMY})
+        standing = RatioStanding(store.tracker_observations, {"c411": _ECONOMY})
 
         assert standing.of("c411") == "under_floor"
 
     def test_a_tracker_without_economy_is_none(self, store: ConcreteAcquireStore) -> None:
         """A stored ratio but no economy block for the tracker: ``None``."""
-        store.ratio.upsert(self._state("draupnirr", 5.0))
+        store.tracker_observations.append(TrackerObservation("draupnirr", 1, 5, 1, ratio=5.0))
 
-        assert RatioStanding(store.ratio, {"c411": _ECONOMY}).of("draupnirr") is None
+        assert RatioStanding(store.tracker_observations, {"c411": _ECONOMY}).of("draupnirr") is None
 
     def test_a_tracker_without_observed_ratio_is_none(self, store: ConcreteAcquireStore) -> None:
-        """An economy but no ``ratio_state`` row (nobody writes one until K5): ``None``."""
-        assert RatioStanding(store.ratio, {"c411": _ECONOMY}).of("c411") is None
+        """An economy but no reading: ``None``."""
+        assert RatioStanding(store.tracker_observations, {"c411": _ECONOMY}).of("c411") is None
 
 
 class TestOrchestratorFill:
@@ -370,15 +351,7 @@ class TestFactoryWiring:
         """A stored ratio under ``c411``'s floor reads ``under_floor``; ``draupnirr``, with no economy, ``None``."""
         ctx = self._context(tmp_path)
         try:
-            ctx.store.ratio.upsert(
-                RatioState(
-                    tracker_name="c411",
-                    observed_ratio=0.3,
-                    accumulated_seed_time_s=0,
-                    hnr_count=0,
-                    updated_at=1_700_000_000,
-                )
-            )
+            ctx.store.tracker_observations.append(TrackerObservation("c411", 1, 3, 10, ratio=0.3))
             assert ctx.grab is not None
             resolver = ctx.grab.orchestrator._tracker_ratio_state_resolver
 

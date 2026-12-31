@@ -125,6 +125,6 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
 registerProducer("secret", {
   followsEvents: false, because: "a secret is being typed",
   produce: secretPanel,
-  needs: [secretsQuery, accountQuery],
+  needs: () => [secretsQuery, accountQuery],
   holds: (key, cache) => secretOf(key, cache) !== null,
 });

@@ -17,7 +17,7 @@ import pytest
 
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.episode_names import covered_episodes
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.orchestrator import Scraper
@@ -79,7 +79,7 @@ def test_episode_1015_never_takes_the_place_of_episode_101(
 )
 def test_a_number_past_999_is_read_whole(name: str, covered: tuple[tuple[int, int], ...] | None) -> None:
     """Every form the dispatch reads up to 999 is read past it."""
-    assert _covered_episodes(name) == covered
+    assert covered_episodes(name) == covered
 
 
 @pytest.mark.parametrize("name", ["Show.S01E1015.mkv", "S01E1015-E1016 - Invented Pack.mkv"])

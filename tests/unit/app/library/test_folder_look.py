@@ -198,10 +198,13 @@ def test_the_sheet_asked_again_waits_for_the_reading_that_only_lists(
         return disk
 
     ask = _asker(FolderLook(judging, wait_s=0.01), tmp_path)
-    monkeypatch.setattr(disk, "state", lambda _path: time.sleep(0.05) or ImageState.REAL)
+    # HELD UNTIL THE FIRST ANSWER WAS GIVEN, never a delay: a loaded machine outlasted one.
+    answered = threading.Event()
+    monkeypatch.setattr(disk, "state", lambda _path: ImageState.REAL if answered.wait(10) else None)
     ended = threading.Event()
     monkeypatch.setattr(disk, "keep", ended.set)
     assert ask() is None
+    answered.set()
     assert ended.wait(10)
     time.sleep(0.1)
 

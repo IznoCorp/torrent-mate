@@ -84,14 +84,14 @@ class TestResolveActive:
 class TestProviderCreds:
     """PROVIDER_CREDS structure tests."""
 
-    def test_has_13_entries(self) -> None:
-        """PROVIDER_CREDS has exactly 13 entries (draupnirr, v3x and digitalcore included).
+    def test_has_12_entries(self) -> None:
+        """PROVIDER_CREDS has exactly 12 entries (draupnirr, v3x and digitalcore included).
 
         The two extra entries (``imdb`` and ``rotten_tomatoes``) are
         façades over the OMDb HTTP backend introduced by the
         ``provider-ids`` feature ; they share OMDb's credential.
         """
-        assert len(PROVIDER_CREDS) == 13
+        assert len(PROVIDER_CREDS) == 12
 
     def test_known_providers(self) -> None:
         """Expected provider keys are present."""
@@ -103,7 +103,6 @@ class TestProviderCreds:
             "rotten_tomatoes",
             "trakt",
             "qbittorrent",
-            "transmission",
             "c411",
             "draupnirr",
             "v3x",

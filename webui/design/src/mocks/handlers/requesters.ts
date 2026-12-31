@@ -16,7 +16,8 @@ import {
 } from "../identity";
 import { acquisitionStands, followForKey, titlesOfKey } from "../follow-key";
 import { refused, type MockRoute } from "../router";
-import { POST, PUT, field, route, text } from "./shared";
+import { oneOffRequest } from "./one-off-drop";
+import { POST, GET, PUT, field, route, text } from "./shared";
 import type { components } from "../../contract/types";
 import type { Right } from "../../lib/rights";
 
@@ -112,7 +113,7 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
  * @returns The follow, decorated, or a refusal.
  */
 function setOwn(followedId: string, change: Preference): unknown {
-  const follow = followForKey(followedId);
+  const follow = followForKey(followedId) ?? oneOffRequest(followedId);
   if (follow === undefined) return refused(MISSING, NO_SUCH);
   // THE EXCEPTION AND THE OVERRIDE ARE THE ACQUISITION'S: who pilots every one settles them too. A floor and a pause
   // are each account's own.
@@ -170,6 +171,15 @@ export function requesterRoutes(): MockRoute[] {
       const moved = titlesOfKey(key).map((title) => moveRequester(title, from, to)).find((one) => one !== null);
       return moved === undefined ? refused(FORBIDDEN, NOT_THEIRS, "acquisition.not_requester")
         : { requesters: moved };
+    }),
+    route("readJoinedProfile", GET, "/acquisition/followed/{followedId}/profile", (request) => {
+      const key = request.parameters.followedId;
+      const standing = followForKey(key) ?? oneOffRequest(key);
+      const none = { joins: false, subtitlesAccepted: false, override: {} };
+      if (standing === undefined || requestersOf(standing.title).some((one) => one.id === signedInId())) return none;
+      const written = Object.values(preferencesOf(standing.title));
+      return { joins: true, subtitlesAccepted: written.some((one) => one.subtitles === true),
+        override: written.find((one) => one.override !== undefined)?.override ?? {} };
     }),
     route("setAcquisitionProfile", PUT, "/acquisition/followed/{followedId}/profile", (request) =>
       setOwn(request.parameters.followedId, asPreference(request.body as Schemas["ChosenProfile"]))),

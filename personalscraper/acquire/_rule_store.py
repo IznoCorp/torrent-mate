@@ -36,10 +36,15 @@ SELECT COALESCE(SUM(CASE q.kind
     WHEN 'movie' THEN q.requested_at > :since
     ELSE q.places * (q.requested_at > :since) + (
         SELECT COUNT(*) FROM (
-            SELECT CAST(strftime('%s', MIN(NULLIF(a.air_date, '')), 'utc') AS INTEGER) AS started FROM aired_episode a
-            WHERE a.followed_id = q.followed_id AND EXISTS (
-                SELECT 1 FROM wanted w WHERE w.followed_id = a.followed_id AND w.season = a.season)
-            GROUP BY a.season
+            SELECT CAST(strftime('%s', MIN(e.air_date), 'utc') AS INTEGER) AS started
+            FROM followed_series f JOIN catalogue_episode e
+              ON e.provider = CASE WHEN json_extract(f.media_ref_json, '$.tvdb_id') IS NOT NULL
+                                   THEN 'tvdb' ELSE 'tmdb' END
+             AND e.provider_id = CAST(COALESCE(json_extract(f.media_ref_json, '$.tvdb_id'),
+                                               json_extract(f.media_ref_json, '$.tmdb_id')) AS TEXT)
+            WHERE f.id = q.followed_id AND e.season >= 1 AND EXISTS (
+                SELECT 1 FROM wanted w WHERE w.followed_id = f.id AND w.season = e.season)
+            GROUP BY e.season
         ) WHERE started > :since AND started > q.requested_at AND started <= :now)
     END), 0)
 FROM follow_rule_request q JOIN follow_rule r ON r.id = q.rule_id

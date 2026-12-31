@@ -34,7 +34,7 @@ const COMPLETENESS: FollowCompleteness = {
   followedId: "tvdb:77041",
   title: TITLE,
   kind: "show",
-  source: "cache",
+  source: "catalogue",
   providerCatalogEmpty: false,
   seasons: [
     { season: 1, total: 3, owned: 1, queued: 1, announced: 0, episodes: [

@@ -26,6 +26,7 @@ from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import commit_record, disk_scanner
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import write_id_nfo
@@ -64,6 +65,12 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
             "thresholds": {"min_free_space_disk_gb": 0},
         }
     )
+
+
+def _with_room(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
+    """Make every disk say it has that many bytes free."""
+    usage = SimpleNamespace(total=10**12, used=0, free=free)
+    monkeypatch.setattr("personalscraper.app.tunnels.disk_waits.shutil.disk_usage", lambda _path: usage)
 
 
 @pytest.fixture
@@ -228,6 +235,28 @@ def test_a_copy_failed_for_want_of_room_waits_for_the_room(config: Config, stage
     assert isinstance(wait, RungBlocked)
     assert wait.reason is BlockReason.LIBRARY_FULL
     assert (wait.details["disk"], wait.details["category"], wait.details["size_gb"]) == (None, "movies", 500 / 1024**3)
+
+
+def test_what_is_copied_already_is_room_the_medium_has(
+    config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """500 bytes to file, 400 copied, 400 left: the filing goes on from there, so no room is waited for.
+
+    Before, the wait asked for the whole room again, and the medium waited for a place it did not need.
+    """
+    result = _failed(staged)
+    assert result.destination is not None
+    stage = dispatch_tmp_dir(result.destination)
+    stage.mkdir(parents=True)
+    (stage / "film.mkv").write_bytes(b"x" * 400)
+
+    _with_room(monkeypatch, 400)
+    assert library_wait(config, _tunnel(), staged, result, "movies") is None
+
+    _with_room(monkeypatch, 300)
+    wait = library_wait(config, _tunnel(), staged, result, "movies")
+    assert isinstance(wait, RungBlocked)
+    assert (wait.details["copied_gb"], wait.details["copied_disk"]) == (400 / 1024**3, "disk_a")
 
 
 def test_the_copies_of_a_disk_that_fails_again_and_again_stop(config: Config, staged: Path) -> None:

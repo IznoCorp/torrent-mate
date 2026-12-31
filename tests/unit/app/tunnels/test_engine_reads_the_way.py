@@ -30,6 +30,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._aired import seed_aired
 
 FILM, SHOW = MediaRef(tmdb_id=10_001), MediaRef(tvdb_id=81_189)
 HASH = "a" * 40
@@ -92,9 +93,7 @@ class World:
         )
         followed = self.acquire.follow.add(row)
         if not film:
-            self.acquire.aired.replace_for_followed(
-                followed, [(2, number, None, f"2026-01-0{number}") for number in (1, 2, 3)], now=1
-            )
+            seed_aired(self.acquire, followed, [(2, number, None, f"2026-01-0{number}") for number in (1, 2, 3)], now=1)
         return followed
 
     def ask(self, kind: WantedKind, *, found: bool = False) -> int:

@@ -17,13 +17,13 @@ replaces nothing. Everything here is pure: the lengths are read by :mod:`persona
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from personalscraper.core.letters import without_accents
 from personalscraper.core.path_forms import fold_text
 
 __all__ = [
@@ -41,6 +41,7 @@ __all__ = [
     "is_named_part",
     "is_piece",
     "part_suffix",
+    "parts_said",
     "said_by",
     "same_parts",
 ]
@@ -139,6 +140,10 @@ _PART_RE: Final = re.compile(
     rf"|({_NUMBER}) (?:part|partie)\b"  # french-ok: release titles
     r"|(\d) ?of ?(\d)\b)"
 )
+#: A part as a file's name writes it, whatever digits or words touch it: « cd1of2 », « CD1a », « cd1x264 », « 2010CD1 ».
+_GLUED_PART_RE: Final = re.compile(r"(?<![a-z])(?:cd|dis[ck]|partie|part|pt)[ ._-]*(\d{1,2})(?!\d)")  # french-ok: idem
+#: A disc numbered by a word or in Roman: « Disc Two », « CD II ».
+_DISC_WORD_RE: Final = re.compile(rf"\b(?:cd|dis[ck]) ?({_NUMBER})\b")
 _LAST_NUMBER_RE: Final = re.compile(rf"\b({_NUMBER})$")
 #: What a provider calls an episode it has no title for: its number says nothing of a part.
 _NO_TITLE_RE: Final = re.compile(r"ep(?:isode)? ?\d+")
@@ -158,8 +163,7 @@ def _plain(text: str) -> str:
     Returns:
         Them.
     """
-    bare = "".join(one for one in unicodedata.normalize("NFKD", fold_text(text)) if not unicodedata.combining(one))
-    return " ".join(re.findall(r"[^\W_]+", bare))
+    return " ".join(re.findall(r"[^\W_]+", without_accents(fold_text(text))))
 
 
 def after_year(stem: str, years: Iterable[int | None] = ()) -> str:
@@ -310,6 +314,35 @@ def doubt_of(
     if runtime:
         return Doubt.SHORTER if new < _SHORT_OF_RUNTIME * runtime else None
     return Doubt.HELD_UNREAD if held is None else None
+
+
+def parts_said(name: str) -> frozenset[int]:
+    """The parts of a work a name says, wherever it says them: « CD1 », « Part.II », « Partie 2 », « 1of2 ».
+
+    A digit or a word that touches it hides none (« CD1a », « cd1x264 », « part1of2 »):
+    one missed is a part removed.
+
+    For a caller that must not take one part for the whole, nor for another part. A title may say one itself (« Dune
+    Part Two »): :func:`said_by` tells it from the file's.
+
+    Args:
+        name: The name, without its extension.
+
+    Returns:
+        Their numbers; none when it says none.
+    """
+    words = _plain(name)
+    glued = {
+        int(found[1])
+        for text in (name.casefold(), without_accents(name).casefold())
+        for found in _GLUED_PART_RE.finditer(text)
+    }
+    discs = {_NUMBERS[found[1]] for found in _DISC_WORD_RE.finditer(words)}
+    parts = {
+        _NUMBERS[found[1] or found[3]] if (found[1] or found[3]) else int(found[4])
+        for found in _PART_RE.finditer(words)
+    }
+    return frozenset(glued | discs | parts)
 
 
 def is_named_part(stem: str) -> bool:

@@ -29,7 +29,8 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   },
 }));
 
-const { PREFERENCES_KEY, preferenceAct, togglePreference } = await import("./preference-toggle");
+const { PREFERENCES_KEY } = await import("../../lib/query-keys");
+const { preferenceAct, togglePreference } = await import("./preference-toggle");
 const { flightOf, forgetFlights } = await import("../../lib/acts-in-flight");
 
 const TYPE = "system.disk_full";

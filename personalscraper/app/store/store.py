@@ -36,6 +36,7 @@ from personalscraper.app.accounts.pin_repository import PlexPinRepository
 from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.accounts.session_repository import SessionRepository
 from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
+from personalscraper.app.acquisition.watchlist_repository import PlexWatchlistRepository
 from personalscraper.app.idempotency.repository import IdempotencyRepository
 from personalscraper.app.store.begun_deletion_repository import BegunDeletionRepository
 from personalscraper.app.store.boot_repository import BootRepository
@@ -91,6 +92,7 @@ class AppStore:
         self._preferences: PreferenceRepository | None = None
         self._idempotency: IdempotencyRepository | None = None
         self._suggestion_rejections: SuggestionRejectionRepository | None = None
+        self._plex_watchlist: PlexWatchlistRepository | None = None
         self._tunnels: TunnelRepository | None = None
         self._schedules: ScheduleRepository | None = None
         self._components: ComponentRepository | None = None
@@ -369,6 +371,18 @@ class AppStore:
         if self._suggestion_rejections is None:
             self._suggestion_rejections = SuggestionRejectionRepository(conn, lock=self._conn_lock)
         return self._suggestion_rejections
+
+    @property
+    def plex_watchlist(self) -> PlexWatchlistRepository:
+        """Each account's Plex watchlist as last read (opens, and migrates, the store on first access).
+
+        Returns:
+            The watchlist repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._plex_watchlist is None:
+            self._plex_watchlist = PlexWatchlistRepository(conn, lock=self._conn_lock)
+        return self._plex_watchlist
 
     @property
     def tunnels(self) -> TunnelRepository:

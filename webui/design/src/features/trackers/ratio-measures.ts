@@ -19,12 +19,6 @@ export type TorrentYield = Schemas["TorrentYield"];
 
 type Blocks = NonNullable<PanelDescriptor["blocs"]>;
 
-/** The key of the counted downloads. */
-export const ratioCostsKey = ["/api/v1/trackers/ratio-costs"];
-
-/** The key of the torrents' yields. */
-export const torrentYieldsKey = ["/api/v1/trackers/yields"];
-
 /**
  * What was counted over one period, and what is not known of it.
  *

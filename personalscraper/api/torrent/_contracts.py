@@ -25,11 +25,6 @@ Composition under DESIGN §4 :
 - ``QBitClient(TorrentLister, TorrentInspector, AuthenticatedClient,
   TorrentStateInspector, TorrentController, TorrentAdder,
   TorrentLimiter)`` — full set.
-- ``TransmissionClient(TorrentLister, TorrentInspector,
-  TorrentStateInspector, TorrentController, TorrentAdder)`` — no
-  :class:`AuthenticatedClient` (no explicit ``login()`` step); no
-  :class:`TorrentLimiter` (Transmission lacks per-torrent limit RPC
-  methods, D2).
 
 The split addresses two requirements raised by the
 ``provider-ids`` work : (1) the dispatch flow needs to query torrent
@@ -107,7 +102,7 @@ class CategoryLister(Protocol):
     Lets a reader scoped to a category ask the client for just those torrents
     instead of listing every hash and looking them all up. Composed by
     :class:`~personalscraper.api.torrent.qbittorrent.QBitClient`; a client
-    without categories (Transmission) omits it, and
+    without categories omits it, and
     :func:`~personalscraper.api.torrent._base.scoped_hashes` falls back to the
     hash lookup for it.
     """
@@ -131,7 +126,7 @@ class CategoryReader(Protocol):
     Lets a scoped instance prove, before it adds anything, that its category
     exists and files torrents where the scope says. Composed by
     :class:`~personalscraper.api.torrent.qbittorrent.QBitClient`; a client
-    without categories (Transmission) omits it, and
+    without categories omits it, and
     :func:`~personalscraper.api.torrent._base.category_refusal` then keeps the
     earlier path for it.
     """
@@ -184,8 +179,8 @@ class AuthenticatedClient(Protocol):
     """Capability — establish an authenticated session against the client.
 
     Optional : only clients with an explicit login step compose this
-    (qBittorrent). Stateless clients (Transmission with no auth, or
-    RPC clients using per-request credentials) omit it.
+    (qBittorrent). Stateless clients (RPC clients using per-request
+    credentials) omit it.
     """
 
     def login(self) -> None: ...
@@ -224,7 +219,7 @@ class TorrentController(Protocol):
 class TorrentAdder(Protocol):
     """Capability — add a torrent to the client (D1/§5.2).
 
-    Composed by QBitClient and TransmissionClient. Returns info_hash (D6).
+    Composed by QBitClient. Returns info_hash (D6).
     Duplicate adds are idempotent (D7). Passing limits to a client without
     TorrentLimiter must raise UnsupportedCapabilityError (D8).
     """
@@ -276,7 +271,7 @@ class TorrentLimiter(Protocol):
 class GlobalRateLimiter(Protocol):
     """Capability -- apply global transfer limits (O4/D5).
 
-    Composed by QBitClient only. Transmission deliberately omits this.
+    Composed by QBitClient.
     Callers gate via ``isinstance(client, GlobalRateLimiter)``.
     """
 
@@ -297,13 +292,10 @@ class GlobalRateLimiter(Protocol):
 class TorrentTagger(Protocol):
     """Capability — add or remove tags on an existing torrent.
 
-    Implemented by both ``QBitClient`` and ``TransmissionClient``.
+    Implemented by ``QBitClient``.
     Both methods are **idempotent**: adding a tag that is already present
     is a no-op; removing a tag that is absent is a no-op. The torrent is
     identified by its lowercase-hex ``info_hash`` (``TorrentItem.hash``).
-
-    Transmission requires a read-first write to preserve ``labels[0]``
-    (the category); callers need not know the implementation detail.
     """
 
     def add_tags(self, info_hash: str, tags: Sequence[str]) -> None:
@@ -359,9 +351,8 @@ class TorrentInjector(Protocol):
     """Capability — inject a .torrent at a specified save path with recheck.
 
     Composed by :class:`~personalscraper.api.torrent.qbittorrent.QBitClient`.
-    Not implemented by :class:`TransmissionClient` — RP10b scopes injection
-    to qBittorrent per DESIGN §D2 (seed source is qBittorrent's
-    ``complete/`` copy only).
+    RP10b scopes injection to qBittorrent per DESIGN §D2 (seed source is
+    qBittorrent's ``complete/`` copy only).
 
     Duplicate injects are idempotent — injecting a torrent whose info-hash
     is already present in the client is a no-op (same contract as

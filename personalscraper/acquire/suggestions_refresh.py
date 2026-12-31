@@ -39,7 +39,7 @@ derived here and only here, written before the run returns whatever the deck bec
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -52,6 +52,7 @@ from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, Suggest
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
+from personalscraper.core._contracts import AUTH_HTTP_STATUSES
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -91,9 +92,6 @@ _NATIVE_ID: Final[dict[str, str]] = {"tmdb": "tmdb_id", "tvdb": "tvdb_id"}
 #: cards completes in its own run (about 13 s), and what a run left out the next day's takes; it
 #: stays a bound, the cards past it taken by the next run (``details_remaining``).
 DEFAULT_MAX_DETAILS: Final[int] = 1000
-
-#: The statuses by which a source refuses our key: told apart from an outage (row 916), not asked again (row 924).
-_REFUSAL_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 
 #: TMDB's « no such id »: an answer, not an outage.
 _NOT_FOUND: Final[int] = 404
@@ -174,6 +172,29 @@ class SheetTitleReader(Protocol):
         Returns:
             Its details, whose title is the sheet's.
         """
+        ...
+
+
+class CardStore(Protocol):
+    """Where cards waiting for their title and poster are read and written."""
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the cards TMDB has not answered for, their key set."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write what TMDB answered for one card."""
+        ...
+
+
+class CardDeck(Protocol):
+    """A store of cards: the acquire store, or an account's watchlist being read."""
+
+    @property
+    def suggestions(self) -> CardStore:
+        """The cards."""
         ...
 
 
@@ -549,7 +570,7 @@ class _Tally:
             # STATUS 0 IS NO STATUS: an ApiError raised on a body that was no JSON (``trakt.py``) carries 0, and
             # « HTTP 0 » is no answer the server gave; it is stored as none came.
             self.status = exc.http_status or None
-            if exc.http_status in _REFUSAL_STATUSES:
+            if exc.http_status in AUTH_HTTP_STATUSES:
                 self.refused = exc.http_status
 
     def row(self, provider: str, now: int) -> SourceOutcomeRow:
@@ -624,7 +645,7 @@ def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_see
             source.tally.failed(recommendations)
             source.failed += 1
             source.failed_seeds.add(seed.key)
-            if isinstance(recommendations, ApiError) and recommendations.http_status in _REFUSAL_STATUSES:
+            if isinstance(recommendations, ApiError) and recommendations.http_status in AUTH_HTTP_STATUSES:
                 # A REFUSED KEY IS REFUSED FOR EVERY SEED: asking the others costs calls and delays the next source.
                 log.warning(
                     "acquire.suggestions_refresh.source_refused",
@@ -872,8 +893,31 @@ def awaits_card_titles(db_path: Path) -> bool:
         return any(_tmdb_id(row) is not None for row in undetailed_rows(conn))
 
 
+def complete_cards(
+    deck: CardDeck,
+    cards: CardReader | None,
+    titles: SheetTitleReader | None,
+    *,
+    now: int,
+    calls: int = DEFAULT_MAX_DETAILS,
+) -> int:
+    """Give cards kept outside the deck their title and poster, exactly as the deck's are given theirs.
+
+    Args:
+        deck: Holds the cards, as the acquire store holds the deck's.
+        cards: Reads a card from TMDB; ``None`` completes nothing.
+        titles: Reads a show's title where its sheet reads it.
+        now: The unix time of the run.
+        calls: The most provider calls spent.
+
+    Returns:
+        The cards still to complete.
+    """
+    return _complete_details(deck, cards, titles, now, _Budget(calls))
+
+
 def _complete_details(
-    store: AcquireStore, cards: CardReader | None, titles: SheetTitleReader | None, now: int, budget: _Budget
+    store: CardDeck, cards: CardReader | None, titles: SheetTitleReader | None, now: int, budget: _Budget
 ) -> int:
     """Give the deck's cards their title in the configured language and their poster, from TMDB (rows 941, 942).
 
