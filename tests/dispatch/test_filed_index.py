@@ -309,6 +309,29 @@ def test_a_second_filing_of_a_folder_is_owed_since_the_first(config: Config, par
     assert since[1] == since[0]
 
 
+@pytest.mark.parametrize("there", [True, False], ids=["folder there", "folder not there yet"])
+def test_a_filing_at_work_is_left_alone_however_old_what_the_folder_is_owed(
+    config: Config, parts: dict[str, MagicMock], there: bool
+) -> None:
+    """Its copy just began: the days an earlier filing has been owed for are not its own."""
+    folder = _film(config)
+    parts["index"].side_effect = OSError("held")
+    with owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        _settle(config, folder, parts)
+    (record,) = (config.paths.data_dir / "filed-refreshes").glob("*.json")
+    two_days_ago = time.time() - 48 * _HOUR
+    record.write_text(json.dumps({**json.loads(record.read_text()), "filed_at": two_days_ago, "since": None}))
+    if not there:
+        folder.rename(folder.with_name("elsewhere"))
+
+    with owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        assert settle_owed(config, event_bus=EventBus(), registry=None, reconcile=None) == 0
+        assert [one["pid"] for one in _records(config)] == [os.getpid()]
+        assert index_owed(config.paths.data_dir) == {str(folder): two_days_ago}
+
+
 def test_a_filing_cut_short_whose_folder_is_not_there_is_waited_for_a_day(config: Config) -> None:
     """Its copy may never have ended, or the crash recovery may put it back: nothing says so before a day."""
     folder = Path(config.disks[0].path) / "films" / "Heat (1995)"
