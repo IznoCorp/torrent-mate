@@ -277,6 +277,24 @@ print("; ".join(problems))
   say "whole suite green at $(short "$sha"): CI run $id ($url)"
 }
 
+# The nightly run of every test (.github/workflows/nightly.yml), said before a promotion, never a refusal:
+# a red or missing one is for the session promoting to read (docs/reference/testing.md « The nightly run »).
+say_last_nightly() {
+  local said
+  said="$("$GH" api "repos/{owner}/{repo}/actions/workflows/nightly.yml/runs?branch=develop&status=completed&per_page=1" 2>/dev/null | python3 -c '
+import datetime, json, sys
+runs = json.load(sys.stdin)["workflow_runs"]
+if not runs:
+    sys.exit("none")
+run = runs[0]
+ended = datetime.datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+hours = (datetime.datetime.now(datetime.timezone.utc) - ended).total_seconds() / 3600
+state = "green" if run["conclusion"] == "success" and hours < 36 else "TO READ"
+print("%s: %s, %d h ago (%s)" % (state, run["conclusion"], hours, run["html_url"]))
+' 2>/dev/null)" || said="TO READ: none could be read"
+  say "last nightly run of every test: $said"
+}
+
 # The PR numbers squash merges wrote into the subjects between two commits.
 pr_numbers_between() {
   git log --format=%s "$1..$2" | sed -n 's/.*(#\([0-9][0-9]*\))$/#\1/p' | tr '\n' ' ' | sed 's/ $//'
@@ -312,6 +330,7 @@ promote() {
     *) prs="$(pr_numbers_between "$old" "$sha")" ;;
   esac
   check_whole_suite "$sha"
+  say_last_nightly
   if [ "$target" = "prod" ]; then
     version="$(check_untagged "$sha")" || exit 1
   fi
