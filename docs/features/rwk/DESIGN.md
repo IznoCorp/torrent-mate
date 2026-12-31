@@ -91,9 +91,17 @@ Never taken: a release without a seeder, one the library or a follow already hol
 
 The counted cost allowed is 0 and is not a setting: a counted download is refused, whatever the space left.
 
-**One environment runs it at a time.** The three share one client, one disk and the same tracker accounts, so three
-ceilings of 100 GB would be 300 GB. RWK is on in production alone; the preprod and dev draw the screen and refuse to
-be switched on beside it.
+**One ceiling for the three environments.** Every action works in each of them (operator, 2026-12-12), so each may
+run RWK, and each arrives switched off. They share one client and one disk: the ceiling therefore counts every
+torrent carrying any `rwk-*` tag, whichever environment added it. The screen shows the environment's own torrents
+and, as one figure, the space the others hold.
+
+**A place is reserved before a torrent is added.** Two environments counting at the same time would both pass under
+the ceiling. A lock file they share, on the disk that receives the torrents, is held from the count to the client's
+confirmation that the torrent is there; from then on the count sees it. A lock that cannot be taken: nothing is taken.
+
+**An unreadable client is not an empty one.** When the client does not answer, or answers without the sizes or the
+tags, the space used is unknown and nothing is taken, never « 0 used ».
 
 ## When it is full
 
@@ -110,17 +118,20 @@ time owed and yield; and why nothing was taken when nothing was (« aucune versi
 
 ## Order of building
 
-1. The tag, the folder and every reader above. Nothing downloads yet; a torrent tagged by hand proves the separation.
+0. The sites' rules, read before any code: does each tracker accept a client that picks torrents by itself for their
+   points? One that forbids it leaves the module; one that does not say is asked, or stays off.
+   What `docs/reference/` holds today answers for none of the four: v3x and digitalcore serve autobrr, a client that
+   downloads by filter, which says nothing of a choice made for the points.
+1. The tag, the folder and every reader above. Nothing downloads; a torrent tagged by hand proves the separation.
 2. The screen and its settings, reading those torrents.
-3. The search in trial mode: it says what it would take and why, for a week, and takes nothing.
-4. The downloads, one tracker, one batch, then the measure; the other trackers follow.
-
-Step 4 spends the operator's space and creates obligations: it starts on his word alone.
+3. The trial: for a week RWK says what it would take and why, and takes nothing. It makes real searches on the
+   operator's accounts, so it starts on his word, within each site's rate limits and after the ordinary searches.
+4. The downloads, one tracker, one batch, then the measure; the other trackers follow. They fill his disk and create
+   obligations: on his word alone.
 
 ## To settle
 
-- Steps 1 to 3 download nothing. Do they start before the switchover, or does all of RWK wait for it?
+- Steps 0 to 2 ask nothing of a tracker's search and download nothing. They could be written before the switchover,
+  arriving switched off and staying out of the last wave before it: the operator decides.
 - What a tracker counts when a freeleech ends while the torrent is still downloading: not documented for any of the
   four; until known, RWK takes only what finishes quickly.
-- Whether each tracker's rules accept an automatic client that picks torrents for their points: to read on each
-  site before step 4.
