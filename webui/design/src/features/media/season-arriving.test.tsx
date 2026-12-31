@@ -78,7 +78,9 @@ const NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 type Asks = Pick<SeasonsAnswer, "asked" | "onlyAsked" | "searching">;
 
 /** What one surface draws of a show of three seasons whose third is at a stage: one season held, one missing whole. */
-async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asks: Asks = {}, stale: Asks = asks): Promise<string> {
+async function drawn(
+  surface: "sheet" | "panel", stage: Stage | null, status = "acquiring", asks: Asks = {}, stale: Asks = asks, inLibrary = true,
+): Promise<string> {
   void i18next.changeLanguage("fr");
   const client = new QueryClient();
   const empty = { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] };
@@ -93,18 +95,18 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
     seasons: [
       { season: 3, total: 10, owned: held, queued: 0, announced: 0, episodes: NUMBERS.map(state), ...(coming ? { onItsWay: coming } : {}), ...(only ? { onlyAsked: only } : {}) },
       { season: 2, total: 10, owned: 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "to_grab" })) },
-      { season: 1, total: 10, owned: 10, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "in_library" })) },
+      { season: 1, total: 10, owned: inLibrary ? 10 : 0, queued: 0, announced: 0, episodes: NUMBERS.map((episode) => ({ episode, state: "in_library" })) },
     ],
   } as unknown as FollowCompleteness;
-  const seasons: [number, number, number][] = [[3, 10, held], [2, 10, 0], [1, 10, 10]];
+  const seasons: [number, number, number][] = [[3, 10, held], [2, 10, 0], [1, 10, inLibrary ? 10 : 0]];
   const answer = {
-    aired: { 3: 10, 2: 10, 1: 10 }, owned: { 1: NUMBERS, ...(listed.held ? { 3: NUMBERS } : {}) }, missing: { 2: NUMBERS, ...(listed.held ? {} : { 3: NUMBERS }) },
+    aired: { 3: 10, 2: 10, 1: 10 }, owned: { ...(inLibrary ? { 1: NUMBERS } : {}), ...(listed.held ? { 3: NUMBERS } : {}) }, missing: { 2: NUMBERS, ...(listed.held ? {} : { 3: NUMBERS }) },
     tally: null, heldAired: {}, onItsWay: only ? stale.onlyAsked ?? {} : listed.coming ? { 3: NUMBERS } : {}, ...stale,
   };
   client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status }]);
   client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
   client.setQueryData(seasonsQuery("tvdb", "9001", "show").queryKey, answer as never);
-  client.setQueryData(mediaSheetQuery("tvdb", "9001", "show").queryKey, { ids: { tvdb: 9001 }, owned: true, seasons: [], episodes: {} } as never);
+  client.setQueryData(mediaSheetQuery("tvdb", "9001", "show").queryKey, { ids: { tvdb: 9001 }, owned: inLibrary, seasons: [], episodes: {} } as never);
   if (surface === "panel") {
     await import("./panel-seasons");
     const node = rendererFor("saisons")!({
@@ -116,8 +118,9 @@ async function drawn(surface: "sheet" | "panel", stage: Stage | null, status = "
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SeasonList, {
     followed: true, followTitle: TITLE, title: TITLE,
     sheet: { ids: { tvdb: 9001 }, seasons: [], episodes: {} } as never,
-    sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: answer.owned as never, owns: true,
-    missing: answer.missing as never, offCatalogue: {}, catalog: [],
+    sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: answer.owned as never, owns: inLibrary,
+    missing: answer.missing as never, offCatalogue: {},
+    catalog: inLibrary ? [] : seasons.map(([number, episodes]) => ({ number, episodes, airDate: "2021-01-01" })) as never,
     coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks: asksOf(completeness, answer as never),
   })));
 }
@@ -218,6 +221,16 @@ describe("a season on its way", () => {
       expect(row).not.toContain('data-part="season/missing"');
       expect(row.includes("data-grab-season")).toBe(!searching);
     });
+
+  // READ BY WHO MAY NOT SEE OTHERS, no card is served: the count alone says it comes, and a show the library holds
+  // nothing of said nothing at all of its two seasons under way (dev, 2026-12-31).
+  it.each(SURFACES)("a show not held, its season brought for another, the %s says it is on its way", async (surface) => {
+    const stage: Stage = { bucket: "inFlight", card: null, coming: true, says: "" };
+    const row = rowOf(await drawn(surface, stage, "acquiring", {}, {}, false), 3);
+
+    expect(row).toMatch(new RegExp(`data-part="season/coming"[^>]*>${i18next.t("common.onItsWay", { count: 10 })}<`));
+    expect(row).not.toContain('data-part="season/missing"');
+  });
 
   // ITS TORRENT REMOVED IN QBITTORRENT: the row says what its card says, counts it missing and offers it again (2026-12-31).
   it.each(SURFACES)("its torrent removed, the %s says it as its card does, and offers the season", async (surface) => {

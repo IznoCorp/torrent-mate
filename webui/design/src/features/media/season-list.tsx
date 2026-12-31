@@ -396,8 +396,9 @@ export function SeasonList({
               ) : (
                 ""
               )}{" "}
-              {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
-              {ownershipKnown && owns && standing.onItsWay > 0 && !asked.has(row.n) ? (
+              {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand, a request
+                  this reader may not see. Said of a show nothing is held of too: it is what comes, not what one holds. */}
+              {ownershipKnown && standing.onItsWay > 0 && !asked.has(row.n) ? (
                 <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">
                   {onItsWaySaid(standing.onItsWay, standing.onlyAsked)}
                 </span>
