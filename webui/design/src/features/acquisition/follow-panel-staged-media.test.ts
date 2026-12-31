@@ -194,6 +194,18 @@ describe("the follow panel of a closed card", () => {
     const closed = { ...failed(6, SECOND), closure: { reason: "files_absent", at: 1, winner: null } } as QueueCard;
     expect(factsOf(cardPanel(closed), [failed(5, FIRST), closed]).errorMedium).toBe(SECOND);
   });
+
+  // THE LINK OF ITS NOTIFICATION OPENS IT STILL, once somebody marked it seen: the act was offered again (dev, 2026-12-31).
+  it("offers « Marquer comme vu » until somebody has, and still says it is closed", () => {
+    const closure = { reason: "files_absent", at: 1, winner: null };
+    const unseen = { ...failed(6, SECOND), closure } as QueueCard;
+    const seen = { ...unseen, closure: { ...closure, seenAt: 2 } } as QueueCard;
+
+    expect(targetOf(factsOf(cardPanel(unseen), [unseen]), "closure-seen")).toBeDefined();
+    const facts = factsOf(cardPanel(seen), []);
+    expect(targetOf(facts, "closure-seen")).toBeUndefined();
+    expect(facts.stage).toBe(i18next.t("surfaces.ladder.closed"));
+  });
 });
 
 describe("« Abandonner » beside a closed tunnel of the same title (row 869, iii)", () => {
