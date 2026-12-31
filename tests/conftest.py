@@ -85,6 +85,7 @@ from typer.testing import CliRunner as _RawCliRunner
 import personalscraper.logger as _logger_mod
 from personalscraper.config import Settings
 from personalscraper.logger import configure_logging
+from scripts.impact_recorder import computing, unrecorded, used
 from tests._fake_lengths import fake_ffprobe
 from tests._stay_home import stay_home_guard
 
@@ -184,7 +185,9 @@ def _patch_fastapi_routes() -> None:
         except TypeError:  # a type that cannot be a key
             return _original_create(**kwargs)
         if known is None:
-            known = built[key] = _original_create(**kwargs)
+            with computing("model-field", key):
+                known = built[key] = _original_create(**kwargs)
+        used("model-field", key)
         return known
 
     _original_dependant = fastapi.routing._build_dependant_with_parameterless_dependencies
@@ -197,7 +200,9 @@ def _patch_fastapi_routes() -> None:
         except TypeError:  # a dependency that cannot be a key
             return _original_dependant(path=path, call=call, dependencies=dependencies)
         if known is None:
-            known = read[key] = _original_dependant(path=path, call=call, dependencies=dependencies)
+            with computing("dependant", key):
+                known = read[key] = _original_dependant(path=path, call=call, dependencies=dependencies)
+        used("dependant", key)
         return known
 
     fastapi.routing.create_model_field = _memoised_create
@@ -907,9 +912,11 @@ def _no_magicmock_files_leaked(tmp_path_factory: pytest.TempPathFactory):
     yield
     # Teardown: walk cwd recursively, its other subdirectories (.data/, logs/) included.
     leaked: list[Path] = []
-    for folder, subfolders, files in os.walk(cwd):
-        subfolders[:] = [name for name in subfolders if name not in _SKIP_DIRS]
-        leaked += [Path(folder, name) for name in (*subfolders, *files) if name.startswith("<MagicMock")]
+    # A check of what the run left behind, no test's input: recorded, every file would depend on every folder.
+    with unrecorded():
+        for folder, subfolders, files in os.walk(cwd):
+            subfolders[:] = [name for name in subfolders if name not in _SKIP_DIRS]
+            leaked += [Path(folder, name) for name in (*subfolders, *files) if name.startswith("<MagicMock")]
     if leaked:
         paths_str = "\n  ".join(str(p) for p in leaked)
         pytest.fail(

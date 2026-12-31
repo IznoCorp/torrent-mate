@@ -16,15 +16,17 @@ The standard library alone: it starts before anything else is imported.
 
 from __future__ import annotations
 
-import builtins
+import contextlib
 import importlib
 import json
 import os
 import sys
 import threading
+from collections.abc import Hashable, Iterator
 from pathlib import Path
 from types import CodeType
 from typing import Any
+from urllib.parse import unquote
 
 #: The variable that names, to a child process, the file it writes what it sees in.
 CHILD = "TM_IMPACT_CHILD"
@@ -38,6 +40,65 @@ _ARGUMENT_TOOLS = frozenset(
     """ffmpeg ffprobe mediainfo unar lsar unrar 7z rsync cp mv rm mkdir ln chmod touch true false sleep kill
     diskutil mount umount df du ps pgrep pkill lsof sysctl vm_stat uname which id hostname xattr""".split()
 )
+
+
+#: The threads of this process that are inside `unrecorded()`.
+_PAUSED = threading.local()
+#: The recorder of this process, once it records.
+_ACTIVE: Recorder | None = None
+
+
+@contextlib.contextmanager
+def unrecorded() -> Iterator[None]:
+    """Keep what this thread reads now out of the record: a check of the run itself, no test's input.
+
+    Yields:
+        None, with nothing seen.
+    """
+    before = getattr(_PAUSED, "on", False)
+    _PAUSED.on = True
+    try:
+        yield
+    finally:
+        _PAUSED.on = before
+
+
+@contextlib.contextmanager
+def computing(memo: str, key: Hashable) -> Iterator[None]:
+    """Record the computation of a value a memo keeps, apart from the file that happens to ask first.
+
+    A memo that runs repository code or reads a repository file says both: `computing` around the
+    computation, and `used` at each answer, computed now or kept.
+
+    Args:
+        memo: The memo's name.
+        key: What the value is kept under.
+
+    Yields:
+        None, with what runs kept under the value.
+    """
+    recorder = _ACTIVE
+    if recorder is None or not recorder.on:
+        yield
+        return
+    token = f"memo:{memo}:{recorder.number((memo, key))}"
+    recorder.enter(token)
+    try:
+        yield
+    finally:
+        recorder.leave(token)
+
+
+def used(memo: str, key: Hashable) -> None:
+    """Say the current test file got a kept value: what computing it used is its input too.
+
+    Args:
+        memo: The memo's name.
+        key: What the value is kept under.
+    """
+    recorder = _ACTIVE
+    if recorder is not None and recorder.on:
+        recorder.add("modules", f"memo:{memo}:{recorder.number((memo, key))}")
 
 
 class Recorder:
@@ -62,6 +123,38 @@ class Recorder:
         self._relative: dict[str, str | None] = {}
         self._codes: dict[CodeType, str] = {}
         self._local = threading.local()
+        self._memos: dict[Hashable, str] = {}
+
+    def number(self, key: Hashable) -> str:
+        """A name of a memo's value that no other process gives to another value.
+
+        Args:
+            key: The memo and its key.
+
+        Returns:
+            The process and a count.
+        """
+        return self._memos.setdefault(key, f"{os.getpid()}.{len(self._memos)}")
+
+    def enter(self, name: str) -> None:
+        """Record from now into the bucket of a module or a memo's value.
+
+        Args:
+            name: Its name.
+        """
+        self.add("modules", name)
+        self.imports.append(name)
+        sys.monitoring.restart_events()
+
+    def leave(self, name: str) -> None:
+        """Leave that bucket.
+
+        Args:
+            name: The name given to `enter`.
+        """
+        if name in self.imports:
+            del self.imports[len(self.imports) - 1 - self.imports[::-1].index(name)]
+            sys.monitoring.restart_events()
 
     # ── Buckets ───────────────────────────────────────────────────────────────
 
@@ -108,6 +201,8 @@ class Recorder:
             text = os.fsdecode(os.fspath(path))
         except TypeError:
             return None
+        if text.startswith("file:"):
+            text = unquote(text[5:].partition("?")[0])
         if not text.startswith(os.sep):
             text = os.path.join(os.getcwd(), text)
         if text not in self._relative:
@@ -130,6 +225,8 @@ class Recorder:
         Raises:
             RuntimeError: Every `sys.monitoring` identifier is taken.
         """
+        global _ACTIVE
+        _ACTIVE = self
         self.on = True
         monitoring = sys.monitoring
         for tool in (3, 4):
@@ -236,9 +333,8 @@ class Recorder:
             code: The module's code.
         """
         path = self._codes.get(code)
-        if path is not None and path in self.imports:
-            del self.imports[len(self.imports) - 1 - self.imports[::-1].index(path)]
-            sys.monitoring.restart_events()
+        if path is not None:
+            self.leave(path)
 
     def _executing(self, code: CodeType) -> None:
         """A module of the repository is about to run: it gets its own bucket.
@@ -251,10 +347,8 @@ class Recorder:
         path = self.relative(code.co_filename)
         if path is None or not path.endswith(".py"):
             return
-        self.add("modules", path)
         self.instrument(code, path)
-        self.imports.append(path)
-        sys.monitoring.restart_events()
+        self.enter(path)
 
     # ── Files, folders, programs ──────────────────────────────────────────────
 
@@ -279,6 +373,8 @@ class Recorder:
             kind: `opened`, `listed` or `probed`.
             path: The path.
         """
+        if getattr(_PAUSED, "on", False):
+            return
         found = self.relative(path)
         if found is not None and self._asker():
             self.add(kind, found)
@@ -367,7 +463,9 @@ class Recorder:
                 return
             self.add("opaque", f"a Python process the recorder cannot follow ({' '.join(words[1:3])[:80]})")
             return
-        inside = self.relative(program) is not None
+        # A bare name is looked up in PATH, not in this folder.
+        found = program if os.sep in program else _which(program, environment)
+        inside = os.sep in found and self.relative(found) is not None
         if cwd is not None and self.relative(cwd) is not None:
             inside = True
         folder = os.fsdecode(os.fspath(cwd)) if cwd is not None else os.getcwd()
@@ -377,7 +475,7 @@ class Recorder:
         if not inside and cwd is None and name not in _ARGUMENT_TOOLS and self.relative(os.getcwd()) is not None:
             inside = True
         if inside:
-            self.add("opaque", f"starts {name}")
+            self.add("opaque", f"starts {name} {' '.join(words[1:3])[:60]}".strip())
 
     def _names_a_repository_path(self, folder: str, word: str) -> bool:
         """Whether an argument names something of the repository.
@@ -439,18 +537,6 @@ class Recorder:
             return module
 
         importlib.import_module = import_module
-        builtins_import = builtins.__import__
-
-        def dunder_import(name: str, *args: Any, **kwargs: Any) -> Any:
-            module = builtins_import(name, *args, **kwargs)
-            # A static import is read from the source; a name computed at run time is only seen here.
-            if self.on and sys._getframe(1).f_code.co_filename.startswith(self.prefix) and name in sys.modules:
-                found = getattr(sys.modules[name], "__file__", None)
-                if found and (path := self.relative(found)) is not None:
-                    self.add("modules", path)
-            return module
-
-        builtins.__import__ = dunder_import
 
     def dump(self) -> dict[str, dict[str, list[Any]]]:
         """The buckets, ready for JSON.

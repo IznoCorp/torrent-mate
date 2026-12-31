@@ -256,7 +256,7 @@ OPAQUE = {"test_opaque.py"}
 def test_an_unchanged_project_proves_every_file_but_the_opaque_one(recorded: tuple[Path, dict]) -> None:
     root, store = recorded
     assert selected(root, store) == OPAQUE
-    assert store["files"]["tests/test_opaque.py"]["opaque"] == ["starts sh"]
+    assert store["files"]["tests/test_opaque.py"]["opaque"] == ["starts sh -c cat docs/guide.md"]
 
 
 def test_a_child_python_process_is_recorded_not_opaque(recorded: tuple[Path, dict]) -> None:
@@ -361,6 +361,41 @@ def test_a_new_file_runs_again_what_listed_or_asked_for_it(
     shutil.copytree(source, root)
     (root / added).write_text("create table extra (id integer);\n", encoding="utf-8")
     assert selected(root, store) == expected | OPAQUE
+
+
+def test_a_program_found_in_the_path_is_not_taken_for_a_file_of_the_project(tmp_path: Path) -> None:
+    project_at(tmp_path)
+    (tmp_path / "tests" / "test_tools.py").write_text(
+        "import subprocess\n\n\ndef test_tool():\n    subprocess.run(['true'], check=True)\n", encoding="utf-8"
+    )
+    fragment = record(tmp_path)
+    assert fragment["files"]["tests/test_tools.py"]["opaque"] == []
+
+
+def test_a_memo_of_the_session_gives_each_file_what_computing_its_value_used(tmp_path: Path) -> None:
+    project_at(tmp_path)
+    write(
+        tmp_path,
+        {
+            "personalscraper/kept.py": "def compute():\n    return 5\n",
+            "tests/_memo.py": (
+                "from personalscraper.kept import compute\n"
+                "from scripts.impact_recorder import computing, used\n\n"
+                "KEPT = {}\n\n\n"
+                "def value():\n"
+                "    if 'k' not in KEPT:\n"
+                "        with computing('kept', 'k'):\n"
+                "            KEPT['k'] = compute()\n"
+                "    used('kept', 'k')\n"
+                "    return KEPT['k']\n"
+            ),
+            "tests/test_memo_a.py": "from tests._memo import value\n\n\ndef test_a():\n    assert value() == 5\n",
+            "tests/test_memo_b.py": "from tests._memo import value\n\n\ndef test_b():\n    assert value() == 5\n",
+        },
+    )
+    files = record(tmp_path)["files"]
+    for name in ("tests/test_memo_a.py", "tests/test_memo_b.py"):
+        assert "f:personalscraper/kept.py::compute" in files[name]["inputs"], name
 
 
 def test_xdist_workers_give_the_same_proofs(tmp_path: Path) -> None:

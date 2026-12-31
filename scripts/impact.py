@@ -75,9 +75,11 @@ def skipped(relative: str) -> bool:
         True for caches, environments, secrets-free run outputs and nested worktrees.
     """
     parts = relative.split("/")
-    if any(part in SKIPPED_PARTS for part in parts) or relative.startswith(".claude/worktrees"):
+    if any(part in SKIPPED_PARTS or part.endswith(".egg-info") for part in parts) or relative.startswith(".claude/worktrees"):
         return True
-    return parts[0].startswith(SKIPPED_ROOT) or relative.endswith((".pyc", ".DS_Store"))
+    if parts[0].startswith((*SKIPPED_ROOT, "__editable__")):
+        return True
+    return relative.endswith((".pyc", ".DS_Store"))
 
 
 def secret(relative: str) -> bool:
@@ -479,10 +481,12 @@ def inputs_of(
             continue
         modules.add(module)
         take(buckets.get(f"i:{module}", {}))
+        if module.startswith("memo:"):
+            continue
         pending.extend(tree.imports_in(module))
         if module.startswith("tests/"):
             pending.extend(tree.named_modules(module))
-    for module in modules:
+    for module in (found for found in modules if not found.startswith("memo:")):
         keys.add(f"m:{module}" if module.startswith(FUNCTION_TREES) else f"s:{module}")
     keys.update(f"f:{path}::{name}" for path, name in units if path.startswith(FUNCTION_TREES))
     return {key: tree.hash(key) for key in sorted(keys)}, sorted(opaque)
