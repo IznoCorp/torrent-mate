@@ -132,18 +132,18 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "saying « ne répond pas »",
   },
   {
-    types: ["DiskFullWarning", "ItemDispatched", "LibraryItemsDeleted"],
+    types: ["DiskFullWarning", "LibraryItemsDeleted"],
     keys: [DISKS_KEY],
-    because:
-      "a warning is the disks read arriving as news, a dispatched item is the "
-      + "one routine act that consumes the space it reports, and a library "
-      + "deletion gives space back",
+    because: "a warning is the disks read arriving as news, and a library deletion gives space back",
   },
   {
-    types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted", "TorrentRemoved", "StagingChanged"],
+    types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted", "TorrentRemoved", "StagingChanged",
+      "ItemDispatched"],
     keys: [DISKS_KEY],
     everyMs: DISKS_EVERY_MS,
-    because: "a download takes its room as it comes, and a torrent, a staged folder or a quarantined one removed gives it back",
+    because:
+      "a download takes its room as it comes, a filing consumes it, and a torrent, a staged folder or a quarantined "
+      + "one removed gives it back; a season filed says so once a file, and each reading asks every disk",
   },
   {
     types: ["LibraryEpisodesCorrected", "LibraryItemsDeleted"],
@@ -209,10 +209,18 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "into an exemption on a reason its docstring refutes",
   },
   {
-    types: ["LibraryScanCompleted", "BackfillCompleted", "RegistryBootValidated"],
+    types: ["LibraryScanCompleted"],
+    keys: [INDEX_HEALTH_KEY],
+    everyMs: DISKS_EVERY_MS,
+    because:
+      "the index's counts and its last scan are what a scan exists to change; each file filed is told by one, so it is "
+      + "read at most every ten seconds. It moves no service: `ServiceStateChanged` says that",
+  },
+  {
+    types: ["BackfillCompleted", "RegistryBootValidated"],
     keys: [INDEX_HEALTH_KEY, SERVICES_KEY],
     because:
-      "the index's health is what a scan and a backfill exist to change. "
+      "the index's health is what a backfill exists to change. "
       + "`RegistryBootValidated` fires ONCE when the boot completes, carrying "
       + "the registered providers and the capability map — it is not per-item "
       + "progress, and it is the one event that says the services have just "

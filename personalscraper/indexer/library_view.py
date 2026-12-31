@@ -923,17 +923,22 @@ class LibraryReader:
             loaded=loaded,
         )
 
-    def live_items(self) -> list[IndexItem]:
+    def live_items(self, kind: str | None = None) -> list[IndexItem]:
         """Read every live, identified row, the most recently added first.
 
         Only the orders that cross ``acquire.db`` (« missing », the incomplete list) read
         the whole library this way; a page is :meth:`page`.
 
+        Args:
+            kind: The one kind wanted (``movie`` or ``show``), so the others are not parsed; ``None`` for every kind.
+
         Returns:
             The rows ordered by arrival descending, then ``id`` descending.
         """
+        only, values = ("", ()) if kind is None else (" AND m.kind = ?", (kind,))
         rows = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY {_ARRIVED_SQL} DESC, m.id DESC"
+            f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL}{only} ORDER BY {_ARRIVED_SQL} DESC, m.id DESC",
+            values,
         ).fetchall()
         return [_to_item(row) for row in rows]
 
