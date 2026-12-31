@@ -191,27 +191,43 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def _list_wanted_by_status(self, status: str, order_by: str) -> list[WantedItem]:
+    def _list_wanted_by_status(self, status: str | tuple[str, ...], order_by: str) -> list[WantedItem]:
         """Return ``wanted`` rows with *status*, ordered by *order_by*.
 
         Args:
-            status: ``wanted.status`` to match (bound parameter — no injection).
+            status: ``wanted.status`` to match, or those to match (bound parameters — no injection).
             order_by: Trusted ORDER BY clause (internal literal — never user input).
 
         Returns:
             A list of :class:`WantedItem`, possibly empty.
         """
         self._conn.row_factory = sqlite3.Row
+        held = (status,) if isinstance(status, str) else status
         rows = self._conn.execute(
             "SELECT id, followed_id, media_ref_json, kind, season, episode, "
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
             "last_search_outcome, last_search_found, last_search_refusals_json, outage_streak, carried, "
             "tried_hashes_json, absorbed_by, "
             "trigger, season_reason_json "
-            "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
-            (status,),
+            # Only placeholders and an internal literal are interpolated.
+            f"FROM wanted WHERE status IN ({', '.join('?' * len(held))}) ORDER BY {order_by}",  # noqa: S608
+            held,
         ).fetchall()
         return [_row_to_wanted(r) for r in rows]
+
+    def list_at(self, *statuses: WantedStatus) -> list[WantedItem]:
+        """Return the ``wanted`` rows holding any of *statuses*, read at one instant.
+
+        ONE STATEMENT: a row that moves from one status to another between two of them is in neither, and a season
+        being taken left every screen for the time of an answer (preprod, 2026-12-31).
+
+        Args:
+            *statuses: The statuses.
+
+        Returns:
+            The rows ordered by id.
+        """
+        return self._list_wanted_by_status(statuses, "id")
 
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (idx_wanted_pending path)."""

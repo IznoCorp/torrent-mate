@@ -238,6 +238,9 @@ export const seasonGrabTaken = cva("aria-busy:opacity-50");
  */
 export const upcomingMark = cva("inline-flex items-center py-1 text-1 text-muted-foreground");
 
+/** The step a season stands at beside two figures: in the sentence's case, so that both hold on one line of a phone. */
+export const besideFiguresMark = cva("inline-flex items-center py-1 text-1 text-muted-foreground normal-case [letter-spacing:normal]");
+
 /**
  * The held episodes a season's catalogue does not list, said under its row (§ 1.10).
  *
