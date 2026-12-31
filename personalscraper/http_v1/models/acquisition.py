@@ -622,6 +622,8 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        resolution: The quality asked, strictly above the copy's; left out, whatever the ranking puts above it,
+            which asks the right to delete from the library.
     """
 
     title: str
@@ -629,6 +631,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
+    resolution: QualityProfile | None = None
 
 
 class UpdateFollowBody(ContractModel):

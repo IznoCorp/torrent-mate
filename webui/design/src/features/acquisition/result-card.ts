@@ -56,7 +56,7 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
     const names = followedWith(followedAlready(follows ?? [], result), heldRights());
     return { tone: "info", text: names === null ? followedWords(result) : i18next.t("screens.add.alreadyFollowedWith", { names }) };
   }
-  const names = identify ? null : othersFollow(result, follows);
+  const names = identify || replacesHeld(result) ? null : othersFollow(result, follows);
   if (names !== null) return { tone: "neutral", text: i18next.t("screens.add.followedBy", { names }) };
   if (!identify && requestedAlready(result) !== null) return { tone: "info", text: i18next.t("screens.add.alreadyRequested") };
   if (result.owned) return { tone: identify ? "success" : "warning", text: i18next.t("screens.add.alreadyInLibrary") };
@@ -77,7 +77,8 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
 export function resultCard(
   result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
 ): string {
-  const joins = !identifying() && othersFollow(result, follows) !== null;
+  // A FILM THE LIBRARY HOLDS is followed again by nobody, whoever asked for it.
+  const joins = !identifying() && !replacesHeld(result) && othersFollow(result, follows) !== null;
   const spent = isAdded(result) || isAsking(result)
     || (!identifying() && !joins && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null || requestUnread(result)));
   return mediumCardMarkup({

@@ -41,6 +41,7 @@ from personalscraper.http_v1.models.acquisition import (
     SetEpisodeAsideBody,
     SetPauseBody,
     UpdateFollowBody,
+    floor_of,
 )
 
 router = APIRouter()
@@ -172,7 +173,7 @@ def create_follow(
         AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.
         AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.
         AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show that is over
-            and held whole, with nothing to follow of it.
+            and held whole, with nothing to follow of it; ``acquisition.held`` for a film the library holds.
     """
     key, kind = _identity(body)
     view = app_services.acquisition.follows.create(
@@ -212,14 +213,17 @@ def ask_replacement(
     Raises:
         AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.
         AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;
-            ``replacement.already_asked`` when its replacement is asked and not ended; ``follow.ambiguous``
-            when two rows hold the key.
+            ``replacement.already_asked`` when its replacement is asked and not ended; ``replacement.not_better``
+            and ``replacement.quality_unknown`` for a quality not above the copy's, or that nothing compares;
+            ``follow.ambiguous`` when two rows hold the key.
         AppUnavailable: ``replacement.ownership_unknown`` when ``library.db`` cannot say whether it is held.
     """
     if body.kind != "movie":
         raise refuse_film_only()
     key = AcquisitionKey.of(parse_media_ref(body.provider, str(body.provider_id)), "movie")
-    view = app_services.acquisition.follows.ask_replacement(signed_in, key, title=body.title, year=body.year)
+    view = app_services.acquisition.follows.ask_replacement(
+        signed_in, key, title=body.title, year=body.year, asked=floor_of(body.resolution)
+    )
     return FollowModel.from_view(view, _now())
 
 

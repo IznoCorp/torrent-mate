@@ -24,6 +24,7 @@ from personalscraper.acquire._store_rows import (
     removed_mark,
 )
 from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
+from personalscraper.acquire.desired import HIGHER_AFTER
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
@@ -230,6 +231,18 @@ class _WantedSubStore:
             The rows ordered by id.
         """
         return self._list_wanted_by_status("fallback_episodes", "id")
+
+    def list_higher_after(self) -> list[WantedItem]:
+        """Return the closed wants whose film is to be asked again above the copy they filed.
+
+        Returns:
+            The ``done`` rows whose criteria carry :data:`~personalscraper.acquire.desired.HIGHER_AFTER`, by id.
+        """
+        rows = self._conn.execute(
+            "SELECT id FROM wanted WHERE status = 'done' AND json_extract(criteria_json, '$.' || ?) = 1 ORDER BY id",
+            (HIGHER_AFTER,),
+        ).fetchall()
+        return [found for row in rows if (found := self.get(int(row[0]))) is not None]
 
     def list_searching(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='searching'`` (reconciliation input).
@@ -1175,7 +1188,9 @@ class _WantedSubStore:
         sentence. Detect calls this for the abandoned rows of an active follow
         — an unowned film (or one to replace), an aired unowned episode, an
         unowned season. The clock restarts (``enqueued_at = now``,
-        ``attempts = 0``) because the original abandon was wrongful.
+        ``attempts = 0``) because the original abandon was wrongful. What a REPLACEMENT that ended
+        asked for (the copy it was to replace, the quality above it) goes with it: kept, a film since
+        gone from the library was searched in that quality alone, and refused every other.
 
         Args:
             wanted_id: Rowid of the ``wanted`` row.
@@ -1190,7 +1205,10 @@ class _WantedSubStore:
                 UPDATE wanted
                 SET status = 'pending', attempts = 0, enqueued_at = ?,
                     last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0,
-                    season_reason_json = NULL
+                    season_reason_json = NULL,
+                    criteria_json = CASE WHEN EXISTS (
+                        SELECT 1 FROM followed_series AS f WHERE f.id = wanted.followed_id AND f.replace_owned = 1
+                    ) THEN criteria_json END
                 WHERE id = ? AND status = 'abandoned'
                 """,
                 (now, wanted_id),

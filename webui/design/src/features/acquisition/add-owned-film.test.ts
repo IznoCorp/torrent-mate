@@ -124,6 +124,34 @@ describe("a film the library already holds, on the « + » screen", () => {
     expect(actsOf(0).some((act) => "replace" in act.target)).toBe(false);
   });
 
+  describe("to an account that chooses its own quality and may not delete from the library", () => {
+    beforeEach(() => { held.rights = ["acquisition.request", "acquisition.quality.own"]; });
+
+    it("offers each quality above the copy in place, and sends the one chosen", async () => {
+      // ITS OWN FILM: the one asked is marked so for the visit.
+      held.results = [{ ...ownedFilm, ids: { tmdb: 9004 }, ownedCopy: { ...COPY, quality: "720p" } }];
+      expect(actsOf(0).some((act) => "replace" in act.target)).toBe(true);
+
+      press(0);
+      const acts = opened[0]!.actions;
+      expect(acts.slice(0, -1).map((act) => act.text)).toEqual(
+        ["1080p", "2160p"].map((quality) => i18next.t("verbs.replacement.askIn", { quality })));
+      expect(wordsOf(opened[0]!)).toContain(i18next.t("verbs.replacement.onlyAbove"));
+      acts[1]!.run!();
+      await settled();
+
+      expect(held.sent[0]!.body).toMatchObject({ providerId: 9004, resolution: "2160p" });
+    });
+
+    it.each(["2160p", null])("offers nothing over a copy in %s: none is above it, or nobody can tell", (quality) => {
+      held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, quality } }];
+
+      expect(actsOf(0).some((act) => "replace" in act.target)).toBe(false);
+      press(0);
+      expect(opened).toEqual([]);
+    });
+  });
+
   it("says a replacement already asked, and offers it no second time", () => {
     held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, replacing: true } }];
 

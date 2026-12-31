@@ -105,7 +105,8 @@ export function MediaDetails({
   // TMDB first for a film — never the title, which two media may share.
   const removalRef = mediaRefOf(prov, isFilm ? "movie" : "show");
   const request = rights.holds("acquisition.request");
-  // THE REPLACEMENT'S RIGHT IS THE DELETION'S: the filing replaces the copy the library holds. THE ACT IS
+  // THE REPLACEMENT'S RIGHT IS THE DELETION'S, since the filing replaces the copy the library holds; or the choice of
+  // one's own quality, for a copy above the one in place (operator, 2026-12-31). THE ACT IS
   // OFFERED ON EVERY RIGHT IT ASKS: it first reads the film by its id from the provider search (the copy in
   // place as the server reads it now), which asks `acquisition.request` — offered without it, the tap was
   // answered 403 and the reader was told the copy could not be read.
@@ -154,7 +155,7 @@ export function MediaDetails({
       </button>
     ) : null}
   </>);
-  const replaceId = isFilm === true && !requestUnread && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
+  const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
       <div>

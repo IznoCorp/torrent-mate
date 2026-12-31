@@ -50,6 +50,13 @@ describe("asking the replacement of a film", () => {
     expect(recorded.map((follow) => follow.replacing)).toEqual([true]);
   });
 
+  it("takes a quality above the copy's, and refuses one that is not or a copy nothing says the quality of", () => {
+    const quality = (HELD as { ownedCopy?: { quality?: string | null } }).ownedCopy?.quality;
+    const refused = ask({ ...bodyOf(HELD), resolution: "720p" });
+    expect(refused.payload.code).toBe(quality == null ? "replacement.quality_unknown" : "replacement.not_better");
+    expect(mockState().follows.some((follow) => follow.title === HELD.title && follow.replacing)).toBe(false);
+  });
+
   it("refuses a second ask 409 `replacement.already_asked`: one replacement at a time, still one follow", () => {
     ask(bodyOf(HELD));
     const again = ask(bodyOf(HELD));
