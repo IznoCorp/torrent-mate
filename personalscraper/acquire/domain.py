@@ -1155,6 +1155,8 @@ class TrackerObservation:
             total download of 0), as distinct from an absent one.
         bonus: The bonus-point balance, ``None`` when the tracker does not publish one.
         hnr_count: The hit-and-run count, ``None`` when the tracker does not publish one.
+        bonus_per_hour: The points earned an hour, ``None`` when the tracker does not publish it.
+        bonus_earned: The points ever earned, spent ones included, ``None`` when it does not publish them.
     """
 
     tracker: str
@@ -1165,6 +1167,8 @@ class TrackerObservation:
     ratio_infinite: bool = False
     bonus: float | None = None
     hnr_count: int | None = None
+    bonus_per_hour: float | None = None
+    bonus_earned: float | None = None
 
 
 @dataclass(frozen=True)

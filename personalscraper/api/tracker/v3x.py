@@ -49,6 +49,7 @@ from personalscraper.api.tracker._base import (
     TrackerAccountStats,
     TrackerResult,
     parse_download_factor,
+    points_figure,
     wrap_parser_drift,
 )
 from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable, TorrentSearchable
@@ -204,7 +205,7 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         body: The decoded JSON object.
 
     Returns:
-        The tracker's own volumes (bytes), ratio, bonus points and hit-and-run count, stamped now.
+        The tracker's own volumes (bytes), ratio, points (balance and hourly rate) and hit-and-run count, stamped now.
     """
     ratio = body["ratio"]
     bonus = body.get("bonusPoints")
@@ -217,6 +218,7 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         bonus=None if bonus is None else float(bonus),
         observed_at=time.time(),
         hnr_count=None if hnr is None else int(hnr),
+        bonus_per_hour=points_figure(body.get("pointsPerHour")),
     )
 
 

@@ -181,7 +181,7 @@ describe("an account the engine cannot read is UNKNOWN, never a zero (K5-G6)", (
     expect(tracker.properties.trend.type).toContain("null");
     expect(tracker.properties.trend.enum).toContain(null);
     expect(SCHEMAS.TrackerFigures.required.sort())
-      .toEqual(["downloadedBytes", "observedAt", "ratio", "ratioInfinite", "uploadedBytes"]);
+      .toEqual(["downloadedBytes", "observedAt", "points", "ratio", "ratioInfinite", "uploadedBytes"]);
   });
 
   it("serves UNKNOWN as null figures and a null trend, and the others whole", () => {

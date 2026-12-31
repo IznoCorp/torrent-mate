@@ -17451,6 +17451,69 @@
           "unreachableSince"
         ]
       },
+      "TrackerPointsEarned": {
+        "type": "object",
+        "description": "what an account earned of its points since an earlier reading: the difference between two totals the tracker published, so points spent meanwhile hide nothing",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "the points earned, spent ones included; 0 is a known zero"
+          },
+          "since": {
+            "type": "number",
+            "description": "the reading they are counted from, Unix-epoch seconds; they run to the figures' own `observedAt`"
+          }
+        },
+        "required": [
+          "amount",
+          "since"
+        ]
+      },
+      "TrackerPoints": {
+        "type": "object",
+        "description": "an account's seeding points, in the tracker's OWN unit: two trackers' points are never added nor compared. Read with the figures, from the same answer; nothing here spends any",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "enum": [
+              "zen",
+              "tokens"
+            ],
+            "description": "what the tracker calls them, a code the interface words: `zen` (C411), `tokens` (v3x)"
+          },
+          "balance": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the balance; null when the tracker did not give it — « non communiqué », never 0 for an unknown"
+          },
+          "perHour": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "what the account earns an hour, as the tracker publishes it; null when it publishes none (C411 pays once a night)"
+          },
+          "earned": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackerPointsEarned"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the account earned over at most the last 7 days; null when the tracker publishes no total ever earned (v3x), when the readings that hold one span less than a day, or when the total went down"
+          }
+        },
+        "required": [
+          "balance",
+          "earned",
+          "perHour",
+          "unit"
+        ]
+      },
       "TrackerFigures": {
         "type": "object",
         "description": "ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6; C411 publishes no ratio, the engine applies its site's formula to its totals) — never derived from the client's torrents (NE-DOIT-PAS-1)",
@@ -17477,11 +17540,23 @@
           "observedAt": {
             "type": "number",
             "description": "when the engine read these figures from the tracker, Unix-epoch seconds"
+          },
+          "points": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackerPoints"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the account's seeding points, or null for a tracker whose points are not shown"
           }
         },
         "required": [
           "downloadedBytes",
           "observedAt",
+          "points",
           "ratio",
           "ratioInfinite",
           "uploadedBytes"

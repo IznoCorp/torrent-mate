@@ -67,7 +67,7 @@ class TestObservations:
 
     def test_a_round_trip_keeps_every_field(self, store: ConcreteAcquireStore) -> None:
         """What is appended is what ``latest`` reads."""
-        written = _observation(100, ratio=1.25, bonus=12.5, hnr_count=3)
+        written = _observation(100, ratio=1.25, bonus=12.5, hnr_count=3, bonus_per_hour=0.5, bonus_earned=40.0)
         store.tracker_observations.append(written)
         assert store.tracker_observations.latest("c411") == written
 

@@ -161,7 +161,8 @@ not captured: outside the allow-list).
 (wiki: `api`)
 
 `V3xClient.account_stats()` sends the key as `Authorization: Bearer` only and maps `uploaded`, `downloaded`,
-`ratio`, `bonusPoints` (the bonus) and `hitAndRun` (the H&R count). A `null` ratio stays absent; a missing figure is an `ApiError`.
+`ratio`, `bonusPoints` (the token balance), `pointsPerHour` (what the account earns an hour; the capture dropped its value, so one that is no
+number stays absent) and `hitAndRun` (the H&R count). A `null` ratio stays absent; a missing figure is an `ApiError`.
 
 ---
 
@@ -411,6 +412,21 @@ figures `/api/me` publishes. (wiki: `ratio-seedtime`, `comprendre-le-ratio`,
   `0.7 × max(log2(1 + size_GiB), 0.5) × 1 / (1 + log2(1 + seeders) / 2)`, capped at
   15 / h / torrent, with a loyalty multiplier ×1.15 after 7 days and ×1.30 after 30 days
   seeded on that torrent. They buy upload credit, personal freeleech and invites (10 000).
+  The shop calls them « jetons ». Its upload packs, read on the site 2026-12-31:
+
+  | Pack | Tokens | Per GiB |
+  | --- | --- | --- |
+  | 10 GiB, « coup de pouce », once a week at most | 800 | 80 |
+  | 10 GiB | 4 000 | 400 |
+  | 25 GiB | 9 000 | 360 |
+  | 50 GiB | 16 000 | 320 |
+  | 100 GiB | 28 000 | 280 |
+  | 250 GiB | 60 000 | 240 |
+  | 500 GiB | 100 000 | 200 |
+  | 1 000 GiB | 180 000 | 180 |
+  | 10 000 GiB | 1 800 000 | 180 |
+
+  TorrentMate shows the balance and the rate; it never buys.
 - Jackett's public `minimumratio 0.8` is superseded by the wiki above (aim ≥ 1, floor 0.5,
   warning 0.7).
 

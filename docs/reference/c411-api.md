@@ -245,7 +245,9 @@ Authorization: Bearer <key>
 | `transfer.uploaded.total` | `uploaded` (bytes)                                                    |
 | `transfer.downloaded.total` | `downloaded` (bytes)                                                |
 | the two totals            | `ratio` = uploaded / downloaded; a download of 0 is `infinite=True`   |
-| —                         | `bonus` and `hnr_count` stay absent (Zen is not read as a bonus)      |
+| `zen.balance`             | `bonus`, the Zen balance; absent when the answer gives none           |
+| `zen.totalEarned`         | `bonus_earned`, the Zen ever earned; absent when the answer gives none |
+| —                         | `hnr_count` and `bonus_per_hour` stay absent (not published)          |
 
 - `401` raises `TrackerAuthError`. `403` raises a plain `ApiError`, « the key lacks the profile
   scope »: the key still searches, and two auth errors would switch the tracker off.
@@ -312,7 +314,7 @@ The guide's own example, its values invented by the guide:
 | `class.voies.*.star`       | At most one star per path, kept even if an added quest reopens it.                       |
 | `class.voies.*.questsCompleted`, `.questsTotal` | Quests of the path.                                                 |
 | `team`                     | `{name, slug, tag, role}`, or `null` outside a team.                                     |
-| `zen.balance`, `.totalEarned`, `.totalSpent` | The Zen balance; what Zen buys is not documented.                      |
+| `zen.balance`, `.totalEarned`, `.totalSpent` | The Zen balance, the Zen ever earned and ever spent; see « Zen » below. |
 | `transfer.uploaded.actual` | Bytes uploaded, as measured by the tracker.                                              |
 | `transfer.uploaded.credit` | Bytes of credit bought or offered.                                                       |
 | `transfer.uploaded.total`  | `actual + credit`.                                                                       |
@@ -336,6 +338,25 @@ alone: the one tracker whose ratio TorrentMate divides itself. The panel also sh
 (panel). The API publishes no margin field. The panel labels its upload « Upload (crédit de
 téléchargement inclus) »; how that wording maps onto the API's two `credit` fields, and what the
 site displays when `downloaded.total` is 0, are not documented.
+
+### Zen
+
+Two kinds of source, never to be mixed.
+
+**Read from the API or on the site:** the profile gives the balance, the total earned and the total spent. The
+site credits Zen once a night, after midnight (its home page, « Versé chaque nuit après minuit »,
+2026-12-31), and shows no hourly rate. TorrentMate reads the profile it already asks for the ratio, once per
+poll, and never makes a request for Zen alone. What was earned over the last 7 days is the difference between two
+`totalEarned` readings, never between two balances: a balance falls when Zen is spent.
+
+**Unofficial, a community calculator's estimate** (<https://zen.c411.tools>, read 2026-12-31). C411 does not
+document it, TorrentMate computes nothing with it, and it may change without notice:
+
+- Zen per day and per torrent = (1 + rarity + age) × weight ÷ 7 × (1 + class bonus + tree bonus).
+- `weight` is size ÷ 4 up to 4 GB, then nearly flat: about 1.26 at 25 GB, 1.40 at 60 GB, 1.64 at 200 GB. Per GB kept,
+  4 GB torrents therefore earn the most.
+- `age` adds 0.10, 0.25, 0.35 then 0.50 after 7, 30, 90 and 180 days of seeding.
+- A class must be chosen for Zen to be paid; 1 Zen buys 1 GB of upload credit.
 
 ---
 

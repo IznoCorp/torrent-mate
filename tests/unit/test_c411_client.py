@@ -404,9 +404,25 @@ class TestC411AccountStats:
         assert stats.provider == "c411"
         assert stats.uploaded == ByteSize.parse(5604932321280)
         assert stats.downloaded == ByteSize.parse(3244847792128)
-        assert stats.bonus is None
         assert stats.hnr_count is None
         assert stats.observed_at > 0
+
+    def test_account_stats_carry_the_zen_balance_and_the_zen_ever_earned(self) -> None:
+        """The balance falls when Zen is spent; the total earned does not, so both are kept."""
+        stats = _account_client(_profile()).account_stats()
+
+        assert stats.bonus == 1840.0
+        assert stats.bonus_earned == 12650.0
+        assert stats.bonus_per_hour is None
+
+    @pytest.mark.parametrize("zen", [None, {}, {"balance": None}, "?", {"balance": "?"}, {"balance": True}])
+    def test_account_stats_without_a_zen_balance_leaves_it_absent(self, zen: object) -> None:
+        """An unread balance is absent, never 0, and never costs the ratio."""
+        stats = _account_client({**_profile(), "zen": zen}).account_stats()
+
+        assert stats.bonus is None
+        assert stats.bonus_earned is None
+        assert stats.ratio is not None
 
     def test_account_stats_ratio_is_the_total_uploaded_over_the_total_downloaded(self) -> None:
         """C411 publishes no ratio field: its site divides the two totals, and so does the client."""

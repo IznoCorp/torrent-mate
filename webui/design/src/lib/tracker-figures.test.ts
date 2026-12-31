@@ -6,7 +6,7 @@ import type { Schemas } from "./contract-schemas";
 
 type Figures = NonNullable<Schemas["Tracker"]["figures"]>;
 
-const FIGURES: Figures = { ratio: 1.42, ratioInfinite: false, downloadedBytes: 1, uploadedBytes: 2, observedAt: 3 };
+const FIGURES: Figures = { ratio: 1.42, ratioInfinite: false, downloadedBytes: 1, uploadedBytes: 2, observedAt: 3, points: null };
 
 /** A tracker with the given figures, every other fact quiet, an alert threshold of 1. */
 function tracker(name: string, figures: Figures | null): Schemas["Tracker"] {

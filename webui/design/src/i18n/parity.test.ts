@@ -68,6 +68,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.devLots.phases_one", "screens.devLots.phases_other", "screens.devLots.pr",
   // A count then the word of its outcome: the template is only two placeholders.
   "screens.acquisition.askCount",
+  // The name C411 gives its points, on its own site.
+  "screens.trackers.points.names.zen",
   // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).
   "screens.acquisition.verdictSentence",
   // The state of an act that waits, then its own line: two placeholders and a full stop.

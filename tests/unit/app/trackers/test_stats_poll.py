@@ -55,6 +55,8 @@ def _stats(
         downloaded=ByteSize(2_000),
         ratio=ratio,
         bonus=42.0,
+        bonus_per_hour=1.5,
+        bonus_earned=60.0,
         observed_at=observed_at,
         infinite=infinite,
         hnr_count=hnr_count,
@@ -203,6 +205,8 @@ def test_a_claiming_tracker_writes_one_observation_one_ratio_row_and_one_event(s
         ratio=1.5,
         ratio_infinite=False,
         bonus=42.0,
+        bonus_per_hour=1.5,
+        bonus_earned=60.0,
         hnr_count=2,
     )
     assert [(e.tracker, e.observed_ratio, e.target_ratio) for e in events] == [("v3x", 1.5, 2.0)]

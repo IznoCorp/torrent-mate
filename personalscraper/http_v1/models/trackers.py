@@ -11,12 +11,71 @@ from typing import Literal
 from personalscraper.app.trackers.ledger import LedgerDay, LedgerThreshold, LedgerTrend, TrackerLedger
 from personalscraper.app.trackers.model import (
     AccountFigures,
+    AccountPoints,
     BrokenObligation,
     CrossSeedSummary,
     Disablement,
+    PointsEarned,
     Tracker,
 )
 from personalscraper.http_v1.contract import ContractModel
+
+
+class TrackerPointsEarnedModel(ContractModel):
+    """The contract's ``TrackerPointsEarned``: what an account earned of its points since a reading.
+
+    Attributes:
+        amount: The points earned, spent ones included.
+        since: The reading they are counted from (epoch seconds).
+    """
+
+    amount: float
+    since: float
+
+    @classmethod
+    def from_earned(cls, earned: PointsEarned) -> TrackerPointsEarnedModel:
+        """Map the engine's gain.
+
+        Args:
+            earned: The gain.
+
+        Returns:
+            The body.
+        """
+        return cls(amount=earned.amount, since=earned.since)
+
+
+class TrackerPointsModel(ContractModel):
+    """The contract's ``TrackerPoints``: an account's points, in the tracker's own unit.
+
+    Attributes:
+        unit: What the tracker calls them, as a code the interface words.
+        balance: The balance; ``None`` when the tracker did not give it.
+        per_hour: What the account earns an hour; ``None`` when the tracker does not publish it.
+        earned: What it earned over the last readings; ``None`` when nothing measures it.
+    """
+
+    unit: Literal["zen", "tokens"]
+    balance: float | None
+    per_hour: float | None
+    earned: TrackerPointsEarnedModel | None
+
+    @classmethod
+    def from_points(cls, points: AccountPoints) -> TrackerPointsModel:
+        """Map the engine's points.
+
+        Args:
+            points: The points.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            unit=points.unit.value,
+            balance=points.balance,
+            per_hour=points.per_hour,
+            earned=None if points.earned is None else TrackerPointsEarnedModel.from_earned(points.earned),
+        )
 
 
 class TrackerFiguresModel(ContractModel):
@@ -29,6 +88,7 @@ class TrackerFiguresModel(ContractModel):
         downloaded_bytes: The account's Download volume.
         uploaded_bytes: The account's Upload volume.
         observed_at: When the engine read them (epoch seconds).
+        points: The account's points; ``None`` for a tracker whose points are not shown.
     """
 
     ratio: float | None
@@ -36,6 +96,7 @@ class TrackerFiguresModel(ContractModel):
     downloaded_bytes: int
     uploaded_bytes: int
     observed_at: float
+    points: TrackerPointsModel | None
 
     @classmethod
     def from_figures(cls, figures: AccountFigures) -> TrackerFiguresModel:
@@ -53,6 +114,7 @@ class TrackerFiguresModel(ContractModel):
             downloaded_bytes=figures.downloaded_bytes,
             uploaded_bytes=figures.uploaded_bytes,
             observed_at=figures.observed_at,
+            points=None if figures.points is None else TrackerPointsModel.from_points(figures.points),
         )
 
 
