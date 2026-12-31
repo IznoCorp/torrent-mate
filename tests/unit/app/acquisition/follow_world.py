@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.facts import AcquireFacts, queued_follow_passes, searches_under_way, takes_under_way
+from personalscraper.app.tunnels.filed_index import index_owed
 from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -344,7 +345,12 @@ class FollowWorld:
             takes=lambda: takes_under_way(self.app_store.runs),
             holds=lambda: account_rights(self.app_store),
         )
-        self.on_its_way = OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db, asked=lambda: facts.asked())
+        self.on_its_way = OnItsWay(
+            app_db=tmp_path / "app.db",
+            acquire_db=self.acquire_db,
+            asked=lambda: facts.asked(),
+            unindexed=lambda: index_owed(tmp_path),
+        )
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
