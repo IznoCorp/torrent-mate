@@ -209,7 +209,8 @@ const HOUR_MINUTES = 60;
  *
  * RELATIVE, computed from the epoch it started at and the reader's now (K4b-G3), in whole
  * minutes, the words the run list uses for a passage under way; under the first minute in
- * words, as « 0 min » would read as not begun; past the hour, in hours and minutes.
+ * words, as « 0 min » would read as not begun; past the hour, in hours and minutes alone: the line's mark says it runs,
+ * and the whole phrase wrapped beside « bande-annonce récupérée » at 360 px.
  *
  * @param epochSeconds When it started, Unix-epoch seconds.
  * @param now The instant it is read at, epoch milliseconds.

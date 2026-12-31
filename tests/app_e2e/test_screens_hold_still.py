@@ -243,7 +243,11 @@ def test_a_journey_holds_still_from_its_ask_to_its_end(
     tops: dict[str, list[int]] = {}
     copies = {name: said["filing"] for name, (_, _, said) in STEPS.items() if "filing" in said}
     walks: list[tuple[str, int, float, dict[str, Any] | None]] = [
-        *((f"{name} {ago} s", at, time.time() - ago, None) for at, name in enumerate(WALK) for ago in (5, 65, 11_000)),
+        *(
+            (f"{name} {ago} s", at, time.time() - ago, None)
+            for at, name in enumerate(WALK)
+            for ago in (5, 65, 11_000, 85_000)
+        ),
         *((name, WALK.index("moved"), time.time() - 240, filing) for name, filing in copies.items()),
         ("ended", len(WALK), SINCE, None),
     ]

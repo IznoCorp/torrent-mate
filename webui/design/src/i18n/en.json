@@ -4073,7 +4073,7 @@
       "nowSince_one": "running for {{count}} min",
       "nowSince_other": "running for {{count}} min",
       "nowJustNow": "just started",
-      "nowSinceHours": "running for {{hours}} h {{minutes}}",
+      "nowSinceHours": "for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
       "notApplicable": "not applicable",
       "toConfirm": "{{rung}} — to confirm",
