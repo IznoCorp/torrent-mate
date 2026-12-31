@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { queueKey } from "../../lib/queue";
+import { seasonsQuery } from "../../lib/season-rows";
 import { rendererFor } from "../../ui/panel/contract";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
@@ -52,14 +53,17 @@ const TUNNEL = {
  * The follow panel's two seasons, while season 3's tunnel runs.
  *
  * @param status Where the follow stands.
+ * @param searching The seasons a search pass looks for.
  * @returns The markup.
  */
-async function panel(status?: "verifying"): Promise<string> {
+async function panel(status?: "verifying", searching: number[] = []): Promise<string> {
   await import("./panel-seasons");
   const render = rendererFor("saisons");
   expect(render).not.toBeNull();
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
+  client.setQueryData(seasonsQuery("tvdb", "350665", "show").queryKey,
+    { seasons: [], owned: {}, aired: {}, heldAired: {}, tally: null, offCatalogue: {}, missing: {}, onItsWay: {}, asked: [], searching });
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
@@ -85,5 +89,12 @@ describe("The follow panel's seasons of a show whose season a tunnel carries", (
     const html = await panel("verifying");
     expect(html).not.toContain("data-grab-season");
     expect(html.match(/<span[^>]*data-part="season\/grab-place"[^>]*>/g)).toEqual([expect.stringMatching(/invisible[^>]*aria-hidden="true"|aria-hidden="true"[^>]*invisible/)]);
+  });
+
+  // A SEARCH PASS HIDES THE ACT AND ITS END IN VAIN BRINGS IT BACK: both seasons are searched, season 3 is on its way too.
+  it("keeps the act's place, unseen, while a search alone withholds it, and none under the season on its way", async () => {
+    const html = await panel(undefined, [2, 3]);
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/data-part="season\/grab-place"/g)).toHaveLength(1);
   });
 });

@@ -60,9 +60,10 @@ const TUNNEL = {
  * The list a followed show the library holds nothing of draws, while season 3's tunnel runs.
  *
  * @param status Where the follow stands.
+ * @param searching The seasons a search pass looks for.
  * @returns The markup.
  */
-async function drawn(status?: "verifying"): Promise<string> {
+async function drawn(status?: "verifying", searching: number[] = []): Promise<string> {
   const { SeasonList } = await import("./season-list");
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [TUNNEL], outages: [] });
@@ -74,6 +75,7 @@ async function drawn(status?: "verifying"): Promise<string> {
       { client },
       createElement(SeasonList, {
         followed: true,
+        asks: { searching },
         followTitle: TITLE,
         title: TITLE,
         sheet: { ids: { tvdb: 350665 }, seasons: [], episodes: {} },
@@ -114,5 +116,12 @@ describe("SeasonList on a followed show whose season a tunnel carries", () => {
     expect(text).toContain(`|${fr.screens.media.seasonOnItsWay}|`);
     expect(text).toContain(`|${fr.surfaces.ladder.rungsInProgress.shelved}|`);
     expect(text).not.toContain(`|${fr.screens.media.seasonRequested}|`);
+  });
+
+  // A SEARCH PASS HIDES THE ACT AND ITS END IN VAIN BRINGS IT BACK: both seasons are searched, season 3 is on its way too.
+  it("keeps the act's place, unseen, while a search alone withholds it, and none under the season on its way", async () => {
+    const html = await drawn(undefined, [2, 3]);
+    expect(html).not.toContain("data-grab-season");
+    expect(html.match(/data-part="season\/grab-place"/g)).toHaveLength(1);
   });
 });
