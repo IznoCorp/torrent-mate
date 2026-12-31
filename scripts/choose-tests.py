@@ -1091,7 +1091,7 @@ def durations_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def test_seconds(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
+def seconds_per_test(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
     """Each test's seconds in one run's junit reports.
 
     Args:
@@ -1162,7 +1162,7 @@ def times_command(args: argparse.Namespace) -> int:
         1 when a test not listed took over `TOO_SLOW_SECONDS`, save under `--warn`; else 0.
     """
     history = load_history(args.history)
-    tests = test_seconds(Path(report) for report in args.reports)
+    tests = seconds_per_test(Path(report) for report in args.reports)
     try:
         allowed = json.loads(SLOW_TESTS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
