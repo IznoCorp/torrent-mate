@@ -126,7 +126,7 @@ squash-merged keeps its `rebase --onto`.
 | Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
 | Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, vitest, OpenAPI and contract-type drift) | ~2 min |
-| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after a merge whose tree no pull request run tested whole | 8–10 min |
+| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after a merge whose tree no pull request run tested whole | 9–11 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
 (`scripts/choose-tests.py`; the map: `docs/reference/testing.md` « CI: the related tests »); an

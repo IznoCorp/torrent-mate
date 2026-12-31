@@ -535,6 +535,27 @@ def test_main_plan_writes_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "mode=whole\n" in output.read_text(encoding="utf-8")
 
 
+def test_the_durations_of_several_runs_are_averaged(tmp_path: Path) -> None:
+    """One slow runner does not weigh a file twice; a file only one run knows keeps its own time."""
+    case = '<testcase classname="tests.scripts.{}" name="{}" time="{}"/>'
+    reports = []
+    for number, cases in enumerate(
+        (
+            [("test_choose_tests", "a", 1), ("test_choose_tests", "b", 1)],
+            [("test_choose_tests", "a", 4), ("test_choose_tests", "b", 2), ("test_ci_label_proof", "c", 5)],
+        )
+    ):
+        reports.append(tmp_path / f"junit-{number}.xml")
+        reports[-1].write_text(
+            "<testsuites><testsuite>" + "".join(case.format(*one) for one in cases) + "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+    assert CHOOSER.junit_durations(reports) == {
+        "tests/scripts/test_choose_tests.py": 4.0,
+        "tests/scripts/test_ci_label_proof.py": 5.0,
+    }
+
+
 def test_main_durations_writes_the_table(tmp_path: Path) -> None:
     """`durations` sums a junit report into the table."""
     report = tmp_path / "junit.xml"

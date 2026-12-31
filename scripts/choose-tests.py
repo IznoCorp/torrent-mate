@@ -969,18 +969,23 @@ def plan_command(args: argparse.Namespace) -> int:
 
 
 def junit_durations(reports: Iterable[Path], root: Path = ROOT) -> dict[str, float]:
-    """Seconds per test file, summed from pytest's junit reports.
+    """Seconds per test file, from pytest's junit reports: its tests summed, averaged over the runs given.
+
+    A file runs in one shard of a run, so the reports that hold it are its runs. Several runs are worth
+    giving: a runner may be twice as slow as another, and one run's table then unbalances the next.
 
     Args:
-        reports: The junit XML files of the shards.
+        reports: The junit XML files of the shards, of one run or several.
         root: The repository (a test's file is found from its dotted class name).
 
     Returns:
         Path to seconds, rounded to the centisecond.
     """
     totals: dict[str, float] = {}
+    runs: dict[str, int] = {}
     found: dict[str, str | None] = {}
     for report in reports:
+        held: set[str] = set()
         for case in ET.parse(report).getroot().iter("testcase"):
             classname = case.get("classname", "")
             if classname not in found:
@@ -994,7 +999,10 @@ def junit_durations(reports: Iterable[Path], root: Path = ROOT) -> dict[str, flo
             path = found[classname]
             if path:
                 totals[path] = totals.get(path, 0.0) + float(case.get("time") or 0.0)
-    return {path: round(seconds, 2) for path, seconds in sorted(totals.items())}
+                held.add(path)
+        for path in held:
+            runs[path] = runs.get(path, 0) + 1
+    return {path: round(seconds / runs[path], 2) for path, seconds in sorted(totals.items())}
 
 
 def durations_command(args: argparse.Namespace) -> int:
