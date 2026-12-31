@@ -6,7 +6,8 @@ season whose release was just found left « En cours » for as long as the show'
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import sqlite3
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
@@ -22,8 +24,11 @@ from personalscraper.app.acquisition.follows import account_rights, prime
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.library.reads import LibraryReads, SeasonsFacts
 from personalscraper.app.notifications.to_handle import WaitingItem
+from personalscraper.app.tunnels import on_its_way
 from personalscraper.app.tunnels.facts import AcquireFacts, queued_follow_passes, searches_under_way, takes_under_way
 from personalscraper.app.tunnels.read_model import Card, CardReads, CardRequester, Queue, RequesterVia, StageState
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, FollowWorld, actor
 from tests.unit.app.library.world import World, catalogued, world
@@ -72,6 +77,7 @@ class Screens:
                 searches=lambda: searches_under_way(runs),
                 takes=lambda: takes_under_way(runs),
                 holds=lambda: account_rights(self.world.app_store),
+                on_its_way=self.world.on_its_way,
             ),
             FakeDownloads(),
             FakeFolders(),
@@ -354,3 +360,108 @@ def test_an_episode_a_person_asked_stays_theirs_through_the_engines_season(scree
         assert row.id is not None
         _found_nothing(screens, row.id)
     assert screens.seasons().only_asked == {1: (6,)}
+
+
+_TAKEN = "a" * 40
+
+
+def _take(screens: Screens, row: int) -> list[Callable[[], object]]:
+    """The writes of one take, in the order the grab makes them.
+
+    Args:
+        screens: The show.
+        row: The request, its release found.
+
+    Returns:
+        The claim, the hash written before the torrent is added, the verdict, and the torrent taken.
+    """
+    wanted = screens.world.store.wanted
+    return [
+        lambda: wanted.claim_for_grab(row, NOW),
+        lambda: wanted.record_grab_intent(row, _TAKEN),
+        lambda: wanted.record_search_outcome(row, "grabbed", 3),
+        lambda: wanted.mark_grabbed(row, _TAKEN),
+    ]
+
+
+def _found(screens: Screens) -> int:
+    """Season 1 asked, its release found, the pass that takes it running.
+
+    Args:
+        screens: The show.
+
+    Returns:
+        Its request.
+    """
+    screens.world.runs.ask_acquisition(actor(ALICE), prime(1))
+    row = screens.world.season_row(1, 1, "searching")
+    screens.world.store.wanted.record_search_outcome(row, "available", 3)
+    screens.world.store.wanted.set_status(row, "available")
+    return row
+
+
+def test_a_season_being_taken_stays_in_progress_at_every_write(screens: Screens) -> None:
+    """« En cours » holds its one card from the release found to the torrent taken, and no figure says it missing."""
+    row = _found(screens)
+    for write in _take(screens, row):
+        write()
+        queue = screens.queue()
+        assert ([one.wanted_id for one in queue.in_flight], queue.takeable) == ([row], ())
+        assert screens.seasons().on_its_way == {1: (6, 7, 8)}
+
+
+@pytest.mark.parametrize("step", range(4), ids=["claimed", "hash written", "verdict written", "taken"])
+@pytest.mark.parametrize("screen", ["queue", "seasons"])
+def test_a_take_that_moves_during_a_read_hides_nothing(
+    screens: Screens, monkeypatch: pytest.MonkeyPatch, screen: str, step: int
+) -> None:
+    """Preprod, 2026-12-31: the season's mark went out for the time of one answer, as its release was taken.
+
+    The write lands just before each statement of the read in turn, until a read has none left for it.
+    """
+    row = _found(screens)
+    writes = _take(screens, row)
+    for write in writes[:step]:
+        write()
+    held = screens.world.store.wanted.get(row)
+    assert held is not None
+    opened = build_acquire_store
+    left: list[int] = []
+
+    def _count(statement: str) -> None:
+        """Make the write as its turn comes, before the statement runs."""
+        if statement.lstrip().upper().startswith("SELECT") and left:
+            left[0] -= 1
+            if left[0] == 0:
+                writes[step]()
+
+    def _watched(config: AcquireConfig) -> ConcreteAcquireStore:
+        """The store a reader opens, its statements counted."""
+        store = opened(config)
+        store.wanted._conn.set_trace_callback(_count)
+        return store
+
+    def _read_only(path: Path) -> sqlite3.Connection:
+        """The connection what comes is read through, its statements counted."""
+        conn = connect_read_only(path)
+        conn.set_trace_callback(_count)
+        return conn
+
+    monkeypatch.setattr(on_its_way, "connect_read_only", _read_only)
+    monkeypatch.setattr("tests.unit.app.acquisition.follow_world.build_acquire_store", _watched)
+    for turn in range(1, 200):
+        left[:] = [turn]
+        if screen == "queue":
+            queue = screens.queue()
+            assert [one.wanted_id for one in (*queue.in_flight, *queue.takeable)] == [row], f"statement {turn}"
+        else:
+            assert screens.seasons().on_its_way == {1: (6, 7, 8)}, f"statement {turn}"
+        if left[0] > 0:
+            break
+        # Put back as it stood, for the next statement's turn.
+        screens.world.store.wanted._conn.execute(
+            "UPDATE wanted SET status = ?, grabbed_hash = ?, last_search_outcome = ? WHERE id = ?",
+            (held.status, held.grabbed_hash, held.last_search_outcome, row),
+        )
+        screens.world.store.wanted._conn.commit()
+    assert turn > 2

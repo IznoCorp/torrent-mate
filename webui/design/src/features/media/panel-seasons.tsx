@@ -19,7 +19,7 @@ import { identityAttributes, providerAddress, type MediaKind } from "../../lib/h
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { askedOf, asksOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
-import { episodeInSeason, onItsWaySaid, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
+import { episodeInSeason, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
@@ -31,7 +31,7 @@ import { runVerb } from "../../lib/verbs";
 import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useAskedSeasons, type SeasonRecovery } from "./asked-seasons";
-import { SeasonRequested } from "./season-requested";
+import { SeasonMark } from "./season-requested";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
@@ -178,10 +178,7 @@ function SeasonDetails({
   const ids = follow.ids ?? undefined;
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
-  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asks?.asked).get(season[0]);
-  const askedOnce = recovery !== undefined;
-  // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
-  const waiting = recovery?.queued === true ? [season[0]] : [];
+  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asks).get(season[0]);
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
@@ -242,29 +239,9 @@ function SeasonDetails({
               ? heldOverTotal(owned, rawAired)
               : `${rawAired ?? "?"} ${t("screens.media.episodesShort")}`}
         </span>{" "}
-        {/* DOIT-4's VISIBLE HALF, ON THE SURFACE THE ASK WAS MADE FROM. The
-            button below is where the operator acts, so this is where he looks
-            afterwards: the verb's message is gone in four seconds and the
-            pastille is what he can come back to. Drawn on the sheet's own
-            season list too, because the two are one fact about one season and a
-            fact stated on only one of two surfaces is a fact the reader has to
-            know where to look for. */}
-        {waiting.includes(num) ? (
-          <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">
-            {t("screens.media.seasonWaitingOnPipeline")}
-          </span>
-        ) : null}{" "}
-        {/* « DEMANDÉE » WHILE THE SEASON'S RECOVERY LIVES, and the act below is
-            withdrawn: the surface pressed says what the ask did. ONE MARK AT A
-            TIME (DECIDED 4): « En file » while the ask waits, then « Demandée ». */}
-        {askedOnce && standing.said && !waiting.includes(num) ? (
-          <SeasonRequested title={follow.title} season={num} recovery={recovery} />
-        ) : null}{" "}
-        {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand, a request this
-            reader may not see. Said of a show nothing is held of too: it is what comes, not what one holds. */}
-        {!askedOnce && standing.onItsWay > 0 ? (
-          <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{onItsWaySaid(standing.onItsWay, standing.onlyAsked)}</span>
-        ) : null}{" "}
+        {/* WHAT IS ASKED OF IT AND WHAT COMES, on the surface the ask was made from: the message is gone in four
+            seconds, and the mark is what he can come back to. */}
+        <SeasonMark title={follow.title} season={num} recovery={recovery} standing={standing} counted />{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
             of a medium nobody holds, nor of a count nobody knows. */}
         {!owns || missing === 0 ? null : (
@@ -424,7 +401,7 @@ function SeasonsDrawn({
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks?.asked);
+  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks);
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [

@@ -24,6 +24,7 @@ import { currentRung } from "../../lib/current-rung";
 import type { DownloadStanding } from "../../lib/download-standing";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
+import { saidMissing, type SeasonAsks } from "../../lib/season-rows";
 import { useStoreContent } from "../../lib/store-access";
 
 // The ladder's first rung: a recovery standing there has only been asked for.
@@ -118,27 +119,27 @@ export function askedSeasons(
  * @param title The medium.
  * @param ids The medium's provider identity, when known.
  * @param key The key its asks are addressed by, null where its act carries none.
- * @param standing The seasons whose request stands, as the seasons read serves them: the queue has no card for one
- *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until they
- *     are read.
+ * @param asks What the seasons read says of them. The seasons whose request stands: the queue has no card for one
+ *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until read.
  * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
 export function useAskedSeasons(
-  title: string, ids: Record<string, unknown> | undefined, key: string | null, standing?: readonly number[],
+  title: string, ids: Record<string, unknown> | undefined, key: string | null, asks?: SeasonAsks,
 ): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
   const flights = useFlights();
   const seasons = askedSeasons(data, title, ids);
   for (const [season, one] of seasons) {
-    // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search.
-    if (one.byItself && standing !== undefined && !standing.includes(season)) seasons.delete(season);
+    // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search. Its
+    // release taken, the seasons read may say so before the queue does: its mark stays, and goes on to the next step.
+    if (one.byItself && saidMissing(asks, season)) seasons.delete(season);
   }
   const free = (season: number) => seasons.get(season)?.removed ?? !seasons.has(season);
   for (const season of seasonsInFlight(flights, key)) {
     if (free(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
   }
-  for (const season of standing ?? []) {
+  for (const season of asks?.asked ?? []) {
     if (free(season)) seasons.set(season, { asked: true, rung: "searched", state: "pending", waits: true });
   }
   return seasons;

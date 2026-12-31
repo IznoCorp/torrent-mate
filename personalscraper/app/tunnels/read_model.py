@@ -1786,7 +1786,8 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
 
     A SEARCH ASKED OF ITS FOLLOW puts a row in flight until the pass has concluded it: what stood refused or
     unfound is being looked for again, and an older verdict says nothing of it. SO DOES A RELEASE FOUND that the same
-    pass takes: it goes on searching the show's other seasons first, and the card left « En cours » meanwhile.
+    pass takes: it goes on searching the show's other seasons first, and the card left « En cours » meanwhile. AND A
+    RELEASE BEING HANDED TO THE CLIENT: its hash is on the row, ``searching`` until the client answered.
 
     Args:
         acquisition: The acquisition.
@@ -1797,7 +1798,8 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
-    if (acquisition.search_under_way or acquisition.take_under_way) and not acquisition.owned:
+    handed = acquisition.status == _SEARCHING and acquisition.grabbed_hash is not None
+    if (acquisition.search_under_way or acquisition.take_under_way or handed) and not acquisition.owned:
         return _Bucket.IN_FLIGHT
     unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
