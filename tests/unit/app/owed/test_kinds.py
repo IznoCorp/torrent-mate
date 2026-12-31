@@ -185,3 +185,97 @@ def test_a_language_that_has_no_title_leaves_the_filed_one(library: Library) -> 
 
     assert attempt.outcome is Outcome.OBTAINED
     assert library.rescrapes == []
+
+
+def test_a_season_whose_trailers_folder_is_empty_is_owed_its_trailer(library: Library) -> None:
+    """``trailers remove-vertical`` leaves the folder behind: the season lacks it, the show's own being there."""
+    item, _folder = library.movie("Film", "1")
+    show = library.root / "series" / "Tin Roof"
+    medium = _show_medium(library, item, show)
+    (show / "Trailers").mkdir(parents=True)
+    (show / "Trailers" / "Tin Roof.mp4").write_bytes(b"v")
+    season = show / "Saison 01"
+    season.mkdir()
+    assert TRAILER.lacks is not None
+    assert TRAILER.lacks(library.config, medium) is False
+    (season / "Trailers").mkdir()
+    assert TRAILER.lacks(library.config, medium) is True
+    (season / "Trailers" / "Tin Roof - Saison 01.webm").write_bytes(b"v")
+    assert TRAILER.lacks(library.config, medium) is False
+    # A season's folder spelled otherwise is not where a trailer would be written: it is not owed for ever.
+    (show / "Season 02" / "Trailers").mkdir(parents=True)
+    assert TRAILER.lacks(library.config, medium) is False
+
+
+def test_seasons_that_cannot_be_read_spend_no_try(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disk that answers badly blocks the medium."""
+    item, _folder = library.movie("Film", "1")
+    medium = _show_medium(library, item, library.root / "series" / "Gone")
+
+    assert TRAILER.obtain(_context(library), medium).outcome is Outcome.BLOCKED
+
+
+@pytest.mark.parametrize(
+    ("show_there", "said", "asked_seasons", "outcome"),
+    [
+        (True, ["downloaded"], [1], Outcome.OBTAINED),
+        (False, ["downloaded", "downloaded"], [None, 1], Outcome.OBTAINED),
+        (False, ["no_trailer", "downloaded"], [None, 1], Outcome.NOTHING),
+        (False, ["downloaded", "no_trailer"], [None, 1], Outcome.NOTHING),
+        # A refusal ends the try: the rest waits with it.
+        (False, ["bot_detected", "downloaded"], [None], Outcome.REFUSED),
+    ],
+)
+def test_each_season_owed_is_asked_beside_the_show(
+    library: Library,
+    monkeypatch: pytest.MonkeyPatch,
+    show_there: bool,
+    said: list[str],
+    asked_seasons: list[int | None],
+    outcome: Outcome,
+) -> None:
+    """One download for each trailer missing; the try ends with the first that did not come."""
+    item, _folder = library.movie("Film", "1")
+    show = library.root / "series" / "Tin Roof"
+    medium = _show_medium(library, item, show)
+    (show / "Saison 01" / "Trailers").mkdir(parents=True)
+    if show_there:
+        (show / "Trailers").mkdir()
+        (show / "Trailers" / "Tin Roof.mp4").write_bytes(b"v")
+    asked: list[int | None] = []
+    answers = iter(said)
+
+    class _Download:
+        def __init__(self, *_args: object, **_options: object) -> None:
+            self.item_results: list[tuple[str, str, str | None]] = []
+            self.failed_items: list[tuple[str, str, str]] = []
+
+        def run(self, items: list[Any]) -> None:
+            asked.extend(one.season_number for one in items)
+            word = next(answers)
+            self.item_results = [("key", word, word)]
+
+    monkeypatch.setattr(trailer, "TrailersOrchestrator", _Download)
+
+    attempt = TRAILER.obtain(_context(library), medium)
+
+    assert attempt.outcome is outcome
+    assert attempt.came is ("downloaded" in said[: len(asked_seasons)])
+    assert asked == asked_seasons
+
+
+def _show_medium(library: Library, item_id: int, folder: Path) -> OwedMedium:
+    """A show at *folder*, its ids those of the film row given.
+
+    Args:
+        library: The library.
+        item_id: The row.
+        folder: The show's folder.
+
+    Returns:
+        It.
+    """
+    from dataclasses import replace
+
+    medium = _medium(library, item_id, folder)
+    return replace(medium, item=replace(medium.item, kind="show"))

@@ -7,6 +7,7 @@ Subcommands:
     download  - Discover and download missing trailers
     audit     - Audit existing trailers (size, extension)
     purge     - Remove orphan trailers (media parent absent)
+    remove-vertical - Move the vertical trailers out of their folders
 
 Common filters (scan, download, verify, purge)::
     --disk DISK_ID
@@ -46,7 +47,7 @@ from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.media_types import film_trailers, find_trailer, trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
-from personalscraper.i18n import t
+from personalscraper.i18n import t, t_code
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.trailers.lacking import vertical_trailers
@@ -58,6 +59,7 @@ from personalscraper.trailers.purge_fs import (
 )
 from personalscraper.trailers.scanner import ScanItem, Scanner
 from personalscraper.trailers.state import TrailerStateLocked, TrailerStateStore
+from personalscraper.trailers.vertical import Outcome, settle
 from personalscraper.written_files import is_trailers_folder
 
 if TYPE_CHECKING:
@@ -788,6 +790,37 @@ def audit(
         level=level,
         season=season,
     )
+
+
+@app.command("remove-vertical", help=t("cli_trailers.vertical.help"))
+def remove_vertical(
+    ctx: typer.Context,
+    apply: bool = typer.Option(False, "--apply", help=t("cli_trailers.vertical.apply_help")),
+) -> None:
+    """List the vertical trailers, or with ``--apply`` move them out of their folders.
+
+    Args:
+        ctx: Typer context carrying the loaded configuration.
+        apply: Act; the default only says what would be done.
+
+    Raises:
+        typer.Exit: Code 1 when one that should have gone did not.
+    """
+    results = settle(ctx.obj.config, apply=apply)
+    console = Console()
+    for trailer, outcome in results:
+        said = t_code("cli_trailers.vertical", outcome.value)
+        console.print(said + "  " + str(trailer), soft_wrap=True, markup=False)
+    gone = sum(outcome in (Outcome.WOULD_REMOVE, Outcome.REMOVED) for _, outcome in results)
+    found = len(results)
+    total = (
+        t("cli_trailers.vertical.removed_total", gone=gone, found=found)
+        if apply
+        else t("cli_trailers.vertical.would_total", gone=gone, found=found)
+    )
+    console.print(total, markup=False)
+    if any(outcome in (Outcome.BUSY, Outcome.FAILED, Outcome.OUTSIDE) for _, outcome in results):
+        raise typer.Exit(code=1)
 
 
 # ---------------------------------------------------------------------------

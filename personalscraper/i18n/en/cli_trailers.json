@@ -22,6 +22,19 @@
     "issues_title": "Trailer issues ({{found}} found)",
     "all_ok": "All {{existing}} trailers verified OK."
   },
+  "vertical": {
+    "help": "Move the vertical trailers out of their folders: no trailer rather than a vertical one.\n\nA trial unless --apply is given. Each one the index reads as vertical is read again from its file, rotation included; a doubt keeps it. A removed trailer is kept on its disk, where it can be given back or deleted. The hourly job asks for a trailer again where none is left.",
+    "apply_help": "Move them; without it nothing is written.",
+    "would_remove": "would remove",
+    "removed": "removed",
+    "upright": "kept, not vertical",
+    "unknown": "kept, unknown",
+    "outside": "kept, outside the sandbox",
+    "busy": "kept, folder in use",
+    "failed": "kept, could not be moved",
+    "would_total": "{{gone}} of {{found}} would be removed. Nothing was changed: --apply removes them.",
+    "removed_total": "{{gone}} of {{found}} removed."
+  },
   "purge": {
     "help": "Remove orphan trailers whose media video is gone; heal index gaps.\n\nA trailer is orphan only when its media directory holds no real media video\n(FS truth) — present media, even if absent from the index, is never touched,\nand a video that may be the medium itself stays and is listed.\nA present-but-unindexed media dir is instead re-indexed (via the scanner's\nsingle-dir stage), so ``purge`` writes to ``library.db`` on a real run.\n\nWhen --include-state is set, after the filesystem purge completes call\nstate_store.purge_orphans() and log the count in the CLI output.\n\nArgs:\n    ctx: Typer context carrying AppCtx (config available via ctx.obj.config).\n    disk: Optional disk ID filter.\n    since: Optional ISO date lower bound for item age.\n    dry_run: When True, show orphans without deleting.\n    include_state: When True, also call state_store.purge_orphans().\n    level: Trailer level filter (show / season / both).\n    season: Specific season number; implies --level=season.",
     "would_purge": "Would purge {{orphans}} orphan trailer(s).",

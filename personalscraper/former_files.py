@@ -562,6 +562,7 @@ class FormerAside:
         written: WrittenFiles,
         journal: DestructionPort,
         decision: int,
+        sheets: bool = True,
     ) -> None:
         """Bind it to its order and to the disk.
 
@@ -573,7 +574,9 @@ class FormerAside:
             written: The record of what the application wrote.
             journal: The destructive journal.
             decision: The decision that holds the choice, which goes on naming the folder whatever it is called after.
+            sheets: Whether a new sheet is about to be written: ``False`` moves what was ordered and nothing else.
         """
+        self._sheets = sheets
         self._order = order
         self._title = title
         self._disk = disk
@@ -607,7 +610,7 @@ class FormerAside:
         place = self.place_made()
         record = _read_record(place)
         whole = record is not None and bool(record.get(_DONE))
-        since = self._sheets_since(folder, () if whole else self._order.files)
+        since = self._sheets_since(folder, () if whole else self._order.files) if self._sheets else []
         if not since and (whole or not self._order.files):
             log.info("former_files.nothing_to_keep_aside", place=str(place), whole=whole)
             return

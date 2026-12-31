@@ -40,7 +40,8 @@ ORDER BY path.rel_path
 def vertical_trailers(conn: sqlite3.Connection) -> list[Path]:
     """Return the library's trailers that are taller than wide, by what the index read of them.
 
-    A film's trailer is not: such a file is another video about the film. Nothing here removes it.
+    A film's trailer is not: such a file is another video about the film. Nothing here removes it:
+    ``trailers remove-vertical`` does.
 
     Args:
         conn: The library index.
@@ -74,7 +75,7 @@ def log_vertical_trailers(library_db: Path | None) -> None:
             "trailers_vertical_in_library",
             count=len(found),
             paths=[str(path) for path in found[:_NAMED]],
-            effect="a vertical video is not a film's trailer; it is left in place",
+            effect="a vertical video is not a film's trailer; trailers remove-vertical moves it out",
             hint="« trailers audit » lists them all",
         )
 

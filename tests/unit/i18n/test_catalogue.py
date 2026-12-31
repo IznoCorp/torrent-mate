@@ -27,6 +27,7 @@ from personalscraper.insights.reporter import AudioProfile, RecommendationPriori
 from personalscraper.maintenance.subtitle_names import NotNamed
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.trailers.vertical import Outcome
 from personalscraper.verify.checks.base import CheckName
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -48,6 +49,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.name_subtitles.kept": NotNamed,
     "cli_library.recategorize.refused": Why,
+    "cli_trailers.vertical": Outcome,
     "cli_library.trial.reason": UnreadReason,
     "cli_maintenance.audit_sample": ReconcileSample,
     "cli_maintenance.keep_best_copy.plex_outcome": PlexOutcome,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import importlib
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -19,8 +19,10 @@ from personalscraper.app.owed.model import (
 )
 from personalscraper.core import MediaType
 from personalscraper.core.completeness import trailer_present
+from personalscraper.core.media_types import trailer_folders_in, trailers_in_folder
 from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import season_number_from_dir
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.owed import OwedKindId
 from personalscraper.trailers.orchestrator import TrailersOrchestrator
@@ -56,9 +58,37 @@ def _lacks(config: Config, medium: OwedMedium) -> bool | None:
     """
     try:
         next(medium.folder.iterdir(), None)
-        return not trailer_present(medium.folder, "tvshow" if medium.item.kind == "show" else "movie")
+        if not trailer_present(medium.folder, "tvshow" if medium.item.kind == "show" else "movie"):
+            return True
+        return medium.item.kind == "show" and bool(_seasons_owed(medium.folder))
     except OSError:
         return None
+
+
+def _seasons_owed(show: Path) -> list[int]:
+    """The seasons that had a trailer and hold none: their ``Trailers/`` folder is there, empty of any.
+
+    A season never given one has no such folder, and is not asked for.
+
+    Args:
+        show: The show's folder.
+
+    Returns:
+        Their numbers, in order.
+
+    Raises:
+        OSError: A folder cannot be read.
+    """
+    owed = []
+    for season in show.iterdir():
+        number = season_number_from_dir(season.name)
+        # By the one spelling a season's trailer is written under: another would stay owed for ever.
+        if number is None or season.name != f"Saison {number:02d}":
+            continue
+        folders = trailer_folders_in(season)
+        if folders and not any(trailers_in_folder(one) for one in folders):
+            owed.append(number)
+    return sorted(owed)
 
 
 def say_trailers_came(tunnels: TunnelRepository) -> int:
@@ -148,15 +178,44 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     Returns:
         What it gave.
     """
+    item = _scan_item(medium)
+    wanted: list[int | None] = []
+    if item.media_type == "tvshow":
+        if not trailer_present(medium.folder, "tvshow"):
+            wanted.append(None)
+        try:
+            wanted.extend(_seasons_owed(medium.folder))
+        except OSError as exc:
+            return Attempt(Outcome.BLOCKED, str(exc))
+    attempts = []
+    for season in wanted or [None]:
+        attempts.append(_download_one(context, replace(item, season_number=season)))
+        # The machine refused, or the folder is in use: the rest would meet the same.
+        if attempts[-1].outcome in (Outcome.REFUSED, Outcome.BUSY, Outcome.BLOCKED):
+            break
+    came = any(one.outcome is Outcome.OBTAINED for one in attempts)
+    # What came is told of the folder even when another of its trailers did not.
+    return replace(next((one for one in attempts if one.outcome is not Outcome.OBTAINED), attempts[0]), came=came)
+
+
+def _download_one(context: OwedContext, item: ScanItem) -> Attempt:
+    """Ask the trailer download for one trailer of a medium: its own, or a season's.
+
+    Args:
+        context: What a try may use.
+        item: The medium or the season, as the download takes it.
+
+    Returns:
+        What it gave.
+    """
     config = context.config
     state_file = Path(str(config.trailers.state_file))
-    item = _scan_item(medium)
     key = make_state_key(
         media_type=MediaType.from_legacy(item.media_type),
         ids={"tmdb": item.tmdb_id, "tvdb": None},
         title=item.title,
         year=item.year,
-        season_number=None,
+        season_number=item.season_number,
     )
     download = TrailersOrchestrator(
         config, None, event_bus=context.event_bus, registry=context.registry, holding=context.holding
