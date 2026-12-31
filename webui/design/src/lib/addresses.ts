@@ -148,7 +148,7 @@ export function isScreenPath(pathname: string): boolean {
 
 /** The Médiathèque's category pills, by id — what its `cat` dial may say, in the order the pill offers them. */
 export const LIBRARY_CATEGORIES: readonly string[] = [
-  "all", "movies", "tv", "anim", "standup", "doc", "anime", "tvprog", "theater",
+  "all", "movies", "tv", "anim", "standup", "doc", "tvprog", "theater",
 ];
 
 /** The sections of Système, by id — what its `section` dial may say, in the order its index lists them. */
@@ -180,7 +180,8 @@ const DIALS = [
   { parameter: "tab", field: "acqTab", default: "follows", of: "acq" },
   { parameter: "lens", field: "libLens", default: "cat", of: "lib", values: ["cat", "inc", "rec"] },
   { parameter: "mode", field: "libMode", default: "grid", of: "lib", values: ["grid", "list"] },
-  { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES },
+  // The « anime » pill became part of « anim »: an address still naming it lands there, and says so.
+  { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES, former: { anime: "anim" } },
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
   { parameter: "section", field: "sysSection", default: "", of: "sys", values: SYSTEM_SECTIONS },
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
@@ -413,8 +414,12 @@ export function destinationOf(pathname: string, search: string): Destination {
   let ignored = false;
   for (const dial of DIALS) {
     if (dial.of !== page) continue;
-    const value = query.get(dial.parameter);
+    let value = query.get(dial.parameter);
     if (!value) continue;
+    if ("former" in dial && value in dial.former) {
+      value = dial.former[value as keyof typeof dial.former];
+      ignored = true;
+    }
     if ("values" in dial && !(dial.values as readonly string[]).includes(value)) ignored = true;
     else dials[dial.field] = value;
   }

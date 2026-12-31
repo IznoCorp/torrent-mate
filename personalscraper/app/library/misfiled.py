@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.library.listing import on_a_mounted_volume
 from personalscraper.conf.classifier import classify, tvdb_genres_named
+from personalscraper.conf.ids import TV_SHOWS_ANIMATION, one_category
 from personalscraper.core import MediaType
 from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH
 from personalscraper.core.path_forms import fold_text
@@ -265,8 +266,10 @@ def list_misfiled(config: Config, db_path: Path, ask_countries: AskCountries) ->
                 unjudged.append(Unjudged(medium, verdict))
                 continue
             target, by_default = verdict
-            # Two categories may share one folder: nothing moves then.
-            if fold_text(config.category(target).folder_name) != fold_text(medium.folder.split("/")[0]):
+            target = one_category(target)
+            # Two categories may share one folder: nothing moves then. Nor between the two animated ones.
+            folder = fold_text(medium.folder.split("/")[0])
+            if target != one_category(medium.category) and fold_text(config.category(target).folder_name) != folder:
                 misfiled.append(Misfiled(medium, target, target in disk.categories, by_default))
     return Listing(tuple(misfiled), tuple(unjudged))
 
@@ -325,14 +328,14 @@ def _ruled_by_what_is_not_kept(config: Config, category: str, media_type: MediaT
 
     Args:
         config: The rules.
-        category: The category.
+        category: The category, as :func:`~personalscraper.conf.ids.one_category` names it.
         media_type: The medium's type.
 
     Returns:
         Whether it can.
     """
     return any(
-        rule.category == category
+        one_category(rule.category) == category
         and rule.applies_to in (media_type, "both")
         and bool(rule.path_contains or rule.path_regex or rule.tmdb_keyword)
         for rule in config.category_rules
@@ -367,7 +370,8 @@ def _judge(config: Config, medium: Filed, written: WrittenFiles, ask_countries: 
     )
     anime = config.anime_rule
     animated = any("animation" in one.lower() for one in names)
-    if anime.enabled and anime.applies_to in (media_type, "both") and animated and not countries:
+    told_apart = anime.enabled and one_category(anime.maps_to) != TV_SHOWS_ANIMATION
+    if told_apart and anime.applies_to in (media_type, "both") and animated and not countries:
         said_countries = ask_countries(medium.kind, medium.ids)
         if not said_countries:
             return Why.NO_COUNTRY
@@ -385,10 +389,11 @@ def _judge(config: Config, medium: Filed, written: WrittenFiles, ask_countries: 
     )
     if target is None:
         return Why.NO_GENRE
-    if target != medium.category and not reason.startswith("category_rules"):
-        if _ruled_by_what_is_not_kept(config, medium.category, media_type):
+    held = one_category(medium.category)
+    if one_category(target) != held and not reason.startswith("category_rules"):
+        if _ruled_by_what_is_not_kept(config, held, media_type):
             return Why.RULE_UNREAD
-        if medium.category not in _reachable(config):
+        if held not in {one_category(one) for one in _reachable(config)}:
             return Why.NO_RULE
     return target, reason.startswith("default")
 

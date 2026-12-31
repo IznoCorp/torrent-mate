@@ -258,20 +258,36 @@ def test_the_listing_groups_by_way_and_changes_nothing(library: Library) -> None
 
 
 def test_what_cannot_be_judged_is_said(library: Library) -> None:
-    """No genre, or an animation nobody says the country of: said, never guessed. A provider settles the latter."""
+    """No genre, or a cartoon nobody gives the country of where the country still decides: said, never guessed."""
     library.add("Sans Genre (2000)", tvdb="601", genres=[])
-    library.add("Les Dessins (2001)", category="anime", tvdb="602", genres=["Animation"])
 
-    found = library.payload()
-    notes = [note for group in found["misfiled_groups"] for note in group["notes"]]
-    assert found["media_not_judged"] == 2 and len(notes) == 2
-
-    library.countries["602"] = ("FR",)
     found = library.payload()
 
     assert found["media_not_judged"] == 1
-    way = _way(library, "anime", "tv_shows_animation")
-    assert any(group["title"].startswith(way) for group in found["misfiled_groups"])
+
+
+def test_a_show_in_either_animated_folder_is_not_listed(library: Library) -> None:
+    """The two animated series categories are one: neither folder misfiles a show, and no country is asked."""
+    library.add("Les Dessins (2001)", category="anime", tvdb="602", genres=["Animation"])
+    library.add("Les Robots (2002)", category="tv_shows_animation", tvdb="603", genres=["Anime", "Animation"])
+
+    found = library.payload()
+
+    notes = [note for group in found["misfiled_groups"] for note in group["notes"]]
+    assert not any("tvdb:602" in note or "tvdb:603" in note for note in notes)
+    assert (found["media_not_judged"], library.asked) == (0, [])
+
+
+def test_a_misfiled_cartoon_goes_to_the_animated_series(library: Library) -> None:
+    """A cartoon among the series goes to the animated series, an old table naming « anime » or not."""
+    library.add("Les Robots (2002)", tvdb="603", genres=["Anime", "Animation"])
+    library.add("Une Comédie (2003)", category="anime", tvdb="604", genres=["Comedy"])
+
+    found = library.payload()
+
+    for old, new, ref in (("tv_shows", "tv_shows_animation", "603"), ("anime", "tv_shows", "604")):
+        [group] = [one for one in found["misfiled_groups"] if one["title"].startswith(_way(library, old, new))]
+        assert f"tvdb:{ref}" in "".join(group["notes"])
 
 
 def test_a_selection_without_apply_moves_nothing(library: Library) -> None:

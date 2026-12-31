@@ -15,6 +15,7 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
 import { drawnValue } from "./pending-edits";
+import { offeredChoices } from "../../lib/animated-series";
 import { SETTINGS_STATE } from "./state";
 import { fileName } from "./state";
 import { settingIdentifier } from "./catalog";
@@ -265,7 +266,8 @@ function FieldBlock({
   // reading, 2026-12-27). One the file holds and the catalogue does not know stays drawn, as the file writes it.
   if (setting.type === "text" && setting.choices !== undefined) {
     const held = empty ? "" : String(v);
-    const offered = setting.choices.includes(held) ? setting.choices : [held, ...setting.choices];
+    const choices = offeredChoices(setting.choices, held);
+    const offered = choices.includes(held) ? choices : [held, ...choices];
     return (
       <div className={panelField({ wraps: refusal !== null })} data-part="field">
         <select key={id} className={formControl()} data-part="field/input" data-field={id} defaultValue={held}

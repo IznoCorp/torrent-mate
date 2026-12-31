@@ -205,7 +205,9 @@ Three callers use it:
 
 `library-recategorize` lists the filed media whose category differs from the one today's rules choose, grouped by « from →
 to », with their size and whether the target category is on their disk. It reads the index and the folders' sheets; a
-provider is asked only where an animation's country is said nowhere. A medium it cannot judge is listed with the reason: no
+provider is asked only where an animation's country is said nowhere
+and the anime rule names a category of its own. A show is never listed for being in `anime` rather than
+`tv_shows_animation`, or the reverse; a cartoon misfiled elsewhere goes to the latter. A medium it cannot judge is listed with the reason: no
 sheet, no genre, a category a person chose, a rule on the source's path or on keywords (not kept), several folders.
 
 `--only <provider:id>` (repeatable) selects, `--apply` moves, `--undo` takes the last move back. A move is one rename on one
