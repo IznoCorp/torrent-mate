@@ -43,6 +43,8 @@ export type SeasonsAnswer = {
   missing: Record<string, number[]>;
   /** Of those, the numbers something brings, keyed by season number; a season with none is absent. */
   onItsWay?: Record<string, number[]>;
+  /** The seasons asked whole whose request stands, no release taken yet. */
+  asked?: number[];
 };
 
 /**
@@ -85,6 +87,7 @@ export function seasonsQuery(provider: string, identifier: string, kind?: MediaK
         heldAired: (answered.heldAired ?? {}) as SeasonsAnswer["heldAired"],
         missing: (answered.missing ?? {}) as SeasonsAnswer["missing"],
         onItsWay: (answered.onItsWay ?? {}) as SeasonsAnswer["onItsWay"],
+        asked: (answered.asked ?? []) as SeasonsAnswer["asked"],
       };
     },
   };
@@ -319,4 +322,14 @@ export function comingBySeason(
  */
 export function comingInAll(coming: Record<number, number>): number {
   return Object.values(coming).reduce((sum, count) => sum + count, 0);
+}
+
+/**
+ * Of the episodes on their way, how many are of a season only asked.
+ *
+ * @param held What the seasons read answered.
+ * @returns The count.
+ */
+export function onlyAskedInAll(held: SeasonsAnswer | undefined): number {
+  return (held?.asked ?? []).reduce((sum, season) => sum + (held?.onItsWay?.[String(season)]?.length ?? 0), 0);
 }

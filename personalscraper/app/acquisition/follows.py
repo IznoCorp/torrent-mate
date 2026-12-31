@@ -366,7 +366,8 @@ class FollowView:
             (row 857); ``None`` when no waiting row's search concluded with a stored refusal.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
-        on_its_way: Aired episodes not held that a release taken or a journey brings.
+        on_its_way: Aired episodes not held that a release taken or a journey brings, or of a season asked whole.
+        only_asked: Of those, the ones of a season asked whole that no release is taken for yet.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
         requesters: Who asked for it, the owner for a follow written before requesters existed.
@@ -439,6 +440,7 @@ class FollowView:
     refused_by_profile: int = 0
     kept_going_by: tuple[AccountRef, ...] = ()
     on_its_way: int = 0
+    only_asked: int = 0
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -2426,7 +2428,9 @@ class FollowService:
             row = replace(row, active=row.active and not in_force.paused)
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
-        status, aired, owned, on_its_way, next_air = self._status(store, ownership, row, card, awaited, coming)
+        status, aired, owned, (on_its_way, only_asked), next_air = self._status(
+            store, ownership, row, card, awaited, coming
+        )
         searched_now = self._searched_now(store, row, searches.get(int(follow.id)))
         asks = self._ask_counts(store, row)
         # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
@@ -2469,6 +2473,7 @@ class FollowService:
             aired=aired,
             owned=owned,
             on_its_way=on_its_way,
+            only_asked=only_asked,
             ids=row.media_ref,
             poster=book.poster(row.media_ref, row.kind) or (card.poster_url if card is not None else None),
             requesters=tuple(self._ref(one.account_id) for one in requesters),
@@ -2937,7 +2942,7 @@ class FollowService:
         card: FollowCard | None,
         awaited: Awaited | None = None,
         coming: Coming = NOTHING_COMING,
-    ) -> tuple[str, int | None, int | None, int, str | None]:
+    ) -> tuple[str, int | None, int | None, tuple[int, int], str | None]:
         """Derive a follow's card status from the single derivation, with its show counts.
 
         Args:
@@ -2949,7 +2954,8 @@ class FollowService:
             coming: What is on its way to the library.
 
         Returns:
-            ``(status, aired, owned, on its way, next air date)``; aired, owned and the date ``None`` for a film.
+            ``(status, aired, owned, (on its way, of those only asked), next air date)``; aired, owned and the
+            date ``None`` for a film.
         """
         today = self._today()
         if row.kind == "movie":
@@ -2975,7 +2981,7 @@ class FollowService:
                 "pending" if stranded and said == _ACQUIRING_STATUS else said,
                 None,
                 None,
-                0,
+                (0, 0),
                 None,
             )
         episodes, _ = episode_states(store, ownership, row, today, coming=coming)
@@ -3009,6 +3015,6 @@ class FollowService:
             status,
             aired,
             states.count("in_library") if states else None,
-            sum(1 for one in episodes if one.on_its_way),
+            (sum(1 for one in episodes if one.on_its_way), sum(1 for one in episodes if one.only_asked)),
             ahead[0] if ahead else None,
         )

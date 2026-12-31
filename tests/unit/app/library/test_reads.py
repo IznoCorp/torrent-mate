@@ -85,6 +85,28 @@ def test_a_missing_episode_on_its_way_is_counted_apart(world: World) -> None:
 
     assert (row.owned, row.aired, row.on_its_way) == (1, 3, 1)
     assert dict(facts.on_its_way) == {1: (3,)}
+    assert (row.only_asked, facts.asked) == (0, ())
+
+
+def test_a_season_only_asked_is_named_and_counted_apart_from_what_comes(world: World) -> None:
+    """Two seasons lack, one taken and one asked: neither is missing, and the second is said asked."""
+    show = world.index.item("Holes", kind="show", tvdb="1")
+    world.index.episodes(show, 1, [1])
+    catalogued(world.store, "tvdb", "1", {1: [_AIRED, _AIRED], 2: [_AIRED, _AIRED, _AIRED]})
+    library = LibraryReads(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        sheets=world.sheets,
+        on_its_way=lambda: Coming(
+            units={"tvdb:1": frozenset({(1, None)})}, asked={"tvdb:1": frozenset({(1, None), (2, None)})}
+        ),
+    )
+
+    (row,) = library.read_incomplete(world.actor)
+    facts = library.read_seasons(world.actor, MediaRef(tvdb_id=1))
+
+    assert (row.on_its_way, row.only_asked) == (4, 3)
+    assert (dict(facts.on_its_way), facts.asked) == ({1: (2,), 2: (1, 2, 3)}, (2,))
 
 
 def test_incomplete_reads_a_tmdb_keyed_show_under_its_canonical_id(world: World) -> None:

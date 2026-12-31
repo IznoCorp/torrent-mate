@@ -99,16 +99,21 @@ def _figures(world: FollowWorld) -> tuple[int, int]:
 
 @pytest.mark.parametrize("status", ["pending", "searching", "available"])
 def test_a_season_asked_and_not_taken_yet_is_missing_on_no_screen(world: FollowWorld, status: str) -> None:
-    """Its card stands in the queue, « Demandée » on its row: counted on its way, and no release said taken."""
+    """Its request stands, « Demandée » on its row: counted on its way, and no release said taken."""
     world.season_row(1, 3, status=status)
     assert _figures(world) == (2, 2)
     assert world.on_its_way.read().taken({"tvdb": 81189}) == frozenset()
 
 
-def test_a_season_whose_search_found_nothing_is_missing_again(world: FollowWorld) -> None:
-    """The search concluded with no release: no card, and the season is lacking."""
-    world.searched_row(1, 3, last_search_at=NOW - 60, outcome="no_matching_season")
-    assert _figures(world) == (0, 0)
+@pytest.mark.parametrize("outcome", ["no_matching_season", "trackers_unavailable"])
+def test_a_season_searched_in_vain_stays_asked_while_its_request_stands(world: FollowWorld, outcome: str) -> None:
+    """No card stands in the queue, and no screen says it missing: it is counted, as asked, and nothing brings it."""
+    world.searched_row(1, 3, last_search_at=NOW - 60, outcome=outcome)
+    assert _figures(world) == (2, 2)
+    (follow,) = world.follows.read_follows(actor(ALICE))
+    assert follow.only_asked == 2
+    coming = world.on_its_way.read()
+    assert (coming.only_asked({"tvdb": 81189}), coming.taken({"tvdb": 81189})) == ({3}, frozenset())
 
 
 def test_the_seasons_asked_unread_leave_what_is_taken_and_are_logged_once(

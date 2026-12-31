@@ -171,7 +171,7 @@ describe("a tap whose id is gone", () => {
     expect(shown.messages).toEqual([i18next.t("navigation.panelNotReopened")]);
   });
 
-  it("says nothing on the redraw of an open panel whose subject left: the act that moved it says its own", async () => {
+  it("closes an open panel whose subject left, and says it once, no act having said its own", async () => {
     answers.follows = [{ title: "Gone Show", kind: "show", status: "pending", year: 2020, ids: { tvdb: 7 }, poster: null }];
     doors.panel?.produce("follow", "tvdb:7");
     await settle();
@@ -179,6 +179,7 @@ describe("a tap whose id is gone", () => {
     (client.value as QueryClient).setQueryData(followsQuery().queryKey, []);
     doors.panel?.redraw();
     await settle();
-    expect(shown.messages).toEqual([]);
+    expect(state.panelOpen).toBe(false);
+    expect(shown.messages).toHaveLength(1);
   });
 });

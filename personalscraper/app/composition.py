@@ -1950,12 +1950,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     """
     from personalscraper.acquire.store import AcquireStore  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
-        AcquireFacts,
-        AcquireTrackers,
-        queued_follow_passes,
-        searches_under_way,
-    )
+    from personalscraper.app.tunnels.facts import AcquireFacts  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.on_its_way import OnItsWay  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
@@ -1966,17 +1961,11 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         open_store=open_store,
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
-        queued_follows=lambda: queued_follow_passes(app_store.runs),
-        searches=lambda: searches_under_way(app_store.runs),
-    )
-    trackers = AcquireTrackers(
-        open_store=open_store,
-        names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
     )
     return OnItsWay(
         app_db=config.app_db_path,
         acquire_db=acquire_db,
-        asked=lambda: facts.asked_seasons(trackers.unreachable_trackers()),
+        asked=facts.asked_seasons,
         never_filed=_never_filed(config),
     )
 

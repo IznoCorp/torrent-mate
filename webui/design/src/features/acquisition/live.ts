@@ -107,7 +107,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["AcquisitionChanged"],
     keys: [QUEUE_KEY, JOURNEYS_KEY],
-    because: "a pause, a floor or a requester moved: the card of the queue says it, and names who asked",
+    because: "a pause, a floor or a requester moved, or a search ended: the card of the queue says it, and names who asked",
   },
   {
     types: ["SuggestionsChanged"],

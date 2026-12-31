@@ -1837,7 +1837,14 @@
                           "type": "integer"
                         }
                       },
-                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose card stands in the queue, keyed by season number: on their way, never said missing. A season with none is absent."
+                      "description": "of `missing`, the numbers a release taken or a journey not ended brings, or of a season asked whole whose request stands, keyed by season number: on their way, never said missing. A season with none is absent."
+                    },
+                    "asked": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "the seasons asked whole whose request stands, no release taken yet, a search that found nothing included: each reads « Demandée » for as long as it is listed. Their episodes are in `onItsWay`."
                     }
                   },
                   "required": [
@@ -13014,7 +13021,11 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. The figure the follow's own row prints for the same show"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. The figure the follow's own row prints for the same show"
+          },
+          "onlyAsked": {
+            "type": "integer",
+            "description": "of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes"
           }
         },
         "required": [
@@ -13279,7 +13290,11 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Shows only; left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Shows only; left out when none"
+          },
+          "onlyAsked": {
+            "type": "integer",
+            "description": "of `onItsWay`, how many are of a season asked whole that no release is taken for yet: said « demandés », apart from what comes. Left out when none"
           }
         },
         "required": [
@@ -18316,7 +18331,7 @@
           },
           "onItsWay": {
             "type": "integer",
-            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose card stands in the queue: neither held nor missing. Left out when none"
+            "description": "of the aired episodes not held, how many a release taken or a journey not ended brings, or are of a season asked whole whose request stands: neither held nor missing. Left out when none"
           }
         },
         "required": [

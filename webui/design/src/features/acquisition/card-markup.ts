@@ -1018,7 +1018,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),
      steady,
      footRow: footRow(),
-     originRow: originRow(),
+     originRow: originRow({ steady }),
   });
 }
 

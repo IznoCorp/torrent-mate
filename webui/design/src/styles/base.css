@@ -407,7 +407,7 @@ input[type="search"]::-webkit-search-decoration {
    belong to. Contextual for the same reason: the scrollport cannot know it is
    inside a screen. */
 .screen .port {
-  padding-bottom: calc(var(--tm-bottom-bar-h, 0px) + var(--spacing-8));
+  padding-bottom: calc(var(--tm-bottom-bar-h, 0px) + var(--tm-notice-h, 0px) + var(--spacing-8));
 }
 
 /* THE FLOATING « + » FLOATS OVER THE PAGE, so the page scrolls clear of it: while the

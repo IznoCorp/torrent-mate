@@ -66,7 +66,8 @@
         "tests/unit/app/tunnels/test_real_audio.py::test_a_release_without_the_audio_asked_stops_and_asks",
         "tests/unit/app/tunnels/test_real_audio.py::test_another_release_asked_for_is_searched_at_once",
         "tests/unit/app/tunnels/test_real_audio.py::test_another_release_asked_for_sets_the_files_aside_and_keeps_what_is_owed",
-        "tests/unit/app/tunnels/test_real_audio.py::test_only_the_wrong_episode_of_a_season_is_asked_again"
+        "tests/unit/app/tunnels/test_real_audio.py::test_only_the_wrong_episode_of_a_season_is_asked_again",
+        "tests/unit/app/tunnels/test_too_short.py::test_another_release_is_offered_only_where_it_can_be_looked_for"
       ]
     },
     "verify": {

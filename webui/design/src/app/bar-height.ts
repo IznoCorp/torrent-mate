@@ -65,6 +65,27 @@ export function publishBarHeight(changed: () => void): void {
     new ResizeObserver(publish).observe(bar);
 }
 
+/** What watches the connection's notice, while it is drawn. */
+let noticeObserver: ResizeObserver | null = null;
+
+/**
+ * Publishes the height of the connection's notice — zero while it says nothing — and keeps it current: it lies over
+ * the page's foot, and the port reserves its height after its last row. The notice's own `ref`.
+ *
+ * @param notice The notice as drawn; null once it is not.
+ */
+export function publishNoticeHeight(notice: HTMLElement | null): void {
+  noticeObserver?.disconnect();
+  noticeObserver = null;
+  const publish = () => document.documentElement.style.setProperty(
+    "--tm-notice-h", `${notice ? Math.ceil(notice.getBoundingClientRect().height) : 0}px`);
+  publish();
+  if (notice && typeof ResizeObserver !== "undefined") {
+    noticeObserver = new ResizeObserver(publish);
+    noticeObserver.observe(notice);
+  }
+}
+
 // THE SAVE BAR'S HEIGHT, while it shows (C1). The bar sits over the scrolling
 // port, above the tab bar, and the port reserves its height as it reserves the
 // tab bar's (`index.html`'s `#port`): without it, a page scrolled to its bottom

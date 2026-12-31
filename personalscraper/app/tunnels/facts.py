@@ -54,7 +54,6 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     TrackerDown,
     WholeSeason,
-    stands_in_the_queue,
     watch_refusal,
 )
 from personalscraper.core import ApiError
@@ -202,6 +201,19 @@ def next_search_of(
         search_fire=search_fire,
         released_at=released_at(card) if items[0].kind == "movie" else None,
     )
+
+
+def _asked_keys(item: WantedItem, follow: FollowedSeries | None) -> frozenset[str]:
+    """Name a row's medium at every provider the row and its follow know it by.
+
+    Args:
+        item: The wanted row.
+        follow: Its follow, if any.
+
+    Returns:
+        The keys.
+    """
+    return keys_of(item.media_ref) | (keys_of(follow.media_ref) if follow is not None else frozenset())
 
 
 def searched_since(item: WantedItem, since: float | None) -> bool:
@@ -369,14 +381,11 @@ class AcquireFacts:
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]
 
-    def asked_seasons(self, down: Sequence[TrackerDown] = ()) -> list[tuple[frozenset[str], int]]:
-        """The seasons asked whole whose card stands in the queue, no release taken yet.
+    def asked_seasons(self) -> list[tuple[frozenset[str], int]]:
+        """The seasons asked whole whose request stands, no release taken yet.
 
-        THE QUEUE'S OWN DERIVATION (:func:`stands_in_the_queue`) over the queue's own rows: a season one screen says
-        « Demandée » is counted missing by none. A search that found nothing leaves the queue, and is missing again.
-
-        Args:
-            down: The trackers that do not answer.
+        FOR AS LONG AS IT STANDS, whatever its last search found: read off the queue's cards, a season searched in vain
+        was « Demandée » one minute and missing the next, once another season was filed (preprod, 2026-12-31).
 
         Returns:
             Each show's keys, with the season.
@@ -390,16 +399,12 @@ class AcquireFacts:
             ]
             if not waiting:
                 return []
-            stopped = {
-                follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
-            }
-            queued, searches = self._queued(), self._searched()
+            follows = {follow.id: follow for follow in store.follow.list_all()}
+            stopped = {one.id for one in follows.values() if one.removed_at is not None or not one.active}
             return [
-                (card.asked_keys, card.season)
+                (_asked_keys(item, follows.get(item.followed_id)), item.season)
                 for item in waiting
-                if item.followed_id not in stopped
-                if (card := self._of(store, item, queued, searches)).season is not None
-                and stands_in_the_queue(card, down)
+                if item.followed_id not in stopped and item.season is not None
             ]
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
@@ -527,7 +532,7 @@ class AcquireFacts:
             enqueued_at=item.enqueued_at,
             requesters=self._requesters(store, follow),
             media_key=key,
-            asked_keys=keys_of(item.media_ref) | (keys_of(follow.media_ref) if follow is not None else frozenset()),
+            asked_keys=_asked_keys(item, follow),
             season=item.season,
             episode=item.episode,
             last_search_at=item.last_search_at,

@@ -395,6 +395,7 @@ class FollowModel(ContractModel):
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         on_its_way: Of those not held, the ones something brings; unassigned when none.
+        only_asked: Of those, the ones of a season asked whole that no release is taken for yet; unassigned when none.
         fresh: Made recently enough to be marked as such.
         ids: The medium's provider ids.
         poster: The poster's address, ``None`` when none is known.
@@ -441,6 +442,7 @@ class FollowModel(ContractModel):
     owned: int | None = None
     aired: int | None = None
     on_its_way: int | None = None
+    only_asked: int | None = None
     fresh: bool | None = None
     ids: dict[str, ProviderIdValue]
     poster: str | None
@@ -478,7 +480,12 @@ class FollowModel(ContractModel):
         """
         # Integers in the contract: a count the service does not know (no aired catalogue cached) is left unassigned.
         counts = (
-            {"owned": view.owned, "aired": view.aired, "on_its_way": view.on_its_way or None}
+            {
+                "owned": view.owned,
+                "aired": view.aired,
+                "on_its_way": view.on_its_way or None,
+                "only_asked": view.only_asked or None,
+            }
             if view.kind == "show"
             else {}
         )

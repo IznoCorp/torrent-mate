@@ -118,6 +118,18 @@ _STARVATION_THRESHOLD = 2
 _SPLIT_SEASON = "fallback_episodes"
 
 
+def search_part(item: WantedItem) -> object:
+    """What a row's search is a part of: its season, whole or episode by episode, or itself for a film.
+
+    Args:
+        item: The row.
+
+    Returns:
+        A key two rows of one season share.
+    """
+    return item.id if item.season is None or item.followed_id is None else (item.followed_id, item.season)
+
+
 class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     """The search pass: one item in, one persisted verdict out."""
 
@@ -131,6 +143,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     #: Per-pass count of the searches that found nothing but releases a former grab took.
     _only_tried: int
     _only_removed: int
+    #: Per-pass: the parts (:func:`search_part`) a row of which was searched, their end not said yet.
+    _searched: set[object]
 
     def _search_item(
         self,
@@ -546,6 +560,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         if not self._store.wanted.set_status_from(wanted_id, written, expected="searching"):
             log.info("acquire.service.search_status_superseded", wanted_id=wanted_id, status=written)
             return "skipped"
+        self._searched.add(search_part(item))
 
         if status == "available":
             log.info("acquire.service.search_available", wanted_id=wanted_id, found=found)
