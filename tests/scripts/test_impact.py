@@ -10,6 +10,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -494,3 +495,39 @@ def test_a_night_keeps_its_seconds_and_names_what_became_slow(tmp_path: Path) ->
     kept, _ = impact.merge(impact.Tree(tmp_path), store, [], "another global")
     impact.save_store(tmp_path / "s.gz", kept)
     assert impact.load_store(tmp_path / "s.gz")["history"] == store["history"]
+
+
+def test_the_plan_leaves_out_what_is_proved_and_reads_no_proof_where_the_whole_must_run(
+    recorded: tuple[Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chooser drops proved files; a whole plan keeps one file so that a shard exists."""
+    chooser = runpy.run_path(str(ROOT / "scripts" / "choose-tests.py"))
+    source, store = recorded
+    root = tmp_path / "project"
+    shutil.copytree(source, root)
+    for name, value in environment().items():
+        monkeypatch.setenv(name, value)
+    for name in set(os.environ) - set(environment()):
+        monkeypatch.delenv(name)
+    impact.save_store(tmp_path / "store.gz", store)
+    index = chooser["index_paths"](root)
+    whole = chooser["Plan"]("whole", "a push")
+    nothing = chooser["apply_proofs"](whole, index, tmp_path / "no-store", root)
+    assert nothing.proved == 0 and "no store read" in nothing.proofs
+    (root / "personalscraper" / "migrations" / "001.sql").write_text("create table other (id);\n", encoding="utf-8")
+    plan = chooser["apply_proofs"](whole, index, tmp_path / "store.gz", root)
+    assert plan.files == ["tests/test_opaque.py", "tests/test_store.py"]
+    assert plan.proved == len(index) - 2 and "1 changed, 1 opaque, 0 new" in plan.proofs
+    assert chooser["shards_for"](plan, index, {}) == [["tests/test_opaque.py", "tests/test_store.py"]]
+    related = chooser["Plan"]("related", "x", ["tests/test_calc.py"])
+    narrowed = chooser["apply_proofs"](related, index, tmp_path / "store.gz", root)
+    assert narrowed.files == [] and chooser["shards_for"](narrowed, index, {}) == []
+    for base, labels, switch, event in (
+        ("prod", (), "", "pull_request"),
+        ("main", (), "", "pull_request"),
+        ("develop", ("every-test",), "", "pull_request"),
+        ("develop", (), "true", "push"),
+        ("", (), "", "schedule"),
+    ):
+        assert chooser["proofs_refused"](base, labels, switch, event)
+    assert chooser["proofs_refused"]("develop", ("full-suite",), "", "pull_request") is None
