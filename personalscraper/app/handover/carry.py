@@ -54,9 +54,8 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only, open_db
 from personalscraper.dispatch import filesystem_type, linking
-from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.commit_record import settle_cut_filings
-from personalscraper.dispatch.dispatcher import Dispatcher
+from personalscraper.dispatch.dispatcher import Dispatcher, DispatchResult
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
 from personalscraper.dispatch.run import dispatch_one
