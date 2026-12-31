@@ -412,9 +412,27 @@ class AcquireFacts:
         Returns:
             The acquisition, or ``None`` when there is no such row.
         """
+        return self.acquisitions((wanted_id,)).get(wanted_id)
+
+    def acquisitions(self, wanted_ids: Collection[int]) -> Mapping[int, Acquisition]:
+        """Read several acquisitions by their wanted rows, the store and the supervisor's queue read once.
+
+        Args:
+            wanted_ids: The wanted rows.
+
+        Returns:
+            By wanted row, each one there is, whatever its status.
+        """
+        if not wanted_ids:
+            return {}
         with closing(self._open_store()) as store:
-            item = store.wanted.get(wanted_id)
-            return None if item is None else self._of(store, item, self._queued(), self._searched(), self._taken())
+            queued, searches, takes = self._queued(), self._searched(), self._taken()
+            found: dict[int, Acquisition] = {}
+            for wanted_id in sorted(wanted_ids):
+                item = store.wanted.get(wanted_id)
+                if item is not None:
+                    found[wanted_id] = self._of(store, item, queued, searches, takes)
+            return found
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.

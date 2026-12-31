@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 from personalscraper.acquire._set_aside_store import COVERED_BY_A_MARK
@@ -87,6 +87,41 @@ class _WantedSubStore:
         """
         self._conn = conn
         self._write_tx = write_tx
+        # What :meth:`reading_once` holds while one answer is built; ``None`` otherwise, and every call asks the table.
+        self._held_rows: dict[tuple[int, str], list[WantedItem]] | None = None
+        self._held_ids: dict[tuple[str, ...], frozenset[int]] = {}
+
+    @contextmanager
+    def reading_once(self) -> Iterator[None]:
+        """Read every follow's rows once, for an answer that asks them follow by follow and writes nothing.
+
+        Inside the block :meth:`list_for_followed` answers from that one read, and :meth:`ids_with_grab_reason` asks
+        the table once for each list of reasons. Nothing is kept once the block ends.
+
+        Yields:
+            Nothing.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, followed_id, media_ref_json, kind, season, episode,
+                   status, criteria_json, enqueued_at, last_search_at, attempts,
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
+                   absorbed_by, trigger
+            FROM wanted
+            WHERE followed_id IS NOT NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        held: dict[tuple[int, str], list[WantedItem]] = {}
+        for row in rows:
+            held.setdefault((int(row["followed_id"]), str(row["kind"])), []).append(_row_to_wanted(row))
+        self._held_rows, self._held_ids = held, {}
+        try:
+            yield
+        finally:
+            self._held_rows, self._held_ids = None, {}
 
     def add(self, item: WantedItem) -> int:
         """Insert a :class:`WantedItem` row and return its rowid.
@@ -1369,10 +1404,15 @@ class _WantedSubStore:
         Returns:
             The matching rows' rowids; empty when none.
         """
-        slugs = tuple(reasons)
+        slugs = tuple(sorted(reasons))
+        if slugs in self._held_ids:
+            return self._held_ids[slugs]
         marks = ", ".join("?" for _ in slugs)
         rows = self._conn.execute(f"SELECT id FROM wanted WHERE last_grab_reason IN ({marks})", slugs).fetchall()  # noqa: S608 — only placeholders are interpolated
-        return frozenset(int(r[0]) for r in rows)
+        found = frozenset(int(r[0]) for r in rows)
+        if self._held_rows is not None:
+            self._held_ids[slugs] = found
+        return found
 
     def list_available(self) -> list[WantedItem]:
         """Items a search found takeable but the grab pass has not taken yet.
@@ -1434,6 +1474,8 @@ class _WantedSubStore:
             The matching rows ordered by id ascending (oldest first, so the
             governing row is the last one a caller sees).
         """
+        if self._held_rows is not None:
+            return list(self._held_rows.get((followed_id, kind), ()))
         self._conn.row_factory = sqlite3.Row
         rows = self._conn.execute(
             """
