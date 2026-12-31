@@ -205,6 +205,8 @@ def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still
     moved = {"aired_episode", "aired_season_undated", "catalogue_show", "catalogue_episode"}
     statuses = [row.pop("series_status") for row in before["followed_series"]]
     assert {row["status"] for row in after["catalogue_show"]} >= {one for one in statuses if one is not None}
+    # 063 drops the ratio table, which the reprise never carries.
+    assert before.pop("ratio_state") == []
     # The migration dates the start of its recording; every other row is as it was carried.
     assert [row["key"] for row in after["watch_state"] if row not in before["watch_state"]] == ["grab_cost_since"]
     assert all(after[name] == rows for name, rows in before.items() if name not in moved | {"watch_state"})
