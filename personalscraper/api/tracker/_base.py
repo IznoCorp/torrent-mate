@@ -4,7 +4,7 @@ Implements DESIGN §6.1: TrackerClient Protocol and TrackerResult dataclass.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeVar
@@ -141,6 +141,9 @@ class TrackerResult:
             ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
             ``provider`` is scored. ``None`` everywhere until a criterion names it,
             and for a tracker with no ratio read.
+        cost_quality: Its quality for the profile, among which cost may order it (``acquire/cost_order.py``).
+            Never set by a tracker client: ``rank_candidates`` fills it, with the setting on alone.
+        instead_of: The copy of this release the ranking alone would have taken, when cost took this one.
         first_for_cost: Why what it costs in ratio put this release first, where the ranking alone put another
             (``acquire/cost_order.py``): ``freeleech`` or ``tracker``. Never set by a
             tracker client; ``None`` for every release the ranking put where it is.
@@ -170,6 +173,8 @@ class TrackerResult:
     tracker_language: str | None = None
     tmdb_id: int | None = None
     tracker_ratio_state: str | None = None
+    cost_quality: Hashable | None = None
+    instead_of: "TrackerResult | None" = None
     first_for_cost: str | None = None
 
     @property

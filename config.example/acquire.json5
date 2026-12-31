@@ -34,8 +34,9 @@
     // max_season_size_gb: 50,
     // freeleech_only_trackers: ["c411"],
     // prefer_low_ratio_cost: among releases of the SAME quality (picture,
-    // language, sound), take freeleech first, then the one of the tracker whose
-    // ratio stands best, then the smallest. Never a lesser quality for its cost.
+    // language, sound), take freeleech first, then the lightest; at one weight,
+    // or between copies of one release, the tracker whose ratio stands best.
+    // Never a lesser quality for its cost.
     // Off where left out. Judge it first: scripts/replay_ratio_pick.py.
     // prefer_low_ratio_cost: false,
     // ── Bandwidth caps (O4 seed safety) ──────────────────────────────

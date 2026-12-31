@@ -3,10 +3,14 @@
     python scripts/replay_ratio_pick.py --db COPY.db [--config DIR] [--list]
 
 READ-ONLY: it opens the base with SQLite's read-only mode, writes nothing, asks no tracker and no torrent client. It
-runs the engine's own pick (``rank_candidates``) twice over the candidates each request's last search stored, under the
-configuration's ranking, size ceilings and freeleech-only trackers as they are TODAY, and the trackers' last readings.
-So what differs is the setting's doing alone, and neither side is what was taken then: a request's own quality profile
-is not applied, and a ratio has moved since.
+runs the engine's own pick (``rank_candidates``, then ``order_by_cost``) twice over the candidates each request's last
+search stored, under the request's quality profile and the medium's original language, and the configuration's ranking,
+accepted audio, size ceilings and freeleech-only trackers as they are TODAY, and the trackers' last readings. So what
+differs is the setting's doing alone, and neither side is what was taken then: a ratio has moved since, and a film's
+release naming no year is not put behind the others.
+
+The label a tracker put beside a release's name is not stored. A release the audio filter now refuses was kept for that
+label (or under an audio accepted then): its request cannot be picked again as it was, and is counted apart.
 """
 
 from __future__ import annotations
@@ -17,26 +21,27 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Final
 
 from personalscraper.acquire._tracker_store import _TrackerObservationSubStore
+from personalscraper.acquire._filters import DEFAULT_ACCEPTED_AUDIO, screen
 from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE, CostLimits, cost_limits_of
-from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.cost_order import order_by_cost
+from personalscraper.acquire.desired import (
+    effective_quality,
+    quality_profile_from_json,
+    source_criteria_from_json,
+)
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.acquire.ratio_cost import RatioCost
-from personalscraper.acquire.refusals import WantedKind
+from personalscraper.acquire.refusals import RefusalCause, WantedKind
 from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies
 from personalscraper.acquire.store import _write_tx
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.units import ByteSize
-
-#: A stored candidate passed its own search's audio filter: the replay refuses none for it.
-_EVERY_AUDIO: Final = frozenset(tier.value for tier in AudioTier)
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,8 @@ class Report:
     Attributes:
         requests: The requests that hold a pick.
         without_pick: Requests whose stored releases are all refused today: in no figure.
+        not_replayable_requests: Requests holding a release whose audio is not told by what is stored: in no figure.
+        not_replayable_releases: Those releases.
         changes: Those whose pick changes.
         picks_now: Tracker → picks with the setting off.
         picks_then: The same with it on.
@@ -77,6 +84,8 @@ class Report:
 
     requests: int = 0
     without_pick: int = 0
+    not_replayable_requests: int = 0
+    not_replayable_releases: int = 0
     changes: list[Change] = field(default_factory=list)
     picks_now: dict[str, int] = field(default_factory=dict)
     picks_then: dict[str, int] = field(default_factory=dict)
@@ -139,6 +148,7 @@ def replay(
     ranking: RankingConfig,
     limits: CostLimits,
     economies: Mapping[str, TrackerEconomyConfig],
+    accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
 ) -> Report:
     """Pick again, off then on, for every request that holds stored candidates.
 
@@ -147,33 +157,51 @@ def replay(
         ranking: The ranking.
         limits: The size ceilings and freeleech-only trackers.
         economies: Tracker name → its economy, what a ratio stands against.
+        accepted_audio: The configuration's accepted audio, for a profile that lists none.
 
     Returns:
         The report.
     """
     standing = RatioStanding(_TrackerObservationSubStore(conn, _write_tx), economies)
     rows = conn.execute(
-        "SELECT w.kind AS kind, c.* FROM wanted_candidate c JOIN wanted w ON w.id = c.wanted_id "
-        "ORDER BY c.wanted_id, c.rank"
+        "SELECT w.kind AS kind, w.criteria_json, f.quality_profile_json, f.original_language, c.* "
+        "FROM wanted_candidate c JOIN wanted w ON w.id = c.wanted_id "
+        "LEFT JOIN followed_series f ON f.id = w.followed_id ORDER BY c.wanted_id, c.rank"
     ).fetchall()
-    requests: dict[tuple[int, WantedKind], list[TrackerResult]] = {}
+    requests: dict[int, list[sqlite3.Row]] = {}
     for row in rows:
-        requests.setdefault((row["wanted_id"], row["kind"]), []).append(_offered(row))
+        requests.setdefault(row["wanted_id"], []).append(row)
 
     report = Report()
-    for (wanted_id, kind), offered in requests.items():
+    for wanted_id, stored in requests.items():
+        kind: WantedKind = stored[0]["kind"]
+        language = stored[0]["original_language"]
+        profile = effective_quality(
+            quality_profile_from_json(stored[0]["quality_profile_json"]),
+            source_criteria_from_json(stored[0]["criteria_json"]),
+        )
+        offered = [_offered(row) for row in stored]
+        untold = screen(offered, profile, None, original_language=language, accepted_audio=accepted_audio).refusals.get(
+            RefusalCause.LANGUAGE, 0
+        )
+        if untold:
+            report.not_replayable_requests += 1
+            report.not_replayable_releases += untold
+            continue
         picks = []
         for on in (False, True):
             _, ranked = rank_candidates(
                 offered,
-                QualityProfile(),
+                profile,
                 None,
                 ranking,
                 tracker_ratio_state_of=standing.of,
-                accepted_audio=_EVERY_AUDIO,
+                original_language=language,
+                accepted_audio=accepted_audio,
                 cost_limits=replace(limits.asked(kind), prefer_low_ratio_cost=on),
                 seed_time_of=seed_time_resolver(economies),
             )
+            ranked = order_by_cost(ranked, len(ranked), standing_of=standing.of)
             picks.append(ranked[0][0] if ranked else None)
         was, now = picks
         if was is None or now is None:
@@ -220,6 +248,8 @@ def render(report: Report, *, listed: bool) -> str:
     lines = [
         f"Requests replayed: {report.requests}; picks changed by the setting: {len(report.changes)}",
         f"Requests with no pick today (every stored release refused), in no figure: {report.without_pick}",
+        f"Requests not replayable (a release's audio is not told by what is stored), in no figure: "
+        f"{report.not_replayable_requests}, for {report.not_replayable_releases} such releases",
     ]
     for tracker in sorted({*report.picks_now, *report.picks_then}):
         now, then = report.counted_bytes_now.get(tracker, 0), report.counted_bytes_then.get(tracker, 0)
@@ -263,6 +293,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ranking=config.ranking,
                 limits=cost_limits_of(config.acquire),
                 economies=tracker_economies(config.tracker.providers),
+                accepted_audio=frozenset(config.acquire.accepted_audio),
             )
         finally:
             conn.close()

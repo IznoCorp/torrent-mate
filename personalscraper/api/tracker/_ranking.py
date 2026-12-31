@@ -270,11 +270,23 @@ def _lightest_first(
         (_sound, *_weight, place), _points, _pair = min(releases, key=lambda one: (one[0][0], -one[1], one[0]))
         return place
 
-    return [
+    ordered = [
         pair
         for one in sorted(pictures.values(), key=standing)
         for _key, _points, pair in sorted(one, key=lambda keyed: keyed[0])
     ]
+    # A 5.1 BEFORE A STEREO OF THE SAME PICTURE AND LANGUAGE, whatever parted them: a freeleech bonus put a free
+    # stereo ahead of a counted 5.1. The places of each picture stay where they are, so no other order moves.
+    places: dict[object, list[int]] = {}
+    for place, (release, _score) in enumerate(ordered):
+        places.setdefault(_picture(release, language_of), []).append(place)
+    sounded = list(ordered)
+    for slots in places.values():
+        for place, pair in zip(
+            slots, sorted((ordered[at] for at in slots), key=lambda p: _sound_place(p[0])), strict=True
+        ):
+            sounded[place] = pair
+    return sounded
 
 
 def rank(

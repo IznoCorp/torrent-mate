@@ -9,6 +9,7 @@ import importlib.util
 import sqlite3
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -112,6 +113,62 @@ def test_a_request_whose_releases_are_all_refused_is_counted_apart(base: Path) -
         conn.close()
 
     assert (report.requests, report.without_pick) == (0, 2)
+
+
+def _searched(path: Path, *, original_language: str | None, rows: list[tuple[str, str]]) -> None:
+    """Add a searched film whose stored releases are named by *rows* (group, name), all free."""
+    store = build_acquire_store(AcquireConfig(db_path=path))
+    try:
+        ref = MediaRef(tmdb_id=3)
+        follow = store.follow.add(
+            FollowedSeries(media_ref=ref, title="Film 3", added_at=1, kind="movie", original_language=original_language)
+        )
+        wanted = store.wanted.add(
+            WantedItem(media_ref=ref, kind="movie", status="available", enqueued_at=1, followed_id=follow)
+        )
+        store.candidates.replace(
+            wanted,
+            [
+                replace(_candidate(rank, group, size_gb=4, provider="alpha", factor=0.0), title=title, language=None)
+                for rank, (group, title) in enumerate(rows, start=1)
+            ],
+        )
+    finally:
+        store.close()
+
+
+def test_an_unmarked_release_of_a_french_film_is_replayed(base: Path) -> None:
+    """The film's original language is what took it: the replay reads it too."""
+    _searched(base, original_language="fr", rows=[("BARE", "Quiet.Harbour.2021.1080p.WEB.x264-BARE")])
+    module = _script()
+    conn = module.open_read_only(base)
+    try:
+        report = module.replay(conn, ranking=RankingConfig(), limits=CostLimits(), economies={})
+    finally:
+        conn.close()
+
+    assert (report.requests, report.not_replayable_requests) == (3, 0)
+
+
+def test_a_release_kept_for_its_tracker_s_label_sets_its_request_apart(base: Path) -> None:
+    """The label is not stored: the pick cannot be made again, and the report says so, a marked release beside it."""
+    _searched(
+        base,
+        original_language="en",
+        rows=[
+            ("BARE", "Quiet.Harbour.2021.1080p.WEB.x264-BARE"),
+            ("MARKED", "Quiet.Harbour.2021.MULTi.1080p.WEB.x264-MARKED"),
+        ],
+    )
+    module = _script()
+    conn = module.open_read_only(base)
+    try:
+        report = module.replay(conn, ranking=RankingConfig(), limits=CostLimits(), economies={})
+    finally:
+        conn.close()
+
+    assert (report.requests, report.not_replayable_requests, report.not_replayable_releases) == (2, 1, 1)
+    assert "not replayable" in module.render(report, listed=False)
 
 
 def test_the_base_is_opened_read_only(base: Path) -> None:

@@ -91,7 +91,7 @@ from personalscraper.acquire._query import build_glued_search_query, build_searc
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cadence import KEY_REFUSED_OUTCOME, OUTAGE_OUTCOMES
 from personalscraper.acquire.cost_limits import NO_ASK_LIMITS, NO_COST_LIMITS, AskLimits, CostLimits
-from personalscraper.acquire.cost_order import cheapest_first, cost_reason
+from personalscraper.acquire.cost_order import cheapest_first, order_by_cost
 from personalscraper.acquire.desired import ProfileOverride, asked_resolution_of, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
@@ -720,35 +720,27 @@ def rank_candidates(
     if not (cost_limits.prefer_low_ratio_cost and ranked):
         return representatives, ranked
 
-    # THE RANKING SAID THE QUALITIES, its freeleech points left out (``cost_apart``); cost is ordered here alone, among
-    # the releases of one quality and their copies (``acquire/cost_order.py``).
-    standings: dict[str, str | None] = {}
-
+    # THE RANKING SAID THE QUALITIES, its freeleech points left out (``cost_apart``). Here the cheaper copy of each
+    # release is taken and its quality marked; the releases are ordered by cost LAST, by the caller
+    # (:func:`~personalscraper.acquire.cost_order.order_by_cost`), once every filter and reordering is done.
     def standing_of(tracker: str) -> str | None:
-        if tracker not in standings:
-            standings[tracker] = None if tracker_ratio_state_of is None else tracker_ratio_state_of(tracker)
-        return standings[tracker]
+        return None if tracker_ratio_state_of is None else tracker_ratio_state_of(tracker)
 
     def quality(result: TrackerResult) -> tuple[object, ...]:
         return (is_french(result), *quality_of(result, language_of))
 
-    def cheapest_copy(kept: TrackerResult) -> TrackerResult:
+    def cheapest_copy(kept: TrackerResult) -> tuple[TrackerResult, int]:
         offered = [
             one
             for one in copies[id(kept)]
             if id(one) in scores and (one.seeders > 0 or kept.seeders <= 0) and quality(one) == quality(kept)
         ]
-        return cheapest_first(offered, quality_of=quality, standing_of=standing_of)[0]
+        copy = cheapest_first(offered, quality_of=quality, standing_of=standing_of, copies=True)[0]
+        marked = replace(copy, cost_quality=quality(copy), instead_of=None if copy is kept else kept)
+        # Each copy shows its own score.
+        return marked, scores[id(copy)][1]
 
-    swapped = [cheapest_copy(one) for one, _score in ranked]
-    # Each copy shows its own score.
-    taken = {id(copy): scores[id(copy)][1] for copy in swapped}
-    ordered = cheapest_first(swapped, quality_of=quality, standing_of=standing_of)
-    why = cost_reason(ranked[0][0], ordered[0], standing_of=standing_of)
-    cheapest = [(one, taken[id(one)]) for one in ordered]
-    if why is not None:
-        cheapest[0] = (replace(ordered[0], first_for_cost=why), cheapest[0][1])
-    return representatives, cheapest
+    return representatives, [cheapest_copy(one) for one, _score in ranked]
 
 
 def _handle_on(wanted_id: int, result: TrackerResult) -> str:
@@ -1981,6 +1973,8 @@ class GrabOrchestrator:
             if namesake is None:
                 return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
             doubtful = len(ranked) if namesake else 0
+        # COST ORDERS LAST, once nothing more moves a release: the reason it states is that of the one put first.
+        ranked = order_by_cost(ranked, sure, standing_of=self._tracker_ratio_state_resolver)
         if unjudged:
             sure = sure or len(ranked)
             ranked = [*ranked, *unjudged]
@@ -2488,6 +2482,7 @@ class GrabOrchestrator:
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
             ranked, not_better = self._above_held(item, ranked)
+            ranked = order_by_cost(ranked, len(ranked), standing_of=self._tracker_ratio_state_resolver)
             if not_better and not ranked:
                 return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
