@@ -8,9 +8,9 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { rightsOf } from "../../lib/rights";
 import type { Schemas } from "../../lib/contract-schemas";
 
-const who = vi.hoisted(() => ({ rights: undefined as unknown }));
+const who = vi.hoisted(() => ({ rights: undefined as unknown, send: (): Promise<unknown> => new Promise(() => undefined) }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/query-client")>()), send: () => new Promise(() => undefined),
+  ...(await importOriginal<typeof import("../../lib/query-client")>()), send: () => who.send(),
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()), heldRights: () => who.rights,
@@ -18,6 +18,7 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: { scen: "" } }), touch: () => undefined } }));
 
 const { accountQuery } = await import("../../lib/account");
+const { HELD } = await import("../../lib/query-client");
 const queries = await import("./queries");
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const KEY = queries.followsQuery().queryKey;
@@ -54,5 +55,23 @@ describe("a follow others hold", () => {
     client.setQueryData(KEY, [{ ...FOLLOW, requesters: [LEA, ME] }]);
     void queries.followActions?.remove("tvdb:9001");
     expect(drawn()).toEqual([]);
+  });
+});
+
+// THE SERVER VERIFIES A NEW FOLLOW AT ONCE: drawn « Non vérifié » until it answered, the sheet offered « Récupérer la // french-ok: the UI's words
+// saison » while « Suivis » elsewhere already said « Vérification en cours ». // french-ok: the UI's words
+describe("a follow made from nothing", () => {
+  const add = () => queries.followActions?.add({ title: FOLLOW.title, kind: "show", status: "unverified", ids: { tvdb: 9001 } } as never);
+
+  it("is drawn as being verified from the tap, and as it was where the device keeps the act", async () => {
+    signIn([]);
+    client.setQueryData(KEY, []);
+    void add();
+    expect(drawn()).toMatchObject([{ status: "verifying" }]);
+
+    who.send = () => Promise.resolve(HELD);
+    client.setQueryData(KEY, []);
+    await add();
+    expect(drawn()).toMatchObject([{ status: "unverified" }]);
   });
 });
