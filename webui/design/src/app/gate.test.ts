@@ -92,7 +92,8 @@ beforeEach(() => {
       return made;
     },
     querySelector: (selector: string) =>
-      selector === "#loginform" ? form : selector === "#login" ? login : null,
+      selector === "#loginform" ? form : selector === "#login" ? login
+        : created.find((made) => selector === `[data-part="${made.dataset.part}"]`) ?? null,
   });
   vi.stubGlobal("FormData", class {
     get(name: string): string | null {
