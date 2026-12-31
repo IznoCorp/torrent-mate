@@ -651,11 +651,12 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             }), true, closed);
             return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
           }),
-          // THE COPY UNDER WAY, under the last of them, the move onto a disk: how much, how long still, and the folder it goes to.
-          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
-            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
-          })) : []),
-        ]),
+        ]).concat(
+          // THE COPY UNDER WAY, how much, how long still, and the folder it goes to: under the whole ladder, since it comes
+          // while the sheet is read, and no rung may move under the eye.
+          stages.flatMap(({ filing }) => (filing ? [filingLine(filing), ...filingDetails(filing)] : []))
+            .map((sentence) => ({ c: sentence, v: "", pip: STAGE_PIP.now, terne: false })),
+        ),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
