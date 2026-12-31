@@ -471,11 +471,25 @@
       "audio_language_lost": "une copie à supprimer a une langue audio que la meilleure n'a pas",
       "french_subtitle_lost": "une copie à supprimer a peut-être un sous-titre français, et la meilleure n'a ni ce sous-titre ni audio français",
       "lesser_heavier": "une copie moins bien notée est plus lourde que la meilleure, ou l'un de ses épisodes l'est : à vous de choisir",
-      "seed_owed": "une copie à supprimer doit encore être partagée"
+      "seed_owed": "une copie à supprimer doit encore être partagée",
+      "ranges_differ": "un fichier couvre plusieurs épisodes et un autre ne couvre pas les mêmes",
+      "name_unsure": "un nom ne dit pas avec certitude quels épisodes il contient",
+      "parts": "un nom dit une partie d'une œuvre : les fichiers sont peut-être les parties d'un épisode",
+      "titles_differ": "contenus différents sous des titres différents, à regarder : ce sont peut-être deux épisodes",
+      "title_unknown": "même contenu sous deux titres, et le catalogue de la série ne dit pas lequel est le bon",
+      "damaged": "le fichier qui resterait est abîmé ou coupé",
+      "unread": "inconnu : le fichier qui resterait ne se lit pas"
     },
     "plex": "Plex : {{outcome}}",
     "summary_dry_run": "Copies à supprimer : {{copies}}. Groupes gardés entiers : {{kept}}. Rien n'a été supprimé ; ajoutez --apply pour supprimer.",
-    "summary_applied": "Copies supprimées : {{copies}}. Groupes gardés entiers : {{kept}}."
+    "summary_applied": "Copies supprimées : {{copies}}. Groupes gardés entiers : {{kept}}.",
+    "in_folder_help": "Chercher plutôt plusieurs vidéos d'un même épisode dans un même dossier.",
+    "show_help": "Avec --in-folder : n'agir que sur cette série, par titre ou id de fournisseur (répétable).",
+    "show_needs_in_folder": "--show va avec --in-folder.",
+    "why_identical": "Les fichiers à supprimer ont le même contenu que celui gardé.",
+    "episodes_dry_run": "Fichiers à supprimer : {{files}}, {{size}}. Épisodes gardés entiers : {{kept}}. Rien n'a été supprimé ; ajoutez --apply pour supprimer.",
+    "episodes_applied": "Fichiers supprimés : {{files}}, {{size}}. Épisodes gardés entiers : {{kept}}.",
+    "left": "Laissés dans les autres séries, intacts : {{files}} fichiers qui pourraient partir, {{size}}."
   },
   "maintenance": {
     "and_more": "… et {{items}} de plus",

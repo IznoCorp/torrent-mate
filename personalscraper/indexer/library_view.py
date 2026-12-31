@@ -49,7 +49,13 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.core.track_titles import SaidLanguage, said_by_title
 from personalscraper.core.visible_text import visible
-from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
+from personalscraper.indexer.duplicates import (
+    DuplicateGroup,
+    IndexCopy,
+    find_provider_id_duplicates,
+    item_copies,
+    shows_with_files_side_by_side,
+)
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
 from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL
@@ -1151,6 +1157,14 @@ class LibraryReader:
             One group per duplicated id.
         """
         return find_provider_id_duplicates(self._conn)
+
+    def shows_with_files_side_by_side(self) -> list[tuple[int, str, str | None, str | None]]:
+        """The shows with several files in one directory (:func:`~.duplicates.shows_with_files_side_by_side`).
+
+        Returns:
+            ``(item_id, title, external_ids_json, canonical_provider)`` each.
+        """
+        return shows_with_files_side_by_side(self._conn)
 
     def item_copies(self, item_id: ItemId) -> list[IndexCopy]:
         """One item's media folders with their files and streams (:func:`~.duplicates.item_copies`).

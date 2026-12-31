@@ -139,6 +139,7 @@ DESTROYING = (
     "personalscraper/app/library/category_folders.py",
     "personalscraper/app/library/deleting.py",
     "personalscraper/app/library/copies.py",
+    "personalscraper/app/library/episode_copies.py",
     "personalscraper/app/library/rescrape.py",
     # A media folder moved to another category of its disk, with its seeding records and its index rows.
     "personalscraper/app/library/refiling.py",

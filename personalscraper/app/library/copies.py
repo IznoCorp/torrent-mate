@@ -49,6 +49,8 @@ __all__ = [
     "GroupReport",
     "KeptWhole",
     "SubtitleTrack",
+    "companions",
+    "french_subtitle_among",
     "VideoTracks",
     "indexed_videos",
     "is_video",
@@ -557,6 +559,57 @@ def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
             language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
             strays.append(_Subtitle(language, forced, certain=kind == "movie"))
     return {video: [*own, *strays] for video, own in found.items()}
+
+
+def companions(directory: Path, video: str, staying: Sequence[str]) -> list[Path]:
+    """The files that go with one video of a folder and with none that stays: its NFO, subtitles, thumbnail.
+
+    Args:
+        directory: The folder the video lies in.
+        video: The video's filename.
+        staying: The filenames of the videos that stay.
+
+    Returns:
+        Them, sorted; a file a staying video's name fits as well or better is left.
+
+    Raises:
+        OSError: The folder cannot be listed.
+    """
+    stems = {PurePosixPath(one).stem: one for one in staying}
+    own = PurePosixPath(video).stem
+    found = []
+    for path in sorted(directory.iterdir()):
+        if path.is_dir() or is_video(path.name) or not is_disposable(path.name) or path.name.startswith("."):
+            continue
+        stem = unicodedata.normalize("NFC", path.stem)
+        if own not in stems and _owner(stem, {**stems, own: video}) == own:
+            found.append(path)
+    return found
+
+
+def french_subtitle_among(files: Sequence[Path], video: str, kept: Sequence[Path], kept_video: str) -> str | None:
+    """A subtitle of *video* that may be French and has no namesake beside the video kept.
+
+    Args:
+        files: The companions of the video that goes.
+        video: Its filename.
+        kept: The companions of the video that stays.
+        kept_video: That video's filename.
+
+    Returns:
+        The subtitle's filename, or ``None``.
+    """
+
+    def suffix(path: Path, of: str) -> str:
+        return unicodedata.normalize("NFC", path.name)[len(PurePosixPath(of).stem) :].casefold()
+
+    there = {suffix(one, kept_video) for one in kept}
+    for one in files:
+        if one.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS and suffix(one, video) not in there:
+            after = str(PurePosixPath(suffix(one, video)).with_suffix(""))
+            if _sidecar(after, attached=True)[0] in ("fr", None):
+                return one.name
+    return None
 
 
 def _episode(file: IndexFile) -> tuple[int, int, int] | None:
