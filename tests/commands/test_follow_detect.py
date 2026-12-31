@@ -124,6 +124,8 @@ def _make_ctx(
     acquire = MagicMock()
     acquire.store = store
     acquire.ownership = ownership
+    # Nothing is on its way: a bare double would answer that every episode is.
+    acquire.on_its_way = None
 
     bus = MagicMock()
 

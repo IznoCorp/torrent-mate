@@ -13,6 +13,10 @@ A video that is empty, unreadable, cut short or a few seconds long asks the same
 is no film to keep under its title (:func:`~personalscraper.core.video_length.damage_of_arrival`). Nothing could tell:
 it goes on.
 
+A film the scrape finds far too short for its title (``step.scrape.piece_held``) has one answer, « look for another »:
+kept, it would be refused again. Its reason names the ``release`` only where that answer can be done, and that name is
+what offers it (:func:`awaits_audio`): in any doubt the stop is what it was.
+
 The answer is kept in the block it lifts, as a typed year is (:mod:`~personalscraper.app.tunnels.typed_year`).
 """
 
@@ -61,6 +65,7 @@ __all__ = [
     "is_show",
     "keep_search",
     "OwnFiles",
+    "other_offered",
     "own_files",
     "own_videos",
     "question_asked",
@@ -120,6 +125,12 @@ class StreamReader(Protocol):
 
 #: What a journey asks a person about its own files, in the order it asks: each has its own answer.
 QUESTIONS: Final = (StepReasonCode.VERIFY_VIDEO_BROKEN, StepReasonCode.VERIFY_AUDIO_MISSING)
+
+#: Every reason an answer may lift: those questions, and the film the scrape found too short.
+_ANSWERED: Final = (*QUESTIONS, StepReasonCode.SCRAPE_PIECE_HELD)
+
+#: The fact that names the release a question is about.
+PARAM_RELEASE: Final = "release"
 
 #: The detail an answer is kept under, in the block it lifts.
 DETAIL_ANSWER: Final = "audio_answer"
@@ -426,7 +437,7 @@ def question_asked(
     """
     facts: dict[str, ReasonParam] = {
         "name": folder.name,
-        "release": tunnel.release_name or folder.name,
+        PARAM_RELEASE: tunnel.release_name or folder.name,
     }
     if question is StepReasonCode.VERIFY_AUDIO_MISSING:
         assert tunnel.tracks_read is not None  # a wrong video was read
@@ -443,8 +454,22 @@ def question_asked(
     return StepReason(question, facts)
 
 
+def other_offered(reason: StepReason, tunnel: Tunnel, folder: Path) -> StepReason:
+    """The reason of a film too short, once another release can be looked for in its place.
+
+    Args:
+        reason: What the scrape said.
+        tunnel: The journey.
+        folder: The medium's folder.
+
+    Returns:
+        It, naming the release: that is what offers the answer.
+    """
+    return StepReason(reason.code, {**reason.params, PARAM_RELEASE: tunnel.release_name or folder.name})
+
+
 def awaits_audio(tunnel: Tunnel) -> bool:
-    """Say whether a journey waits on a person's answer about its files: their audio, or that they are broken.
+    """Say whether a journey waits on an answer about its files: their audio, that they are broken, or too short.
 
     Args:
         tunnel: The journey.
@@ -453,7 +478,11 @@ def awaits_audio(tunnel: Tunnel) -> bool:
         Whether it does.
     """
     reason = step_reason_kept(tunnel.block_details) if tunnel.state is TunnelState.BLOCKED else None
-    return reason is not None and reason.code in QUESTIONS
+    if reason is None:
+        return False
+    return reason.code in QUESTIONS or (
+        reason.code is StepReasonCode.SCRAPE_PIECE_HELD and PARAM_RELEASE in reason.params
+    )
 
 
 def may_look_again(tunnel: Tunnel) -> bool:
@@ -476,10 +505,11 @@ def may_keep(tunnel: Tunnel) -> bool:
         tunnel: The journey, which waits on the answer.
 
     Returns:
-        ``False`` for a broken video whose work the library holds: the filing would refuse it, and what came with it.
+        ``False`` for a broken video whose work the library holds: the filing would refuse it, and what came with it;
+        and for a film too short, which the scrape would refuse again.
     """
     reason = step_reason_kept(tunnel.block_details)
-    return reason is not None and PARAM_HELD not in reason.params
+    return reason is not None and reason.code in QUESTIONS and PARAM_HELD not in reason.params
 
 
 def may_leave(tunnel: Tunnel) -> bool:
@@ -515,7 +545,7 @@ def answer_given(tunnel: Tunnel, question: StepReasonCode) -> AudioAnswer | None
 
     Args:
         tunnel: The journey.
-        question: One of :data:`QUESTIONS`.
+        question: One of :data:`QUESTIONS`, or the film too short.
 
     Returns:
         The answer; ``None`` when none was given.
@@ -593,7 +623,7 @@ def search_asked(details: BlockDetails) -> SearchAsked | None:
 
 
 def _owing(tunnel: Tunnel) -> list[LiftedBlock]:
-    """The blocks a « look for another » lifted, one per question, whose search is not asked yet.
+    """The blocks a « look for another » lifted, one per reason answered, whose search is not asked yet.
 
     Args:
         tunnel: The journey.
@@ -601,7 +631,7 @@ def _owing(tunnel: Tunnel) -> list[LiftedBlock]:
     Returns:
         Them: one search answers them all.
     """
-    given = (_answered(tunnel, question) for question in QUESTIONS)
+    given = (_answered(tunnel, question) for question in _ANSWERED)
     return [
         block
         for block in given

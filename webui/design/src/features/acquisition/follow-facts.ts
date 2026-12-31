@@ -38,7 +38,7 @@ import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, nothingToTakeWord, waitsForAPick } from "../../lib/follow-outcome";
-import { failureInWords, asksAudio, asksYear, abandonedInPlace } from "../../lib/reasons";
+import { failureInWords, asksAnother, asksAudio, asksYear, abandonedInPlace, tooShort } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
@@ -143,6 +143,10 @@ export type FollowFacts = {
   asksYear: boolean;
   /** One of them waits on a choice about its audio: the act opens the journey it is made in. */
   asksAudio: boolean;
+  /** One of them is a film far too short, in place of which another version can be looked for. */
+  asksAnother?: boolean;
+  /** One of them is a file too short its request still holds: no release can be picked for it. */
+  holdsTooShort?: boolean;
   /** One of them lost its folder, or carries no medium: its journey is given up, nothing is set aside. */
   abandonedInPlace: boolean;
   /** One of them carries a year typed for its film, which can still be corrected in its journey. */
@@ -716,6 +720,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     plexNoSection: plexNoSection(todo?.plexMatch),
     tunnelError: stops.some((one) => one.failedStep !== undefined),
     asksAudio: stops.some((one) => asksAudio(one.failedReason)),
+    asksAnother: stops.some((one) => asksAnother(one.failedReason)),
+    holdsTooShort: stops.some((one) => tooShort(one.failedReason) && one.acquisitionId != null),
     asksYear: stops.some((one) => asksYear(one.failedReason)),
     abandonedInPlace: stops.some(abandonedInPlace),
     typedYear: stops.some((one) => one.typedYear !== undefined),

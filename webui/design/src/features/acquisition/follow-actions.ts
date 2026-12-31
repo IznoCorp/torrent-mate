@@ -171,6 +171,12 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     : facts.asksYear && rights !== undefined && actOffered("journey-year", follow, rights)
     ? answerInJourney(facts, i18next.t("screens.acquisition.todoYearFoot")) : null;
   if (answered !== null) return { ...answered, ton: "primary" };
+  // A FILM FAR TOO SHORT is refused again as it is: another version is looked for in its place.
+  if (facts.asksAnother === true && idOffered(facts.journeyId) && rights !== undefined && actOffered("audio-replace", follow, rights))
+    return {
+      text: i18next.t("panels.journey.audioReplace"), icone: icons.search, ton: "primary", ...ofItem(facts.stopItem),
+      target: { "audio-replace": follow.title, ...onJourney(facts) },
+    };
   if (facts.tunnelError && idOffered(facts.journeyId))
     return {
       text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
@@ -340,7 +346,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // Offered on a complete one it is a button that can only disappoint.
     // OMITTED WHEN THE PRIMARY ACT IS THE PROFILE: the releases screen lists none then, and the panel never draws the
     // same door twice.
-    sought && !facts.toProfile && lead?.target?.releases === undefined
+    // NOR WHILE THE REQUEST HOLDS A FILE TOO SHORT: it takes no pick before that file is set aside.
+    sought && facts.holdsTooShort !== true && !facts.toProfile && lead?.target?.releases === undefined
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
       : null,
     // THE COST LIMIT'S SETTING, where the panel does not already lead with it.
