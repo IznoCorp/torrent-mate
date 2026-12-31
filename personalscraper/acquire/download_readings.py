@@ -283,6 +283,7 @@ class DownloadReader:
         self._silent = False
         self._held: dict[str, DownloadReading] | None = None
         self._asked_at = 0
+        self._coming = False
 
     def tick(self, now: float) -> None:
         """Read them if it is time to. It never raises: the next tick reads again.
@@ -296,7 +297,7 @@ class DownloadReader:
             log.exception("acquire.download_readings.failed")
             return
         if moved:
-            self._bus.emit(DownloadsMoved())
+            self._bus.emit(DownloadsMoved(coming=self._coming))
 
     def _read(self, now: int) -> bool:
         """Ask the client and hold its answer.
@@ -305,8 +306,9 @@ class DownloadReader:
             now: The instant, Unix epoch seconds.
 
         Returns:
-            Whether a screen says something else than before.
+            Whether a screen says something else than before; ``_coming`` then says whether what comes changed.
         """
+        self._coming = False
         with self._open_store() as store:
             hashes = {
                 item.grabbed_hash.lower()
@@ -343,6 +345,7 @@ class DownloadReader:
             # minutes later, still decides alone. A torrent back in the client ends that count.
             lost = {one.info_hash: float(one.missed_at or now) for one in moved if one.removed_at is not None}
             back = {one.info_hash for one in moved if (was := held.get(one.info_hash)) is not None and was.removed_at}
+            self._coming = bool(back) or any(key not in held or held[key].removed_at is None for key in lost)
             with self._open_store() as store:
                 store.download_readings.settle([one.said() for one in moved], dropped)
                 counted = store.watch.get_marks(ABSENT_SINCE) if lost else {}

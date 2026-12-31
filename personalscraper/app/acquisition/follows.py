@@ -2822,15 +2822,18 @@ class FollowService:
             )
             if ArrivingRead(store, coming, ownership).holds_back(_film_want(row, films)):
                 status = "grabbed"  # added by hand, its journey not ended: it comes, as a release taken does
+            said = derive_movie_status(
+                active=row.active,
+                owned=owned_for(store, ownership, _film_want(row, films)),
+                wanted_status=status,
+                last_search_outcome=outcome,
+                last_search_found=found,
+                awaited=awaited is not None,
+            )
+            if said == _ACQUIRING_STATUS and coming is not NOTHING_COMING and not coming.brings(row.media_ref):
+                said = "pending"  # ITS TORRENT LEFT THE CLIENT: taken, and nothing brings it, as of an episode
             return (
-                derive_movie_status(
-                    active=row.active,
-                    owned=owned_for(store, ownership, _film_want(row, films)),
-                    wanted_status=status,
-                    last_search_outcome=outcome,
-                    last_search_found=found,
-                    awaited=awaited is not None,
-                ),
+                said,
                 None,
                 None,
                 (0, 0),

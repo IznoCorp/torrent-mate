@@ -168,7 +168,7 @@ The payload fields of every class, generated from the code:
 | `DownloadCompleted` | `personalscraper.acquire.events` | `info_hash: str`, `title: str`, `provider: str`, `kind: str` |
 | `TorrentRemoved` | `personalscraper.acquire.events` | `info_hash: str`, `tracker: str \| None`, `by: str` |
 | `DownloadRates` | `personalscraper.acquire.events` | `entries: tuple[DownloadRate, ...]` |
-| `DownloadsMoved` | `personalscraper.acquire.events` | none: what the queue says of the downloads under way changed at one reading (every 10 s while one is under way) |
+| `DownloadsMoved` | `personalscraper.acquire.events` | `coming`: whether what comes changed too (a torrent removed, or back), for the figures of a show; what the queue says of the downloads under way changed at one reading (every 10 s while one is under way) |
 | `RunQueued` | `personalscraper.app.supervisor.events` | `uid: RunUid`, `kind: RunKind`, `trigger: RunTrigger`, `joined: bool` |
 | `RunAdmitted` | `personalscraper.app.supervisor.events` | `uid: RunUid`, `kind: RunKind` |
 | `RunProgressed` | `personalscraper.app.supervisor.events` | `uid: RunUid`, `kind: RunKind` |

@@ -192,6 +192,32 @@ describe("a season on its way", () => {
       expect(row.includes("data-grab-season")).toBe(!searching);
     });
 
+  // ITS TORRENT REMOVED IN QBITTORRENT: the row says what its card says, counts it missing and offers it again (2026-12-31).
+  it.each(SURFACES)("its torrent removed, the %s says it as its card does, and offers the season", async (surface) => {
+    const card = season3("downloading", "waiting");
+    Object.assign(card.ladder!.find((rung) => rung.rung === "downloading")!, { download: { state: "removed", progress: 0.4, since: 2 } });
+    const row = rowOf(await drawn(surface, { bucket: "inFlight", card, coming: false, says: "" }), 3);
+
+    expect(row).toMatch(new RegExp(`data-part="season/asked"[^>]*>${i18next.t("surfaces.download.chip.removed")}<`));
+    expect(row).toMatch(new RegExp(`data-part="season/standing"[^>]*>${i18next.t("surfaces.downloadCard.removed")}<`));
+    expect(row).toContain('data-part="season/missing"');
+    expect(row).toContain("data-grab-season");
+    expect(row).not.toContain(i18next.t("screens.media.seasonRequested"));
+  });
+
+  it.each(SURFACES)("its torrent removed then asked again, the %s takes the act away at the tap", async (surface) => {
+    const card = season3("downloading", "waiting");
+    Object.assign(card.ladder!.find((rung) => rung.rung === "downloading")!, { download: { state: "removed", progress: 0.4 } });
+    let answered = (): void => undefined;
+    const ask = fly(seasonAskKey("tvdb:9001", 3), "", () => new Promise<void>((resolve) => { answered = resolve; }));
+    const row = rowOf(await drawn(surface, { bucket: "inFlight", card, coming: false, says: "" }), 3);
+    answered();
+    await ask;
+
+    expect(row).toContain(i18next.t("screens.media.seasonRequested"));
+    expect(row).not.toContain("data-grab-season");
+  });
+
   // FILED AND COUNTED, it still owes its Plex check, as its card in « En cours » says: the row said « 10/10 » alone for 38 s.
   it.each(SURFACES)("filed and counted, the %s says its check in Plex", async (surface) => {
     const row = rowOf(await drawn(surface, { ...STAGES["filed, checked, not counted yet"], coming: false, held: 10 }), 3);

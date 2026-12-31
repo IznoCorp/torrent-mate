@@ -808,7 +808,13 @@ class DownloadsMoved(Event):
 
     A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
     client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
+
+    Attributes:
+        coming: Whether WHAT COMES changed too: a torrent read as removed, or back in the client. The figures of a show
+            (held, on its way, missing) are read again then, and not at each percent.
     """
+
+    coming: bool = False
 
 
 __all__ = [
