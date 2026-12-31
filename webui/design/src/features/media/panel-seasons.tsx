@@ -260,8 +260,9 @@ function SeasonDetails({
         {askedOnce && standing.said && !waiting.includes(num) ? (
           <SeasonRequested title={follow.title} season={num} recovery={recovery} />
         ) : null}{" "}
-        {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand. */}
-        {owns && !askedOnce && standing.onItsWay > 0 ? (
+        {/* ON ITS WAY, where no mark above says the step: an episode asked alone, a pack added by hand, a request this
+            reader may not see. Said of a show nothing is held of too: it is what comes, not what one holds. */}
+        {!askedOnce && standing.onItsWay > 0 ? (
           <span className={chip({ tone: "info" })} data-part="season/coming" data-tone="info">{onItsWaySaid(standing.onItsWay, standing.onlyAsked)}</span>
         ) : null}{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
