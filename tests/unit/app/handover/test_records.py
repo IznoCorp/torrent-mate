@@ -198,6 +198,20 @@ def test_what_else_is_recorded_of_a_carried_torrent_and_medium_goes_along(world:
         ("101", "account-prod-owner")
     ]
     assert world.sql(world.prod, "app", "SELECT medium, kind FROM owed") == [("movie:tmdb:202", "trailer")]
+    assert world.verify() == []
+
+    for store, table in (
+        ("acquire", "grab_cost"),
+        ("acquire", "torrent_upload_day"),
+        ("acquire", "torrent_upload"),
+        ("acquire", "cross_seed_publication"),
+        ("acquire", "cross_seed_exclusion"),
+        ("app", "written_file"),
+        ("app", "off_catalogue_accepted"),
+        ("app", "owed"),
+    ):
+        world.sql(world.prod, store, f"DELETE FROM {table}")
+        assert any(table in line for line in world.verify()), table
 
 
 def test_the_dry_run_says_the_follow_rules_that_stay(world: World) -> None:
