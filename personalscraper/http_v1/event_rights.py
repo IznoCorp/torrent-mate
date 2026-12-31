@@ -376,7 +376,13 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readLibraryIncomplete",
             "readMediaSeasons",
         ),
-        "DownloadsMoved": ("readAcquisitionQueue", "readJourney"),
+        "DownloadsMoved": (
+            "readAcquisitionQueue",
+            "readJourney",
+            "readFollows",
+            "readLibraryIncomplete",
+            "readMediaSeasons",
+        ),
         "GrabSucceeded": (
             "readJourney",
             "readAcquisitionQueue",
@@ -473,6 +479,7 @@ UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType({})
 #: field of every event stays on the server.
 EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
+        "DownloadsMoved": ("coming",),
         "ItemDispatched": ("action",),
         "ItemProgressed": ("status",),
         "RunQueued": ("kind",),

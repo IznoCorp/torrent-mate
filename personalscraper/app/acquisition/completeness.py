@@ -62,6 +62,9 @@ __all__ = [
 #: The episode states a season header counts as « in motion »: takeable, taken, or carried by a season row.
 _IN_MOTION: frozenset[EpisodeState] = frozenset({"to_grab", "acquiring", "absorbed"})
 
+#: Of those, the ones that say a release is taken: true only while something brings the episode.
+_TAKEN: frozenset[EpisodeState] = frozenset({"acquiring", "absorbed"})
+
 
 class OwnershipReader(Protocol):
     """What the library holds, by provider id: the indexer's ownership checker, as the follows read it."""
@@ -325,7 +328,9 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
 
     Returns:
         The episodes, those aired and not held: one brought reads « acquiring » and on its way; one whose season is
-        asked and not taken yet is on its way too, and keeps the state its search gives it.
+        asked and not taken yet is on its way too, and keeps the state its search gives it. ONE THAT NOTHING BRINGS IS
+        NEVER « ACQUIRING », whatever its ask still says: its torrent was removed from the client, and it waits for a
+        search. A download kept for seeding only says so itself (``kept``).
     """
     lacking = [(one.season, one.episode) for one in episodes if one.state not in ("in_library", "announced")]
     taken, on_its_way = brought(coming.taken(ref), lacking), brought(coming.of(ref), lacking)
@@ -337,6 +342,8 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
             only_asked=(one.season, one.episode) not in taken,
         )
         if (one.season, one.episode) in on_its_way
+        else replace(one, state="pending")
+        if one.state in _TAKEN and not one.kept and coming is not NOTHING_COMING
         else one
         for one in episodes
     ]

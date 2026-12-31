@@ -708,8 +708,8 @@ def make_ratio_alert_raised() -> RatioAlertRaised:
 
 @register_factory(DownloadsMoved)
 def make_downloads_moved() -> DownloadsMoved:
-    """Realistic DownloadsMoved factory: it carries nothing."""
-    return DownloadsMoved()
+    """Realistic DownloadsMoved factory: a torrent was read as removed."""
+    return DownloadsMoved(coming=True)
 
 
 @register_factory(DownloadRates)
