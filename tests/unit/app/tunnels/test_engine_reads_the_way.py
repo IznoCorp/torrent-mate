@@ -22,6 +22,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.composition import build_app_context
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.filed_index import index_owed
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.on_its_way import OnItsWay
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -175,7 +176,11 @@ class World:
         Returns:
             It.
         """
-        return OnItsWay(app_db=self.root / "app.db", acquire_db=self.root / "acquire.db")
+        return OnItsWay(
+            app_db=self.root / "app.db",
+            acquire_db=self.root / "acquire.db",
+            unindexed=lambda: index_owed(self.root),
+        )
 
 
 def _request(kind: WantedKind, followed: int) -> WantedItem:
