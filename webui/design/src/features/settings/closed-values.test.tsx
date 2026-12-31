@@ -87,6 +87,14 @@ describe("a setting that takes a value among few", () => {
   });
 });
 
+describe("a disk that takes both animated series categories", () => {
+  it("names them once", () => {
+    const disks = { file: "disks", key: "disks", type: "structure", raw: [{ categories: ["tv_shows_animation", "anime"] }] } as Setting;
+
+    expect(field(disks).match(/Séries d&#x27;animation/g)).toHaveLength(1); // french-ok: rendered
+  });
+});
+
 describe("a schedule emptied", () => {
   it("reads as the default schedule on its row, never as one not set", () => {
     expect(settingSaid(CRON, null)).toBe("horaire par défaut (toutes les heures, à la 20ᵉ minute)"); // french-ok: the rendered row

@@ -105,7 +105,8 @@ function structureValue(name: string, value: unknown): string {
     ? i18next.t(`settings.structure.values.${name}.${member}`, { defaultValue: member })
     : member;
   if (Array.isArray(value) && value.every((member) => member === null || typeof member !== "object"))
-    return settingInWords("list", value.map(word), undefined, true);
+    // A list of values is one of names: the two animated series categories are one name, said once.
+    return settingInWords("list", offeredChoices(value as string[], "").map(word), undefined, true);
   if (value !== null && typeof value === "object") return JSON.stringify(value);
   const unit = COUNTED_IN.find(([ending]) => name.endsWith(ending))?.[1];
   if (unit !== undefined && typeof value === "number") return durationSaid(unit, value);
