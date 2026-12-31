@@ -159,10 +159,13 @@ jobs:
           path: impact-store.json.gz
           key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/download-artifact@v8
+        if: "!cancelled()"
         with:
           pattern: coverage-*
       - run: pip install coverage
-      - run: |
+        if: "!cancelled()"
+      - if: "!cancelled()"
+        run: |
           set -euo pipefail
           coverage combine coverage-*/coverage.dat
           coverage report --fail-under="$(python3 scripts/get_coverage_threshold.py)"

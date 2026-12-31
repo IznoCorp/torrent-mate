@@ -222,6 +222,17 @@ jobs:
         run: python3 scripts/ci-tree-proof.py rely
       # The proofs of that run, kept under develop for every pull request to read. Only a run of this
       # repository's own branches hands them over (`artifacts` is empty for a fork's).
+      # The seconds the nightly runs measured stay: the relied run may have been planned before the last one.
+      - uses: actions/cache/restore@v6
+        if: steps.tree_proof.outputs.artifacts != ''
+        continue-on-error: true
+        with:
+          path: impact-store.json.gz
+          key: impact-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-store-
+      - run: if [ -f impact-store.json.gz ]; then mv impact-store.json.gz develop-store.json.gz; fi
+        if: steps.tree_proof.outputs.artifacts != ''
+        continue-on-error: true
       - uses: actions/download-artifact@v8
         if: steps.tree_proof.outputs.artifacts != ''
         continue-on-error: true
@@ -229,6 +240,9 @@ jobs:
           name: impact-store
           run-id: ${{ steps.tree_proof.outputs.artifacts }}
           github-token: ${{ github.token }}
+      - run: python3 scripts/impact.py carry --from develop-store.json.gz --into impact-store.json.gz
+        if: steps.tree_proof.outputs.artifacts != ''
+        continue-on-error: true
       - uses: actions/cache/save@v6
         if: steps.tree_proof.outputs.artifacts != ''
         continue-on-error: true

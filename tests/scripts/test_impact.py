@@ -531,3 +531,18 @@ def test_the_plan_leaves_out_what_is_proved_and_reads_no_proof_where_the_whole_m
     ):
         assert chooser["proofs_refused"](base, labels, switch, event)
     assert chooser["proofs_refused"]("develop", ("full-suite",), "", "pull_request") is None
+
+
+def test_a_standing_down_push_keeps_the_nights_seconds_of_develop(tmp_path: Path) -> None:
+    """The relied run's proofs are taken whole; the seconds measured since on develop are not lost."""
+    relied = {**impact.empty_store("g"), "history": {"tests/a.py": [1.0], "tests/b.py": [2.0]}}
+    relied["files"] = {"tests/a.py": {"opaque": ["starts x"]}}
+    develop = {**impact.empty_store("other"), "history": {"tests/a.py": [1.0, 5.0]}}
+    impact.save_store(tmp_path / "relied.gz", relied)
+    impact.save_store(tmp_path / "develop.gz", develop)
+    assert impact.main(["carry", "--from", str(tmp_path / "develop.gz"), "--into", str(tmp_path / "relied.gz")]) == 0
+    kept = impact.load_store(tmp_path / "relied.gz")
+    assert kept["global"] == "g" and kept["files"] == relied["files"]
+    assert kept["history"] == {"tests/a.py": [1.0, 5.0], "tests/b.py": [2.0]}
+    assert impact.main(["carry", "--from", str(tmp_path / "none.gz"), "--into", str(tmp_path / "relied.gz")]) == 0
+    assert impact.load_store(tmp_path / "relied.gz")["history"] == kept["history"]

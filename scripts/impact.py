@@ -680,6 +680,26 @@ def times_command(args: argparse.Namespace) -> int:
     return 1 if too_slow else 0
 
 
+def carry_command(args: argparse.Namespace) -> int:
+    """Keep the nights' seconds of one store in another, whose proofs stay as they are.
+
+    A push that stands down takes the relied run's store whole, and that run may have been
+    planned before the last night.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        0, also when either store cannot be read: seconds only balance the shards.
+    """
+    newer = load_store(args.from_store)
+    store = load_store(args.into)
+    if newer is not None and store is not None:
+        store["history"] = {**store["history"], **newer["history"]}
+        save_store(args.into, store)
+    return 0
+
+
 # ── What a recording means ────────────────────────────────────────────────────
 
 
@@ -1083,6 +1103,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     times.add_argument("--warn", action="store_true", help="say it, keep nothing, stay green")
     times.add_argument("reports", nargs="*")
     times.set_defaults(handler=times_command)
+    carry = commands.add_parser("carry", help="keep the nights' seconds of one store in another")
+    carry.add_argument("--from", dest="from_store", required=True)
+    carry.add_argument("--into", required=True)
+    carry.set_defaults(handler=carry_command)
     lane = commands.add_parser("lane", help="the fingerprint of the browser tests")
     lane.set_defaults(handler=lane_command)
     local = commands.add_parser("local", help="run what the local store does not prove")
