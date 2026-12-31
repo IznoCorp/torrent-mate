@@ -107,20 +107,18 @@ def _redact_in_url(value: str) -> str:
 
 
 class _RedactingTracebackFormatter:
-    """Render a rich traceback, then scrub credentials from the text.
+    """Render a plain traceback, then scrub credentials from the text.
 
     structlog ConsoleRenderer formats exceptions itself, bypassing the processor
     chain so this is the only place console tracebacks can be redacted.
-    show_locals=False additionally stops the frame-locals dump that leaked
-    merged_params to PM2 in production.
+    It never dumps the frames' locals, which leaked merged_params to PM2 in
+    production, and it colours nothing: rich highlights every source file of the
+    stack again for each error, three seconds of the process that logs it.
     """
-
-    def __init__(self) -> None:
-        self._inner = structlog.dev.RichTracebackFormatter(show_locals=False)
 
     def __call__(self, sio: TextIO, exc_info: ExcInfo) -> None:
         buf = io.StringIO()
-        self._inner(buf, exc_info)
+        structlog.dev.plain_traceback(buf, exc_info)
         sio.write(_redact_in_url(buf.getvalue()))
 
 
@@ -346,11 +344,11 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                     "processors": [
                         structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                         redact_secrets,
-                        # ``show_locals=False``: structlog's rich traceback dumps
-                        # every local of every frame by default — including
-                        # ``merged_params = {'apikey': …}`` inside the transport.
-                        # The console is captured by PM2, so those locals land in
-                        # a file on disk. Six such leaks were found live.
+                        # Structlog's own formatter dumps every local of every
+                        # frame, ``merged_params = {'apikey': …}`` inside the
+                        # transport included. The console is captured by PM2, so
+                        # those locals land in a file on disk: six such leaks
+                        # were found live. Ours writes the plain traceback.
                         structlog.dev.ConsoleRenderer(
                             colors=not trial,
                             exception_formatter=_RedactingTracebackFormatter(),

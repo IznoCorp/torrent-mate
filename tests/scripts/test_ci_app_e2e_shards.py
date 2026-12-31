@@ -2,65 +2,50 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import MagicMock
 
+import pytest
 import yaml
+
+from tests.app_e2e.conftest import pytest_collection_modifyitems
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
 
 
-def _collected(shard: str | None) -> list[str]:
-    """What pytest keeps of the lane.
+def _kept(shard: str, tests: list[SimpleNamespace], monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """What the lane's conftest leaves of collected tests on one shard.
 
     Args:
-        shard: ``APP_E2E_SHARD``; ``None`` leaves it unset.
+        shard: ``APP_E2E_SHARD``.
+        tests: What pytest collected.
+        monkeypatch: Pytest's.
 
     Returns:
-        The tests' ids.
+        The numbers of the tests kept.
     """
-    env = {name: value for name, value in os.environ.items() if name != "APP_E2E_SHARD"}
-    if shard is not None:
-        env["APP_E2E_SHARD"] = shard
-    listed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-m",
-            "app_e2e",
-            "tests/app_e2e",
-            "--collect-only",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-        ],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return [line for line in listed.stdout.splitlines() if "::" in line]
+    monkeypatch.setenv("APP_E2E_SHARD", shard)
+    items = list(tests)
+    pytest_collection_modifyitems(MagicMock(), cast("list[pytest.Item]", items))
+    return [item.number for item in items]
 
 
-def test_the_shards_of_the_workflow_hold_every_browser_test_once() -> None:
+def test_the_shards_of_the_workflow_hold_every_browser_test_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test no shard keeps would never run, and the check would stay green."""
     shards = JOBS["app-e2e-shard"]["strategy"]["matrix"]["shard"]
-    asked = {
-        step["env"]["APP_E2E_SHARD"]
-        for step in JOBS["app-e2e-shard"]["steps"]
-        if "APP_E2E_SHARD" in step.get("env", {})
-    }
+    steps = JOBS["app-e2e-shard"]["steps"]
+    asked = {step["env"]["APP_E2E_SHARD"] for step in steps if "APP_E2E_SHARD" in step.get("env", {})}
     assert asked == {f"${{{{ matrix.shard }}}}/{len(shards)}"}
+    assert shards == list(range(1, len(shards) + 1))
+    tests = [SimpleNamespace(path=ROOT / "tests" / "app_e2e" / "test_x.py", number=number) for number in range(20)]
 
-    dealt = [test for shard in shards for test in _collected(f"{shard}/{len(shards)}")]
+    dealt = [_kept(f"{shard}/{len(shards)}", tests, monkeypatch) for shard in shards]
 
-    assert len(dealt) == len(set(dealt))
-    assert sorted(dealt) == sorted(_collected(None))
+    assert sorted(number for part in dealt for number in part) == list(range(20))
+    assert max(map(len, dealt)) - min(map(len, dealt)) <= 1
 
 
 def test_the_required_check_reads_every_shard() -> None:
