@@ -77,7 +77,8 @@ class SeasonGrabbed(ContractModel):
             acquisition lane, which takes no pipeline lock.
         run_uid: That request's uid; ``None`` when none was asked (a season already being recovered
             that the ask did not turn on, one the library holds whole, or an ask the supervisor refused).
-        reused: Whether the season was already being recovered, its Plex check included (a 200); false on a 201.
+        reused: Whether the season was already on its way, its Plex check included, or its search queued or running
+            (a 200); false on a 201, a season asked before whose search ended with nothing included.
     """
 
     season: int
