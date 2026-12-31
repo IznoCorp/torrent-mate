@@ -325,3 +325,41 @@ def test_the_seeding_obligation_is_left_as_it_is(world: FollowWorld) -> None:
     world.seasons.ask(actor(ALICE), SHOW, SEASON)
 
     assert [tuple(row) for row in world.store._conn.execute("SELECT * FROM seed_obligation")] == before
+
+
+@pytest.mark.parametrize("kind", ["season", "episode"])
+def test_a_season_whose_download_will_never_be_filed_is_searched_again_without_it(
+    world: FollowWorld, kind: str
+) -> None:
+    """The screens say it missing: so does the ask. Its torrent stays held and owing, its release is never retaken."""
+    if kind == "season":
+        rows = [_taken(world, removed=False)]
+    else:
+        # Mostly held: episode 3 alone is lacking, and its own torrent will never be filed.
+        world.aired(1, [(SEASON, one, "2026-01-01") for one in (1, 2, 3)])
+        world.ownership.pairs = {(SEASON, 1), (SEASON, 2)}
+        rows = [world.episode(1, SEASON, 3, "grabbed")]
+        world.grabbed(rows[0], HASH)
+    world.store.seed.add(
+        SeedObligation(info_hash=HASH, source_tracker="c411", min_seed_time_s=259_200, min_ratio=1.0, added_at=NOW)
+    )
+    owed = [tuple(row) for row in world.store._conn.execute("SELECT * FROM seed_obligation")]
+    said: list[object] = []
+    world.bus.subscribe(TorrentRemoved, said.append)
+    assert world.seasons.ask(actor(ALICE), SHOW, SEASON).reused
+    world.never_filed = lambda torrents: {HASH} & torrents.keys()
+    assert world.on_its_way.taken_now().taken(SHOW.ref()) == frozenset()
+
+    first = world.seasons.ask(actor(ALICE), SHOW, SEASON)
+    second = world.seasons.ask(actor(ALICE), SHOW, SEASON)
+
+    assert (first.reused, first.queued, second.reused, second.queued) == (False, True, True, False)
+    assert len(_queued(world)) == 1
+    held = world.store.wanted.get(rows[0])
+    assert held is not None and (held.status, held.grabbed_hash) == ("pending", None)
+    # THE TORRENT: tried, so no search takes it again; never said removed; its obligation as it was.
+    assert world.store.wanted.list_tried_hashes(rows[0]) == (HASH,)
+    assert not world.store.wanted.tried_a_removed(rows[0])
+    assert world.store.wanted.grab_reason(rows[0]) is None
+    assert said == []
+    assert [tuple(row) for row in world.store._conn.execute("SELECT * FROM seed_obligation")] == owed

@@ -225,7 +225,8 @@ def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
     """Whether an open row needs no new search: it holds a torrent, or a pass asked or running takes it further.
 
     A row searched in vain, or found and left with no pass to take it, does not come by itself: only the schedule
-    would look at it again.
+    would look at it again. A torrent that brings nothing (removed, or never to be filed) is taken off its row before
+    this is asked (:meth:`RemovedDownloads.requeue`).
 
     Args:
         runs: The supervisor's queue.
