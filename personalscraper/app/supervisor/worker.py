@@ -1131,8 +1131,8 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
         :data:`KILLED_EXIT`.
     """
     from personalscraper.app.tunnels.model import (  # noqa: PLC0415 — the tunnels load only for a tunnel
+        MOVING_STATES,
         TunnelId,
-        TunnelState,
     )
     from personalscraper.app.tunnels.steps import block_failed_execution  # noqa: PLC0415
 
@@ -1144,7 +1144,7 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
     if not blocked and release_tunnel_locks_of(os.getpid(), tunnel_locks_dir_for(context.data_dir)):
         blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop, reason=reason)
     tunnel = context.tunnels.get(tunnel_id)
-    if not blocked and tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
+    if not blocked and tunnel is not None and tunnel.state in MOVING_STATES:
         log.error("worker.tunnel_kill_unblocked", uid=request.uid, tunnel_id=job.tunnel_id, state=tunnel.state)
     else:
         log.warning("worker.tunnel_killed", uid=request.uid, tunnel_id=job.tunnel_id, blocked=blocked)

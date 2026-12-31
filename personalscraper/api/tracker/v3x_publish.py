@@ -19,7 +19,6 @@ captured, so an answer that is not understood is never taken for a refusal.
 
 from __future__ import annotations
 
-import json
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -31,10 +30,13 @@ from personalscraper.api.tracker._publish import (
     Publication,
     PublicationRules,
     Published,
-    Refused,
     RulesUnread,
-    Unanswered,
-    clean_words,
+    answered_json,
+    info_hash_of,
+    nfo_text,
+    not_taken,
+    ready_to_send,
+    said_words,
 )
 from personalscraper.api.tracker.v3x import V3X_BASE_URL
 from personalscraper.api.transport._auth import ApiKeyAuth
@@ -90,7 +92,6 @@ _DETAIL_KEYS: Final = ("name", "mark", "where", "file", "field")
 _WORD_KEYS: Final = ("error", "message", "statusMessage")
 #: The ``status`` of a sheet a person can see on the site: published, or waiting for its review.
 _LISTED: Final = frozenset({"active", "pending_review"})
-_INFO_HASH: Final = re.compile(r"[0-9a-fA-F]{40}")
 #: What a sheet's identifier may be: one path segment, nothing that reaches another path.
 _SITE_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
 #: The sections of a MediaInfo text dump: a ``General`` block, then a ``Video`` or ``Audio`` one.
@@ -103,14 +104,6 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFC", text).strip().casefold()
 
 
-def _decoded(body: str) -> Any:
-    """Decode an answer's JSON, ``None`` when it is not JSON."""
-    try:
-        return json.loads(body)
-    except ValueError:
-        return None
-
-
 def _identifier(value: Any) -> str | None:
     """Return a sheet's identifier as text, ``None`` when it is neither a number nor a non-empty string."""
     if isinstance(value, (int, str)) and not isinstance(value, bool) and value != "":
@@ -120,41 +113,26 @@ def _identifier(value: Any) -> str | None:
 
 def _published(body: str) -> Published:
     """Read what a 2xx says of the sheet: its ``id`` and its ``infoHash``; what is not understood is ``None``."""
-    answer = _decoded(body)
+    answer = answered_json(body)
     if not isinstance(answer, dict):
         return Published()
-    info_hash = answer.get("infoHash")
-    valid = isinstance(info_hash, str) and _INFO_HASH.fullmatch(info_hash) is not None
-    return Published(
-        site_id=_identifier(answer.get("id")),
-        info_hash=info_hash.lower() if isinstance(info_hash, str) and valid else None,
-    )
+    return Published(site_id=_identifier(answer.get("id")), info_hash=info_hash_of(answer.get("infoHash")))
 
 
 def _words(body: str) -> str:
     """Return what a refusal says: its error code with the detail it gives, else its message, else its body."""
-    answer = _decoded(body)
-    if isinstance(answer, dict):
-        for key in _WORD_KEYS:
-            said = answer.get(key)
-            if isinstance(said, str) and said:
-                details = [str(answer[one]) for one in _DETAIL_KEYS if isinstance(answer.get(one), str) and answer[one]]
-                return f"{said}: {' '.join(details)}" if key == "error" and details else said
-    return body
+    answer = answered_json(body)
+    said = said_words(body, _WORD_KEYS)
+    if not isinstance(answer, dict) or answer.get("error") != said:
+        return said
+    details = [str(answer[one]) for one in _DETAIL_KEYS if isinstance(answer.get(one), str) and answer[one]]
+    return f"{said}: {' '.join(details)}" if details else said
 
 
 def _holds_a_report(text: str) -> bool:
     """Whether an NFO already holds a MediaInfo text dump: a ``General`` section and a stream's after it."""
     general = _REPORT_GENERAL.search(text)
     return general is not None and _REPORT_STREAM.search(text, general.end()) is not None
-
-
-def _text(data: bytes) -> str:
-    """Read an NFO as text: UTF-8, else the DOS code page the scene's banners are drawn in."""
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("cp437", "replace")
 
 
 class V3xPublisher:
@@ -274,11 +252,9 @@ class V3xPublisher:
             NotSent: Nothing left.
             Unanswered: No usable answer came back, a 3xx or a 5xx included.
         """
-        if publication.torrent is None:
-            raise ValueError("the torrent is not built")
-        issues = self._issues(publication)
-        if issues or self._transport is None:
-            raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
+        torrent = ready_to_send(_PROVIDER, publication, self._issues(publication))
+        if self._transport is None:
+            raise NotSent(f"{_PROVIDER}: upload_key_missing")
         fields = {
             "categoryId": str(self._category_id(publication)),
             "rightsDeclared": "true",
@@ -287,14 +263,11 @@ class V3xPublisher:
             "descriptionFormat": "standard",
             **self._medium_link(publication),
         }
-        files = {"file": (f"{publication.title}.torrent", publication.torrent, "application/x-bittorrent")}
+        files = {"file": (f"{publication.title}.torrent", torrent, "application/x-bittorrent")}
         answer = self._transport.post_form_once(_UPLOAD_PATH, fields, files, header="Authorization", prefix="")
         if 200 <= answer.status < 300:
             return _published(answer.body)
-        if 400 <= answer.status < 500:
-            secrets = (self._upload_key or "", self._passkey or "")
-            raise Refused(clean_words(_words(answer.body), secrets))
-        raise Unanswered(f"{_PROVIDER}: status {answer.status}")
+        raise not_taken(_PROVIDER, answer, _words(answer.body), (self._upload_key, self._passkey))
 
     def ask_by_hash(self, info_hash: str) -> Published | None:
         """Ask v3x whether it lists a torrent, by its hash: ``GET /api/torrents/exists``.
@@ -311,11 +284,11 @@ class V3xPublisher:
             NotSent: There is no upload key.
             ApiError: v3x refused the key, was busy or failed.
         """
-        if not _INFO_HASH.fullmatch(info_hash):
+        asked = info_hash_of(info_hash)
+        if asked is None:
             raise ValueError("an info-hash is 40 hexadecimal digits")
         if self._transport is None:
             raise NotSent(f"{_PROVIDER}: upload_key_missing")
-        asked = info_hash.lower()
         answer = self._transport.get_json_with_header_key(
             _EXISTS_PATH.format(info_hash=asked), header="Authorization", prefix=""
         )
@@ -403,7 +376,7 @@ class V3xPublisher:
             The release's NFO as text, the main video's report after it when it holds none; the report alone when
             there is no NFO.
         """
-        nfo = _text(publication.nfo)
+        nfo = nfo_text(publication.nfo)
         if not publication.mediainfo or _holds_a_report(nfo):
             return nfo
         return f"{nfo}\n{publication.mediainfo}" if nfo.strip() else publication.mediainfo

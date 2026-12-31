@@ -80,9 +80,6 @@ def _coerce_to_classifier_dict(data: MediaDetails | dict[str, Any]) -> dict[str,
 log = get_logger("scraper")
 
 _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
-_SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
-_EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
-_EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
 
 # Matches folder titles that are pure season or season+episode tokens with
 # no show name — e.g. " S03", "S3", "S01E01". These trigger the episode-

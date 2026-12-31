@@ -18,16 +18,19 @@ from typing import Final
 from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates, is_nfo_complete, parse_title_year
+from personalscraper.nfo_utils import (
+    INVALID_UNIQUEID_VALUES,
+    extract_nfo_metadata,
+    glob_nfo_candidates,
+    is_nfo_complete,
+    parse_title_year,
+)
 
 __all__ = ["names_another_medium"]
 
 log = get_logger("indexer.folder_identity")
 
 _PROVIDERS: Final = ("tvdb", "tmdb", "imdb")
-
-#: Placeholder ids historical scrapes leaked into NFOs; they name no medium ("0" is written without its zeros).
-_PLACEHOLDER_IDS: Final = frozenset({"", "none"})
 
 
 def _usable(value: object) -> str | None:
@@ -42,7 +45,7 @@ def _usable(value: object) -> str | None:
     text = str(value).strip().lower() if value is not None else ""
     if text.isascii() and text.isdigit():
         text = text.lstrip("0")
-    return None if text in _PLACEHOLDER_IDS else text
+    return None if text in INVALID_UNIQUEID_VALUES else text
 
 
 def _named_by(folder: Path, kind: str) -> Iterator[dict[str, str]]:

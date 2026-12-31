@@ -32,9 +32,9 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.errors import refuses_key
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.core import refuses_key
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 

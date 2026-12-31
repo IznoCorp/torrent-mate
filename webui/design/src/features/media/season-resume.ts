@@ -14,9 +14,10 @@ import { panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { refusalWords } from "../../lib/refusal";
 import { completenessQuery } from "../../lib/season-rows";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** The reads the act moves beside the follow's completeness. */
-const MOVED = [["/api/v1/acquisition/followed"], ["/api/v1/acquisition/to-handle"]];
+const MOVED = [FOLLOWS_KEY, QUEUE_KEY];
 
 /**
  * Takes back what was set aside in one season, then says it — or says it is held, refused, or failed.

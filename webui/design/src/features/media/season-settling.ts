@@ -21,12 +21,10 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { completenessQuery } from "../../lib/season-rows";
 import { subscribeToEvents, type RelayEvent } from "../../lib/relay-events";
+import { SEASONS_KEY } from "../../lib/query-keys";
 
 // The event that ends a tunnel having filed its medium.
 const TUNNEL_DONE = "TunnelDone";
-
-// The seasons read of the sheets: the owned numbers.
-const SEASONS_KEY = ["/api/v1/media/seasons"];
 
 // The common answer, one object: a row's props do not change when nothing is held.
 const NONE: ReadonlySet<number> = new Set();

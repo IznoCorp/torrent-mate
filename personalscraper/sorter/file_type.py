@@ -27,6 +27,7 @@ from personalscraper.core.media_types import (
     is_archive_filename,
     is_extras_path,
 )
+from personalscraper.episode_names import first_episode
 
 APP_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -191,12 +192,10 @@ def _has_season_subdir_with_episodes(path: Path) -> bool:
     Returns:
         True when a direct subdirectory is season-named and holds an episode video.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — heavy, a show alone
-
     for child in path.iterdir():
         if child.is_dir() and _SEASON_DIR_NAME_PATTERN.match(child.name):
             if any(
-                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and _extract_season_episode(f.name)[1] is not None
+                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and first_episode(f.name)[1] is not None
                 for f in child.iterdir()
             ):
                 return True

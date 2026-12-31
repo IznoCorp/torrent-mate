@@ -77,7 +77,6 @@ from personalscraper.scraper.image_sources import (
     as_artwork,
     ids_of,
     one_language,
-    order_images,
 )
 from personalscraper.scraper.video_frame import frame_of
 from personalscraper.written_files import WrittenFiles, media_named_by
@@ -91,9 +90,6 @@ log = get_logger("artwork")
 # TMDB image base URL (HTTPS)
 IMAGE_BASE_URL = "https://image.tmdb.org/t/p"
 IMAGE_SIZE = "original"
-
-# Default language priority for image selection (lower = better)
-_DEFAULT_LANG_PRIORITY: dict[str | None, int] = {"en": 0, "fr": 1}
 
 # Stem substrings → outbox artwork ``kind`` value.
 # Order matters: the first match in iteration wins, so put the more specific
@@ -182,31 +178,6 @@ def poster_to_file(client: Any, details: MediaDetails, kind: str, *, artwork_lan
         one_language(details.original_language) if artwork_language == ORIGINAL_ARTWORK else None,
     )
     return next(images.addresses("poster"), None)
-
-
-def select_best_image(
-    images: list[dict[str, Any]],
-    lang_priority: dict[str | None, int] | None = None,
-) -> str | None:
-    """Select the best image by language priority then vote average.
-
-    Priority order (default, artwork_language="en"):
-    1. English (iso_639_1 == "en")
-    2. French (iso_639_1 == "fr")
-    3. Neutral/no language (iso_639_1 is None) — textless images
-    4. Any other language
-    5. Within same priority level, highest vote_average wins
-
-    Args:
-        images: List of image dicts from TMDB API (with iso_639_1,
-            vote_average, file_path keys).
-        lang_priority: Language priority map. If None, uses default.
-
-    Returns:
-        Relative image path (file_path), or None if no images.
-    """
-    ordered = order_images(images, lang_priority or _DEFAULT_LANG_PRIORITY)
-    return str(ordered[0]["file_path"]) if ordered else None
 
 
 #: How many addresses are tried for one image: past them, what fails is the network or the disk, not one picture.

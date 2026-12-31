@@ -12,6 +12,7 @@ import { JOURNEY_ID, carriedId } from "./act-ids";
 import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, stagedMediaAddress, type AcquisitionQueue, type Staging } from "./queue";
 import { refusalCode } from "./refusal";
 import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
+import { STAGING_KEY } from "./query-keys";
 
 /** What a staged folder holds, as the server reads it. */
 export type StagedFolder = {
@@ -118,7 +119,7 @@ function journeysHeld(mediaId: string): string[] {
  */
 export function sharedFolderQuery(mediaId: string | null) {
   return {
-    queryKey: ["/api/v1/staging/media", mediaId, "shared"],
+    queryKey: [...STAGING_KEY, mediaId, "shared"],
     enabled: mediaId !== null,
     queryFn: async (): Promise<SharedFolder> => {
       const whole = mediaId === null ? { failed: true as const } : await readStagedFolder(mediaId);

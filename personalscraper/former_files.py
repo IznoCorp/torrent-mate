@@ -60,6 +60,7 @@ from personalscraper.core.media_types import (
     trailers_in_folder,
 )
 from personalscraper.core.path_forms import fold_text
+from personalscraper.episode_names import covered_episodes
 from personalscraper.indexer.destructive_journal import (
     EXCHANGED_DELETED_DETAIL,
     EXCHANGED_DETAIL,
@@ -1297,8 +1298,6 @@ def _episode_numbers(name: str) -> tuple[tuple[int, int], ...] | None:
     Returns:
         Each, its season first; ``None`` for a name that says none, or none for sure.
     """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the dispatch imports this module's peers
-
     return covered_episodes(name) or None
 
 

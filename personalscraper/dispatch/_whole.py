@@ -40,6 +40,7 @@ from personalscraper.core.video_length import (
 )
 from personalscraper.core.whole_work import Doubt, doubt_of, is_named_part, part_suffix, same_parts
 from personalscraper.dispatch._types import GuardVeto
+from personalscraper.episode_names import covered_episodes, episodes_said
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import film_runtime
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -187,11 +188,9 @@ def _episodes_in(video: Path) -> frozenset[_Episode]:
         video: It.
 
     Returns:
-        Them; the marked ones when the name says more than can be read.
+        Them; those read when the name says more.
     """
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — it imports the guards' callers
-
-    return frozenset(_covered_episodes(video.name) or _covered_episodes(video.name, marked_only=True) or ())
+    return episodes_said(video.name)
 
 
 @dataclass(frozen=True)
@@ -261,11 +260,7 @@ def _rivalries(staging_dir: Path, target_dir: Path) -> list[tuple[_Work, list[_W
     Returns:
         Each such work with those it takes the place of.
     """
-    from personalscraper.dispatch._item import (  # noqa: PLC0415 — as above
-        _covered_episodes,
-        _is_library_content,
-        _merge_impact,
-    )
+    from personalscraper.dispatch._item import _is_library_content, _merge_impact
     from personalscraper.scraper.episode_manager import may_be_another_special  # noqa: PLC0415 — idem
     from personalscraper.verify.unplaced import is_unplaced, unplaced_entries  # noqa: PLC0415 — idem
 
@@ -281,7 +276,7 @@ def _rivalries(staging_dir: Path, target_dir: Path) -> list[tuple[_Work, list[_W
         one
         for one in destroyed
         if (staging_dir / one.relative_to(target_dir)).exists()
-        or ((covered := _covered_episodes(one.name)) and brought.issuperset(covered))
+        or ((covered := covered_episodes(one.name)) and brought.issuperset(covered))
     )
 
     def takes_the_place(new: _Work, old: _Work) -> bool:

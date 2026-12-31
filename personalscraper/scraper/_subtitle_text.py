@@ -8,12 +8,12 @@ text too short, or without that margin, tells none. Images (``sup``, a ``sub`` a
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
 
 from personalscraper.core.languages import language_code
+from personalscraper.core.letters import without_accents
 from personalscraper.logger import get_logger
 
 __all__ = ["languages_said"]
@@ -153,8 +153,7 @@ def _language_of(text: str) -> str | None:
     for code, script in _SCRIPTS:
         if len(script.findall(text)) >= _LETTERS:
             return code
-    bare = "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
-    words = [word.casefold() for word in _WORD.findall(bare)]
+    words = [word.casefold() for word in _WORD.findall(without_accents(text))]
     if len(words) < _WORDS:
         return None
     counts = {code: sum(word in small for word in words) for code, small in _SMALL_WORDS.items()}

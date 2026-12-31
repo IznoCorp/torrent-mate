@@ -7,7 +7,6 @@ image of the video beside a real one: the best counts.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Final
@@ -16,9 +15,10 @@ from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, b
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.core.path_forms import fold_text
+from personalscraper.core.whole_work import part_suffix
+from personalscraper.episode_names import episode_span
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.reports.reasons import MissingPart
-from personalscraper.scraper.episode_manager import episode_name_span
 
 __all__ = [
     "best_of",
@@ -34,8 +34,6 @@ __all__ = [
 ]
 
 _THUMB: Final = "-thumb"
-#: The part of an episode cut in several files, at the end of a file's name.
-_PART: Final = re.compile(r"[\s._-]+(?:part|pt|cd)\s?\d{1,2}$", re.IGNORECASE)
 #: Which image counts when several stand side by side.
 _BEST_FIRST: Final = (ImageState.REAL, ImageState.UNREAD, ImageState.STAND_IN, ImageState.BROKEN)
 
@@ -121,7 +119,7 @@ def episode_file(folder: Path, season: int, episode: int) -> Path | None:
         for video in sorted(place.iterdir()):
             if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS or is_trailer_filename(video.name):
                 continue
-            span = episode_name_span(video.name)
+            span = episode_span(video.name)
             if span is not None and span[0] == season and span[1] <= episode <= span[2]:
                 return video
     return None
@@ -135,7 +133,7 @@ def images_of_season(entries: Iterable[Path]) -> dict[tuple[int, int, int], list
 
     Returns:
         Them, by season, first and last episode
-        (:func:`~personalscraper.scraper.episode_manager.episode_name_span`).
+        (:func:`~personalscraper.scraper.episode_names.episode_span`).
     """
     listed = sorted(entries)
     videos = {fold_text(one.stem) for one in listed if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS}
@@ -145,7 +143,7 @@ def images_of_season(entries: Iterable[Path]) -> dict[tuple[int, int, int], list
             one.stem.lower().endswith(_THUMB) or fold_text(one.stem) in videos
         ):
             continue
-        span = episode_name_span(one.name)
+        span = episode_span(one.name)
         if span is not None:
             found.setdefault(span, []).append(one)
     return found
@@ -160,7 +158,7 @@ def without_part(stem: str) -> str:
     Returns:
         The rest: the name whole when it says no part.
     """
-    return _PART.sub("", stem)
+    return stem.removesuffix(part_suffix(stem) or "")
 
 
 def _episode_named(stem: str) -> str:
@@ -237,7 +235,7 @@ def images_showing(
         return None
     if part is MissingPart.EPISODE_NFO:
         return [one for one in episode_sheets(video.parent.iterdir(), video.name) if one.is_file()]
-    span = episode_name_span(video.name)
+    span = episode_span(video.name)
     return episode_images(video.parent, span) if span is not None else []
 
 

@@ -71,7 +71,7 @@ class DirNaming:
         import xml.etree.ElementTree as ET
 
         from personalscraper.logger import get_logger
-        from personalscraper.nfo_utils import glob_nfo_candidates
+        from personalscraper.nfo_utils import glob_nfo_candidates, read_nfo_root
         from personalscraper.verify.checks.base import FixAction
 
         log = get_logger("verify.checks.naming")
@@ -86,8 +86,7 @@ class DirNaming:
             log.debug("dir_naming_fix_skipped", reason="no NFO found", dir=ctx.media_dir.name)
             return []
         try:
-            tree = ET.parse(nfo_path)
-            root = tree.getroot()
+            root = read_nfo_root(nfo_path)
         except (ET.ParseError, OSError) as exc:
             log.warning("dir_naming_fix_nfo_parse_error", nfo=nfo_path.name, exc_info=True, error=str(exc))
             return []

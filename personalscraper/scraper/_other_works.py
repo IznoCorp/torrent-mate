@@ -16,7 +16,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folde
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import aired_years, of_another_show
 from personalscraper.naming_patterns import season_number_from_dir
-from personalscraper.nfo_utils import parse_title_year, read_episode_nfo_roots
+from personalscraper.nfo_utils import parse_title_year, read_episode_nfo_roots, read_nfo_root
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -100,8 +100,8 @@ def _year_of(show_dir: Path) -> int | None:
         The year, or ``None`` when neither says one.
     """
     try:
-        root = ET.parse(show_dir / "tvshow.nfo").getroot()  # trusted NFO we wrote
-    except (ET.ParseError, OSError, ValueError, LookupError):
+        root = read_nfo_root(show_dir / "tvshow.nfo")  # trusted NFO we wrote
+    except (ET.ParseError, OSError):
         return parse_title_year(show_dir.name)[1]
     said = (root.findtext("year") or root.findtext("premiered") or "").strip()[:4]
     return int(said) if said.isdigit() and len(said) == 4 else parse_title_year(show_dir.name)[1]
@@ -124,7 +124,7 @@ def _aired_in_place(show_dir: Path) -> dict[int, Collection[int]]:
         for index, sheet in enumerate(sorted(season_dir.glob("*.nfo"))):
             try:
                 roots = read_episode_nfo_roots(sheet)
-            except (ET.ParseError, OSError, ValueError, LookupError):
+            except (ET.ParseError, OSError):
                 continue  # it dates nothing
             for root in roots:
                 episodes[(season, index)] = {"air_date": (root.findtext("aired") or "").strip()}

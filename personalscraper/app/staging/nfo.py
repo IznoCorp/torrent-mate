@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import provider_ids, read_nfo_root
 
 logger = get_logger(__name__)
 
@@ -99,7 +100,7 @@ def read_nfo_metadata(nfo_path: Path) -> NfoMetadata:
         return NfoMetadata()
 
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted local NFO
+        root = read_nfo_root(nfo_path)
     except (ET.ParseError, OSError) as exc:
         logger.debug("staging_nfo_parse_failed", nfo_path=str(nfo_path), error=str(exc))
         return NfoMetadata()
@@ -112,18 +113,11 @@ def read_nfo_metadata(nfo_path: Path) -> NfoMetadata:
         except ValueError:
             year = None
 
-    provider_ids: dict[str, str] = {}
-    for uid in root.findall("uniqueid"):
-        family = (uid.get("type") or "").strip().lower()
-        value = _clean_text(uid.text)
-        if family and value:
-            provider_ids[family] = value
-
     return NfoMetadata(
         title=_clean_text(root.findtext("title")),
         year=year,
         overview=_clean_text(root.findtext("plot")),
-        provider_ids=provider_ids,
+        provider_ids=provider_ids(root),
         category_id=_clean_text(root.findtext("category")),
         original_title=_clean_text(root.findtext("originaltitle")),
         poster_url=next(

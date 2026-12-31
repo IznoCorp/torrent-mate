@@ -27,12 +27,10 @@ import { plexFoundNothing } from "./card-markup";
 import { watchPlexCheck } from "./plex-check-watch";
 import { stoppedAt } from "./todo-order";
 import type { Schemas } from "../../lib/contract-schemas";
-
-/** The queue the card is drawn from, asked again once the match is answered. */
-const QUEUE = ["/api/v1/acquisition/to-handle"];
+import { QUEUE_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 /** The reads an abandoned journey leaves: the queue and the staging area, which both held its card. */
-const LEFT_BY_ABANDON = [QUEUE, ["/api/v1/staging/media"]];
+const LEFT_BY_ABANDON = [QUEUE_KEY, STAGING_KEY];
 
 /** The resolution screen's address, before the folder it is about. */
 const RESOLUTION_SCREEN = "/resolution/";
@@ -139,7 +137,7 @@ export async function answerMatch(
   if (outcome === "correct" && heldClient !== null)
     watchPlexCheck(heldClient, journeyId, (tapped && stoppedAt(tapped)) ?? Math.floor(Date.now() / 1000),
       tapped?.title ?? title);
-  await heldClient?.invalidateQueries({ queryKey: QUEUE });
+  await heldClient?.invalidateQueries({ queryKey: QUEUE_KEY });
   toast?.show({
     message: outcome === "correct"
       ? i18next.t("verbs.acquisition.plexCorrected", { title, choice: identity?.title ?? title })

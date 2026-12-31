@@ -24,6 +24,7 @@ import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
 import { followSearch } from "../../lib/search-outcome";
 import { seasonAskKey } from "./season-ask-key";
+import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
 /** What the operation answers, as the contract declares it. */
 type SeasonGrab = {
@@ -103,13 +104,13 @@ export async function askForSeason(
     return grabSeason(title, season, key, {
       onUnknown: () => markSeasonUnknown(client, title, season),
       // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
-      onTaken: () => client.invalidateQueries({ queryKey: ["/api/v1/acquisition/to-handle"] }),
+      onTaken: () => client.invalidateQueries({ queryKey: QUEUE_KEY }),
     });
   });
   if (asked === IN_FLIGHT) return;
   // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`): the browser keeps no mark of its own, which a reload
   // lost while the ask was still waiting. A season of a series nobody follows has a card too, a one-off's.
-  await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
+  await client.refetchQueries({ queryKey: FOLLOWS_KEY });
   panel?.redraw();
 }
 

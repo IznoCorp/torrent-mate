@@ -18,6 +18,7 @@ import type { Rights } from "../../lib/rights";
 import { seasonsQuery } from "../../lib/season-rows";
 import { dialog, toast } from "../../lib/shell-doors";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
+import { LIBRARY_ITEMS_KEY } from "../../lib/query-keys";
 
 export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
@@ -95,7 +96,7 @@ export function useOtherShows(typed: string, own: Schemas["MediaRef"], mayAsk: b
   };
   const named = (title: string, year: number | null) => (year === null ? title : `${title} (${year})`);
   const library = useQuery({
-    queryKey: ["/api/v1/library/items", "other-show", query],
+    queryKey: [...LIBRARY_ITEMS_KEY, "other-show", query],
     queryFn: async () => (await read<{ items: Schemas["LibraryItem"][] }>("/api/v1/library/items", new URLSearchParams({ query }))).items,
     enabled: query.length >= 2,
   });

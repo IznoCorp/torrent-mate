@@ -30,7 +30,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from personalscraper.app.tunnels.model import TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import OPEN_STATES, TunnelKind
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
@@ -41,8 +41,6 @@ __all__ = ["NOTHING_COMING", "Carrier", "Coming", "OnItsWay", "Unit", "brought",
 
 log = get_logger("app.tunnels.on_its_way")
 
-#: The states a journey still brings something in.
-_OPEN = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: One show's unit on its way: a season, and its episode or ``None`` for the season whole.
 Unit = tuple[int, int | None]
@@ -306,7 +304,7 @@ class OnItsWay:
         # A TORRENT A JOURNEY STANDS FOR, ended or not: the journey says what is left of it.
         arrived = {row[0] for row in journeys if row[0] is not None}
         for torrent, followed_id, media_key, kind, season, episode, carried, state, filed in journeys:
-            if state not in _OPEN:
+            if state not in OPEN_STATES:
                 continue
             of_a_film, keys = follows.get(followed_id, (kind == TunnelKind.MOVIE, frozenset()))
             keys |= {media_key} if media_key is not None else set()

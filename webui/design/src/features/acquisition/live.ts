@@ -4,34 +4,15 @@
 // remains » has to be thought about rather than applied. Most of its events are
 // state changes; one of them is a TICK.
 import { showFiguresRules, type LiveRule } from "../../lib/live-rule";
+import { ACQUISITION_STATUS_KEY, DECISIONS_KEY, FOLLOWS_KEY, JOURNEYS_KEY, QUEUE_KEY, RELEASES_KEY, STAGING_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
-/** What is proposed. */
-const SUGGESTIONS_KEY = ["/api/v1/acquisition/suggestions"];
 /** The follow rules and what they propose: a rule's titles follow in the key. */
 const RULES_KEY = ["/api/v1/acquisition/rules"];
-/** What is followed. */
-const FOLLOWED_KEY = ["/api/v1/acquisition/followed"];
-/** What is waiting to be handled. Its scenario follows in the key. */
-const QUEUE_KEY = ["/api/v1/acquisition/to-handle"];
-/** One acquisition's journey. The medium follows in the key. */
-const JOURNEY_KEY = ["/api/v1/acquisition/journeys"];
-/** The address of what is sitting in staging. Its scenario is the second
-    element, so THE PREFIX IS DELIBERATELY THE ADDRESS ALONE: an item moving
-    changes the staging of whichever dataset is being read, and a key naming one
-    scenario would leave the other stale until the process ended. */
-const STAGING_KEY = ["/api/v1/staging/media"];
-/** What the searches found for one item. The title, the items and the follow follow in the key. */
-const RELEASES_KEY = ["/api/v1/acquisition/releases"];
-/** The search's cadence and its next pass. */
-const STATUS_KEY = ["/api/v1/acquisition/status"];
-/** The address of the decisions the scrape could not make alone. */
-const DECISIONS_KEY = ["/api/v1/decisions/"];
-
 /** What a server event refreshes on acquisition. */
 export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["AccountRightsChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEY_KEY, FOLLOWED_KEY, SUGGESTIONS_KEY, RULES_KEY,
+    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEYS_KEY, FOLLOWS_KEY, SUGGESTIONS_KEY, RULES_KEY,
       RELEASES_KEY],
     forgets: true,
     because:
@@ -40,12 +21,12 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["ConfigurationChanged"],
-    keys: [STATUS_KEY],
+    keys: [ACQUISITION_STATUS_KEY],
     because: "the search's hours are a setting: « Suivis » says the next one, and kept the former hour after a save",
   },
   {
     types: ["RunSettled"],
-    keys: [STATUS_KEY],
+    keys: [ACQUISITION_STATUS_KEY],
     when: (data) => data.kind === "acquisition",
     sample: { kind: "acquisition" },
     because: "the pass that ended was the next one: the hour said is the one after it",
@@ -66,7 +47,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     // per step.
     types: ["GrabSucceeded", "DownloadCompleted", "ItemProgressed",
             "ItemDispatched"],
-    keys: [JOURNEY_KEY],
+    keys: [JOURNEYS_KEY],
     because:
       "each is a stage of the journey the sheet draws, in the order it draws "
       + "them. A tunnel that stands still while the pipeline moves is what §20 "
@@ -74,11 +55,11 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "silence permanent rather than momentary",
   },
   // The follows' list, and the sheet's completeness, which stands under the same key.
-  ...showFiguresRules(FOLLOWED_KEY),
+  ...showFiguresRules(FOLLOWS_KEY),
   {
     types: ["WantedEnqueued", "WantedAbandoned", "GrabSucceeded", "GrabFailed",
             "GrabReswitched"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "each is a change of what is waiting: something joined the queue, left "
       + "it, was taken, failed to be taken, or was swapped for another release. A journey no tunnel carries yet is "
@@ -86,14 +67,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SeedObligationBreached", "LostSeedMoved", "SeedObligationReleased"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "a torrent whose files left the disk while it was owed is a card of the "
       + "blocked list, until the client seeds them again or lets the torrent go",
   },
   {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
-    keys: [SUGGESTIONS_KEY, QUEUE_KEY, JOURNEY_KEY, RULES_KEY],
+    keys: [SUGGESTIONS_KEY, QUEUE_KEY, JOURNEYS_KEY, RULES_KEY],
     because:
       "following a series removes it from what is proposed. The queue moves "
       + "too: a removed follow's waiting cards leave it, a restored one's come back. "
@@ -101,7 +82,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RunSettled"],
-    keys: [QUEUE_KEY, JOURNEY_KEY, RELEASES_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY, RELEASES_KEY],
     // A FOLLOW'S FIRST DETECTION IS ASKED AT ITS CREATION AND ENDS LATER: the follow is read again when the write
     // answers, while that run is still queued, and it reads « verifying ». A detection that finds nothing to want
     // emits no other event, so its settlement is the only moment the status is known to have moved.
@@ -114,7 +95,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RunQueued", "RunAdmitted"],
-    keys: [FOLLOWED_KEY, QUEUE_KEY, JOURNEY_KEY],
+    keys: [FOLLOWS_KEY, QUEUE_KEY, JOURNEYS_KEY],
     when: (data) => data.kind === "acquisition",
     sample: { kind: "acquisition" },
     because:
@@ -125,7 +106,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["AcquisitionChanged"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because: "a pause, a floor or a requester moved: the card of the queue says it, and names who asked",
   },
   {
@@ -168,7 +149,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "the three boundaries of a download, and they are BOUNDED — which is the "
       + "opposite of what this file first claimed. `DownloadStarted` fires « at "
@@ -183,7 +164,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["TunnelQueued", "TunnelAdmitted", "TunnelProgressed", "TunnelBlocked",
             "TunnelResumed", "TunnelClosed", "TunnelClosureSeen", "TunnelDone"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "each is a move of one tunnel: its card changes list or rung, wherever the "
       + "queue or the staging read holds it, and its journey gains the line. A "
@@ -193,14 +174,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["DownloadsMoved"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "a download gained a percent, was paused, stands still or was removed from the torrent client: the card and "
       + "the journey say it on « téléchargement ». The supervisor sends it at most every ten seconds",
   },
   {
     types: ["FilingProgressed"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "a copy onto a disk moved on, stalled or ended: the card and the journey "
       + "say its bytes and its time left on « rangé ». The engine sends it at most "
@@ -208,7 +189,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["FilmAcquired"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "acquiring a film DELETES its follow row and closes its wanted row — "
       + "`detect.py` and `dispatch_reconcile.py` both do exactly that before "
@@ -220,7 +201,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["SeasonEscalatedAfterEpisodeFailures", "SeasonFellBackToEpisodes",
             "SeasonAbsorbedEpisodes"],
-    keys: [QUEUE_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, JOURNEYS_KEY],
     because:
       "all three are wanted-queue routing: a season pack replaces starved "
       + "episode rows, a season falls back to individual episodes, or episode "
@@ -237,7 +218,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["PipelineStateChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEYS_KEY],
     because:
       "a pause holds every tunnel waiting for its turn, and a resume lets it go: no tunnel moves at that moment, so "
       + "no tunnel event says it, and an open journey went on reading « en attente » under a pause",

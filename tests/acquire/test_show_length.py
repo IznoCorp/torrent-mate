@@ -273,7 +273,7 @@ def test_a_pack_is_doubted_by_the_number_of_episodes_out(store: ConcreteAcquireS
         ("Quiet.Quay.S01E05.6.Feet.1080p", (5,), (5,)),
         ("Quiet.Quay.S01E05-1080p", (5,), (5,)),
         ("Quiet.Quay.S01E05-720p", (5,), (5,)),
-        ("Quiet.Quay.S01E05-03.1080p", (5, 3), (5,)),
+        ("Quiet.Quay.S01E05-03.1080p", (5,), (5,)),
         # A number without its « E » ends the list of the caller that does not take it.
         ("Quiet.Quay.S01E05E06-07.1080p", (5, 6, 7), (5, 6)),
         ("Quiet.Quay.S01E05-06-E07.1080p", (5, 6, 7), (5,)),

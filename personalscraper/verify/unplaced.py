@@ -19,6 +19,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
+from personalscraper.episode_names import episodes_said
 from personalscraper.naming_patterns import SEASON_DIR_RE, release_key
 from personalscraper.verify.episode_names import is_episode_file_name
 
@@ -224,14 +225,11 @@ def episodes_at(below: Path) -> Episodes:
     Returns:
         The ``(season, episode)`` pairs; none when no name says them.
     """
-    from personalscraper.dispatch import covered_episodes
-
     for name in reversed(below.parts):
         if SEASON_DIR_RE.match(name) is not None:
             continue
-        covered = covered_episodes(name, marked_only=True) or covered_episodes(name)
-        if covered:
-            return frozenset(covered)
+        if said := episodes_said(name):
+            return said
     return frozenset()
 
 

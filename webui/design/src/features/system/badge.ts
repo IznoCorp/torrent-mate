@@ -28,16 +28,10 @@ import { servicesDown } from "./fault";
 import { useLocks } from "./locks-queries";
 import { useDependencies, useDisks, useIndexHealth, useServices } from "./queries";
 import { factTone } from "./state-words";
+import { DEPENDENCIES_KEY, DISKS_KEY, INDEX_HEALTH_KEY, LOCKS_KEY, SERVICES_KEY } from "../../lib/query-keys";
 
 type Fact = Schemas["ServiceFact"] | Schemas["DependencyFact"] | Schemas["DiskFact"] | Schemas["IndexFact"];
 type Locks = components["schemas"]["Locks"];
-
-// The three answers, by the addresses their reads are keyed on.
-const LOCKS_KEY = ["/api/v1/maintenance/locks"];
-const SERVICES_KEY = ["/api/v1/system/services"];
-const DEPENDENCIES_KEY = ["/api/v1/system/dependencies"];
-const DISKS_KEY = ["/api/v1/maintenance/disks"];
-const INDEX_KEY = ["/api/v1/maintenance/index-health"];
 
 // The contract's tone for a fact that is wrong, and its sweep status for « not
 // counted yet ».
@@ -83,7 +77,7 @@ export function systemAttention(): Attention[] {
    * badge dropped when the disks or the index could not be read. What its last
    * answer held is not counted over it, since the page does not draw it.
    */
-  const add = <One extends Fact>(key: string[], section: string, row: (fact: One) => FactRow,
+  const add = <One extends Fact>(key: readonly string[], section: string, row: (fact: One) => FactRow,
     replayed: (facts: One[]) => One[] = (facts) => facts) => {
     if (sharedQueryClient?.getQueryState(key)?.status === "error") {
       said.push({ section, row: () => ({ ...unavailableRow(section), label: i18next.t(`screens.system.${section}`) }) });
@@ -100,7 +94,7 @@ export function systemAttention(): Attention[] {
   // nearly full, and only the second was counted. Read on the fact's own tone, never on its words: a state that mends
   // itself, or is not known yet, is given another one where it is drawn (`state-words.ts`).
   add<Schemas["DiskFact"]>(DISKS_KEY, "disks", diskRow);
-  add<Schemas["IndexFact"]>(INDEX_KEY, "index", indexRow);
+  add<Schemas["IndexFact"]>(INDEX_HEALTH_KEY, "index", indexRow);
   add<Schemas["DependencyFact"]>(DEPENDENCIES_KEY, "dependencies", dependencyRow);
   // A PLEX THAT SHOWS NOTHING OF A CATEGORY has its own row on the page, and counts as one.
   if (sharedQueryClient?.getQueryState(DEPENDENCIES_KEY)?.status !== "error") {

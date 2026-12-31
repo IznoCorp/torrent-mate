@@ -140,6 +140,7 @@ from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text, is_same_or_under
 from personalscraper.core.sqlite import SqliteLockError
+from personalscraper.episode_names import episode_span
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.destructive_journal import OP_CLOSED, OP_DELETE, OP_MOVE
 from personalscraper.indexer.episode_files import EpisodeFile, FileMove, RowTaken, follow_moves
@@ -150,7 +151,7 @@ from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.lock import is_index_held, is_library_folder_held
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
-from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span, may_hold_episodes
+from personalscraper.scraper.episode_manager import episode_file_stem, may_hold_episodes
 from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
@@ -2435,7 +2436,7 @@ def _bearers(root: Path, video: FileMove, files: _HeldFiles, *, at: PurePosixPat
     Raises:
         OSError: The season's folder cannot be read.
     """
-    span = episode_name_span(video.old.name)
+    span = episode_span(video.old.name)
     if span is None:
         return frozenset()
     season, numbers = span[0], range(span[1], span[2] + 1)

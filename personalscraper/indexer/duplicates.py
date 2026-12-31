@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH
 from personalscraper.indexer.repos import item_repo
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
 # The id a row is identified by, as ``(provider, series id text)``; NULL when the row
 # carries none. Mirrors ``item_repo._canonical_series_id``: a show is keyed by TVDB
@@ -34,9 +35,6 @@ _PROVIDER_ID_SQL = (
     "ELSE json_extract(external_ids_json, '$.tmdb.series_id') END AS TEXT)"
 )
 
-# Placeholder ids historical scrapes leaked into NFOs; they name no medium
-# (same set as ``item_repo._PLACEHOLDER_PROVIDER_IDS``).
-_PLACEHOLDER_IDS = frozenset({"", "0", "none"})
 
 # Live (non tombstoned) files of every item, movie releases and episode releases alike.
 _LIVE_FILES_SQL = """
@@ -280,7 +278,7 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
 
     holders: dict[tuple[str, str, str], list[DuplicateRow]] = {}
     for item_id, kind, title, provider, provider_id, external_ids_json in items:
-        if provider_id is None or provider_id.strip().lower() in _PLACEHOLDER_IDS:
+        if provider_id is None or provider_id.strip().lower() in INVALID_UNIQUEID_VALUES:
             continue
         row = DuplicateRow(
             item_id=item_id,

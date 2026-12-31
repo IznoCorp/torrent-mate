@@ -15,11 +15,9 @@ import { refusalWords } from "../../lib/refusal";
 import { dialog, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import type { components } from "../../contract/types";
+import { SESSIONS_KEY } from "../../lib/query-keys";
 
 type OwnSession = components["schemas"]["OwnSession"];
-
-/** The query key of the account's sessions. */
-export const SESSIONS_KEY = ["/api/v1/auth/sessions"];
 
 /** The words under Profil's « Appareils connectés ». */
 export const WORDS = "screens.accountPage.sessions";

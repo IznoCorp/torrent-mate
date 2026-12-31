@@ -36,7 +36,7 @@ import re
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
-from personalscraper.dispatch import covered_episodes
+from personalscraper.episode_names import covered_episodes
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import of_another_show, stated_show_year
 

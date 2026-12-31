@@ -15,13 +15,10 @@ import i18next from "i18next";
 import { dialog, panel } from "../../lib/shell-doors";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { fly } from "../../lib/acts-in-flight";
+import { LOCKS_KEY, PIPELINE_KEY } from "../../lib/query-keys";
 
 /** The levers' one act: while one is asked, none of them is pressed again (`lib/acts-in-flight.ts`). */
 export const LEVER = "pipeline-lever";
-
-/** The reads a lever moves, so what is on screen follows what was asked. */
-const PIPELINE = ["/api/v1/pipeline/status"];
-const LOCKS = ["/api/v1/maintenance/locks"];
 
 /** What the automatic trigger's control carries when it would turn it on. */
 const ON = "on";
@@ -60,7 +57,7 @@ async function asked(address: string, body?: unknown): Promise<void> {
   // BOTH READS, because both project the fact that moved (§13): the pipeline's
   // own state and the lock its run holds are one question with two readers, and
   // refreshing one of them is how a screen comes to disagree with itself.
-  for (const key of [PIPELINE, LOCKS]) {
+  for (const key of [PIPELINE_KEY, LOCKS_KEY]) {
     await sharedQueryClient?.invalidateQueries({ queryKey: key });
   }
 }

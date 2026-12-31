@@ -45,7 +45,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.whole_work import part_suffix, same_parts
 from personalscraper.naming_patterns import PATTERNS
-from personalscraper.nfo_utils import is_nfo_complete, parse_title_year
+from personalscraper.nfo_utils import is_nfo_complete, parse_title_year, read_nfo_root
 
 #: ``media_item.nfo_status`` tri-state, mirroring the indexer schema alias so
 #: the read-model and the DB column speak the same vocabulary.
@@ -160,7 +160,7 @@ def _nfo_has_title(nfo_path: Path) -> bool:
         ``True`` iff the NFO parses as XML and its ``<title>`` is non-empty.
     """
     try:
-        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        root = read_nfo_root(nfo_path)  # trusted NFO we wrote
     except (ET.ParseError, OSError):
         return False
     return bool((root.findtext("title") or "").strip())

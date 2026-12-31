@@ -86,7 +86,7 @@ from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import connect_read_only, is_mounted
-from personalscraper.dispatch import covered_episodes
+from personalscraper.episode_names import covered_episodes
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 from personalscraper.maintenance.plex_guard import (

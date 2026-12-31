@@ -12,7 +12,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import "../../i18n";
-import { SESSIONS_KEY, WORDS } from "./session-end";
+import { WORDS } from "./session-end";
+import { SESSIONS_KEY } from "../../lib/query-keys";
 
 // No end is under way: the store of endings is a browser one, with no server snapshot to render from.
 vi.mock("./session-end", async (importOriginal) => ({

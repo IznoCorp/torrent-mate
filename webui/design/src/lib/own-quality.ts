@@ -17,12 +17,7 @@ import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
 import { neverHeldWords } from "./unsent-words";
 import type { ProfileOverride } from "./profile-override";
-
-// The follows' own read — the key the acquisition feature reads them under.
-const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
-
-// The settings catalogue — the key Réglages reads it under.
-const CATALOGUE_KEY = ["/api/v1/config/schema"];
+import { FOLLOWS_KEY, SETTINGS_KEY } from "./query-keys";
 
 /** The setting that holds the audio a release must carry, for every follow. */
 export const ACCEPTED_AUDIO_KEY = "acquire.accepted_audio";
@@ -231,7 +226,7 @@ export type AcceptedAudio = {
  */
 export function useAcceptedAudio(): AcceptedAudio | null | undefined {
   const { data, isError } = useQuery({
-    queryKey: CATALOGUE_KEY,
+    queryKey: SETTINGS_KEY,
     queryFn: async () => read<Schemas["SettingsTopic"][]>("/api/v1/config/schema"),
   });
   if (isError) return null;

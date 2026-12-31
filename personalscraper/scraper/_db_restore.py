@@ -28,8 +28,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.image_file import PlaceKept, place_image
-from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 from personalscraper.scraper._film_identity import (
     RESTORE_YEAR_TOLERANCE,
     IdentityMismatch,
@@ -205,7 +205,7 @@ def _staged_provider_ids(movie_dir: Path) -> dict[str, str]:
             value = str(meta.get(f"{provider}_id") or "").strip()
             # A leaked placeholder ("0", "None") is no identity: it would join every unrelated
             # film holding the same leaked value (the library never looks one up either).
-            if value.lower() in _PLACEHOLDER_PROVIDER_IDS:
+            if value.lower() in INVALID_UNIQUEID_VALUES:
                 continue
             if provider not in ids:
                 ids[provider] = value
@@ -270,7 +270,7 @@ def _usable_ids(ids: dict[str, str | None]) -> dict[str, str]:
     usable: dict[str, str] = {}
     for key, value in ids.items():
         text = str(value or "").strip()
-        if text and text.lower() not in _PLACEHOLDER_PROVIDER_IDS:
+        if text and text.lower() not in INVALID_UNIQUEID_VALUES:
             usable[key] = text
     return usable
 

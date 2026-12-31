@@ -763,12 +763,9 @@ _MAX_FAILED_TITLES = 100  # Truncate BackfillStats.items_failed_titles to bound 
 # Phase 18 (module-size hard ceiling). Re-exported here so existing imports
 # (``from personalscraper.indexer.scanner._modes.backfill_ids import
 # init_canonical_from_nfo`` / ``InitCanonicalStats`` / ``_resolve_nfo_path``
-# / ``_parse_canonical_from_nfo`` / ``_VALID_CANONICAL_PROVIDERS`` /
-# ``_INVALID_CANONICAL_VALUES``) keep working unchanged.
+# / ``_parse_canonical_from_nfo`` / ``_VALID_CANONICAL_PROVIDERS``)
+# keep working unchanged.
 # ---------------------------------------------------------------------------
-from personalscraper.indexer.scanner._modes.backfill_ids_canonical import (  # noqa: E402
-    _INVALID_CANONICAL_VALUES as _INVALID_CANONICAL_VALUES,
-)
 from personalscraper.indexer.scanner._modes.backfill_ids_canonical import (  # noqa: E402
     _VALID_CANONICAL_PROVIDERS as _VALID_CANONICAL_PROVIDERS,
 )

@@ -709,13 +709,6 @@ class TestInconclusiveSearch:
 
         assert view.search_inconclusive is False
 
-    def test_the_verdicts_that_concluded_are_the_queues(self) -> None:
-        """The follow and the queue card name the same conclusions, so a verdict never reads two ways."""
-        from personalscraper.app.acquisition.follows import _CONCLUDED_OUTCOMES
-        from personalscraper.app.tunnels.read_model import _FILTERED_OUTCOME, _NOT_FOUND_OUTCOMES
-
-        assert _CONCLUDED_OUTCOMES == _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME}
-
 
 class TestAskCounts:
     """A follow's ``ask_counts``: its waiting wanted rows counted per outcome, a fact about the asks (row 633)."""

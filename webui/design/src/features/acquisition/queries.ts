@@ -24,7 +24,8 @@ import { sentIdentity } from "./sent-identity";
 import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
-import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -44,7 +45,7 @@ import { PIPELINE_STATUS_KEY, triggerOff, type PipelineStatus, type TriggerOff }
  * machinery nobody could justify.
  */
 export const suggestionsQuery = {
-  queryKey: ["/api/v1/acquisition/suggestions"],
+  queryKey: SUGGESTIONS_KEY,
   queryFn: async () => {
     // ONE BATCH, and the rest is asked for. This drained the layer — twenty
     // pages in a loop — so that the deck, which indexes into a list it holds,
@@ -240,9 +241,6 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
   void queryClient.prefetchQuery(suggestionsQuery);
 }
 
-// The prefix every world's follows are cached under: a write invalidates them all.
-const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
-
 /**
  * The worlds the follows are read in: the real one, and the dense one the
  * store's `scen` can name.
@@ -302,7 +300,7 @@ export function followsQuery(world: string = currentWorld()) {
  * the cache holds one answer whichever of the two asked first.
  */
 export const incompleteShowsQuery = {
-  queryKey: ["/api/v1/library/incomplete"],
+  queryKey: INCOMPLETE_KEY,
   queryFn: async () =>
     read<Schemas["IncompleteShow"][]>("/api/v1/library/incomplete"),
 };
@@ -315,7 +313,7 @@ export const incompleteShowsQuery = {
  * refreshes it.
  */
 export const schedulersQuery = {
-  queryKey: ["/api/v1/maintenance/schedulers"],
+  queryKey: SCHEDULERS_KEY,
   queryFn: async () => read<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers"),
 };
 
@@ -328,7 +326,7 @@ export type AcquisitionStatus = {
 
 /** The scheduler's answer, one key for the cadence line and the follow's sheet. */
 export const acquisitionStatusQuery = {
-  queryKey: ["/api/v1/acquisition/status"],
+  queryKey: ACQUISITION_STATUS_KEY,
   queryFn: () => read<AcquisitionStatus>("/api/v1/acquisition/status"),
 };
 
@@ -373,7 +371,7 @@ export function useGrabNextSearch() {
 export function useTriggerOff(): TriggerOff | null {
   const rights = useRights();
   const { data } = useQuery({
-    queryKey: PIPELINE_STATUS_KEY,
+    queryKey: PIPELINE_KEY,
     queryFn: async () => read<PipelineStatus>("/api/v1/pipeline/status"),
     enabled: rights.holds("system.view"),
   });
@@ -641,7 +639,7 @@ export function acquisitionBadge(): number {
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
   // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
-  const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
+  const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_KEY));
   return queue ? todoCount(queue, rights, off) : 0;
 }
 

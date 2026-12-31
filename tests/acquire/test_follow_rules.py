@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.follow_rules import FollowRule, RuleMatch, RuleRequest, find_matches
+from personalscraper.acquire.follow_rules import FollowRule, RuleMatch, RuleRequest, find_matches, stops_every_ask
 from personalscraper.acquire.store import _MIGRATIONS_DIR, ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.metadata._tmdb_catalogue import (
@@ -382,3 +382,13 @@ def test_a_store_at_056_gains_the_rules(tmp_path: Path) -> None:
     assert conn.execute("SELECT COUNT(*) FROM follow_rule").fetchone()[0] == 0
     assert conn.execute("SELECT title FROM followed_series").fetchone()[0] == "Silo"
     conn.close()
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_key_stops_every_ask_however_its_client_wraps_it(status: int) -> None:
+    """A client that raises its own error from the refusal hides no refused key. Before, the key was asked on."""
+    wrapped = ApiError(provider="tmdb", http_status=0, message="wrapped")
+    wrapped.__cause__ = ApiError(provider="tmdb", http_status=status, message="no")
+
+    assert stops_every_ask(wrapped)
+    assert not stops_every_ask(ApiError(provider="tmdb", http_status=500, message="down"))

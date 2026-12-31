@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, Rung, Tunnel
+from personalscraper.conf.resolver import room_needed_gb
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
@@ -30,6 +31,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
+    from personalscraper.conf.models.disks import DiskConfig
     from personalscraper.dispatch._types import DispatchResult
 
 __all__ = ["MAX_FAILED_COPIES", "library_away", "library_wait", "names_library_disks", "staging_wait"]
@@ -93,7 +95,7 @@ def library_wait(
         details: BlockDetails = {"disk": names, "disk_state": state.value}
         return _counted(tunnel, staged, BlockReason.CONTENT_MISSING, details, names, copied, why)
     if copied and suspects:
-        room = _lack_of_room(config, suspects[0].path, staged)
+        room = _lack_of_room(config, suspects[0], staged, result.destination)
         if room is not None:
             in_place = result.destination is not None and result.destination.exists()
             details = {**room, "disk": suspects[0].id if in_place else None, "category": category}
@@ -224,25 +226,40 @@ def _failed_before(tunnel: Tunnel, rung: Rung) -> int:
     return failed if isinstance(failed, int) else 0
 
 
-def _lack_of_room(config: Config, root: Path, staged: Path) -> BlockDetails | None:
+def copied_on(disk: str | None, copied_gb: float) -> BlockDetails:
+    """The details by which a wait for room keeps what is copied already, for its lift to count it as the filing does.
+
+    Args:
+        disk: The disk's id.
+        copied_gb: What is copied there, in GB.
+
+    Returns:
+        Them; none when nothing is.
+    """
+    return {"copied_gb": copied_gb, "copied_disk": disk} if copied_gb and disk is not None else {}
+
+
+def _lack_of_room(config: Config, disk: DiskConfig, staged: Path, destination: Path | None) -> BlockDetails | None:
     """The room a failed copy lacks on its disk now, by the filing's own rule.
 
     Args:
         config: The configuration, for the disks' floor.
-        root: The disk's path.
+        disk: The disk.
         staged: The staged folder.
+        destination: The library folder it was copied to: what is there already is room it has.
 
     Returns:
         The sizes a ``library_full`` block names; ``None`` when the disk has the room, or cannot be read.
     """
-    from personalscraper.dispatch import folder_size_gb  # noqa: PLC0415 — the engine is reached lazily
+    from personalscraper.dispatch import copied_already_gb, folder_size_gb  # noqa: PLC0415 — the engine is reached lazily
 
     try:
-        free_gb = shutil.disk_usage(root).free / _GIB
+        free_gb = shutil.disk_usage(disk.path).free / _GIB
     except OSError:
         return None
     size_gb = folder_size_gb(staged)
-    needed_gb = max(float(config.thresholds.min_free_space_disk_gb), size_gb * 1.5)
-    if free_gb >= needed_gb:
+    needed_gb = room_needed_gb(config.thresholds.min_free_space_disk_gb, size_gb)
+    copied_gb = copied_already_gb(destination) if destination is not None else 0.0
+    if free_gb + copied_gb >= needed_gb:
         return None
-    return {"size_gb": size_gb, "needed_gb": needed_gb}
+    return {"size_gb": size_gb, "needed_gb": needed_gb, **copied_on(disk.id, copied_gb)}

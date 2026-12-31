@@ -36,6 +36,8 @@ from personalscraper.http_v1.event_rights import (
 from personalscraper.pipeline_events import StepItemStatus
 
 _FEATURES: Final = Path(__file__).resolve().parents[2] / "webui" / "design" / "src" / "features"
+#: The keys the interface reads and refreshes from several files.
+_KEYS: Final = _FEATURES.parent / "lib" / "query-keys.ts"
 
 #: The one list of what moves a show's figures.
 _FIGURES: Final = _FEATURES.parent / "lib" / "live-rule.ts"
@@ -107,6 +109,7 @@ _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
         "readSuggestions",
         "readFollowRules",
         "readQueuedActs",
+        "readReleases",
     },
     "OwnAccountMoved": {"readAccount", "readNotificationPreferences", "readOwnSessions", "readNotices"},
     "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
@@ -131,7 +134,7 @@ class _Rule:
 
 
 def _rules_of(feature: str, source: str) -> list[_Rule]:
-    """Read the rules one ``live.ts`` declares.
+    """Read the rules one ``live.ts`` declares, its keys written there or named by ``lib/query-keys.ts``.
 
     Args:
         feature: The feature's name.
@@ -142,10 +145,11 @@ def _rules_of(feature: str, source: str) -> list[_Rule]:
     """
     code = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
     code = re.sub(r"^\s*//.*$", "", code, flags=re.MULTILINE)
-    constants = {
-        name: address
-        for name, address in re.findall(r'^const (\w+) = \[\s*"([^"]+)"[^\]]*\];', code, flags=re.MULTILINE)
-    }
+    constants = dict(
+        re.findall(r'^export const (\w+) = \["([^"]+)"\]', _KEYS.read_text(encoding="utf-8"), re.MULTILINE)
+    )
+    own = re.findall(r'^const (\w+) = \[\s*(?:"([^"]+)"|\.\.\.(\w+))[^\]]*\];', code, flags=re.MULTILINE)
+    constants |= {name: address or constants[opened] for name, address, opened in own}
     # The rules shared by the features that say a show's figures, written once in ``lib/live-rule.ts``.
     shared = re.search(
         r"function showFiguresRules\(key.*?return \[(.*?)\n  \];", _FIGURES.read_text("utf-8"), re.DOTALL

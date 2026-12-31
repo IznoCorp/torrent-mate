@@ -1,26 +1,18 @@
 // What a server event refreshes on maintenance.
 import type { LiveRule } from "../../lib/live-rule";
+import { DESTRUCTIVE_LOG_KEY, HISTORY_KEY, MAINTENANCE_ACTIONS_KEY, OWED_KEY, QUARANTINE_KEY } from "../../lib/query-keys";
 
-/** The actions, and whether each can run now. */
-const ACTIONS_KEY = ["/api/v1/maintenance/actions"];
-/** The append-only record of what was destroyed, by whom and when. */
-const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
-
-/** What the staging's quarantine holds. */
-const QUARANTINE_KEY = ["/api/v1/staging/quarantine"];
-/** What the filed media still miss. */
-const OWED_KEY = ["/api/v1/maintenance/owed"];
 /** The episodes the catalogue does not know, and the corrections made lately. */
 const OFF_CATALOGUE_KEY = ["/api/v1/library/off-catalogue"];
 
 /** A destructive command's last trial, read from the history. */
-const TRIAL_KEY = ["/api/v1/pipeline/history", "trial"];
+const TRIAL_KEY = [...HISTORY_KEY, "trial"];
 
 /** What a server event refreshes on maintenance. */
 export const maintenanceLiveRules: readonly LiveRule[] = [
   {
     types: ["RunQueued", "RunAdmitted", "RunSettled"],
-    keys: [ACTIONS_KEY],
+    keys: [MAINTENANCE_ACTIONS_KEY],
     because:
       "an action says whether it can run NOW (`unavailable`, K8-G4): an "
       + "identical one waiting or running makes it a duplicate, and its "

@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { keepDraft } from "../../lib/screen-draft";
-import { RankingScreen, rankingFileKey } from "./ranking-screen";
+import { RankingScreen } from "./ranking-screen";
+import { RANKING_FILE_KEY } from "../../lib/query-keys";
 
 // THE SERVER-RENDERED PASS has no snapshot to subscribe to: the version stands still.
 vi.mock("../../lib/query-client", async (importOriginal) => ({
@@ -18,7 +19,7 @@ vi.mock("../../lib/store-access", () => ({ useUiState: () => ({ phase: "loaded",
 it("draws « Poids » beside each weight's box, tied to it", async () => {
   await i18next.changeLanguage("fr");
   const client = new QueryClient();
-  client.setQueryData(rankingFileKey, {
+  client.setQueryData(RANKING_FILE_KEY, {
     name: "ranking.json5", digest: "d",
     values: { ranking: { criteria: [{ field: "resolution", weight: 4, values: { "2160p": 8 } }] } },
   });
@@ -30,7 +31,7 @@ it("draws « Poids » beside each weight's box, tied to it", async () => {
 it("says a weight that cannot be read, where it is typed", async () => {
   await i18next.changeLanguage("fr");
   const client = new QueryClient();
-  client.setQueryData(rankingFileKey, {
+  client.setQueryData(RANKING_FILE_KEY, {
     name: "ranking.json5", digest: "d",
     values: { ranking: { criteria: [{ field: "resolution", weight: 4, values: {} }, { field: "codec", weight: 2, values: {} }] } },
   });
@@ -48,7 +49,7 @@ it("says a weight that cannot be read, where it is typed", async () => {
 it("says the score of the trackers the application has, not of one taken out", async () => {
   await i18next.changeLanguage("fr");
   const client = new QueryClient();
-  client.setQueryData(rankingFileKey, {
+  client.setQueryData(RANKING_FILE_KEY, {
     name: "ranking.json5", digest: "d",
     values: { ranking: { criteria: [
       { field: "provider", weight: 1, values: { kept: 12, gone: 10 } }, { field: "source", weight: 1, values: { gone: 3 } },
@@ -66,7 +67,7 @@ it("says the score of the trackers the application has, not of one taken out", a
 it("says the size gives no point, and lists no criterion of it an older file still holds", async () => {
   await i18next.changeLanguage("fr");
   const client = new QueryClient();
-  client.setQueryData(rankingFileKey, {
+  client.setQueryData(RANKING_FILE_KEY, {
     name: "ranking.json5", digest: "d",
     values: { ranking: { criteria: [
       { field: "codec", weight: 3, values: { x265: 10 } }, { field: "size", weight: 1, thresholds: [{ at: "1GB", score: 5 }] },

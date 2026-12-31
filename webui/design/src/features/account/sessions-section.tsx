@@ -37,16 +37,15 @@ import { AwaitedRoom } from "../../ui/state-surfaces";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
 import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
-import { forgetEndings, SESSIONS_KEY, useEndings, WORDS, type Ending } from "./session-end";
+import { forgetEndings, useEndings, WORDS, type Ending } from "./session-end";
 import { shownAndFolded } from "./sessions-shown";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
 import { onceAGesture } from "../../lib/one-gesture";
+import { NOTICES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
 
 type OwnSession = components["schemas"]["OwnSession"];
 type Notice = components["schemas"]["Notice"];
-
-const NOTICES_KEY = ["/api/v1/notices"];
 
 /**
  * The account's live sessions, read from the server.

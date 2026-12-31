@@ -4,21 +4,7 @@
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
 import type { LiveRule } from "../../lib/live-rule";
-
-/** Who is signed in, and what they may do. */
-const ACCOUNT_KEY = ["/api/v1/auth/me"];
-
-/** Which notifications the account takes. */
-const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
-
-/** The accounts and their roles, « Comptes » and its panels. */
-const ROSTER_KEY = ["/api/v1/accounts"];
-
-/** Where the account is signed in, « Appareils connectés ». */
-const SESSIONS_KEY = ["/api/v1/auth/sessions"];
-
-/** What the account was told, « Avis ». */
-const NOTICES_KEY = ["/api/v1/notices"];
+import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, PREFERENCES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on the account. */
 export const accountLiveRules: readonly LiveRule[] = [
@@ -40,7 +26,7 @@ export const accountLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RosterChanged"],
-    keys: [ROSTER_KEY],
+    keys: [ACCOUNTS_KEY],
     because:
       "an account or a role was written, in this tab, in another one or by another manager: a panel left open kept "
       + "saying the role before until the page was reloaded",

@@ -10,12 +10,10 @@ import { HELD, send } from "../../lib/query-client";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { toast } from "../../lib/shell-doors";
 import type { components } from "../../contract/types";
+import { PREFERENCES_KEY } from "../../lib/query-keys";
 
 export type Preferences = components["schemas"]["NotificationPreferences"];
 export type NotificationType = components["schemas"]["NotificationType"];
-
-/** The key the account's switches are held under. */
-export const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
 
 /**
  * The name one type's write flies under.

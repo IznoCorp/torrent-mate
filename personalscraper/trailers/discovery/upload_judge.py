@@ -21,10 +21,11 @@ to that very medium, but called « trailer » a critic's review, a prize's speec
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
+
+from personalscraper.core.letters import without_accents
 
 
 @dataclass(frozen=True)
@@ -107,8 +108,7 @@ def _tokens(text: str) -> list[str]:
     Returns:
         The words and the marks, in order.
     """
-    plain = unicodedata.normalize("NFKD", text.casefold().replace("’", " ").replace("'", " "))
-    return _TOKEN.findall("".join(char for char in plain if not unicodedata.combining(char)))
+    return _TOKEN.findall(without_accents(text.casefold().replace("’", " ").replace("'", " ")))
 
 
 #: How a video calls itself a trailer, across languages and scripts; some write no space around the word.

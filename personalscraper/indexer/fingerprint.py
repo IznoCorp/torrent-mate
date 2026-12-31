@@ -19,6 +19,7 @@ from pathlib import Path
 import xxhash
 
 from personalscraper.core.macos_io import disable_cache
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer._throttle import acquire as _acquire_read_tokens
 
@@ -29,27 +30,7 @@ from personalscraper.indexer._throttle import acquire as _acquire_read_tokens
 #: Video-file extensions eligible for OSHash computation (lowercase, no dot).
 #: Sidecars (.nfo, .srt, .jpg, …) are deliberately excluded to avoid 128 KiB
 #: reads on thousands of small files during a cold scan.  See DESIGN §11.6.
-OSHASH_EXTENSIONS: frozenset[str] = frozenset(
-    {
-        "mkv",
-        "mp4",
-        "avi",
-        "mov",
-        "wmv",
-        "flv",
-        "mpg",
-        "mpeg",
-        "m4v",
-        "webm",
-        "ts",
-        "m2ts",
-        "mts",
-        "3gp",
-        "vob",
-        "ogv",
-        "rmvb",
-    }
-)
+OSHASH_EXTENSIONS: frozenset[str] = VIDEO_EXTENSIONS
 
 # OSHash reads exactly 64 KiB from the head and 64 KiB from the tail.
 _OSHASH_CHUNK: int = 65536  # 64 KiB
