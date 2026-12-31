@@ -429,3 +429,27 @@ def test_a_member_is_named_nobody_else_who_follows(house: dict[str, TestClient])
             answered = house[MEMBER].get(address, params=query)
             if answered.status_code == 200 and "json" in answered.headers["content-type"]:
                 assert f'"{ADMIN}"' not in answered.text, operation
+
+
+def test_a_member_who_paused_reads_no_search_made_for_another(
+    test_config: Config, house: dict[str, TestClient]
+) -> None:
+    """The follow goes on for the Admin alone: « En cours » and the show's figure say nothing asked to who paused."""
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        ref = MediaRef(tvdb_id=9003)
+        [shared] = store.follow.find_all_by_ref(ref, kind="show")
+        store.wanted.add(
+            WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=shared.id, season=2)
+        )
+        store.aired.replace_for_followed(shared.id or 0, [(2, 1, None, "2020-01-01")], now=1)
+
+    def said(name: str) -> tuple[list[int], int]:
+        """The seasons « En cours » lists of what is asked, and how many episodes its follow says so."""
+        cards = house[name].get("/acquisition/to-handle").json()["inFlight"]
+        [follow] = [one for one in house[name].get("/acquisition/followed").json() if one["title"] == "Show shared"]
+        return [card["season"] for card in cards if card["title"] == "Show shared"], follow.get("onlyAsked", 0)
+
+    assert [said(one) for one in _ACCOUNTS] == [([2], 1)] * 3
+    paused = house[MEMBER].put("/acquisition/followed/tvdb:9003/pause", json={"paused": True})
+    assert paused.json()["status"] == "disabled"
+    assert [said(one) for one in _ACCOUNTS] == [([2], 1), ([2], 1), ([], 0)]

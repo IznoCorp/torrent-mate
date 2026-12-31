@@ -222,6 +222,47 @@ def test_the_card_goes_on_for_the_season_left_under_its_own_name(show: _Shared, 
     assert served() == {f"season-{left}": (left, show.media_id, None)}
 
 
+def _named(card: dict[str, Any]) -> list[tuple[str, int | None]]:
+    """The journeys a card's folder is said to hold at rest, with their season."""
+    return [(one["journeyId"], one.get("season")) for one in card.get("folderJourneys", [])]
+
+
+@pytest.mark.parametrize("asked", [True, False], ids=["asked", "added by hand"])
+def test_a_folder_left_as_it_is_names_each_season_it_still_holds(show: _Shared, asked: bool) -> None:
+    """Set aside, its one card named the latest season alone; that one deleted, the other read its raw name."""
+    if asked:
+        show.requests()
+    show.ask_identity(4, 5)
+    for one in (4, 5):
+        journey = show.journey(one)
+        journey.season = one
+        show.services.app_store.tunnels.save(journey)
+    both = [("season-4", 4), ("season-5", 5)]
+
+    def cards() -> list[dict[str, Any]]:
+        """The folder's cards."""
+        served: list[dict[str, Any]] = show.client.get("/acquisition/to-handle").json()["arrivals"]
+        return served
+
+    assert [_named(one) for one in cards()] == [both, both]
+
+    left_as_is = show.client.post(f"/staging/media/{show.media_id}/continue", json={"outcome": "left"})
+    assert left_as_is.status_code == 200
+
+    [card] = cards()
+    assert (card["journeyId"], _named(card), card["title"]) == ("season-5", both, "Owl")
+    [staged] = show.client.get("/staging/media").json()["stuck"]
+    assert _named(staged) == both
+
+    address, latest = f"/staging/media/{show.media_id}", {"journeyId": "season-5"}
+    shown = show.client.get(f"{address}/copies", params=latest).json()
+    gone = show.client.request("DELETE", address, json={"videos": shown["videos"], **latest})
+    assert gone.status_code == 200, gone.text
+
+    [left] = cards()
+    assert (left["journeyId"], left["title"], left["season"], _named(left)) == ("season-4", "Owl", 4, [])
+
+
 def test_the_undo_writes_over_nothing_and_says_what_it_left(show: _Shared) -> None:
     """A video came in the place of one, and a sheet in that of another: they stay, and those are named."""
     assert show.say().status_code == 200

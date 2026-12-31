@@ -293,7 +293,7 @@ class LibraryReads:
         original_languages: Callable[[], OriginalLanguages] = dict,
         disks: Mapping[str, Path] = MappingProxyType({}),
         mounted: Callable[[Path], bool] = is_mounted,
-        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
+        on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -310,7 +310,7 @@ class LibraryReads:
                 by default.
             disks: Where each configured disk is, by its id.
             mounted: Whether a disk is there.
-            on_its_way: Reads what is on its way to the library; nothing is without it.
+            on_its_way: Reads what is on its way to the library, as an account reads it; nothing is without it.
         """
         self._on_its_way = on_its_way
         self._disks = disks
@@ -516,7 +516,7 @@ class LibraryReads:
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, self._today())
@@ -693,7 +693,7 @@ class LibraryReads:
         provider, provider_id = ref_key(ref)
         if kind == "movie":
             raise refuse_not_found(provider.value)
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
             # A ``show`` kind asks the index for the show holders: a film held at the same TMDB number
             # would otherwise be the only holder it answers.

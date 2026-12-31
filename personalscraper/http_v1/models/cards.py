@@ -36,6 +36,7 @@ from personalscraper.app.tunnels.read_model import (
     CardRequester,
     Closure,
     Download,
+    FolderJourney,
     PlexMatch,
     Stage,
     WholeSeason,
@@ -616,6 +617,32 @@ class WholeSeasonModel(ContractModel):
         return cls(episodes=list(why.episodes), aired=why.aired, held=why.held, **size)
 
 
+class FolderJourneyModel(ContractModel):
+    """The contract's ``FolderJourney``: one journey at rest on a staged folder.
+
+    Attributes:
+        journey_id: The tunnel's opaque id.
+        season: Its season; ``None`` for a film, or one not known.
+        episode: Its episode; ``None`` for a whole season or a film.
+    """
+
+    journey_id: str
+    season: int | None
+    episode: int | None
+
+    @classmethod
+    def from_journey(cls, journey: FolderJourney) -> FolderJourneyModel:
+        """Map one journey.
+
+        Args:
+            journey: The read model's.
+
+        Returns:
+            The body.
+        """
+        return cls(journey_id=journey.journey_id, season=journey.season, episode=journey.episode)
+
+
 class QueueCardModel(ContractModel):
     """The contract's ``QueueCard``: one acquisition's card, on its ladder.
 
@@ -678,6 +705,7 @@ class QueueCardModel(ContractModel):
         tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
         folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's
             release; left out otherwise.
+        folder_journeys: Every journey at rest on its staged folder as it is, itself among them; left out for one alone.
         remarks: What its scrape, though it passed, left for a person; left out when it left nothing.
     """
 
@@ -727,6 +755,7 @@ class QueueCardModel(ContractModel):
     search_queued: bool | None = None
     tracker_key_refused: bool | None = None
     folder_holds: list[str] | None = None
+    folder_journeys: list[FolderJourneyModel] | None = None
     remarks: list[StepReason] | None = None
 
     @classmethod
@@ -784,6 +813,7 @@ class QueueCardModel(ContractModel):
             "asked_for_ids": _ids_of_key(card.asked_for_key),
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
+            "folder_journeys": [FolderJourneyModel.from_journey(one) for one in card.folder_journeys] or None,
             "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
             "whole_season": card.whole_season and WholeSeasonModel.from_season(card.whole_season),
             "lacks": [StepReason(code=one.code, params=one.params) for one in card.lacks] or None,

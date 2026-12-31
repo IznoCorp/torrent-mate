@@ -23,7 +23,7 @@ import { idOn } from "../../lib/act-ids";
 import {
   absentWords, heldForOthers, isGone, leftThere, listed, readStagedFolder, removalAsk, type StagedFolder,
 } from "../../lib/staged-removal";
-import { journeysNamed, stoppedWith } from "../../lib/arrival-slots";
+import { leftInFolder } from "../../lib/arrival-slots";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -64,17 +64,6 @@ function filingSaid(mediaId: string | null, journeyId: string | null): "bodyWait
   const filing = heldCards()
     .find((card) => card.mediaId === mediaId && (journeyId === null || card.journeyId === journeyId))?.ladder?.find((rung) => rung.filing != null)?.filing;
   return filing == null ? null : filing.state === "waiting" ? "bodyWaiting" : "bodyCopying";
-}
-
-/**
- * What stays to handle in a folder once one journey's own files left it.
- *
- * @param mediaId The staged medium.
- * @param journeyId The journey given up; null where the folder goes whole.
- * @returns The other journeys stopped on it, « S02 »; undefined where none is, or none can be named.
- */
-function leftToHandle(mediaId: string, journeyId: string | null): string | undefined {
-  return journeyId === null ? undefined : journeysNamed(stoppedWith(heldCards(), mediaId).filter((card) => card.journeyId !== journeyId));
 }
 
 /** Reads again what a folder that left the staging moves. */
@@ -163,7 +152,7 @@ async function openAbandonConfirm(
     return void dialog?.open({ heading: say("heading"), body: [{ type: "paragraph", runs: [{ text }] }], actions: [cancel] });
   }
   const none = alone && folder.videos?.length === 0;
-  const left = alone ? leftToHandle(mediaId, journeyId) : undefined;
+  const left = alone ? leftInFolder(heldCards(), mediaId, journeyId) : undefined;
   dialog?.open({
     heading: say("heading", folder.label),
     body: [

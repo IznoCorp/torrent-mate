@@ -25,7 +25,7 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, RemovedAccount, Role
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.completeness import FollowCompleteness
-from personalscraper.app.acquisition.follows import FollowService
+from personalscraper.app.acquisition.follows import FollowService, account_rights
 from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.model import TorrentsReading
 from personalscraper.app.acquisition.removed_downloads import RemovedDownloads
@@ -342,6 +342,7 @@ class FollowWorld:
             queued_follows=lambda: queued_follow_passes(self.app_store.runs),
             searches=lambda: searches_under_way(self.app_store.runs),
             takes=lambda: takes_under_way(self.app_store.runs),
+            holds=lambda: account_rights(self.app_store),
         )
         self.on_its_way = OnItsWay(app_db=tmp_path / "app.db", acquire_db=self.acquire_db, asked=lambda: facts.asked())
         self.follows = FollowService(

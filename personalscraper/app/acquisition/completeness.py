@@ -488,7 +488,7 @@ class FollowCompleteness:
         today: Callable[[], date] = date.today,
         kept: Callable[[Collection[str]], Collection[str]] | None = None,
         titles: OneTitle | None = None,
-        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
+        on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
     ) -> None:
         """Build the service; nothing is opened until a read.
 
@@ -499,7 +499,7 @@ class FollowCompleteness:
             today: Today's date.
             kept: Of the hashes given, those the triage keeps (row 866); ``None`` reads none kept.
             titles: The titles the library says (row 811); without it the follow's own title is said.
-            on_its_way: Reads what is on its way; nothing is without it.
+            on_its_way: Reads what is on its way, as an account reads it; nothing is without it.
         """
         self._on_its_way = on_its_way
         self._titles = titles
@@ -536,7 +536,7 @@ class FollowCompleteness:
             row = repository.row(follow.id)
             if row is None:
                 raise refuse_not_found(key)
-            coming = self._on_its_way()
+            coming = self._on_its_way(actor)
             with closing(self._open_ownership()) as ownership:
                 episodes, refreshed_at, source = episode_states(
                     store, ownership, row, self._today(), self._kept, coming

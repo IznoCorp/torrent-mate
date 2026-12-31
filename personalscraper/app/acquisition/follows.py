@@ -580,7 +580,7 @@ class FollowService:
         never_taken: NeverTakenReader | None = None,
         titles: OneTitle | None = None,
         journeys: FilmJourneys | None = None,
-        on_its_way: Callable[[], Coming] = lambda: NOTHING_COMING,
+        on_its_way: Callable[[Actor], Coming] = lambda _reader: NOTHING_COMING,
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
         poster_of: PosterChoice | None = None,
     ) -> None:
@@ -610,7 +610,7 @@ class FollowService:
             titles: The titles the library says (row 811): a follow whose medium the library holds reads the
                 library's title. Without it every follow reads its own.
             journeys: What the journeys say of a film; without it no film reads filed since it was asked.
-            on_its_way: Reads what is on its way to the library; nothing is without it.
+            on_its_way: Reads what is on its way to the library, as an account reads it; nothing is without it.
             read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
                 no ask is refused for that.
             poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
@@ -664,7 +664,7 @@ class FollowService:
         holds = account_rights(self._app_store)
         priming = self._priming()
         book = self._book()
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
@@ -2168,7 +2168,7 @@ class FollowService:
             AppNotFound: ``acquisition.not_found`` when its row went meanwhile.
         """
         owner = self._owner()
-        coming = self._on_its_way()
+        coming = self._on_its_way(actor)
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             follow = repository.get_by_id(follow_id)
@@ -2269,7 +2269,7 @@ class FollowService:
             # AN ACCOUNT THAT READS ITS OWN FOLLOWS ALONE FOLLOWS AS IF IT WERE ALONE (the operator, 2026-12-31): no
             # name, no count, its own quality, and its own pause is the follow's, though the searches go on for others.
             requesters = (own,)
-            in_force = replace(follow, requesters=requesters).in_force(holds)
+            in_force = own.alone(holds)
             row = replace(row, active=row.active and not in_force.paused)
         card = self._card(store, row, until)
         awaited = self._awaited(row, card)
