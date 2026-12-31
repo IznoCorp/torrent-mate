@@ -22,6 +22,7 @@ from typing import Final, Literal, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise, requires
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Right
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppValidationError, RefusalCode
@@ -632,6 +633,18 @@ class RunService:
         """
         return self._store.runs.get(uid)
 
+    def was_asked_by(self, request: RunRequest, account_id: AccountId) -> bool:
+        """Whether an account asked a request, first or by joining it.
+
+        Args:
+            request: The request.
+            account_id: The account.
+
+        Returns:
+            ``True`` when it did.
+        """
+        return request.asked_by == account_id or self._store.runs.joined(request.uid, account_id)
+
     def picker_of(self, wanted_id: int) -> str | None:
         """The account that last picked a release for a wanted row by hand.
 
@@ -687,6 +700,9 @@ class RunService:
             else:
                 runs.insert(asked)
                 answer = RunAsked(uid=asked.uid, state="queued", joined=False)
+            # WHOEVER JOINS AN ACQUISITION PASS ASKED IT TOO, and is told how it ended.
+            if asked.kind is RunKind.ACQUISITION and joinable is not None and joinable.asked_by != asked.asked_by:
+                runs.add_joiner(joinable.uid, asked.asked_by)
             if recording is not None:
                 recording(answer.uid)
         log.info(

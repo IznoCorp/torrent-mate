@@ -14,7 +14,9 @@ the library's owned shows are faked (``IndexedShows.held_show``), so no ``librar
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -435,7 +437,7 @@ def test_the_status_answers_the_cadence_and_the_next_search(v1_client: ClientFac
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"cadence", "nextSearch", "runState", "runError"}
+    assert set(body) == {"cadence", "nextSearch", "runState", "runError", "searchCounts"}
     assert len(body["cadence"].split()) == 5
 
 
@@ -485,6 +487,7 @@ def test_the_status_sends_the_schedule_it_is_given(v1_client: ClientFactory, mon
         "nextSearch": datetime(2026, 11, 27, 15, 10).astimezone().isoformat(),
         "runState": None,
         "runError": None,
+        "searchCounts": None,
     }
 
 
@@ -538,6 +541,72 @@ def test_a_uid_naming_no_acquisition_run_has_no_state(v1_client: ClientFactory) 
     for uid in ("nothing", str(actor_run.uid)):
         response = client.get("/acquisition/status", params={"runUid": uid})
         assert (response.status_code, response.json()["runState"]) == (200, None), uid
+
+
+def _settle_with_counts(client: TestClient, uid: str, db_path: Path) -> None:
+    """Settle the request *uid* and record the run its worker would have: a search that found, and took, one.
+
+    Args:
+        client: A client of the services holding the request.
+        uid: The request.
+        db_path: ``app.db``.
+    """
+    store = _services(client).app_store
+    request = store.runs.get(uid)
+    request.admit(None, 1.0)
+    request.settle(Settlement.SUCCESS, 2.0)
+    with store.immediate():
+        store.runs.save(request)
+    steps = [
+        {"name": "acquire-search", "status": "success", "counts": {"available": 1, "waiting": 2, "unverified": 0}},
+        {"name": "acquire-grab", "status": "success", "counts": {"grabbed": 1}},
+    ]
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(
+            "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, kind,"
+            " command, output_tail) VALUES (?, 'web', 0, 1.0, 2.0, 'success', ?, 'maintenance', 'acquire', 'RAW')",
+            (uid, json.dumps(steps)),
+        )
+
+
+def test_how_a_search_ended_is_said_to_who_asked_it_and_to_nobody_else(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """``searchCounts``: to its askers, the one who joined included, and who sees others'; else as an unknown run."""
+    asker, joiner, other = v1_client(), v1_client(), v1_client()
+    admin = v1_client(role="admin")
+    _follow(asker)
+    _follow(joiner)
+    _offer(asker, "Silo S01E01 1080p-AAA", "pending")
+    uid = asker.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"]
+    assert joiner.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"] == uid
+    _settle_with_counts(asker, uid, test_config.app_db_path)
+
+    def answered(client: TestClient, run_uid: str) -> dict[str, Any]:
+        """The status of *run_uid* as *client* reads it."""
+        body: dict[str, Any] = client.get("/acquisition/status", params={"runUid": run_uid}).json()
+        return body
+
+    counts = {
+        "available": 1,
+        "waiting": 2,
+        "waitingTried": 0,
+        "waitingRemoved": 0,
+        "unverified": 0,
+        "unverifiedNoSeeders": 0,
+        "unverifiedKeyRefused": 0,
+        "unverifiedNotAsked": 0,
+        "unverifiedSilent": 0,
+        "unverifiedPartly": 0,
+        "unverifiedFailed": 0,
+        "grabbed": 1,
+    }
+    for reader in (asker, joiner, admin):
+        body = answered(reader, uid)
+        assert (body["runState"], body["searchCounts"]) == ("settled", counts)
+    unknown = answered(other, "nothing")
+    assert (unknown["runState"], unknown["runError"], unknown["searchCounts"]) == (None, None, None)
+    assert answered(other, uid) == unknown
 
 
 # ── what is refused, and to whom ────────────────────────────────────────────

@@ -89,6 +89,39 @@ _MAX_ROWID: Final = 2**63 - 1
 
 
 @dataclass(frozen=True)
+class SearchCounts:
+    """What an acquisition run's search counted, and what its grab took.
+
+    Attributes:
+        available: Items found with a release to take.
+        waiting: Items left waiting.
+        waiting_tried: Those of them that found only releases already tried.
+        waiting_removed: Those of them that found only releases somebody removed.
+        unverified: Items whose search did not conclude.
+        unverified_no_seeders: Of those, releases nobody shares.
+        unverified_key_refused: Of those, a tracker refused the key.
+        unverified_not_asked: Of those, no tracker was asked.
+        unverified_silent: Of those, no tracker answered.
+        unverified_partly: Of those, a tracker did not answer.
+        unverified_failed: Of those, the search failed.
+        grabbed: Releases the grab took.
+    """
+
+    available: int = 0
+    waiting: int = 0
+    waiting_tried: int = 0
+    waiting_removed: int = 0
+    unverified: int = 0
+    unverified_no_seeders: int = 0
+    unverified_key_refused: int = 0
+    unverified_not_asked: int = 0
+    unverified_silent: int = 0
+    unverified_partly: int = 0
+    unverified_failed: int = 0
+    grabbed: int = 0
+
+
+@dataclass(frozen=True)
 class AcquisitionSchedule:
     """The acquisition's schedule as the interface reads it.
 
@@ -100,12 +133,24 @@ class AcquisitionSchedule:
             or no acquisition request answers to that uid.
         run_error: Why that run did not do what it was asked, once it is settled; ``None`` when it did, or when it
             is not over.
+        search_counts: What that run's search counted, once it is settled; ``None`` when it searched nothing, or is
+            not over.
     """
 
     cadence: str
     next_search: str | None
     run_state: RequestState | None = None
     run_error: RunErrorCode | None = None
+    search_counts: SearchCounts | None = None
+
+
+def _counts_unread(uid: RunUid) -> SearchCounts | None:
+    """Say that no count is known: the default where no history is read.
+
+    Args:
+        uid: The run.
+    """
+    return None
 
 
 def _failure_unread(uid: RunUid) -> RunErrorCode | None:
@@ -130,6 +175,7 @@ class AcquisitionRuns:
         clock: Callable[[], float] = time.time,
         schedules: Callable[[], SchedulesConfig] = SchedulesConfig,
         failure_of: Callable[[RunUid], RunErrorCode | None] = _failure_unread,
+        search_counts_of: Callable[[RunUid], SearchCounts | None] = _counts_unread,
         open_ownership: Callable[[], OwnershipReader] | None = None,
         removed: RemovedDownloads | None = None,
         on_its_way: Callable[[], Coming] | None = None,
@@ -144,6 +190,7 @@ class AcquisitionRuns:
             clock: The epoch clock.
             schedules: Reads the ``schedules`` configuration; the scheduler off by default.
             failure_of: Reads the code a settled run's history closed under.
+            search_counts_of: Reads what a settled run's history says its search counted.
             open_ownership: Opens the library's ownership reader for one call (closed after it): a release is not
                 picked for what the library holds. ``None`` looks at nothing.
             removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
@@ -152,6 +199,7 @@ class AcquisitionRuns:
         """
         self._open_ownership = open_ownership
         self._failure_of = failure_of
+        self._search_counts_of = search_counts_of
         self._open_store = open_store
         self._runs = runs
         self._owner = owner
@@ -340,36 +388,50 @@ class AcquisitionRuns:
         """Read the search's cadence, the next search of this environment, and where an asked run stands.
 
         Args:
-            actor: Who reads; any signed-in account.
+            actor: Who reads; any signed-in account. A run is answered to who asked it and to
+                ``acquisition.see.others``; to anyone else it is as unknown as a uid naming nothing.
             run_uid: The run an ask answered with, to follow it; ``None`` asks about none.
 
         Returns:
             The schedule: the search's cadence, and no next search while the scheduler or the search
             is off.
         """
-        run_state = None if run_uid is None else self._run_state(RunUid(run_uid))
-        run_error = self._failure_of(RunUid(run_uid)) if run_uid and run_state is RequestState.SETTLED else None
+        run_state = None if run_uid is None else self._run_state(actor, RunUid(run_uid))
+        run_error: RunErrorCode | None = None
+        counts: SearchCounts | None = None
+        if run_uid and run_state is RequestState.SETTLED:
+            run_error = self._failure_of(RunUid(run_uid))
+            counts = self._search_counts_of(RunUid(run_uid))
         cron, search = search_crons(self._environment(), self._schedules())
         if search is None:
-            return AcquisitionSchedule(cadence=cron, next_search=None, run_state=run_state, run_error=run_error)
+            return AcquisitionSchedule(
+                cadence=cron, next_search=None, run_state=run_state, run_error=run_error, search_counts=counts
+            )
         # The scheduler reads a cron in the machine's local time; the offset is read at the fire time,
         # so a fire past a daylight-saving change carries the new one.
         fire = next_fire(search, datetime.fromtimestamp(self._clock()))
         return AcquisitionSchedule(
-            cadence=cron, next_search=fire.astimezone().isoformat(), run_state=run_state, run_error=run_error
+            cadence=cron,
+            next_search=fire.astimezone().isoformat(),
+            run_state=run_state,
+            run_error=run_error,
+            search_counts=counts,
         )
 
-    def _run_state(self, uid: RunUid) -> RequestState | None:
-        """Where an acquisition run stands.
+    def _run_state(self, actor: Actor, uid: RunUid) -> RequestState | None:
+        """Where an acquisition run stands, for who may hear of it.
 
         Args:
+            actor: Who reads.
             uid: Its key.
 
         Returns:
-            Its state; ``None`` when no request, or a request of another kind, answers to the uid.
+            Its state; ``None`` when no request, a request of another kind, or somebody else's answers to the uid.
         """
         request = self._runs.request(uid)
         if request is None or request.kind is not RunKind.ACQUISITION:
+            return None
+        if not actor.holds(Right.ACQUISITION_SEE_OTHERS) and not self._runs.was_asked_by(request, actor.account_id):
             return None
         return request.state
 
