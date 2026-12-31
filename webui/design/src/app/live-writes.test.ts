@@ -38,7 +38,7 @@ describe("what each of these events refreshes", () => {
     ["LibraryItemsDeleted",
       [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions"]],
     ["ConfigurationChanged", ["/api/v1/config/schema", "/api/v1/config/status", "/api/v1/config/secrets",
-      "/api/v1/config/files/ranking.json5", "/api/v1/acquisition/status", "/api/v1/maintenance/schedulers", "/api/v1/trackers"]],
+      "/api/v1/config/files/ranking.json5", "/api/v1/acquisition/status", "/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle", "/api/v1/maintenance/schedulers", "/api/v1/trackers"]],
     ["RosterChanged", ["/api/v1/accounts"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
     ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
