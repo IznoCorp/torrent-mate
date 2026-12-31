@@ -56,12 +56,14 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
     refuse_not_own,
+    refuse_paused,
     refuse_season_unknown,
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import aired_pairs
 from personalscraper.app.library.listing import held_of, open_reader
+from personalscraper.app.tunnels.facts import coming_by_itself
 from personalscraper.app.tunnels.on_its_way import Coming, brought
 from personalscraper.logger import get_logger
 
@@ -301,16 +303,17 @@ class SeasonAsk:
             season: The season, from 1.
 
         Returns:
-            The answer: ``reused`` when an open season row stands (primed only when the ask turned
-            its subject on) or a journey carries the season; a count of 0 and no request when the library
-            holds every aired episode of it; else the season written and primed.
+            The answer: ``reused`` when the season is on its way, or its search is queued or running (primed only
+            when the ask turned its subject on); an open season row nothing brings is searched at once; a count of 0
+            and no request when the library holds every aired episode of it; else the season written and primed.
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``season`` for a season outside 1 to 9999.
             AppNotFound: ``acquisition.not_found`` when no follow, request or owned show answers the key, or a follow
                 the actor may not see does.
             AppForbidden: ``acquisition.not_requester`` on a follow the actor neither asked for nor pilots.
-            AppConflict: ``follow.ambiguous`` when two rows hold the key;
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the follow is
+                paused in force, unless the season is on its way;
                 ``acquisition.season_unknown`` for a request whose show's episodes nothing lists;
                 ``acquisition.still_arriving`` when its removed torrent is in the client again.
             AppUnavailable: ``acquisition.client_silent`` when its torrent was removed and the client does not
@@ -380,6 +383,11 @@ class SeasonAsk:
                     # The owner's ask on a follow made before requesters: written, so the prime's target check reads it.
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
+                coming = covering is not None and not freed and coming_by_itself(self._app_store.runs, covering)
+                standing = store.follow.get(int(follow_id))
+                if not coming and standing is not None and not standing.active:
+                    # NO PASS TAKES A ROW OF A PAUSED FOLLOW, as a search asked of it is refused: nothing is written.
+                    raise refuse_paused(key)
                 if covering is not None and covering.id is not None:
                     # Theirs from now on: the engine's own reason for it is no longer why it comes.
                     store.wanted.clear_season_reason(covering.id)
@@ -388,10 +396,11 @@ class SeasonAsk:
                 )
         self._announce(subject, season, season_id, absorbed, freed)
         if season_id is None:
-            # PUT BACK IN THE QUEUE, its own row is searched at once: the open row was no recovery under way any more.
-            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, removed=bool(freed))
-            run_uid = self._ask_prime(actor, follow_id) if started or freed else None
-            return SeasonAsked(season, absorbed_count, run_uid is not None, run_uid, reused=not freed)
+            # AN OPEN ROW NOTHING BRINGS IS SEARCHED AT ONCE: searched in vain, or put back in the queue, it was no
+            # recovery under way, and « already asked » started nothing.
+            log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, coming=coming)
+            run_uid = self._ask_prime(actor, follow_id) if started or not coming else None
+            return SeasonAsked(season, absorbed_count, run_uid is not None, run_uid, reused=coming)
         log.info(
             "app.seasons.asked",
             followed_id=follow_id,
