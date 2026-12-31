@@ -11,8 +11,8 @@
 //   said, as « En cours » says it;
 // - ITS REQUEST, which stands after a search that found nothing and has then no card: asked, never missing, and asked
 //   again at a tap;
-// - ITS EPISODES ASKED BY THEMSELVES, each with its card in the queue: asked, never missing, and the season is offered
-//   again until a search waits or runs for it.
+// - ITS EPISODES ASKED BY THEMSELVES: asked, never missing. Asked or missing, the season is offered until a search
+//   waits or runs for it.
 //
 // A SEASON NOT ASKED WHOLE keeps saying what it truly lacks beside what comes: one episode asked alone leaves the
 // others missing, and the season still offers its recovery.
@@ -36,7 +36,7 @@ export type SeasonFacts = {
   /** Of `lacking`, the numbers something brings. */
   coming?: readonly number[];
   /** Its whole recovery's card, while it lives; `filed` once its files are in the library and its Plex check owed. */
-  recovery?: { filed?: boolean; waits?: boolean };
+  recovery?: { filed?: boolean; waits?: boolean; removed?: boolean };
 };
 
 /** Where one season stands. */
@@ -68,7 +68,9 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   // FILED AND COUNTED: the library holds every aired episode, and the check Plex still owes is « En cours »'s to say.
   const counted = season.recovery?.filed === true && season.aired !== null && lacks === 0;
   const waits = season.recovery?.waits === true;
-  const underWay = season.recovery !== undefined && !counted && !waits;
+  // ITS TORRENT REMOVED, nothing brings it: said, counted missing and offered again.
+  const removed = season.recovery?.removed === true;
+  const underWay = season.recovery !== undefined && !counted && !waits && !removed;
   const asked = underWay || waits;
   const onItsWay = Math.min(season.onItsWay ?? 0, lacks);
   const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
@@ -79,8 +81,8 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     missing: asked ? 0 : lacks - onItsWay,
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
-    said: season.recovery !== undefined && (underWay || counted || (waits && (season.aired === null || lacks > 0))),
-    takeable: !underWay && (waits || lacks > onItsWay || (onlyAsked > 0 && season.searching !== true) || season.aired === null || lacks === 0),
+    said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
+    takeable: !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0),
   };
 }
 

@@ -29,6 +29,9 @@ import { useStoreContent } from "../../lib/store-access";
 // The ladder's first rung: a recovery standing there has only been asked for.
 const REQUESTED = "requested";
 
+// The search's rung: past it, a release was found.
+const SEARCHED = "searched";
+
 // A rung the card never lived: « requested » skipped is a tunnel nobody asked for.
 const SKIPPED = "skipped";
 
@@ -57,6 +60,10 @@ export type SeasonRecovery = {
   queued?: boolean;
   /** Filed, its Plex check owed: the recovery ends once the library's count holds the season. */
   filed?: boolean;
+  /** Its torrent was removed from the client: nothing brings the season, the row says so and offers it again. */
+  removed?: boolean;
+  /** Nobody asked for it but its follow, and no release is found yet. */
+  byItself?: boolean;
   /** Its request stands with no card: its last search ended with nothing, and nothing moves before the next one. */
   waits?: boolean;
 };
@@ -84,9 +91,6 @@ export function askedSeasons(
     const ladder = card.ladder ?? [];
     const foundNothing = card.foundNothing === true;
     const at = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })] : { rung: REQUESTED, state: "done" };
-    // ITS TORRENT WAS REMOVED FROM THE CLIENT: nothing brings the season any more, and its row offers it again, as the
-    // server's figures count it missing (`on_its_way.py`, the same reading).
-    if ("download" in at && at.download?.state === "removed") continue;
     const standing = at.rung;
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
@@ -96,7 +100,10 @@ export function askedSeasons(
       allFiltered: card.allFiltered === true,
       ...(card.searchRefusals === undefined ? {} : { searchRefusals: card.searchRefusals }),
       queued: card.searchQueued === true,
+      ...(card.trigger !== "manual" && (standing === REQUESTED || standing === SEARCHED) ? { byItself: true } : {}),
       ...(plexCheckOwed(card) ? { filed: true } : {}),
+      // As the server's figures count it missing (`on_its_way.py`, the same reading).
+      ...("download" in at && at.download?.state === "removed" ? { removed: true } : {}),
     });
   }
   return seasons;
@@ -112,21 +119,27 @@ export function askedSeasons(
  * @param ids The medium's provider identity, when known.
  * @param key The key its asks are addressed by, null where its act carries none.
  * @param standing The seasons whose request stands, as the seasons read serves them: the queue has no card for one
- *     searched in vain, which read « Demandée » and then missing from one minute to the next.
+ *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until they
+ *     are read.
  * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
 export function useAskedSeasons(
-  title: string, ids: Record<string, unknown> | undefined, key: string | null, standing: readonly number[] = [],
+  title: string, ids: Record<string, unknown> | undefined, key: string | null, standing?: readonly number[],
 ): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
   const flights = useFlights();
   const seasons = askedSeasons(data, title, ids);
-  for (const season of seasonsInFlight(flights, key)) {
-    if (!seasons.has(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
+  for (const [season, one] of seasons) {
+    // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search.
+    if (one.byItself && standing !== undefined && !standing.includes(season)) seasons.delete(season);
   }
-  for (const season of standing) {
-    if (!seasons.has(season)) seasons.set(season, { asked: true, rung: "searched", state: "pending", waits: true });
+  const free = (season: number) => seasons.get(season)?.removed ?? !seasons.has(season);
+  for (const season of seasonsInFlight(flights, key)) {
+    if (free(season)) seasons.set(season, { asked: true, rung: null, state: "done" });
+  }
+  for (const season of standing ?? []) {
+    if (free(season)) seasons.set(season, { asked: true, rung: "searched", state: "pending", waits: true });
   }
   return seasons;
 }

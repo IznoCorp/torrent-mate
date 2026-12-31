@@ -49,7 +49,7 @@ describe("a download removed from qBittorrent", () => {
   });
 
   it("leaves its season's row free to be asked again, as the server counts it missing", () => {
-    expect(askedSeasons(queue(card("removed")), TITLE).has(1)).toBe(false);
-    expect(askedSeasons(queue(card("paused")), TITLE).has(1)).toBe(true);
+    expect(askedSeasons(queue(card("removed")), TITLE).get(1)?.removed).toBe(true);
+    expect(askedSeasons(queue(card("paused")), TITLE).get(1)?.removed).toBeUndefined();
   });
 });

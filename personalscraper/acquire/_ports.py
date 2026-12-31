@@ -551,8 +551,8 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def clear_season_reason(self, wanted_id: int) -> None:
-        """Forget why the engine asked a season whole: a person asks it now."""
+    def ask_by_person(self, wanted_ids: Collection[int]) -> None:
+        """Make open requests a person's, whoever opened them, the engine's reason for them forgotten."""
         ...
 
 

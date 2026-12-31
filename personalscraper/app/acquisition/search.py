@@ -257,7 +257,7 @@ class ProviderSearch:
         ownership: Callable[[Path], _OwnershipProbe] | None = None,
         cache: SearchResultCache = SEARCH_CACHE,
         follows: _FollowLookup | None = None,
-        owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
+        owned_copy: Callable[[Actor, MediaRef], OwnedCopy | None] | None = None,
         titles: OneTitle | None = None,
         asks: Callable[[Actor, FollowedSeries], bool] | None = None,
         poster_of: PosterChoice | None = None,
@@ -611,7 +611,7 @@ class ProviderSearch:
         reader = self._owned_copy
         if reader is not None:
             flagged = [
-                replace(medium, owned_copy=reader(_ref_of(medium)))
+                replace(medium, owned_copy=reader(actor, _ref_of(medium)))
                 if medium.owned and medium.kind == "movie"
                 else medium
                 for medium in flagged

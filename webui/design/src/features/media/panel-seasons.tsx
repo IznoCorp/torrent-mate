@@ -18,7 +18,7 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
-import { askedOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
+import { askedOf, asksOf, comingBySeason, completenessQuery, heldOverTotal, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
 import { episodeInSeason, onItsWaySaid, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -396,7 +396,7 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
-    asks: seasonsRead.data,
+    asks: asksOf(completeness, seasonsRead.data),
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,

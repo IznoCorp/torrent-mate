@@ -26,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
+import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, asksOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -37,6 +37,7 @@ import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
 import { servedEpisodeStates } from "./episode-states";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
+import { useRights } from "../../lib/account";
 import { bridge } from "../../lib/shell-doors";
 import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
@@ -45,7 +46,7 @@ import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
 import { useShowJourneys } from "../acquisition/show-journeys";
 import { useLiveCard, useRequestsUnread } from "./film-acquisition";
-import { acquisitionStanding } from "../../lib/film-request";
+import { acquisitionStanding, asksReplacement } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import type { Unread } from "../../lib/unread";
@@ -107,6 +108,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const reference = useEngineDrawing();
   const { t } = useTranslation();
   const { icons } = reference;
+  const rights = useRights();
   // THE ACTIONS WAIT FOR « IDENTIFICATION », which stands above them: it moved them down as they were tapped, or up
   // where the medium has none.
   const settling = useDecisionsAwaited();
@@ -283,6 +285,11 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
   const acquisitionPanel = acquisition !== null && (acquisition.journeyId != null || acquisition.acquisitionId != null)
     ? cardPanelAddress(acquisition) : null;
+  // A FILM HELD WHOSE REPLACEMENT THE ACCOUNT ASKS leads to its card too: asked again, it would be refused.
+  const replacing = isFilm === true && owns && asksReplacement(follow, rights) ? {
+    panel: liveCard !== null && (liveCard.journeyId != null || liveCard.acquisitionId != null) ? cardPanelAddress(liveCard) : null,
+    moves: acquisitionStanding(liveCard, follow)?.moving === true,
+  } : null;
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried
   // at frame one and what the sheet then served. Before either, the bar says nothing rather
@@ -411,7 +418,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             missing={catalogue?.missing}
             coming={comingBySeason(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
             comingNumbers={catalogue?.onItsWay}
-            asks={catalogue}
+            asks={asksOf(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
             offCatalogue={offCatalogueBySeason(catalogue)}
             undated={apart.undated}
             uncounted={apart.uncounted}
@@ -432,7 +439,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

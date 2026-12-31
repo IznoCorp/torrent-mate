@@ -22,10 +22,12 @@ from fastapi.testclient import TestClient
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, SeedObligation, SuggestionRow, WantedItem
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.accounts.actor import RoleKind
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import _MIGRATIONS_DIR
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelKind
@@ -36,6 +38,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.scraper.decision_writer import DecisionWriter
+from tests._aired import seed_show
 
 _CONTRACT: Final = Path(__file__).parents[2] / "contract" / "openapi.json"
 
@@ -52,6 +55,7 @@ _HOUSEHOLD: Final = frozenset(
         Right.ACQUISITION_TODO_VIEW,
         Right.ACQUISITION_PILOT_OWN,
         Right.ACQUISITION_PAUSE_OWN,
+        Right.ACQUISITION_QUALITY_OWN,
     }
 )
 
@@ -441,7 +445,8 @@ def test_a_member_who_paused_reads_no_search_made_for_another(
         store.wanted.add(
             WantedItem(media_ref=ref, kind="season", status="pending", enqueued_at=20, followed_id=shared.id, season=2)
         )
-        store.aired.replace_for_followed(shared.id or 0, [(2, 1, None, "2020-01-01")], now=1)
+    assert test_config.acquire.db_path is not None
+    seed_show(test_config.acquire.db_path, 9003, [(2, 1)])
 
     def said(name: str) -> tuple[list[int], int]:
         """The seasons « En cours » lists of what is asked, and how many episodes its follow says so."""
@@ -453,3 +458,33 @@ def test_a_member_who_paused_reads_no_search_made_for_another(
     paused = house[MEMBER].put("/acquisition/followed/tvdb:9003/pause", json={"paused": True})
     assert paused.json()["status"] == "disabled"
     assert [said(one) for one in _ACCOUNTS] == [([2], 1), ([2], 1), ([], 0)]
+
+
+def test_a_replacement_another_asked_is_offered_and_joined(house: dict[str, TestClient]) -> None:
+    """The Admin asks 2160p over the 1080p held: each member is offered the same, accepted, then told it is asked."""
+    services: Any = house[ADMIN].app.state.services  # type: ignore[attr-defined]
+    film = MediaRef(tmdb_id=603)
+
+    class _Held:
+        """The library holds the film in 1080p."""
+
+        def held(self, _ref: MediaRef) -> HeldFilm:
+            """The copy."""
+            return HeldFilm(folders=(), disk_readable=True, quality="1080p")
+
+    copies = services.acquisition.search._owned_copy.__self__  # noqa: SLF001 — the library index is the test's seam
+    services.acquisition.follows._held = copies._held = _Held()  # noqa: SLF001
+
+    def told(name: str) -> bool:
+        """Whether the search tells an account that it asks the replacement already."""
+        role = services.app_store.roles.role(services.app_store.accounts.account(AccountId(name)).role_id)
+        reader = Actor(AccountId(name), name, role.id, role.kind, role.rights, InstanceCeiling(frozenset(), False))
+        return copies.owned_copy(reader, film).replacing
+
+    body = {"title": "The Quiet Tin Orchard", "kind": "movie", "year": 2031, "provider": "tmdb", "providerId": 603}
+    for name in _ACCOUNTS:
+        assert told(name) is False
+        asked = house[name].post("/acquisition/replacements", json={**body, "resolution": "2160p"})
+        assert (asked.status_code, asked.json().get("replacing")) == (200, True), asked.text
+        assert told(name) is True
+    assert [one["id"] for one in asked.json()["requesters"]] == [MEMBER]

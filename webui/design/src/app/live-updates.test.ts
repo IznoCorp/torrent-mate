@@ -97,6 +97,13 @@ describe("a show's figures", () => {
     expect(refreshedBy("RunSettled", { kind })).toEqual(expect.arrayContaining(FIGURES));
   });
 
+  // A TORRENT REMOVED IN QBITTORRENT, or back in it: the panel left open went on saying « 18 en cours » (2026-12-31). // french-ok: the interface's words
+  it("DownloadsMoved has them read again when what comes changed, and at no percent of a download", async () => {
+    expect(refreshedBy("DownloadsMoved", { coming: true })).toEqual([...FIGURES, JOURNEYS, QUEUE].sort());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refreshedBy("DownloadsMoved", { coming: false })).toEqual([JOURNEYS, QUEUE].sort());
+  });
+
   // THE OPEN SHEET, in a burst: its seasons once per 2 s, and never its files, whose read walks the folder on disk.
   it("costs the open sheet one read of its seasons per 2 s while a season is taken and filed, and no other", async () => {
     const reads: { address: string; at: number }[] = [];

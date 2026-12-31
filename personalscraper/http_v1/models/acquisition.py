@@ -787,6 +787,7 @@ class SeasonCompletenessModel(ContractModel):
         episodes: Its episodes, by number.
         set_aside: How many of its episodes a person stopped waiting for; left out when none.
         on_its_way: Of the aired ones not held, those something brings; left out when none.
+        only_asked: Of those, the ones no release is taken for yet; left out when none.
     """
 
     season: int
@@ -797,6 +798,7 @@ class SeasonCompletenessModel(ContractModel):
     episodes: list[EpisodeCompletenessModel]
     set_aside: int | None = None
     on_its_way: int | None = None
+    only_asked: int | None = None
 
     @classmethod
     def from_fact(cls, fact: SeasonCompleteness) -> SeasonCompletenessModel:
@@ -817,6 +819,7 @@ class SeasonCompletenessModel(ContractModel):
             episodes=[EpisodeCompletenessModel.from_fact(one) for one in fact.episodes],
             **({"set_aside": fact.set_aside} if fact.set_aside else {}),
             **({"on_its_way": fact.on_its_way} if fact.on_its_way else {}),
+            **({"only_asked": fact.only_asked} if fact.only_asked else {}),
         )
 
 

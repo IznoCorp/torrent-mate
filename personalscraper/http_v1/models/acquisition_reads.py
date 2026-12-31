@@ -168,7 +168,7 @@ class OwnedCopyModel(ContractModel):
             ``None`` when the obligations cannot be read (the new version then waits in the staging).
         seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.
         disk_readable: Every folder of the copy answers on its disk.
-        replacing: A replacement of the film is already asked and not ended.
+        replacing: The reader already asks a replacement of the film, not ended; another's is joined.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
     """

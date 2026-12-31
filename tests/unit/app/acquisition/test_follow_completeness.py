@@ -18,6 +18,8 @@ import pytest
 
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
+from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.download_readings import DownloadReading
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
@@ -386,3 +388,66 @@ def test_a_legacy_follow_reads_as_the_owners(world: FollowWorld) -> None:
     with pytest.raises(AppNotFound):
         world.completeness.read(actor(ALICE), key)
     assert world.completeness.read(actor(DAVE), key).title == "Legacy"
+
+
+def _torrent(world: FollowWorld, wanted_id: int, info_hash: str, *, removed: bool) -> None:
+    """Give a request its torrent, as the watcher last read it.
+
+    Args:
+        world: The world.
+        wanted_id: The request.
+        info_hash: Its torrent.
+        removed: Whether two answers of the client lacked it; else it downloads.
+    """
+    world.grabbed(wanted_id, info_hash)
+    gone = {"missed_at": NOW - 90, "removed_at": NOW - 30} if removed else {}
+    world.store.download_readings.settle([DownloadReading(info_hash, "running", 0.4, NOW - 100, **gone)])
+
+
+@pytest.mark.parametrize("asked", ["season", "absorbed", "episodes"])
+def test_a_season_whose_torrent_was_removed_says_one_thing_of_itself_and_of_its_episodes(
+    world: FollowWorld, asked: str
+) -> None:
+    """Nothing on its way and « acquiring » six times over is two answers of one read (2026-12-31)."""
+    row = _followed(world)
+    if asked == "episodes":
+        rows = [world.episode(row, 1, number, "grabbed") for number in (1, 2, 3)]
+    else:
+        rows = [world.searched_row(row, 1, last_search_at=NOW - 60, status="grabbed", outcome="found")]
+        if asked == "absorbed":
+            absorbed = [world.episode(row, 1, number, "pending") for number in (1, 2, 3)]
+            world.store.wanted.absorb_episodes(rows[0], tuple(absorbed))
+    for one in rows:
+        _torrent(world, one, "a" * 40, removed=False)
+    coming = world.episode(row, 2, 1, "grabbed")
+    _torrent(world, coming, "b" * 40, removed=False)
+
+    def read() -> list[tuple[int, int, set[str]]]:
+        seasons = world.completeness.read(actor(ALICE), SHOW).seasons
+        return [
+            (one.on_its_way, one.queued, {e.state for e in one.episodes if e.state != "announced"}) for one in seasons
+        ]
+
+    assert read() == [(1, 1, {"acquiring"}), (3, 3, {"acquiring"})]
+    _torrent(world, rows[0], "a" * 40, removed=True)
+    # Season 2 still comes; season 1 waits for a search, as its card says, and « Suivis » counts the same.
+    assert read() == [(1, 1, {"acquiring"}), (0, 0, {"pending"})]
+    (follow,) = world.follows.read_follows(actor(ALICE))
+    assert (follow.status, follow.on_its_way) == ("acquiring", 1)
+
+
+def test_a_film_whose_torrent_was_removed_is_no_longer_acquiring(world: FollowWorld) -> None:
+    """« Suivis » says of a film what its card says."""
+    world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+    world.settle_all()
+    (row,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+    assert row.id is not None
+    film = world.store.wanted.add(
+        WantedItem(media_ref=FILM.ref(), kind="movie", status="grabbed", enqueued_at=NOW, followed_id=row.id)
+    )
+    _torrent(world, film, "a" * 40, removed=False)
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+
+    _torrent(world, film, "a" * 40, removed=True)
+
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["pending"]

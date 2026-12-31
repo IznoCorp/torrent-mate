@@ -41,6 +41,7 @@ export function MediaDetails({
   identified,
   metadataRefreshedAt,
   acquiring = false,
+  replacing = null,
   acquisitionMoves = true,
   acquisitionLeft = false,
   acquisitionPanel = null,
@@ -81,6 +82,8 @@ export function MediaDetails({
   acquisitionMoves?: boolean;
   /** The panel address of that live card, or null when the card serves no id to address it by. */
   acquisitionPanel?: string | null;
+  /** The replacement the account already asks of the film held: its card, and whether it moves. Null where it asks none. */
+  replacing?: { panel: string | null; moves: boolean } | null;
   /** What leads to the show's journeys under way, null where none is. */
   journeys?: Action | null;
   /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
@@ -266,9 +269,16 @@ export function MediaDetails({
             ) : null}{" "}
             {/* A FILM IN PLACE IS REPLACED, never added again: the act asks first, saying the folder and
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
-                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While the
-                replacement runs, the act is the way to its card: one replacement at a time. */}
-            {replaceId === null ? null : acquiring ? (
+                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While a
+                replacement the account asks runs, the act is the way to its card. */}
+            {replaceId === null ? null : replacing !== null ? (
+              replacing.panel === null ? null : (
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={replacing.panel}>
+                  <Icon paths={icons.right} />
+                  {t(replacing.moves ? "screens.media.seeAcquisition" : "screens.media.seeRequest")}
+                </button>
+              )
+            ) : acquiring ? (
               acquisitionPanel !== null ? (
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
                   <Icon paths={icons.right} />
