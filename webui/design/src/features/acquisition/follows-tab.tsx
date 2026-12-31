@@ -4,6 +4,7 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
 import { useUiState } from "../../lib/store-access";
+import type { AcquisitionQueue } from "../../lib/queue";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
 import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows } from "./follow-order";
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction } from "../../ui/variants";
@@ -59,8 +60,9 @@ const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contrac
 // cadence is printed as the scheduler returns it — a raw cron expression on a
 // phone card, which it names as the defect it is rather than hiding.
 //
-// `lead` is drawn over the list: the door to the follow rules, which the page hands in.
-export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
+// `lead` is drawn over the list: the door to the follow rules, which the page hands in; `queue` too, the queue's
+// answer, whose cards say which follows are being searched.
+export function FollowsTab({ lead, queue }: { lead?: ReactNode; queue?: AcquisitionQueue }): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
   const reference = useEngineDrawing();
@@ -141,15 +143,15 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       heldPickSentence(follow.pickHeld, t),
       // FOUND AND NOT TAKEN, or taken and lost: a follow that stays « à récupérer » says what stopped it.
       grabFailedSentence(follow.grabFailed, t),
-      askSentence(follow, nextSearchAt)
+      askSentence(follow, nextSearchAt, queue)
       // A FILM AWAITED WHOSE ASKS THE SERVER DOES NOT COUNT still says it is not searched before its release.
       ?? (follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled")
-        ? nextSearchSentence(follow, nextSearchAt) : null)
+        ? nextSearchSentence(follow, nextSearchAt, queue) : null)
       ?? (follow.status === "pending"
         ? [
             outcomeSentence(follow, t),
             // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
-            nextSearchSentence(follow, nextSearchAt),
+            nextSearchSentence(follow, nextSearchAt, queue),
           ]
             .filter(Boolean)
             .join(" ")

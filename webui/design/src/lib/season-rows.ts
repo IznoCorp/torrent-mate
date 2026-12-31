@@ -334,6 +334,8 @@ export function comingInAll(coming: Record<number, number>): number {
 export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "missing" | "onItsWay">> & {
   /** How many episodes of each season are only asked; a season with none is absent. */
   onlyAsked?: Record<number, number>;
+  /** The seasons the completeness says asked and the seasons read neither asked nor searched: not caught up yet. */
+  unsettled?: number[];
 };
 
 /**
@@ -343,13 +345,21 @@ export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "mi
  *
  * @param completeness What the follow's completeness answered; undefined for a show nobody follows.
  * @param held What the seasons read answered.
+ * @param heldFailed Whether the last seasons read failed: its answer of before will not catch up.
  * @returns The asks.
  */
-export function asksOf(completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined): SeasonAsks {
+export function asksOf(
+  completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined, heldFailed = false,
+): SeasonAsks {
   const counts = completeness !== undefined
     ? completeness.seasons.map((one) => [one.season, one.onlyAsked ?? 0] as const)
     : Object.entries(held?.onlyAsked ?? {}).map(([season, numbers]) => [Number(season), numbers.length] as const);
+  // THE TWO READS LAND APART: the count of asked episodes came before the searches it goes with, and the take flashed.
+  const unsettled = completeness === undefined || held === undefined || heldFailed ? [] : counts
+    .filter(([season, count]) => count > 0 && !held.onlyAsked?.[season]?.length && !held.searching?.includes(season))
+    .map(([season]) => season);
   return {
+    unsettled,
     asked: held?.asked, searching: held?.searching, missing: held?.missing, onItsWay: held?.onItsWay,
     onlyAsked: Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0)),
   };
@@ -371,14 +381,21 @@ export function saidMissing(asks: SeasonAsks | undefined, season: number): boole
 }
 
 /**
- * What of one season is only asked: how many episodes, and whether a search or a take waits or runs for it now.
+ * What of one season is only asked: how many episodes, whether a search or a take waits or runs for it now, and
+ * whether the two reads that say it still disagree.
  *
  * @param asks What `asksOf` answered.
  * @param season The season's number.
- * @returns Both, as `seasonStanding` reads them.
+ * @returns The three, as `seasonStanding` reads them.
  */
-export function askedOf(asks: SeasonAsks | undefined, season: number): { onlyAsked: number; searching: boolean } {
-  return { onlyAsked: asks?.onlyAsked?.[season] ?? 0, searching: asks?.searching?.includes(season) === true };
+export function askedOf(
+  asks: SeasonAsks | undefined, season: number,
+): { onlyAsked: number; searching: boolean; unsettled: boolean } {
+  return {
+    onlyAsked: asks?.onlyAsked?.[season] ?? 0,
+    searching: asks?.searching?.includes(season) === true,
+    unsettled: asks?.unsettled?.includes(season) === true,
+  };
 }
 
 /**

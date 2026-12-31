@@ -80,3 +80,23 @@ describe("the follow sheet's next search", () => {
     expect(words).not.toContain("15 h 20");
   });
 });
+
+describe("the follow sheet while its follow is searched", () => {
+  it("says the search is under way, never the next pass's hour", () => {
+    void i18next.changeLanguage("fr");
+    facts.value = {
+      ...foundNotTaken(), toTake: false,
+      follow: {
+        title: "Kyma", kind: "movie", status: "acquiring", year: 2026, ids: { tmdb: 1 }, poster: null,
+        askCounts: { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 1 },
+      },
+      queue: {
+        inFlight: [{ kind: "movie", ids: { tmdb: 1 }, ladder: [{ rung: "searched", state: "now" }] }],
+        arrivals: [], blocked: [], takeable: [],
+      },
+    };
+    const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: new Date(2030, 0, 1, 3, 40).toISOString(), runState: null });
+    expect(words).toContain(i18next.t("surfaces.ladder.rungsInProgress.searched").slice(1));
+    expect(words).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "3 h 40" }));
+  });
+});

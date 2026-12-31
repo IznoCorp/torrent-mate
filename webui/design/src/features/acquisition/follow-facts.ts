@@ -222,6 +222,8 @@ export type FollowFacts = {
   ended?: boolean;
   /** The card of « À traiter » or « En cours » the panel stands for, if any: a one-off's drop reads it (row 1016). */
   acquisitionCard: QueueCard | undefined;
+  /** The queue's answer as held: its cards say a search of the follow under way. */
+  queue?: AcquisitionQueue;
 };
 
 /**
@@ -767,6 +769,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     askingJourney: asking.length === 1 ? ladderIdOf(asking[0]) : null,
     ended,
     acquisitionCard: acquisition,
+    queue: answer,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
     // A SHOW NEITHER HELD NOR FOLLOWED HAS NO FRACTION: its seasons are its provider's list, and « 0/158 » reads as a hole.
