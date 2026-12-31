@@ -24,7 +24,7 @@ from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
 from tests.fixtures.acquire_rows import file_journey
-from tests.unit.app.acquisition.follow_world import ALICE, GRACE, HEIDI, NOW, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, GRACE, HEIDI, IVAN, NOW, FollowWorld, actor
 
 FILM = AcquisitionKey.parse("tmdb:603")
 FOLDER = Path("/library/disk1/Films/Film (1999)")
@@ -303,6 +303,7 @@ class TestTheRead:
 
     def test_a_film_with_no_replacement_reads_no_replacing(self, world: FollowWorld) -> None:
         """A film followed by createFollow reads ``replacing`` false."""
+        world.held_films.films.clear()
         world.follows.create(actor(GRACE), FILM, title="Film", kind="movie", year=1999)
 
         assert [view.replacing for view in world.follows.read_follows(actor(GRACE))] == [False]
@@ -334,8 +335,10 @@ class TestRefusals:
         assert world.store.follow.list_all() == []
 
     def test_an_actor_without_library_delete_is_refused(self, world: FollowWorld) -> None:
-        """``right.missing``: replacing deletes the copy held, the right is ``library.delete`` (auditor's Q1)."""
+        """Any copy of one's choice deletes the one held: ``library.delete``, or no quality of one's own to choose."""
         with pytest.raises(AppForbidden):
+            _ask(world, IVAN)
+        with pytest.raises(AppForbidden):  # who only chooses its quality says which
             _ask(world, ALICE)
 
         assert world.store.follow.list_all() == []
@@ -383,8 +386,9 @@ class TestRemovalEnds:
     def test_one_of_two_leaving_ends_nothing(self, world: FollowWorld) -> None:
         """The follow stands for the other requester: the replacement goes on."""
         _ask(world, GRACE)
-        world.follows.create(actor(HEIDI), FILM, title="Film", kind="movie", year=1999)
         followed_id = _follow_id(world)
+        world.held_films.unreadable = True  # held, it is joined by nobody: one who followed it beforehand
+        world.follows.create(actor(HEIDI), FILM, title="Film", kind="movie", year=1999)
 
         world.follows.remove(actor(GRACE), FILM)
 

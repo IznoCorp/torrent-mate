@@ -2274,9 +2274,12 @@
     "/acquisition/replacements": {
       "post": {
         "operationId": "askReplacement",
-        "x-rights": "library.delete",
+        "x-rights": [
+          "library.delete",
+          "acquisition.quality.own"
+        ],
         "summary": "Replace a film the library holds",
-        "description": "The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).",
+        "description": "The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). TWO RIGHTS OPEN IT (2026-12-31): `library.delete` replaces the copy by whatever the ranking scores above it; `acquisition.quality.own`, with `acquisition.request`, asks the film again in a `resolution` strictly above the copy's, and only so. The highest quality its requesters ask is the one searched, and the engine takes nothing below it.",
         "tags": [
           "acquisition"
         ],
@@ -2307,6 +2310,15 @@
                   },
                   "providerId": {
                     "type": "integer"
+                  },
+                  "resolution": {
+                    "type": "string",
+                    "enum": [
+                      "720p",
+                      "1080p",
+                      "2160p"
+                    ],
+                    "description": "the quality asked, strictly above the copy's (`OwnedCopy.quality`). Left out: whatever the ranking scores above the copy, which asks `library.delete`"
                   }
                 },
                 "required": [
@@ -2347,7 +2359,7 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "description": "refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; or `follow.ambiguous`",
+            "description": "refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; `replacement.not_better` (`held`, the copy's quality) for a quality that is not above the copy's; `replacement.quality_unknown` for a quality asked over a copy whose own nothing says; or `follow.ambiguous`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2461,7 +2473,14 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "refused: `follow.complete` for a show that is over and held whole; `acquisition.held` (`title`) for a film the library holds, which is only asked again above its copy (`askReplacement`); or `follow.ambiguous`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Problem"
@@ -3180,7 +3199,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement and a queued flag. No fixture covers either: the maquette's engine printed a season as to_grab and offered nothing at all, so there is no recorded answer to seed from. The season number is the request's own and `absorbedCount` is derived from the episodes the fixture holds for that season. A season of a series nobody follows begins no follow (round 10 Q2): the layer queues a one-off acquisition of that season, built from the incomplete show the library already holds.",
-        "description": "Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check."
+        "description": "Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season the library holds more than half of is asked for the episodes it lacks, one by one, never whole. One that others follow and the account may not see is JOINED, with no second search, and answered as an ask it opened (`queued` true, `reused` false): it learns nothing of them. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check."
       }
     },
     "/acquisition/followed/{followedId}/grab": {
@@ -3237,7 +3256,7 @@
             }
           },
           "409": {
-            "description": "refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped; `acquisition.release_chosen` (`title`) when a release was picked for that same item an instant before, by whoever it was, and is on its way: nothing is queued; or `follow.ambiguous`",
+            "description": "refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped; `acquisition.release_chosen` (`title`) when a release was picked for that same item an instant before, by whoever it was, and is on its way: nothing is queued; `acquisition.held` (`title`) when the library holds what the release would bring; or `follow.ambiguous`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8745,7 +8764,7 @@
                       "items": {
                         "$ref": "#/components/schemas/AccountRef"
                       },
-                      "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`."
+                      "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31)."
                     }
                   },
                   "required": [
@@ -12327,7 +12346,7 @@
             "items": {
               "$ref": "#/components/schemas/CardAccount"
             },
-            "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`."
+            "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31)."
           },
           "season": {
             "type": [
@@ -13095,7 +13114,7 @@
             "items": {
               "$ref": "#/components/schemas/AccountRef"
             },
-            "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`."
+            "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. Without that right it is named alone here, whoever else asked (operator, 2026-12-31)."
           },
           "ownQuality": {
             "type": [
@@ -13109,7 +13128,7 @@
               "string",
               "null"
             ],
-            "description": "the profile in force: the HIGHEST of the settings of the requesters whose role holds `acquisition.quality.own` (round 10 Q6), null when none set one — the default profile applies"
+            "description": "the profile in force: the HIGHEST of the settings of the requesters whose role holds `acquisition.quality.own` (round 10 Q6), null when none set one — the default profile applies; for a requester without `acquisition.see.others`, its own setting"
           },
           "ownPaused": {
             "type": "boolean",
@@ -13117,7 +13136,7 @@
           },
           "paused": {
             "type": "boolean",
-            "description": "whether the acquisition IS paused: every requester whose role holds `acquisition.pause.own` asked for it, and at least one did (round 10 Q6)"
+            "description": "whether the acquisition IS paused: every requester whose role holds `acquisition.pause.own` asked for it, and at least one did (round 10 Q6); for a requester without `acquisition.see.others`, its own pause"
           },
           "replacing": {
             "type": "boolean",
@@ -13170,7 +13189,7 @@
             "items": {
               "$ref": "#/components/schemas/AccountRef"
             },
-            "description": "who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody"
+            "description": "who else follows it, holds `acquisition.pause.own` and has not paused it: while there is one, THE CALLER's own pause stops nothing (operator, 2026-12-30: « Tant que tout le monde l'a pas mis […] en pause »). Left out when nobody, and for a caller without `acquisition.see.others`"
           },
           "onItsWay": {
             "type": "integer",
@@ -19794,6 +19813,7 @@
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
           "acquisition.release_chosen",
+          "acquisition.held",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
           "acquisition.client_silent",
@@ -19809,6 +19829,8 @@
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",
+          "replacement.not_better",
+          "replacement.quality_unknown",
           "replacement.ownership_unknown",
           "suggestion.not_found",
           "staging.not_in_tunnel",

@@ -142,7 +142,11 @@ def test_sign_in_start_is_public() -> None:
 
 
 def test_a_write_names_exactly_one_right() -> None:
-    """A write names one right, so a ceiling subtracts it by name; own-or-any piloting excepted."""
+    """A write names one right, so a ceiling subtracts it by name; own-or-any piloting excepted.
+
+    ``askReplacement`` names two, and its service refuses it where the instance forbids the deletion
+    (``test_an_instance_that_forbids_the_deletion_replaces_nothing``).
+    """
     pilot = frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_PILOT_ANY})
     offenders = [
         operation_id
@@ -151,6 +155,7 @@ def test_a_write_names_exactly_one_right() -> None:
         and isinstance(OPERATION_RIGHTS[operation_id], AnyOf)
         and len(OPERATION_RIGHTS[operation_id].rights) > 1  # type: ignore[union-attr]
         and OPERATION_RIGHTS[operation_id].rights != pilot  # type: ignore[union-attr]
+        and operation_id != "askReplacement"
     ]
 
     assert offenders == []
