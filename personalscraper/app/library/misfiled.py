@@ -68,6 +68,7 @@ class Why(StrEnum):
     DISK_NOT_MOUNTED = "disk_not_mounted"
     FILING = "filing"
     FOLDER_UNREACHABLE = "folder_unreachable"
+    INDEX_DOUBT = "index_doubt"
     INDEX_OWED = "index_owed"
     JOURNEY = "journey"
     LOCKED = "locked"

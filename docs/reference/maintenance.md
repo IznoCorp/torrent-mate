@@ -214,6 +214,11 @@ the journeys, the index, the sheet's `<category source="personalscraper">`, the 
 killed at any instant leaves the folder where it was, or a record the next `--apply` finishes. Nothing is copied, merged or
 deleted.
 
+A scan run between a cut and its finish indexes the folder where it then lies, so the index describes its files twice.
+The finish makes them one again (`indexer/refiled.py`): the former row is kept, with its id and streams, takes what the
+scan read, and the scan's row goes. A file is proved the same by name, size and hashes, or by the inode and size written
+down when the move began. Unproved, no row changes and the run says which files to set aside.
+
 Refused, with words: a target on another disk, or a folder already there; a medium with a journey, a filing, a deletion or
 an episode correction under way; index work still owed to the folder; a folder held by another operation, or shared with
 another medium; a torrent seeding from the folder, and any case where that cannot be told (the client not answering, or

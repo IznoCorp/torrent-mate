@@ -392,6 +392,7 @@
       "disk_not_mounted": "son disque n'est pas monté",
       "filing": "des fichiers sont en train d'y être rangés",
       "folder_unreachable": "son dossier est inaccessible, ou c'est un lien",
+      "index_doubt": "l'index décrit {{files}} deux fois, à l'ancienne et à la nouvelle place du dossier, et rien ne prouve qu'il s'agit d'un seul fichier. Aucune ligne de l'index n'a changé ; le dossier est à sa nouvelle place. Sortez ces fichiers du dossier, lancez trois fois library-index --mode full, relancez library-recategorize --apply, puis remettez-les. Le déplacement est noté dans {{record}}",
       "index_owed": "l'index a encore du travail sur ce dossier, relancer plus tard",
       "journey": "un téléchargement ou un rangement de ce média est en cours",
       "locked": "une autre opération est en cours sur le dossier ou sur l'index, à relancer ensuite",

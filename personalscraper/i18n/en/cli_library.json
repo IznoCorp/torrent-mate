@@ -392,6 +392,7 @@
       "disk_not_mounted": "its disk is not mounted",
       "filing": "files are being filed into it",
       "folder_unreachable": "its folder cannot be reached, or is a link",
+      "index_doubt": "the index describes {{files}} twice, where the folder was and where it is, and nothing proves it is one file. No row of the index was changed; the folder is at its new place. Move those files out of the folder, run library-index --mode full three times, run library-recategorize --apply again, then put them back. The move is written in {{record}}",
       "index_owed": "the index is still owed work on this folder, run it again later",
       "journey": "a download or a filing of this medium is under way",
       "locked": "another operation is under way on the folder or the index, run it again afterwards",

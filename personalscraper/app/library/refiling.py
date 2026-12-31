@@ -32,7 +32,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
@@ -52,7 +52,7 @@ from personalscraper.core.sqlite import SqliteLockError, connect_read_only
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_MOVE
 from personalscraper.indexer.folder_identity import names_another_medium
-from personalscraper.indexer.refiled import rebase_folder, rows_below
+from personalscraper.indexer.refiled import Unproved, rebase_folder, rows_below
 from personalscraper.io_utils import atomic_write_json, atomic_write_text
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
@@ -82,16 +82,19 @@ class Refused(Exception):
 
     Attributes:
         code: Why.
+        params: What its words name.
     """
 
-    def __init__(self, code: Why) -> None:
+    def __init__(self, code: Why, **params: str) -> None:
         """Hold the code.
 
         Args:
             code: Why.
+            params: What its words name.
         """
         super().__init__(code)
         self.code = code
+        self.params = params
 
 
 @dataclass(frozen=True)
@@ -113,6 +116,8 @@ class Move:
         at: When it was written down, epoch seconds.
         undo_of: The move this one takes back; ``None`` for a move of its own.
         state: :data:`MOVING`, :data:`DONE` or :data:`UNDONE`.
+        files: Each file's inode and size when it began, by its path below the folder: what proves, after a scan of
+            a cut move, that a file there is the one that was here.
     """
 
     id: str
@@ -129,6 +134,7 @@ class Move:
     at: float
     undo_of: str | None = None
     state: str = MOVING
+    files: Mapping[str, Sequence[int]] = field(default_factory=dict)
 
     @property
     def source(self) -> Path:
@@ -481,6 +487,10 @@ class Refiling:
         with ExitStack() as held:
             self._hold(held, move)
             self.check(move)
+            try:
+                move = replace(move, files=_files_of(move.source))
+            except OSError as exc:
+                raise Refused(Why.FOLDER_UNREACHABLE) from exc
             _write_record(self._data_dir, move)
             _make_category(move.target.parent)
             self._journal.record_strict(
@@ -548,15 +558,20 @@ class Refiling:
         """
         with self._records() as records, records.moving_filed(move.source, move.target):
             _rename(move.source, move.target)
-        rebase_folder(
-            self._index,
-            disk_id=move.disk_id,
-            item_id=move.item_id,
-            old=move.source,
-            new=move.target,
-            root=Path(move.root),
-            category=move.new_category,
-        )
+        try:
+            rebase_folder(
+                self._index,
+                disk_id=move.disk_id,
+                item_id=move.item_id,
+                old=move.source,
+                new=move.target,
+                root=Path(move.root),
+                category=move.new_category,
+                files=move.files,
+            )
+        except Unproved as exc:
+            record = self._data_dir / RECORDS_DIR / f"{move.id}.json"
+            raise Refused(Why.INDEX_DOUBT, files=", ".join(exc.files), record=str(record)) from exc
         _rewrite_sheets(move.target, move.old_category, move.new_category, WrittenFiles(self._config.app_db_path))
         _rebase_trailers(self._config, move)
         if self._plex is not None:
@@ -612,6 +627,7 @@ def way_back(move: Move) -> Move:
         at=time.time(),
         undo_of=move.id,
         state=MOVING,
+        files={},
     )
 
 
@@ -636,6 +652,31 @@ def _said(move: Move) -> str:
         It.
     """
     return f"{move.old} -> {move.new}"
+
+
+def _files_of(folder: Path) -> dict[str, list[int]]:
+    """The inode and size of every file of a folder, links left aside.
+
+    Args:
+        folder: It.
+
+    Returns:
+        Them, by path below the folder.
+
+    Raises:
+        OSError: A directory or a file cannot be read.
+    """
+
+    def refuse(exc: OSError) -> None:
+        raise exc
+
+    found = {}
+    for directory, _dirs, names in os.walk(folder, onerror=refuse):
+        for name in names:
+            path = Path(directory, name)
+            held = path.lstat()
+            found[path.relative_to(folder).as_posix()] = [held.st_ino, held.st_size]
+    return found
 
 
 def _make_category(folder: Path) -> None:

@@ -74,7 +74,7 @@ def library_recategorize(
                     listing = _listing(config)
                     _move(config, refiling, listing, selected, pending, apply=apply, done=done, refused=refused)
         except Refused as exc:
-            refused.append(_refusal("", exc.code))
+            refused.append(_refusal("", exc.code, exc.params))
 
     payload: dict[str, Any] = {
         "apply": apply,
@@ -118,7 +118,7 @@ def _finish_pending(
             made = refiling.finish(move)
         except Refused as exc:
             left.append(move)
-            refused.append(_refusal(_named(move), exc.code))
+            refused.append(_refusal(_named(move), exc.code, exc.params))
         except (OSError, sqlite3.Error) as exc:
             log.error("library_recategorize.stopped", move=move.id, error=str(exc))
             left.append(move)
@@ -181,7 +181,7 @@ def _move(
             else:
                 refiling.check(move)
         except Refused as exc:
-            refused.append(_refusal(medium.title, exc.code))
+            refused.append(_refusal(medium.title, exc.code, exc.params))
         except (OSError, sqlite3.Error) as exc:
             log.error("library_recategorize.stopped", item_id=medium.item_id, error=str(exc))
             refused.append(_refusal(medium.title, Why.STOPPED))
@@ -224,7 +224,7 @@ def _undo(
         else:
             refiling.check(back)
     except Refused as exc:
-        refused.append(_refusal(last.title, exc.code))
+        refused.append(_refusal(last.title, exc.code, exc.params))
     except (OSError, sqlite3.Error) as exc:
         log.error("library_recategorize.stopped", move=back.id, error=str(exc))
         refused.append(_refusal(last.title, Why.STOPPED))
@@ -244,17 +244,19 @@ def _named(move: Move) -> str:
     return t("cli_library.recategorize.move_line", name=move.title, old=move.old, new=move.new)
 
 
-def _refusal(name: str, code: Why) -> str:
+def _refusal(name: str, code: Why, params: Mapping[str, Any] | None = None) -> str:
     """One refusal, in words.
 
     Args:
         name: What was refused; empty for the whole run.
         code: Why.
+        params: What the words name.
 
     Returns:
         The sentence.
     """
-    why = t_code("cli_library.recategorize.refused", code)
+    named: dict[str, Any] = dict(params or {})
+    why = t_code("cli_library.recategorize.refused", code, **named)
     return t("cli_library.recategorize.refused_line", name=name, reason=why) if name else why
 
 
