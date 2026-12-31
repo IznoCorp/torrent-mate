@@ -3426,6 +3426,7 @@
       "showPassword": "Show password",
       "usePassword": "Use a password",
       "invalid": "Invalid credentials",
+      "plexRefused": "Plex does not open this application to this account: ask the Plex server's owner for access, or come in by your account's e-mail address.",
       "noAnswer": "The server did not answer: your credentials were not checked. Try again.",
       "email": "E-mail address",
       "plexPending": "Waiting for Plex: confirm the sign-in in the Plex page that has just opened.",

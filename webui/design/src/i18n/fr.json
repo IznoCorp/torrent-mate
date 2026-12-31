@@ -3426,6 +3426,7 @@
       "showPassword": "Afficher le mot de passe",
       "usePassword": "Utiliser un mot de passe",
       "invalid": "Identifiants invalides",
+      "plexRefused": "Plex n'ouvre pas cette application à ce compte : demandez l'accès au propriétaire du serveur Plex, ou entrez par l'adresse e-mail de votre compte.",
       "noAnswer": "Le serveur n'a pas répondu : vos identifiants n'ont pas été vérifiés. Réessayez.",
       "email": "Adresse e-mail",
       "plexPending": "En attente de Plex : confirmez la connexion dans la page Plex qui vient de s'ouvrir.",

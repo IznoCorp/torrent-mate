@@ -7,6 +7,7 @@
 // reads the request that left: its declared type, its body parsed, and that it
 // carries no idempotency key (a sign-in is no mutation, and never enters the
 // outbox, where its password would be stored and replayed).
+import i18next from "../i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // THE FRAME IS NOT WHAT IS READ HERE: landing after a sign-in moves pages the
@@ -152,5 +153,7 @@ describe("the Plex door", () => {
     expect(claim?.headers.get("content-type")).toBe("application/json");
     expect(claim?.headers.get("idempotency-key")).toBeNull();
     expect(claim?.body).toEqual({ pinId: 42 });
+    // NOBODY TYPED A PASSWORD HERE: Plex's own words, never « check your e-mail address and password ».
+    expect(created.find((one) => one.dataset.part === "login/plex-refusal")?.textContent).toBe(i18next.t("screens.gate.plexRefused"));
   });
 });

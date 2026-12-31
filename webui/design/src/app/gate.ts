@@ -71,6 +71,8 @@ const refusalCodeOf = (body: unknown): string | undefined => {
   const code = (body as { code?: unknown } | undefined)?.code;
   return typeof code === "string" ? code : undefined;
 };
+// A sign-in refused, whichever door it came by.
+const REFUSED = "auth.refused";
 // plex.tv not answering: the door's own « Plex does not answer » line says it, never the refusal line.
 const PLEX_DOWN = "plex.unreachable";
 // How often an unclaimed PIN is asked about: at most once a second (NE-DOIT-PAS-8).
@@ -575,12 +577,15 @@ async function plexUnavailable(answer: Response): Promise<void> {
 /**
  * Says why Plex's door refused, in `fr.json`'s words for its code.
  *
+ * THE CODE OF A REFUSED SIGN-IN IS BOTH DOORS' and its words speak of a password: nobody typed one here.
+ *
  * @param body The problem the server answered.
  */
 function plexRefused(body: unknown): void {
   const refusal = node('[data-part="login/plex-refusal"]');
   if (!refusal) return;
-  refusal.textContent = refusalWords(body, "screens.gate.invalid");
+  refusal.textContent = refusalCodeOf(body) === REFUSED ? i18next.t("screens.gate.plexRefused")
+    : refusalWords(body, "screens.gate.invalid");
   refusal.hidden = false;
 }
 
