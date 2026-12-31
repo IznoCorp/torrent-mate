@@ -1098,11 +1098,13 @@ class EngineKernels:
                 folder holds (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused``
                 when every provider of a chain refused its key, the first of them named; ``question_unwritten`` when the
                 decision it needs could not be written, tried again).
+            RungOwned: A person asked for another release than a film's too short one: its files are set aside.
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
 
         folder = self._staged_medium(tunnel, medium)
+        self._audio.finish_too_short(tunnel, folder)
         chosen, left = self._answer(folder)
         if tunnel.filed and chosen is None:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
@@ -1291,6 +1293,7 @@ class EngineKernels:
         Raises:
             RungBlocked: Every provider of a chain was unreachable, or answered an error of its own.
             RungRefused: It failed otherwise.
+            RungOwned: The film is too short, and a person asked for another release: its files are set aside.
         """
         self._told_as_it_is(tunnel, folder)
         self._follow(folder, result.media_path)
@@ -1321,11 +1324,14 @@ class EngineKernels:
                 code=RunErrorCode.PROVIDER_KEY_REFUSED,
                 params={"provider": str(refused.attempted[0].provider)},
             )
+        refusal = result.refusal or _coded_refusal(result)
+        if refusal is not None and result.media_type == "movie":
+            refusal = self._audio.too_short(tunnel, result.media_path, refusal)
         raise RungRefused(
             f"scrape failed: {result.error}",
             code=RunErrorCode.SCRAPE_FAILED,
             params={"error": str(result.error)},
-            step_reason=result.refusal or _coded_refusal(result),
+            step_reason=refusal,
         )
 
     def _answer(self, folder: Path) -> tuple[OperatorChoice | None, bool]:

@@ -12,7 +12,7 @@ import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { removalMedium } from "../../lib/staged-removal";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
-import { abandonedInPlace, asksAudio, asksYear, tooShort } from "../../lib/reasons";
+import { abandonedInPlace, asksAnother, asksAudio, asksYear, tooShort } from "../../lib/reasons";
 import { actOffered, offeredFeet } from "./act-rights";
 import {
   blockDoor, plexFoundNothing, plexNoSection, plexTitleSuspect, readUnless, type MediumCardFoot,
@@ -49,8 +49,10 @@ export function todoFeet(card: QueueCard, rights: Rights): MediumCardFoot | Medi
       // A FILM NO SOURCE DATES is unblocked by its year, typed in its journey: relaunched as it is, it is refused again.
       // THE AUDIO ASKED IS NOT THERE: the two answers are in its journey, under the sentence that says what the file holds.
       // A FILE TOO SHORT IS REFUSED AGAIN as it is: its relaunch stands in the panel alone, never as what settles the
-      // card. No other release is offered here either: its request holds the one that came, and takes no pick.
-      ...(tooShort(card.failedReason) ? [] : ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
+      // card. Another version is looked for in its place, where the server says one can be.
+      ...(asksAnother(card.failedReason)
+        ? ofJourney<MediumCardFoot>(card, { label: i18next.t("screens.acquisition.todoReplaceFoot"), solid: true, attributes: { "data-audio-replace": card.title, ...onJourney(card) } })
+        : tooShort(card.failedReason) ? [] : ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
         ? { label: i18next.t("screens.acquisition.todoAudioFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
         : asksYear(card.failedReason) && actOffered("journey-year", card, rights)
         ? { label: i18next.t("screens.acquisition.todoYearFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }

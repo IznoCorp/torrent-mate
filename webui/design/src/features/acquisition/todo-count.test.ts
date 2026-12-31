@@ -112,21 +112,27 @@ describe("the badge, the first view and the filter's figures, by account", () =>
   });
 });
 
-// A RELAUNCH THAT CAN ONLY FAIL AGAIN IS NO ACT TO COUNT: the file too short is refused as it is.
+// A RELAUNCH THAT CAN ONLY FAIL AGAIN IS NO ACT TO COUNT: the file too short is refused as it is, and another version is
+// looked for in its place where its reason names the release, as the server then takes that answer.
 //
 // WHAT MAKES THIS NON-VACUOUS. The same account, the same card, and only the reason changes: any other failed step keeps
 // its relaunch, a part among them, which goes once its other parts are there.
 describe("a file refused as too short", () => {
-  const held = (code: string, cause: string) => stopped("j-3", "reader", {
-    failedStep: "scrape", failedReason: { code, params: { name: "Glass Harbour", file: "glass.mkv", cause, minutes: 1, expected: 139 } },
+  const held = (code: string, cause: string, more: object = {}) => stopped("j-3", "reader", {
+    failedStep: "scrape", failedReason: { code, params: { ...more, name: "Glass Harbour", file: "glass.mkv", cause, minutes: 1, expected: 139 } },
     ladder: [{ rung: "identified", state: "blocked", reason: "step_error" }],
   });
   const member = account("reader", ...MEMBER);
   const admin = account("admin", "*");
+  const other = account("other", ...MEMBER, "acquisition.see.others");
   const piece = "step.scrape.piece_held";
+  const another = { release: "Glass.Harbour.2021.FRENCH.1080p.WEB-GRP" };
   it.each([
-    ["the member who asked for it", member, held(piece, "short"), []],
-    ["the Admin", admin, held(piece, "short"), ["data-journey-abandon"]],
+    ["the member who asked for it", member, held(piece, "short", another), ["data-audio-replace"]],
+    ["the Admin", admin, held(piece, "short", another), ["data-audio-replace", "data-journey-abandon"]],
+    ["another member who sees it", other, held(piece, "short", another), []],
+    ["the member, no other to look for", member, held(piece, "short"), []],
+    ["the Admin, no other to look for", admin, held(piece, "short"), ["data-journey-abandon"]],
     ["the member, a part whose others may come", member, held(piece, "part"), ["data-journey-requeue"]],
     ["the member, another failure", member, held("step.scrape.failed", "short"), ["data-journey-requeue"]],
     ["the Admin, another failure", admin, held("step.scrape.failed", "short"), ["data-journey-requeue", "data-journey-abandon"]],

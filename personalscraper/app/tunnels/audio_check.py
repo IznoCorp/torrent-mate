@@ -17,6 +17,8 @@ release can be looked for: added by hand, for one. Then the search « Chercher m
 service, in the name of the account that answered; what it was answered, a run or a refusal, is kept with the answer.
 NO SEARCH STARTS WITHOUT THAT ANSWER.
 
+A FILM THE SCRAPE FINDS FAR TOO SHORT is asked about there (:meth:`AudioCheck.too_short`), with that one answer.
+
 THE TORRENT IS NOT TOUCHED: neither removed from the client nor its seeding obligation written. The staging holds a copy
 of its files; the quarantine deletes nothing a torrent needs, and what goes from the client is the deletion authority's
 to say.
@@ -44,6 +46,7 @@ from personalscraper.app.tunnels.real_audio import (
     answer_given,
     is_show,
     keep_search,
+    other_offered,
     own_videos,
     place_back,
     question_asked,
@@ -58,7 +61,7 @@ from personalscraper.app.tunnels.real_audio import (
 from personalscraper.app.tunnels.staged_contents import journeys_on
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedItem
@@ -153,6 +156,56 @@ class AudioCheck:
             self._part(tunnel, folder, read, going, left, on_folder)
         elif AudioAnswer.REPLACE in {answer_given(tunnel, one) for one in QUESTIONS}:
             self._finish_part(tunnel, folder, emptied=not read and not unsure and not own.orphans)
+
+    def too_short(self, tunnel: Tunnel, folder: Path, reason: StepReason) -> StepReason:
+        """Offer another release in place of a film's file the scrape refused as too short, or do it once answered.
+
+        NOTHING IS OFFERED IN DOUBT: only of the journey's own file, surely, and of the film request it answers.
+
+        Args:
+            tunnel: The journey.
+            folder: The film's folder.
+            reason: Why the scrape refused it.
+
+        Returns:
+            The reason to stop on, which names the release where another can be looked for.
+
+        Raises:
+            RungRefused: Its files could not be set aside.
+            RungOwned: Another release is asked for, and its files are set aside: the journey is over.
+        """
+        from personalscraper.core.whole_work import Piece  # noqa: PLC0415 — the engine loads lazily
+
+        if reason.code is not StepReasonCode.SCRAPE_PIECE_HELD or reason.params["cause"] != Piece.SHORT:
+            return reason
+        wanted = self._wanted(tunnel)
+        if tunnel.filed or wanted is None or wanted.kind != "movie" or self._no_other(tunnel, (), ()) is not None:
+            return reason
+        on_folder = self._on(folder)
+        own = own_videos(tunnel, folder, on_folder)
+        if reason.params["file"] not in {one.name for one in own.sure}:
+            return reason
+        if answer_given(tunnel, reason.code) is AudioAnswer.REPLACE:
+            read = self._read(tunnel, folder, own.sure)
+            self._part(tunnel, folder, read, read, (), on_folder)
+        return other_offered(reason, tunnel, folder)
+
+    def finish_too_short(self, tunnel: Tunnel, folder: Path) -> None:
+        """Do what is left of the answer to a film too short, cut short once its files had gone.
+
+        Args:
+            tunnel: The journey, before its scrape.
+            folder: The film's folder, which holds another release's files, or none.
+
+        Raises:
+            RungOwned: Nothing of the release is left to scrape.
+        """
+        replaced = answer_given(tunnel, StepReasonCode.SCRAPE_PIECE_HELD) is AudioAnswer.REPLACE
+        if tunnel.filed or not replaced or search_owed(tunnel) is None:
+            return
+        own = own_videos(tunnel, folder, self._on(folder))
+        if not (own.sure or own.doubtful or own.orphans):
+            self._finish_part(tunnel, folder, emptied=True)
 
     def _answered(
         self,
