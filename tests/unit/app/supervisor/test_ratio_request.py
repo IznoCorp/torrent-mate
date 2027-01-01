@@ -7,8 +7,8 @@ import pytest
 from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
-from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.models.rwk import RwkConfig, RwkTracker, RwkTrackerConfig
+from personalscraper.conf.models.schedules import JobId
 
 
 def test_only_rwk_takes_a_candidate() -> None:
