@@ -14,11 +14,14 @@
   with an arrow to change it.
 - **The phone's dead zone**, 16:55: « le choix du lecteur à l'endroit où on à souvent les caméra sur les téléphone moderne
   donc c'est une zone un peu morte. Le placement est donc mal choisi ».
+- **No waiting**, 17:15: « Télécommande, on attend pas la sortie de Plex 2027.0, on lance maintenant ! On
+  rectifiera/améméliorera en cas d'observation différente à la sortie de Plex 2027.0 ! »
 
 How it is read:
 
 - `playback.view` (now, history, who has seen a medium) is the Admin's by default; `playback.command` (the remote) is the
   household's and the Admin's, never a guest's. Who holds neither has no entry, and the remote names nobody.
 - The profile open on the television is the account that counts. Another person's playback is stopped by the Admin alone.
-- The remote is off (`remote: false`) until it is tried with the operator on a real Apple TV.
+- The remote is on without waiting for the Plex version that takes commands again; what it does otherwise than documented is
+  corrected then. Until a television takes commands, the page says why.
 - On a phone, nothing used often stands at the top centre of a screen; it goes under the thumb, inside the safe areas.
