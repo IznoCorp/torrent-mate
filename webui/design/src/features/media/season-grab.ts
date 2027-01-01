@@ -101,9 +101,9 @@ export async function askForSeason(
   // a legitimate act (NE-DOIT-PAS-3), and nothing on the screen moves for it.
   const asked = await fly(seasonAskKey(key, season), "", () => {
     // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
-    forgetUnknownSeason(client, title, season);
+    forgetUnknownSeason(client, key, season);
     return grabSeason(title, season, key, {
-      onUnknown: () => markSeasonUnknown(client, title, season),
+      onUnknown: () => markSeasonUnknown(client, key, season),
       // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
       onTaken: () => client.invalidateQueries({ queryKey: QUEUE_KEY }),
     });

@@ -429,7 +429,7 @@ export function SeasonList({
               ""
             )}
             {body}
-            <SeasonUnknown title={followTitle} season={row.n} />
+            <SeasonUnknown mediumKey={grabKey} season={row.n} />
             {/* THE SAME ACTION THE FOLLOW PANEL OFFERS, on the surface that
                 draws the same hole. The queued pastille was deliberately put on
                 BOTH season surfaces; an offer drawn on only one of them makes

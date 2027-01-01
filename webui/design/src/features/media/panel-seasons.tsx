@@ -267,7 +267,7 @@ function SeasonDetails({
           {cells}
         </div>
       )}
-      <SeasonUnknown title={follow.title} season={num} />
+      <SeasonUnknown mediumKey={followKey} season={num} />
       {/* THE VERB, DRAWN ONLY OVER A HOLE (B-301).
 
           IT IS A PANEL ACTION, drawn as the panel's own actions are:
