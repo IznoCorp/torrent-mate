@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 from rich.console import Console
 
-from personalscraper.api.torrent._base import lookup_scoped
+from personalscraper.api.torrent._base import lookup_scoped, whole_hashes
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
@@ -444,7 +444,8 @@ def _close_gone_journeys(acquire: AcquireContext, app_db: Path) -> None:
     if store is None or torrent_client is None:
         return
     try:
-        held = frozenset(one.lower() for one in torrent_client.get_all_hashes())
+        # EVERY ENTRY OF THE CLIENT, not this instance's category alone: a torrent moved to another is still held.
+        held = frozenset(one.lower() for one in whole_hashes(torrent_client))
         carried = FilmJourneys(app_db).torrents_on_their_way()
         closed = store.provenance.prune_gone(held, os.path.exists, carried=carried)
     except Exception as exc:  # noqa: BLE001 — what is not known is kept, and the grab goes on
