@@ -49,10 +49,12 @@ class CastMemberModel(ContractModel):
     Attributes:
         name: The actor's name.
         role: The character played.
+        person_id: The person's TMDB id; unassigned when nothing says it.
     """
 
     name: str
     role: str
+    person_id: int | None = None
 
     @classmethod
     def from_fact(cls, fact: CastFact) -> CastMemberModel:
@@ -64,7 +66,47 @@ class CastMemberModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(name=fact.name, role=fact.role)
+        if fact.person_id is None:
+            return cls(name=fact.name, role=fact.role)
+        return cls(name=fact.name, role=fact.role, person_id=fact.person_id)
+
+
+class SheetPersonModel(ContractModel):
+    """The contract's ``SheetPerson``: a person a page can be opened for.
+
+    Attributes:
+        id: Their TMDB id.
+        name: Their name.
+    """
+
+    id: int
+    name: str
+
+
+class SheetCompanyModel(ContractModel):
+    """The contract's ``SheetCompany``: a studio or a network.
+
+    Attributes:
+        id: Its TMDB id, a studio's and a network's being numbered apart.
+        name: Its name.
+        logo: Its logo's address, or ``None``.
+    """
+
+    id: int
+    name: str
+    logo: str | None
+
+
+class SagaRefModel(ContractModel):
+    """The contract's ``SagaRef``.
+
+    Attributes:
+        id: The saga's TMDB id.
+        name: Its name.
+    """
+
+    id: int
+    name: str
 
 
 class TrailerModel(ContractModel):
@@ -169,6 +211,20 @@ class OwedThingModel(ContractModel):
         return cls(kind=thing.kind, cause=thing.cause, next_try_at=thing.next_try_at)
 
 
+def _exploration_links(facts: MediaSheetFacts) -> dict[str, object]:
+    """The people, studios, networks and saga a sheet links to; each left out when none is known."""
+    links: dict[str, object] = {}
+    for name, people in (("director_people", facts.director_people), ("creator_people", facts.creator_people)):
+        if people:
+            links[name] = [SheetPersonModel(id=one.id, name=one.name) for one in people]
+    for name, companies in (("studios", facts.studios), ("networks", facts.networks)):
+        if companies:
+            links[name] = [SheetCompanyModel(id=one.id, name=one.name, logo=one.image_url) for one in companies]
+    if facts.saga is not None:
+        links["saga"] = SagaRefModel(id=facts.saga.id, name=facts.saga.name)
+    return links
+
+
 class MediaSheet(ContractModel):
     """The contract's ``MediaSheet``: one medium's sheet, film or show.
 
@@ -205,6 +261,11 @@ class MediaSheet(ContractModel):
         folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned
             once it is.
         answered_by: The film this film's request brought in its place; unassigned otherwise.
+        director_people: The directors TMDB numbers; unassigned when none.
+        creator_people: A show's creators, likewise.
+        studios: The production companies; unassigned when none is known.
+        networks: A show's networks; unassigned on a film and when none is known.
+        saga: The saga a film belongs to; unassigned otherwise.
     """
 
     title: str
@@ -236,6 +297,11 @@ class MediaSheet(ContractModel):
     lacks: list[StepReason] | None = None
     folder_being_read: bool = False
     answered_by: str | None = None
+    director_people: list[SheetPersonModel] | None = None
+    creator_people: list[SheetPersonModel] | None = None
+    studios: list[SheetCompanyModel] | None = None
+    networks: list[SheetCompanyModel] | None = None
+    saga: SagaRefModel | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
@@ -282,6 +348,7 @@ class MediaSheet(ContractModel):
             show_block["folder_being_read"] = True
         if facts.lacks:
             show_block["lacks"] = [StepReason(code=one.code, params=one.params) for one in facts.lacks]
+        show_block.update(_exploration_links(facts))
         return cls(
             title=facts.title,
             kind=facts.kind,

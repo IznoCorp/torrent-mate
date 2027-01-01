@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.episode_correction import EpisodeCorrections
+    from personalscraper.app.library.explore import Exploration
     from personalscraper.app.library.folder_identity import FolderIdentities
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.reads import LibraryReads
@@ -218,6 +219,7 @@ class AppServices:
         build_info: The build this process serves (``readVersion``).
         library: The library's listing and membership reads over the index and the aired catalogue.
         sheets: A medium's sheet and poster, over the index, the catalogue and the providers.
+        exploration: A person's titles and a studio's, crossed with the library and the follows.
         rescrape: A medium's rescrape, launched through the maintenance path.
         deletion: A medium's deletion: its folders, its index rows and its Plex entry.
         same_id: A provider id several library folders hold, settled by the operator.
@@ -254,6 +256,7 @@ class AppServices:
     build_info: BuildInfo
     library: LibraryReads
     sheets: MediaSheets
+    exploration: Exploration
     rescrape: LibraryRescrape
     deletion: LibraryDeletion
     same_id: SameIdFolders

@@ -108,6 +108,8 @@ __all__ = [
     "RuleMatches",
     "RuleRefresh",
     "RuleView",
+    "FollowCost",
+    "FollowsEstimate",
     "SizeEstimate",
 ]
 
@@ -258,6 +260,38 @@ class SizeEstimate:
 
     bytes: int
     unknown: int
+
+
+@dataclass(frozen=True)
+class FollowCost:
+    """What following one title would ask for, about.
+
+    Attributes:
+        medium: The title, as it was asked.
+        kind: ``movie`` or ``show``.
+        seasons: A show's seasons already out; ``None`` for a film and for a show not read.
+        episodes: Their episodes; ``None`` likewise.
+        bytes: What it would weigh; ``None`` when nothing tells.
+    """
+
+    medium: str
+    kind: str
+    seasons: int | None
+    episodes: int | None
+    bytes: int | None
+
+
+@dataclass(frozen=True)
+class FollowsEstimate:
+    """What following a few titles would ask for.
+
+    Attributes:
+        items: One per title, in the order asked.
+        estimate: Their sum.
+    """
+
+    items: tuple[FollowCost, ...]
+    estimate: SizeEstimate
 
 
 @dataclass(frozen=True)
@@ -438,7 +472,7 @@ class _Standing:
         reads: Whether the account reads a follow, by its row.
     """
 
-    refused: _Refusals
+    refused: Refusals
     asked: dict[tuple[FollowKind, int], bool]
     follows: dict[tuple[str, str, str], list[FollowedSeries]]
     library: LiveTitles
@@ -635,7 +669,7 @@ class FollowRules:
 
         Args:
             actor: Who asks.
-            criterion: ``studio``, ``director`` or ``collection``.
+            criterion: ``studio``, ``director``, ``actor`` or ``collection``.
             name: What was typed.
 
         Returns:
@@ -650,6 +684,7 @@ class FollowRules:
         finders = {
             "studio": catalogue.find_studios,
             "director": catalogue.find_directors,
+            "actor": catalogue.find_actors,
             "collection": catalogue.find_collections,
         }
         finder = finders.get(criterion)
@@ -661,6 +696,41 @@ class FollowRules:
             return finder(typed)
         except TRANSPORT_FAILURES as exc:
             raise provider_refusal(_PROVIDER, exc) from exc
+
+    @requires("estimateFollows")
+    def estimate_follows(self, actor: Actor, media: Sequence[str]) -> FollowsEstimate:
+        """Say what following some titles would ask for, following none.
+
+        A show's follow asks for every season already out. A film costs no call to the provider; a show one.
+
+        Args:
+            actor: Who asks.
+            media: The titles, each ``movie:tmdb:<id>`` or ``show:tmdb:<id>``.
+
+        Returns:
+            Each title's seasons, episodes and weight, and their sum.
+
+        Raises:
+            AppUnavailable: ``provider.unavailable`` when a show is asked and no client is built.
+        """
+        film, episode = self._typical_sizes()
+        today = self._today().isoformat()
+        items: list[FollowCost] = []
+        for one in media:
+            kind, _, number = one.split(":")
+            if kind == "movie":
+                items.append(FollowCost(one, "movie", None, None, film))
+                continue
+            try:
+                out = [count for aired, count in self._client().show_seasons(int(number)) if aired and aired <= today]
+            except TRANSPORT_FAILURES as exc:
+                log.warning("app.follow_rules.seasons_unread", medium=one, error=str(exc))
+                items.append(FollowCost(one, "show", None, None, None))
+                continue
+            episodes = sum(out)
+            items.append(FollowCost(one, "show", len(out), episodes, None if episode is None else episode * episodes))
+        known = [item.bytes for item in items if item.bytes is not None]
+        return FollowsEstimate(tuple(items), SizeEstimate(sum(known), len(items) - len(known)))
 
     @requires("previewFollowRule")
     def preview(self, actor: Actor, draft: RuleDraft) -> RuleMatches:
@@ -1262,7 +1332,7 @@ class FollowRules:
 
         def refused(title: RuleMatch) -> bool:
             """Whether the account refuses a title, under one of its ids."""
-            return bool(_Refusals(self._rejections.refusals(actor)).of(title))
+            return bool(Refusals(self._rejections.refusals(actor)).of(title))
 
         guard = _RuleGuard(rule_id, actor.account_id, match, automatic, now, today, standing, refused)
         try:
@@ -1324,7 +1394,7 @@ class FollowRules:
         Returns:
             Whether it had refused it.
         """
-        refused = _Refusals(self._rejections.refusals(actor)).of(match)
+        refused = Refusals(self._rejections.refusals(actor)).of(match)
         return any([self._rejections.undo(actor, key) for key in refused])
 
     def _today(self) -> date:
@@ -1453,7 +1523,7 @@ class FollowRules:
             return read[row.id]
 
         return _Standing(
-            refused=_Refusals(self._rejections.refusals(actor)),
+            refused=Refusals(self._rejections.refusals(actor)),
             asked={(one.kind, one.tmdb_id): one.automatic for one in store.rules.requests_of(actor.account_id)},
             follows=follows,
             library=ownership.live_titles(),
@@ -1550,6 +1620,21 @@ class FollowRules:
             return False
         return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(self._owner()))
 
+    def _typical_sizes(self) -> tuple[int | None, int | None]:
+        """What a film and an episode weigh, about, each held under the ceiling of its kind."""
+        try:
+            with self._open_index() as index:
+                film, episode = index.typical_sizes()
+        except IndexUnavailable:
+            log.warning("app.follow_rules.sizes_unread")
+            return None, None
+
+        def bounded(size: int | None, ceiling: float | None) -> int | None:
+            """Hold a size under the ceiling of its kind."""
+            return size if size is None or ceiling is None else min(size, int(ceiling))
+
+        return bounded(film, self._max_film_bytes), bounded(episode, self._max_episode_bytes)
+
     def _sized(self, views: Sequence[MatchView]) -> list[MatchView]:
         """Estimate what each proposal would weigh, from what the library's own titles weigh.
 
@@ -1559,18 +1644,7 @@ class FollowRules:
         Returns:
             The same titles, the proposals with their estimate.
         """
-        try:
-            with self._open_index() as index:
-                film, episode = index.typical_sizes()
-        except IndexUnavailable:
-            log.warning("app.follow_rules.sizes_unread")
-            film = episode = None
-
-        def bounded(size: int | None, ceiling: float | None) -> int | None:
-            """Hold a size under the ceiling of its kind."""
-            return size if size is None or ceiling is None else min(size, int(ceiling))
-
-        film, episode = bounded(film, self._max_film_bytes), bounded(episode, self._max_episode_bytes)
+        film, episode = self._typical_sizes()
 
         def estimate(match: RuleMatch) -> int | None:
             """Estimate one title."""
@@ -1709,7 +1783,7 @@ def _match_key(match_id: str, field: str) -> tuple[FollowKind, int]:
     return cast("FollowKind", read["kind"]), int(read["tmdb_id"])
 
 
-class _Refusals:
+class Refusals:
     """The titles an account refused, looked up by any id each is known by."""
 
     def __init__(self, refusals: Sequence[tuple[SuggestionKey, ...]]) -> None:

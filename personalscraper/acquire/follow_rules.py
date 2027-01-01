@@ -6,6 +6,7 @@ account accepts). This module holds the rule's facts and reads its matches from 
 * a studio: its most popular released titles, then the ones ahead, from the rule's first year; once these were
   read, only what was released since (sixty days before that read) or is ahead;
 * a director, a collection: one call each, the whole list, films only;
+* an actor: one call for each kind, the parts the explore pages lay first (no appearance as oneself, no small part);
 * words of a title: the titles whose own words hold every one of them, among the first sixty the provider finds;
 * an IMDb id: the one title it numbers, which may not be in the catalogue yet.
 
@@ -60,7 +61,7 @@ __all__ = [
     "title_words",
 ]
 
-type Criterion = Literal["studio", "director", "collection", "title", "imdb"]
+type Criterion = Literal["studio", "director", "actor", "collection", "title", "imdb"]
 type RuleKinds = Literal["movie", "show", "both"]
 
 #: Why the last ask of the provider gave nothing: it refuses our key, it did not answer, or it knows no such studio,
@@ -116,6 +117,10 @@ class Catalogue(Protocol):
         """Read the films a person directed."""
         ...
 
+    def acted_titles(self, person_id: int, media_type: MediaType) -> CatalogueTitles:
+        """Read the titles a person plays a part in."""
+        ...
+
     def collection_films(self, collection_id: int) -> CatalogueTitles:
         """Read the films of a collection."""
         ...
@@ -138,6 +143,14 @@ class Catalogue(Protocol):
 
     def find_directors(self, name: str) -> list[NamedSubject]:
         """Find people by name."""
+        ...
+
+    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
+        """Read a show's seasons: their first air date and number of episodes."""
+        ...
+
+    def find_actors(self, name: str) -> list[NamedSubject]:
+        """Find actors by name."""
         ...
 
     def find_collections(self, name: str) -> list[NamedSubject]:
@@ -479,6 +492,8 @@ def _titles(
             return CatalogueTitles(tuple(titles.values()), out.total + ahead.total)
         case "director":
             return catalogue.directed_films(int(value))
+        case "actor":
+            return catalogue.acted_titles(int(value), media_type)
         case "collection":
             return catalogue.collection_films(int(value))
         case "title":

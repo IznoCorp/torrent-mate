@@ -41,6 +41,7 @@ from personalscraper.app.library.facts import (
     refuse_not_found,
     status_of,
     trailer_key_of,
+    with_tmdb_refs,
 )
 from personalscraper.app.library.folder_look import LOOK_WAIT_S, FolderLook, ImageJudge
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
@@ -405,6 +406,11 @@ class MediaSheets:
             language_poster_url=poster_for(self._language_posters(), answer.kind, held.ids if held else ids),
             provider_refusal=refusal,
             owed=owed,
+            director_people=tuple(details.director_refs),
+            creator_people=tuple(details.creator_refs),
+            studios=tuple(details.studios),
+            networks=tuple(details.networks),
+            saga=details.collection,
         )
 
     @requires("readMediaPoster")
@@ -538,7 +544,7 @@ class MediaSheets:
                     log.debug("app.library.creator_cross_failed", tmdb_id=tmdb_id, error=str(exc))
                 else:
                     creators = creators or tuple(crossed.creators)
-                    details = _crossed_trailer_and_rating(details, crossed)
+                    details = with_tmdb_refs(_crossed_trailer_and_rating(details, crossed), crossed)
         answer = ProviderSheet(details=details, kind=answered, creators=creators)
         self._sheets.put((provider, provider_id, answered), answer)
         return answer

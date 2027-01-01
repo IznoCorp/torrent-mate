@@ -88,6 +88,22 @@ class PosedCatalogue:
         self.calls.append(("director", person_id))
         return self._of(MediaType.MOVIE)
 
+    def acted_titles(self, person_id: int, media_type: MediaType) -> CatalogueTitles:
+        """Answer the titles of the type."""
+        self.calls.append(("actor", person_id, str(media_type)))
+        return self._of(media_type)
+
+    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
+        """Two seasons out, one to come; or fail for a show with no record posed."""
+        self.calls.append(("seasons", tv_id))
+        if tv_id == 500:
+            raise ApiError(provider="tmdb", http_status=500, message="down")
+        return [("2020-01-01", 8), ("2021-01-01", 10), ("2999-01-01", 12), (None, 3)]
+
+    def find_actors(self, name: str) -> list[NamedSubject]:
+        """Answer one actor."""
+        return [NamedSubject(4, name)]
+
     def collection_films(self, collection_id: int) -> CatalogueTitles:
         """Answer the films."""
         self.calls.append(("collection", collection_id))
@@ -179,6 +195,14 @@ class TestMatching:
         found = find_matches(catalogue, "title", "alien", "movie", today=TODAY)
         assert [one.tmdb_id for one in found.matches] == [1, 3, 4]
         assert found.total == 3
+
+    def test_an_actor_s_films_and_shows_are_read_as_the_pages_read_them(self) -> None:
+        """One call a kind, of the main parts."""
+        catalogue = PosedCatalogue(film(1))
+        found = find_matches(catalogue, "actor", "9", "movie", today=TODAY)
+        assert [one.tmdb_id for one in found.matches] == [1]
+        assert find_matches(catalogue, "actor", "9", "show", today=TODAY).matches == ()
+        assert catalogue.calls == [("actor", 9, "movie"), ("actor", 9, "tv")]
 
     def test_a_director_has_no_shows(self) -> None:
         """The provider lists a person's films only: nothing is asked for a show."""
