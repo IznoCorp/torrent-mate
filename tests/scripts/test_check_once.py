@@ -194,7 +194,7 @@ def test_the_push_hook_and_make_lint_check_through_the_stamp(script: str) -> Non
 
 
 def test_a_checkout_without_the_wrapper_still_pushes(tmp_path: Path) -> None:
-    """git runs one hook for every worktree: one cut before the wrapper checks directly."""
+    """Git runs one hook for every worktree: one cut before the wrapper checks directly."""
     script = (ROOT / "scripts" / "pre-push").read_text(encoding="utf-8")
     function = script[script.index("once() {") : script.index("\n}\n", script.index("once() {")) + 3]
 
