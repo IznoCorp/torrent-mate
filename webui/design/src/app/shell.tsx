@@ -62,6 +62,7 @@ import { installRelay } from "../lib/relay";
 import { installRelayRecovery } from "./relay-recovery";
 import { installOutboxWiring } from "./outbox-wiring";
 import { installUpdateDiscipline } from "./worker-registration";
+import { installUnloadGuard } from "./unload-guard";
 import { ConnectionMark, ConnectionNotice } from "./connection-notice";
 import { Frame } from "./frame";
 import { installArrival } from "./arrival";
@@ -149,6 +150,7 @@ installScreenBridge();
 // truthful failure instead of an app with mute verbs.
 const store = createStore();
 installStore(store);
+installUnloadGuard(store);
 // A TAP ACTS ON WHAT THE FINGER AIMED AT: refused while a layer moves, and where the control under the last tap has
 // just changed. On the window, in capture, so it answers before every listener of the document whatever their order.
 installTapGuard(() => store.read().state, (changed) => void store.store.subscribe(changed), onMessageShown, drawRefusing);

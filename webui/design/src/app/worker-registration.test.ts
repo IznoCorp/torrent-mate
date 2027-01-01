@@ -197,6 +197,17 @@ describe("an installed application", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("still offers the update when the person keeps the page at the browser's question", async () => {
+    world({ standalone: true, served: __BUILD_ID__, hasWaiting: true });
+    const install = await boot();
+    install.applyUpdate();
+    // THE BROWSER ASKS ABOUT UNSAVED CHANGES and the person stays: the reload asked never happens.
+    containerListeners.controllerchange();
+    expect(install.installFace()).toBe("update");
+    install.applyUpdate();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
   it("says nothing waits when the running build is the served one", async () => {
     world({ standalone: true, served: __BUILD_ID__, hasWaiting: false });
     const install = await boot();
