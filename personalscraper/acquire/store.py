@@ -1373,7 +1373,8 @@ class _SeedSubStore:
         row) is never matched: the cross-seed gets its own row beside it.
 
         Args:
-            obligation: The cross-seed's :class:`SeedObligation`, its ``cross_seed_of`` and path set.
+            obligation: The cross-seed's :class:`SeedObligation`, its path set; its ``cross_seed_of`` too, unless
+                the entry was not injected by the engine and owes as any download.
 
         Returns:
             ``"inserted"``, ``"completed"`` or ``"held"`` (an open row already names its path or origin).
@@ -1423,7 +1424,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             LIMIT 1
@@ -1452,7 +1453,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             ORDER BY id
@@ -1479,7 +1480,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NOT NULL
             ORDER BY released_at DESC, id DESC
@@ -1825,7 +1826,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE dispatched_path IS NULL
               AND released_at IS NULL
@@ -1890,7 +1891,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE dispatched_path IS NULL AND released_at IS NULL
             ORDER BY id
@@ -1944,7 +1945,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE dispatched_path IS NOT NULL
               AND released_at IS NULL
@@ -1968,7 +1969,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since, cross_seed_of
             FROM seed_obligation
             WHERE released_at IS NULL
             ORDER BY id

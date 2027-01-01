@@ -606,9 +606,9 @@ class PushRelay:
 
         Args:
             event: The released obligation; one that does not say why is not pushed, nor one still owed, whose
-                breach is pushed.
+                breach is pushed, nor a cross-seed's, which owed nothing.
         """
-        if event.breached:
+        if event.breached or event.cross_seed:
             return
         variant = _RELEASED_VARIANTS.get(event.released_by or "")
         if variant is None:

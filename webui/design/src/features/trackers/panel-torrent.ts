@@ -68,10 +68,11 @@ const UNBOUND_OBLIGATION: Record<Download["deadlineState"], string> = {
   met: "obligationMetUndated",
   breached: "obligationBrokenUndated",
   released: "obligationReleasedUndated",
+  nothingOwed: "obligationNothingOwed",
 };
 
 /**
- * What an obligation says on the panel: running, met (and by which arm), broken, released, or — with no
+ * What an obligation says on the panel: nothing owed, running, met (and by which arm), broken, released, or — with no
  * row bound — what the served deadline state says of it.
  *
  * @param obligation The obligation the entry owes, when it owes one.
@@ -81,6 +82,8 @@ const UNBOUND_OBLIGATION: Record<Download["deadlineState"], string> = {
 function obligationOf(obligation: Obligation | undefined, state?: Download["deadlineState"]): string {
   if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "obligationUnknown");
   switch (stateOf(obligation)) {
+    case "nothingOwed":
+      return say("obligationNothingOwed");
     case "released":
       return say("obligationReleased", { date: dayOf(obligation.releasedAt ?? obligation.addedAt) });
     case "broken":
@@ -191,13 +194,16 @@ function owedLines(obligation: Obligation, ratioSaid: string): FactLine[] {
     obligation.accumulatedSeedTimeSeconds === null ? null
       : sharedTimeOf(obligation.accumulatedSeedTimeSeconds),
   ].filter((part): part is string => part !== null);
+  const done = { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") };
+  // A CROSS-SEED OWES NOTHING: no seed time, no ratio that frees — only what it has shared.
+  if (stateOf(obligation) === "nothingOwed") return [done];
   // WHICH RULE THE FLOORS ARE (row 960), said only where the written rule and today's differ.
   const shown = ruleShownInWords(obligation);
   return [
     ...(shown === null ? [] : [{ c: say("ruleShown"), v: shown }]),
     { c: say("seedOwed"), v: unknown ? say("obligationRulesUnwritten") : hoursOf(obligation.minimumSeedTimeSeconds) },
     ...(unknown || obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
-    { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
+    done,
   ];
 }
 

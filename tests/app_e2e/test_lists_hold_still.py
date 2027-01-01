@@ -253,3 +253,150 @@ def test_an_answer_landing_under_a_held_card_leaves_it_in_the_hand(app_server: A
     page.wait_for_timeout(300)
     assert "translateX(95px)" in (card.get_attribute("style") or "")
     assert card.locator(".dhint.r").evaluate(OPACITY) == 1
+
+
+#: What is read in the scrolling view, by what each row opens: the rows that start under the page's own head.
+READ = """() => Object.fromEntries([...document.querySelectorAll('#port [data-part="card/body"][data-panel]')]
+  .map((body) => [body.dataset.panel, body.getBoundingClientRect().top]).filter(([, top]) => top > 260 && top < 700))"""
+#: The application hidden, or shown again.
+SEEN = """(state) => {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+#: An engine that keeps no place by itself, as an older iPhone's.
+NO_ANCHORING = "document.querySelector('#port').style.overflowAnchor = 'none'"
+
+
+def _medium(number: int) -> dict[str, Any]:
+    """An invented film, as the library and the follows both show it.
+
+    Args:
+        number: What tells it from the others.
+
+    Returns:
+        The film, as the contract shapes a library item and a follow.
+    """
+    return {
+        # THREE DIGITS: a list put in the order of the titles keeps the numbers' own.
+        "title": f"Kestrel {100 + number}",
+        "category": "movies",
+        "overview": None,
+        "ids": {"tmdb": 9000 + number},
+        "poster": None,
+        "year": 2001,
+        "kind": "movie",
+        "status": "pending",
+        "showStatus": None,
+        "addedAt": 1_700_000_000 - number,
+        "nextAirDate": None,
+        "searches": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("address", "asked"),
+    [("/acquisition", "**/api/v1/acquisition/followed*"), ("/media?mode=list", "**/api/v1/library/items*")],
+    ids=["written_as_markup", "windowed"],
+)
+def test_a_row_that_leaves_or_comes_above_moves_nothing_read(
+    app_server: AppServer, signed_in_page: Page, address: str, asked: str
+) -> None:
+    """Another account's act, in the next answer: every row read stays at its place, with no help of the browser."""
+    page = signed_in_page
+    held = [_medium(number) for number in range(1, 41)]
+
+    def answer(route: Route) -> None:
+        whole = {"total": len(held), "matching": len(held), "loaded": len(held), "items": held, "unidentified": []}
+        body = whole if "library" in asked else held
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    page.route(asked, answer)
+    page.clock.install()
+    page.goto(f"{app_server.origin}{address}")
+    page.locator("#port [data-part='card/body']").nth(7).wait_for()
+    page.evaluate(NO_ANCHORING)
+    page.evaluate("document.querySelector('#port').scrollTop = 1500")
+    page.wait_for_timeout(400)
+    before = page.evaluate(READ)
+    assert len(before) > 1
+
+    gone = held.pop(3)
+    _read_again(page, asked)
+    assert _moves(before, page.evaluate(READ)) == {}
+
+    held.insert(3, gone)
+    _read_again(page, asked)
+    assert _moves(before, page.evaluate(READ)) == {}
+
+
+def test_a_row_that_leaves_right_after_a_scroll_up_moves_none_above_it(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """The rows a scroll up uncovered are read like the others: the first one on screen is not pushed down."""
+    page = signed_in_page
+    asked = "**/api/v1/acquisition/followed*"
+    # Under the tabs, which stay pinned over the list.
+    read = READ.replace("top > 260", "top > 139")
+    held = [_medium(number) for number in range(1, 41)]
+    page.route(asked, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(held)))
+    page.clock.install()
+    page.goto(f"{app_server.origin}/acquisition")
+    page.locator("#port [data-part='card/body']").nth(7).wait_for()
+    page.evaluate(NO_ANCHORING)
+    page.evaluate("document.querySelector('#port').scrollTop = 1800")
+    page.wait_for_timeout(400)
+    page.evaluate("document.querySelector('#port').scrollTop = 1435")
+    page.wait_for_timeout(400)
+    before = page.evaluate(read)
+    first, second = sorted(before, key=lambda panel: before[panel])[:2]
+
+    del held[int(second.rsplit(":", 1)[-1]) - 9001]
+    _read_again(page, asked)
+    assert page.evaluate(read)[first] == pytest.approx(before[first], abs=1)
+
+
+def test_a_suggestion_that_leaves_above_moves_nothing_read(app_server: AppServer, signed_in_page: Page) -> None:
+    """Nothing is pinned over this list: the page's heading, which does not scroll, says nothing of its place."""
+    page = signed_in_page
+    deck = _serve(page)
+    page.clock.install()
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=list]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.evaluate(NO_ANCHORING)
+    page.evaluate("document.querySelector('#port').scrollTop = 1500")
+    page.wait_for_timeout(400)
+    before = {title: top for title, top in page.evaluate(ROWS).items() if 200 < top < 700}  # noqa: PLR2004 — on screen
+    assert len(before) > 1
+
+    del deck[3]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    assert _moves(before, page.evaluate(ROWS)) == {}
+
+
+def _read_again(page: Page, asked: str) -> None:
+    """Have the page read its list again, as an application come back to does.
+
+    Args:
+        page: The page.
+        asked: The list's address.
+    """
+    page.evaluate(SEEN, "hidden")
+    page.clock.fast_forward("02:00")
+    with page.expect_response(asked):
+        page.evaluate(SEEN, "visible")
+    page.wait_for_timeout(500)
+
+
+def _moves(before: dict[str, float], after: dict[str, float]) -> dict[str, float | None]:
+    """What moved on the screen between two readings.
+
+    Args:
+        before: The rows read, each with its top.
+        after: The same, later.
+
+    Returns:
+        How far each one moved, a rounding aside; None for one that is no longer there.
+    """
+    moved = {name: after[name] - top if name in after else None for name, top in before.items()}
+    return {name: move for name, move in moved.items() if move is None or abs(move) > ROUNDING}

@@ -3,7 +3,6 @@
 import i18next from "i18next";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { Rights } from "../../lib/rights";
-import { seasonEpisodesCardAct } from "../../lib/season-episodes";
 import { offeredActs } from "./act-rights";
 import type { CardAct } from "./card-markup";
 import { episodeSetAsideCardAct } from "./episode-set-aside";
@@ -33,7 +32,6 @@ export function nowActs(card: QueueCard, follows: Follow[] | undefined, rights: 
       : undefined,
     searchAgainCardAct(card.askedFor, card.askedForIds),
     removedSearchCardAct(card),
-    seasonEpisodesCardAct(card),
     // « Abandonner la demande » on a one-off its asker may still drop, nothing grabbed (row 1016).
     requestDropCardAct(card, card.title, rights.id),
     episodeSetAsideCardAct(card, card.title),

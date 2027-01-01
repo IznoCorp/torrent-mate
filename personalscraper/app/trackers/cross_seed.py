@@ -420,7 +420,7 @@ class CrossSeedService:
         on a known fact: the entry has unreleased obligation rows and
         the judge (``acquire.obligations.judge``, under today's rules, the wall clock on the binding seed
         floor included) holds every one of them met under written rules. A row whose rules are not
-        written, and an entry with no row at all, are unknown: never free.
+        written, and an entry with no row at all, are unknown: never free. A cross-seed's own row owes nothing.
 
         Args:
             entries: This instance's entries of the client, by lower-case hash.
@@ -436,7 +436,7 @@ class CrossSeedService:
         economies = tracker_economies(self._config.tracker.providers)
         now = int(self._clock())
         rows = [row for row in store.seed.list_unreleased() if row.info_hash.lower() == entry]
-        verdicts = [judge(row, economies, now=now) for row in rows if row.breached_at is None]
+        verdicts = [judge(row, economies, now=now) for row in rows if row.breached_at is None or row.cross_seed_of]
         if any(not verdict.unwritten and not verdict.met for verdict in verdicts):
             return "owed"
         if not verdicts or any(verdict.unwritten for verdict in verdicts):

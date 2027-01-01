@@ -16,21 +16,23 @@ import type { Obligation } from "./queries";
 
 /**
  * Where an obligation stands: still owed, owed under no rule that is written (`unknown`), met, broken in the
- * torrent's presence, or released.
+ * torrent's presence, released, or `nothingOwed`, a cross-seed's.
  */
-export type ObligationState = "running" | "unknown" | "met" | "broken" | "released";
+export type ObligationState = "running" | "unknown" | "met" | "broken" | "released" | "nothingOwed";
 
 /**
  * Where an obligation stands, as the server serves it.
  *
  * @param obligation The obligation an entry owes.
- * @returns `released` once it ended early; `met` when a dated meeting stands at or before a breach stamp;
+ * @returns `nothingOwed` for a cross-seed's, whatever was stamped on it; `released` once it ended early; `met` when a dated meeting stands at or before a breach stamp;
  *   `broken` once a breach is stamped with no such meeting; `running` while it is owed (also when an older
  *   stamp met it under a looser rule); `unknown` where it would be `running` but its tracker's rules are not
  *   written (`seedRule` unknown): no duration is owed and nothing progresses, so no printer says one; `met`
  *   once the binding rule holds it met, dated (`satisfiedAt`) or not (`satisfiedBy` alone).
  */
 export function stateOf(obligation: Obligation): ObligationState {
+  // A CROSS-SEED OWES NOTHING (ruling 2027-01-01): it downloaded nothing.
+  if (obligation.crossSeedOf != null) return "nothingOwed";
   if (obligation.releasedAt !== null) return "released";
   if (obligation.breachedAt !== null) {
     const metBefore =

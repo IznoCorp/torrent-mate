@@ -421,14 +421,17 @@ class TestCut:
     def test_a_cut_answers_what_left_and_what_was_released(
         self, v1_client: Callable[..., TestClient], client_holds: DeletingClient, store: ConcreteAcquireStore
     ) -> None:
-        """The cross-seed's entry leaves without its files, its obligation is released, the pair stopped."""
+        """The cross-seed's entry leaves without its files, its row closed, the pair stopped.
+
+        It owed nothing, so the answer names no obligation released (ruling 2027-01-01).
+        """
         _running(store)
         client = v1_client(rights=CONTROL)
 
         response = _cut(client)
 
         assert response.status_code == 200, response.text
-        assert response.json() == {"removed": [HASH_B], "released": [HASH_B]}
+        assert response.json() == {"removed": [HASH_B], "released": []}
         assert client_holds.deletes == [(HASH_B, False)]
         [pair] = _origin_row(client)["pairs"]
         assert (pair["state"], pair["stopCause"], pair["excluded"]) == ("stopped", "removed", True)

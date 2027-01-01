@@ -880,14 +880,17 @@ def test_two_connections_owing_one_cross_seed_leave_one_row(store: ConcreteAcqui
 def test_an_adopted_entry_the_back_fill_recorded_gets_its_row_completed(
     store: ConcreteAcquireStore, tmp_path: Path
 ) -> None:
-    """The client already holds the entry and the back-fill wrote its row: the adoption completes it."""
+    """The client already holds the entry and the back-fill wrote its row: the adoption completes it.
+
+    With the files alone: the engine did not inject it, and a row that names an origin owes nothing.
+    """
     payload = _library_folder(tmp_path)
     _sweep(store, FakeClient([_paused_entry()]))
 
     placement = _cross_seed_writer(store).held(_origin(payload), _OWED, [_paused_entry()])
 
     assert placement.entry_hash == _ENTRY
-    assert [(r["dispatched_path"], r["cross_seed_of"]) for r in _active(store, _ENTRY)] == [(str(payload), _ORIGIN)]
+    assert [(r["dispatched_path"], r["cross_seed_of"]) for r in _active(store, _ENTRY)] == [(str(payload), None)]
 
 
 @pytest.mark.parametrize(

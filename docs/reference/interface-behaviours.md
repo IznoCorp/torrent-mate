@@ -34,8 +34,9 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
   not drawn. Nothing folds open inside a list.
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
 - A LIST STAYS STILL. Nothing moves what the reader looks at: not an answer of the server, not a next page, not a row that
-  leaves or comes above. Only the rows that changed are drawn again: React draws with keys, and markup goes through
-  `lib/keyed-rows.ts`, never `innerHTML` over a whole list. Held by `tests/app_e2e/test_lists_hold_still.py`.
+  leaves or comes above. `lib/hold-still.ts` does it for every scrolling view, lists and sheets, whatever draws them: a
+  list holds no place of its own. A row that is the same is the same element: React draws with keys, and markup goes
+  through `lib/keyed-rows.ts`. Held by `tests/app_e2e/test_lists_hold_still.py`.
 
 ## What every medium does
 

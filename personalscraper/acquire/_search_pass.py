@@ -41,7 +41,7 @@ from personalscraper.acquire.events import (
     WantedEnqueued,
 )
 from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_OUTCOMES
-from personalscraper.acquire.reconcile import season_ownership
+from personalscraper.acquire.reconcile import missing_of_season, season_ownership
 from personalscraper.acquire.refusals import TAKEN_CAUSES
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
@@ -264,9 +264,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     )
                     return "waiting"
 
-        outcome = self._apply_search_verdict(
-            current, verdict, profile=profile, until=current.enqueued_at + cadence.cutoff_s
-        )
+        outcome = self._apply_search_verdict(current, verdict)
         if outcome in ("waiting", "unverified") and self._due_if_profile_moved(current, profile):
             # Its profile changed while it was searched: the verdict answered the old one. Searched again at once.
             again = self._store.wanted.get(wanted_id)
@@ -279,7 +277,42 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     at_once=at_once,
                     moves=moves + 1,
                 )
-        return outcome
+        return self._goes_by_episodes(current, verdict, now) or outcome
+
+    def _goes_by_episodes(self, item: WantedItem, verdict: SearchVerdict, now: int) -> _SearchItemOutcome | None:
+        """Split a season its search found no pack for into its episodes, at once (operator, 2027-01-01).
+
+        Nobody waits for a pack that may never come: the episodes are queued and searched in the same pass. A search
+        that did not conclude (an outage, a refused key) found out nothing and splits nothing; releases found with
+        nobody sharing them are no season to take. A season whose releases wait for a person's pick, or whose own pick
+        is theirs to make again (``HOLD_REASONS``), keeps its row, and so does one whose missing episodes the library
+        cannot name: queued whole, it would download again what is held.
+
+        Args:
+            item: The claimed season, its verdict and status written.
+            verdict: What its search concluded.
+            now: Unix epoch seconds, stamped on the episodes' rows.
+
+        Returns:
+            ``"abandoned"`` when the season became its episodes, else ``None``.
+        """
+        if item.id is None or item.kind != "season" or item.season is None:
+            return None
+        if verdict.disposition != "not_found" and verdict.outcome != "no_seeders":
+            return None
+        refusals = refusals_of(verdict)
+        if refusals is not None and refusals.leaves_a_pick:
+            return None
+        written = self._store.wanted.get(item.id)
+        if written is None or written.status != "pending":
+            # Another writer closed or took the row while the trackers answered.
+            return None
+        if self._store.wanted.grab_reason(item.id) in HOLD_REASONS:
+            return None
+        if not missing_of_season(self._store, self._ownership, written):
+            return None
+        # THE ROW AS IT STANDS NOW: a person who asked for it during the search is the episodes' asker too.
+        return "abandoned" if self._fallback_season(written, now) == "abandoned" else None
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
         """Answer the ONE rule — may this episode escalate to its season?
@@ -498,9 +531,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         }
         return SeasonReason(tuple(sorted(starved | {item.episode})), held.aired, held.aired - len(held.missing))
 
-    def _apply_search_verdict(
-        self, item: WantedItem, verdict: SearchVerdict, *, profile: QualityProfile, until: int
-    ) -> _SearchItemOutcome:
+    def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.
 
         Write order is deliberate. Recording the verdict BEFORE the status
@@ -517,8 +548,6 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         Args:
             item: The claimed item (``item.id`` non-None).
             verdict: The orchestrator's verdict for this item.
-            profile: The profile the search ran under.
-            until: When a season's request goes on by episodes by itself, epoch seconds.
 
         Returns:
             The outcome tag for the :class:`SearchRunSummary` bucket.
@@ -554,7 +583,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             # screen can say the size ceiling refused them, or that a tracker did not answer. An outage read nothing.
             refusals=set_aside_of(verdict)
             if verdict.disposition == "available"
-            else self._refusals_with_alone(item, profile, verdict, until=until)
+            else refusals_of(verdict)
             if verdict.disposition == "not_found" or verdict.outcome == "no_seeders"
             else None,
         )

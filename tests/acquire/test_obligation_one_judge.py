@@ -18,6 +18,7 @@ PACKAGE = Path(__file__).resolve().parents[2] / "personalscraper"
 JUDGE = ("acquire/obligations.py", "judge")
 #: (module, enclosing function) → why it may test the stamp itself.
 ALLOWED = {
+    ("acquire/obligations.py", "files_hold"): "which figures a cross-seed's files are held on; the judge decides",
     ("acquire/obligations.py", "sweep_obligations"): "a write guard: the sweep never stamps a row twice",
     ("acquire/obligations.py", "owed_now"): "a write guard: a row stamped met is never stamped broken afterwards",
     ("acquire/store.py", "mark_satisfied"): "a write guard: the stamp is written once, never moved",

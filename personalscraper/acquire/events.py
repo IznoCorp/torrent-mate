@@ -407,12 +407,14 @@ class SeedObligationReleased(Event):
             that does not say.
         breached: Whether it was still owed: :class:`SeedObligationBreached` was announced with it, and a person is
             told of that alone.
+        cross_seed: Whether it was a cross-seed's row, which owed nothing: nobody is told.
     """
 
     info_hash: str
     source_tracker: str
     released_by: str | None = None
     breached: bool = False
+    cross_seed: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

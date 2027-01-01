@@ -272,6 +272,7 @@ class Verdict:
         met_earlier: Stamped met under the rule written on the row, owed under the binding one.
         unwritten: The row's rules are not written (:func:`rules_unwritten`): it frees nothing.
         rule: The rule it was judged under.
+        nothing_owed: The row is a cross-seed's: it owes nothing at all (``met`` is then ``True``, by no arm).
     """
 
     met: bool
@@ -280,6 +281,7 @@ class Verdict:
     met_earlier: bool
     unwritten: bool
     rule: BindingRule
+    nothing_owed: bool = False
 
 
 def _stricter(left: SeedRuleName, right: SeedRuleName) -> SeedRuleName:
@@ -432,6 +434,8 @@ def judge(
 ) -> Verdict:
     """Say whether *obligation* is met: THE one judgement of a row (row 960), the sweep's and every reader's.
 
+    * A cross-seed's row (``cross_seed_of``) owes nothing, whatever it holds: it downloaded nothing (operator
+      ruling 2027-01-01). How long its files are kept for being shared is :func:`files_hold`'s question.
     * A row whose rules are not written (:func:`rules_unwritten`) frees nothing; its stamp is said as it is,
       and each reader keeps on ``unwritten``.
     * A released or breached row, or one read with no economy, is not judged again: its stamp stands, and an
@@ -459,6 +463,8 @@ def judge(
         The :class:`Verdict`.
     """
     rule = binding_rule(obligation, economies)
+    if obligation.cross_seed_of is not None:
+        return Verdict(True, None, False, met_earlier=False, unwritten=False, rule=rule, nothing_owed=True)
     stamped = obligation.satisfied_at is not None
     if economies is not None and rules_unwritten(obligation, economies):
         by = obligation.satisfied_by if stamped else None
@@ -476,6 +482,33 @@ def judge(
         elapsed = now - obligation.added_at >= rule.binding.min_seed_time_s
         return Verdict(elapsed, None, False, met_earlier=False, unwritten=False, rule=rule)
     return Verdict(arm is not None, arm, False, met_earlier=False, unwritten=False, rule=rule)
+
+
+def files_hold(
+    obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig] | None, *, now: int | None = None
+) -> Verdict:
+    """Say how long *obligation*'s files are kept: the delete authority's reading of a row.
+
+    A row that is not a cross-seed's keeps them while it owes (:func:`judge`). A cross-seed's owes nothing, but
+    its torrent seeds files it shares with its origin: they are kept, as shared, exactly as long as its row
+    would have held them, its rules and the figures the sweep last read of it deciding (it is never stamped).
+    ``met`` false or ``unwritten`` true keeps.
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now; ``None`` reads the row's own rule alone.
+        now: Unix epoch seconds for the wall-clock arm; ``None`` reads no wall clock.
+
+    Returns:
+        The :class:`Verdict` that keeps or frees the files, never one to say what is owed.
+    """
+    if obligation.cross_seed_of is None:
+        return judge(obligation, economies, now=now)
+    # The sweep stamps no cross-seed's row: what it would have stamped is read from its figures. A row stamped
+    # already keeps its files by its stamp, a broken one included: its figures free nothing.
+    stamped = obligation.satisfied_at is not None or obligation.breached_at is not None
+    figures = None if stamped else _observed(obligation)
+    return judge(replace(obligation, cross_seed_of=None), economies, figures=figures, now=now)
 
 
 def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
@@ -983,6 +1016,11 @@ def sweep_obligations(
             # report a seeding time leaves the previous read: 0 would be a false figure.
             if item.seeding_time_s is not None:
                 store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
+            if obligation.cross_seed_of is not None:
+                # Nothing owed: never met, dated nor broken. Its rules are still adopted, and its figures
+                # read above: they say how long its shared files are kept (``files_hold``).
+                _adopt_written_rules(store, obligation, economies)
+                continue
             # An unmet row is judged under the rule and floors it holds once adoption had its say, and under
             # today's rule where it is stricter (row 960); a stamped row is never stamped again.
             verdict = judge(
@@ -1055,6 +1093,7 @@ def sweep_obligations(
                         source_tracker=obligation.source_tracker,
                         released_by="goneFromClient",
                         breached=broken,
+                        cross_seed=obligation.cross_seed_of is not None,
                     )
                 )
 

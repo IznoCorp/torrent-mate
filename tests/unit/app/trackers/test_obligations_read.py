@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import TrackerObservation
+from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationsRead
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
@@ -154,8 +155,10 @@ def test_a_cross_seed_obligation_names_its_origin(stores: Stores) -> None:
     rows = _read(stores)
 
     assert rows[HASH_A].cross_seed_of is None
-    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_A, title="The Show", media=MediaRef(tvdb_id=5))
-    assert rows[HASH_C].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title=HASH_D, media=None)
+    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
+        info_hash=HASH_A, title="The Show", media=MediaRef(tvdb_id=5), tracker="c411"
+    )
+    assert rows[HASH_C].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title=HASH_D, media=None, tracker=None)
 
 
 def test_a_cross_seed_origin_without_acquisition_is_named_by_its_own_obligation(stores: Stores) -> None:
@@ -165,7 +168,9 @@ def test_a_cross_seed_origin_without_acquisition_is_named_by_its_own_obligation(
 
     rows = _read(stores)
 
-    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title="Origin Show S01E02", media=None)
+    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
+        info_hash=HASH_D, title="Origin Show S01E02", media=None, tracker="c411"
+    )
 
 
 def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores) -> None:
@@ -181,7 +186,7 @@ def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores
     }
 
     assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
-        info_hash=HASH_D, title="Origin.Show.S01E02.1080p-GRP", media=None
+        info_hash=HASH_D, title="Origin.Show.S01E02.1080p-GRP", media=None, tracker=None
     )
 
 
@@ -342,3 +347,36 @@ def test_a_row_a_sweep_read_is_never_met_by_the_time_elapsed(stores: Stores) -> 
     rows = {row.info_hash: row for row in ObligationsRead(stores.open, economies=_ECONOMIES, clock=lambda: NOW).read()}
 
     assert rows[HASH_A].satisfied_by is None
+
+
+def test_a_cross_seed_row_serves_nothing_owed_and_its_origins_tracker(stores: Stores) -> None:
+    """No meeting, no breach, no ratio that frees (ruling 2027-01-01); the origin's tracker is named."""
+    stores.obligation(HASH_A, "c411")
+    copy = stores.obligation(HASH_B, "v3x", cross_seed_of=HASH_A)
+    stores.obligation(HASH_C, "v3x", cross_seed_of=HASH_D)
+    stores.seeding.seed.mark_satisfied(copy, NOW, "ratio")
+    stores.seeding.seed.mark_breached(copy, NOW)
+
+    rows = _read(stores)
+
+    said = rows[HASH_B]
+    assert (said.satisfied_at, said.satisfied_by, said.breached_at, said.required_ratio, said.met_earlier_at) == (
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    assert said.cross_seed_of is not None and said.cross_seed_of.tracker == "c411"
+    unknown = rows[HASH_C].cross_seed_of
+    assert unknown is not None and unknown.tracker is None
+
+
+def test_an_origin_of_no_known_tracker_names_none(stores: Stores) -> None:
+    """An origin with an obligation of no tracker read names none."""
+    stores.obligation(HASH_D, UNRESOLVED_TRACKER)
+    stores.obligation(HASH_B, "v3x", cross_seed_of=HASH_D)
+
+    origin = _read(stores)[HASH_B].cross_seed_of
+
+    assert origin is not None and origin.tracker is None

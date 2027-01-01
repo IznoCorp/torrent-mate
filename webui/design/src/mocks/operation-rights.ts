@@ -161,7 +161,6 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchForFollow: PILOT,
   grabForFollow: PILOT,
   grabSeasonForFollow: PILOT,
-  takeSeasonEpisodes: PILOT,
   setEpisodeAside: PILOT,
   resumeSeason: PILOT,
   requeueJourney: PILOT,
@@ -287,7 +286,7 @@ export function allowed(asked: Asked, holdsAny: (rights: readonly Right[]) => bo
 export const OWN_SCOPED: ReadonlySet<string> = new Set([
   "searchForFollow",
   "grabForFollow",
-  "grabSeasonForFollow", "takeSeasonEpisodes",
+  "grabSeasonForFollow",
   "setEpisodeAside",
   "resumeSeason",
   "requeueJourney",

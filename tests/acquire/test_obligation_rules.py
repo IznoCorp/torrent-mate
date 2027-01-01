@@ -682,7 +682,8 @@ def test_the_permit_reads_a_pre_041_row_of_a_tracker_with_an_economy_under_today
     decision = _authority(store).may_delete(payload)
 
     assert decision is not ALLOW
-    assert "seeding obligation not met" in decision.reason  # type: ignore[union-attr]
+    # A cross-seed owes nothing (ruling 2027-01-01): its files are kept for being shared.
+    assert "files shared with a cross-seed" in decision.reason  # type: ignore[union-attr]
 
 
 def test_the_permit_frees_a_pre_041_row_of_a_tracker_with_an_economy_past_todays_floor(

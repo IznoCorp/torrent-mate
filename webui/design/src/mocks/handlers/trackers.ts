@@ -4,7 +4,7 @@
 import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { alertThresholdKey, enabledKey, trackersState } from "../trackers-state";
-import { crossSeedOfEntry, crossSeedOrigin, crossSeedState, trackerCrossSeed } from "../cross-seed-state";
+import { crossSeedOfEntry, crossSeedOrigin, isCrossSeedCopy, crossSeedState, trackerCrossSeed } from "../cross-seed-state";
 import { refused, type MockRoute } from "../router";
 import { ledgerOf } from "../tracker-ledger";
 import { previewOf } from "./ranking";
@@ -273,6 +273,8 @@ export function trackerRoutes(): MockRoute[] {
         ? trackersState().downloads.map((entry) => ({
           ...entry, crossSeed: crossSeedOfEntry(entry), replacementWithheld: entry.replacementWithheld ?? null,
           ratioCost: entry.ratioCost === undefined ? ratioCostOfEntry(entry) : entry.ratioCost,
+          // A CROSS-SEED OWES NOTHING, as the server judges it: no date.
+          ...(isCrossSeedCopy(entry.infoHash) ? { deadline: null, deadlineState: "nothingOwed" as const, rulesTracker: null } : {}),
         }))
         : [],
       crossSeedQuota: crossSeedState().quota,
@@ -281,6 +283,10 @@ export function trackerRoutes(): MockRoute[] {
       // AN OBLIGATION A CROSS-SEED CREATED says whose copy it is (§ 19 point 2).
       items: trackersState().obligations.map((obligation) => ({
         ...obligation, crossSeedOf: crossSeedOrigin(obligation, trackersState().downloads),
+        // NOTHING OWED, whatever was stamped on it: no meeting, no breach, no ratio that frees.
+        ...(isCrossSeedCopy(obligation.infoHash)
+          ? { satisfiedAt: null, satisfiedBy: null, breachedAt: null, metEarlierAt: null, requiredRatio: null }
+          : {}),
       })),
     })),
     route("removeDownload", DELETE, "/acquisition/downloads/{infoHash}", (request) => {

@@ -28,10 +28,6 @@ request. Neither writes anything.
 ``absorbedCount`` counts the season's AIRED episodes the library does not hold (B-380), from the one
 aired catalogue — not the rows absorbed. A show that catalogue never read is refused
 ``409 acquisition.season_unknown``, a ``reused`` ask included, never answered 0.
-
-A SEASON WITH NO PACK IS TAKEN BY ITS EPISODES ON A PERSON'S WORD ALONE (the operator, 2027-01-01): when its search
-read episodes it would take one by one, :meth:`SeasonAsk.take_episodes` turns its request into them, and the engine
-never asks that season whole again.
 """
 
 from __future__ import annotations
@@ -39,21 +35,19 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
-from personalscraper.acquire.desired import ProfileOverride, source_criteria_from_json, source_criteria_to_json
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, FollowedSeries, WantedItem
+from personalscraper.acquire.desired import ProfileOverride
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import (
     AcquisitionChanged,
     SeasonAbsorbedEpisodes,
-    SeasonFellBackToEpisodes,
     WantedAbandoned,
     WantedEnqueued,
 )
 from personalscraper.acquire.season import SeasonRecovery
-from personalscraper.acquire.service import fall_back_to_episodes
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.completeness import OwnershipReader
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -63,9 +57,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
     refuse_not_own,
-    refuse_nothing_to_take,
     refuse_paused,
-    refuse_season_pack_found,
     refuse_season_unknown,
 )
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
@@ -106,22 +98,6 @@ _SEASON_FIELD = "season"
 
 #: The last season number asked: it holds the year-numbered seasons, and SQLite binds no unbounded integer.
 LAST_SEASON = 9999
-
-
-def _pack_found(covering: WantedItem) -> bool:
-    """Whether a season's request has a pack, found or downloading.
-
-    Args:
-        covering: The season's row.
-
-    Returns:
-        True once one was found: ``searching`` with that verdict is a grab under way, one with a hash is past it.
-    """
-    return (
-        covering.grabbed_hash is not None
-        or covering.status in ("available", "grabbed")
-        or covering.last_search_outcome == "available"
-    )
 
 
 @dataclass(frozen=True)
@@ -463,155 +439,6 @@ class SeasonAsk:
         return SeasonAsked(
             season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=False
         )
-
-    @requires("takeSeasonEpisodes")
-    def take_episodes(self, actor: Actor, key: AcquisitionKey, season: int) -> SeasonAsked:
-        """Turn a season's request that found no pack into its episodes: « Prendre les épisodes ».
-
-        The episodes its last search would take and the others it lacks are each asked on their own row, the season's
-        row is closed, and the engine never asks that season whole again: no pack is taken on top of them.
-
-        Args:
-            actor: Who asks; whoever may ask the season (:meth:`ask`).
-            key: The show's key.
-            season: The season, from 1.
-
-        Returns:
-            The answer, ``absorbed_count`` the episodes now asked one by one; ``reused`` when they already are.
-
-        Raises:
-            AppBadRequest: ``request.invalid`` naming ``season``.
-            AppNotFound: See :meth:`ask`.
-            AppForbidden: See :meth:`ask`.
-            AppConflict: ``acquisition.season_pack_found`` when a pack was found or is downloading;
-                ``acquisition.nothing_to_take`` when no request of the season stands, its last search read no
-                episode to take, or nothing of it is left; ``follow.paused``; else see :meth:`ask`.
-        """
-        if not 1 <= season <= LAST_SEASON:
-            raise AppBadRequest(
-                f"A season is numbered from 1 to {LAST_SEASON}.",
-                code=RefusalCode.REQUEST_INVALID,
-                params={"fields": [_SEASON_FIELD]},
-            )
-        now = int(self._clock())
-        way = self._on_its_way()
-        # Said once it is written: a transaction undone announces nothing.
-        announced: list[SeasonFellBackToEpisodes] = []
-        held_bus = EventBus()
-        held_bus.subscribe(SeasonFellBackToEpisodes, announced.append)
-        with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-            with store.transaction():
-                try:
-                    subject = self._subject(store, actor, key, season, now)
-                except FollowAmbiguous as exc:
-                    raise refuse_ambiguous(key) from exc
-                follow_id = subject.follow.id
-                standing = store.follow.get(int(follow_id))
-                covering = SeasonRecovery(store).covering(follow_id, season)
-                if covering is None or covering.id is None:
-                    asked = self._episodes_taken_already(store, follow_id, season)
-                    if not asked:
-                        raise refuse_nothing_to_take(key)
-                    return SeasonAsked(season, len(asked), False, None, reused=True)
-                if _pack_found(covering):
-                    raise refuse_season_pack_found(key)
-                lacking = self._left_to_take(store, ownership, key, subject, covering, season, way)
-                if standing is not None and not standing.active:
-                    raise refuse_paused(key)
-                fallback = fall_back_to_episodes(store, covering, now=now, event_bus=held_bus, episodes=lacking)
-                if not fallback.claimed:
-                    raise refuse_nothing_to_take(key)
-                asked = self._episodes_open(store, follow_id, season, lacking)
-                store.wanted.ask_by_person([row.id for row in asked if row.id is not None])
-                criteria = source_criteria_from_json(covering.criteria_json)
-                store.wanted.set_criteria(covering.id, source_criteria_to_json(replace(criteria, by_episodes=True)))
-                rows = self._to_search(store, follow_id, season)
-        for event in announced:
-            self._bus.emit(event)
-        self._bus.emit(AcquisitionChanged(media_ref=subject.row.media_ref))
-        log.info("app.seasons.taken_by_episodes", followed_id=follow_id, season=season, episodes=len(asked))
-        run_uid = self._ask_prime(actor, follow_id, rows)
-        return SeasonAsked(
-            season=season, absorbed_count=len(asked), queued=run_uid is not None, run_uid=run_uid, reused=False
-        )
-
-    def _left_to_take(
-        self,
-        store: AcquireStore,
-        ownership: OwnershipReader,
-        key: AcquisitionKey,
-        subject: _Subject,
-        covering: WantedItem,
-        season: int,
-        way: Coming,
-    ) -> frozenset[int]:
-        """The episodes a season's request with no pack still has to bring.
-
-        Args:
-            store: The open store.
-            ownership: The library.
-            key: The show's key.
-            subject: The subject.
-            covering: The season's row.
-            season: The season.
-            way: What is on its way to the library.
-
-        Returns:
-            Their numbers, never empty.
-
-        Raises:
-            AppConflict: ``acquisition.nothing_to_take`` when its last search read no episode to take, or nothing
-                of the season is left.
-        """
-        refusals = covering.last_search_refusals
-        listed = self._aired_unowned(store, ownership, subject, season)
-        if refusals is None or refusals.alone is None or listed is None:
-            raise refuse_nothing_to_take(key)
-        taken = way.taken(subject.row.media_ref)
-        lacking = listed[1] - brought(taken, ((season, one) for one in listed[1]))
-        if (season, None) in taken or not lacking:
-            raise refuse_nothing_to_take(key)
-        return lacking
-
-    @staticmethod
-    def _episodes_open(
-        store: AcquireStore, follow_id: FollowId, season: int, numbers: frozenset[int] | None = None
-    ) -> list[WantedItem]:
-        """The open episode rows of a season.
-
-        Args:
-            store: The open store.
-            follow_id: The subject's row.
-            season: The season.
-            numbers: The episodes to keep; ``None`` for all.
-
-        Returns:
-            The rows.
-        """
-        return [
-            row
-            for row in store.wanted.list_for_followed(follow_id, kind="episode")
-            if row.season == season
-            and row.status in OPEN_WANTED_STATUSES
-            and (numbers is None or row.episode in numbers)
-        ]
-
-    def _episodes_taken_already(self, store: AcquireStore, follow_id: FollowId, season: int) -> list[WantedItem]:
-        """The episode rows of a season whose episodes a person took already: a second tap.
-
-        Args:
-            store: The open store.
-            follow_id: The subject's row.
-            season: The season.
-
-        Returns:
-            The open episode rows; empty when no one took its episodes, or none is awaited any more.
-        """
-        taken = any(
-            row.season == season and source_criteria_from_json(row.criteria_json).by_episodes
-            for row in store.wanted.list_for_followed(follow_id, kind="season")
-        )
-        return self._episodes_open(store, follow_id, season) if taken else []
 
     def _write(
         self,

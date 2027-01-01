@@ -28,7 +28,6 @@ webui/design/src/features/maintenance/panel-action.ts
 webui/design/src/features/maintenance/quarantine-act.ts
 webui/design/src/features/maintenance/quarantine.tsx
 webui/design/src/features/media/media-verbs.ts
-webui/design/src/features/media/season-alone.tsx
 webui/design/src/features/media/season-grab.ts
 webui/design/src/features/media/season-resume.ts
 webui/design/src/features/settings/panel-setting.ts
@@ -44,5 +43,4 @@ webui/design/src/lib/decision-resolution.ts
 webui/design/src/lib/query-client.ts
 webui/design/src/lib/queue.ts
 webui/design/src/lib/rights.ts
-webui/design/src/lib/season-episodes.ts
 webui/design/src/lib/write-holding.ts

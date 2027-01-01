@@ -212,7 +212,7 @@ class TestOneEscalationRule:
         assert store.wanted.get(wid).status == "absorbed"
 
     def test_a_season_row_never_escalates_to_itself(self, store: ConcreteAcquireStore) -> None:
-        """Only an episode escalates: a season row that misses twice is left to its own cutoff fallback."""
+        """Only an episode escalates: a season row that misses is searched once, then goes by its episodes."""
         _follow(store)
         season_id = store.wanted.add(
             WantedItem(
@@ -226,10 +226,11 @@ class TestOneEscalationRule:
             )
         )
 
-        orch, _bus = _search(store, [_MISS_EMPTY])
+        orch, _bus = _search(store, [_MISS_EMPTY] * 6)
 
-        assert orch.search.call_count == 1, "no probe for a season row"
-        assert store.wanted.get(season_id).status == "pending"
+        searched = [(call.args[0].kind, call.args[0].episode) for call in orch.search.call_args_list]
+        assert searched == [("season", None), *(("episode", number) for number in range(1, 6))]
+        assert store.wanted.get(season_id).status == "fallback_episodes"
 
     def test_a_film_never_escalates(self, store: ConcreteAcquireStore) -> None:
         """A row with no season has none to escalate to."""

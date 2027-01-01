@@ -89,7 +89,6 @@ const STOPPED: [string, QueueCard, string[]][] = [
   ["every release refused by the profile", refused({}), ["profile"]],
   ["every release refused, asked once", refused({}, { requester: { name: "Me", via: "request" }, requesters: [{ id: ME, name: "Me", via: "request" }] }),
     ["profile", "request-drop"]],
-  ["no pack, its episodes apart", refused({ episodesAlone: { found: [1], missing: [2], causes: [], byEpisodesAt: 1 } }), ["season-episodes", "episode-set-aside"]],
 ];
 
 /** Each moving card, and the verbs its panel leads the Admin with. */

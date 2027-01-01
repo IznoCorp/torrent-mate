@@ -337,7 +337,7 @@ class CrossSeedInjection:
             logger.info("acquire.cross_seed.rejected", info_hash=item.hash, tracker=tracker, reason="self_candidate")
             return Placement(reason="self_candidate")
         dispatched_path = str(item.content_path) if item.content_path else item.save_path
-        if not self.owe(entry.hash, tracker, item.hash, dispatched_path):
+        if not self.owe(entry.hash, tracker, None, dispatched_path):
             return Placement(reason="obligation_write_failed", injected_hash=entry.hash)
         logger.info("acquire.cross_seed.adopted", info_hash=item.hash, entry_hash=entry.hash, tracker=tracker)
         return Placement(entry_hash=entry.hash)
@@ -584,7 +584,7 @@ class CrossSeedInjection:
             if o.info_hash.lower() == wanted and o.source_tracker == tracker
         ]
 
-    def owe(self, injected_hash: str, tracker: str, source: str, dispatched_path: str) -> bool:
+    def owe(self, injected_hash: str, tracker: str, source: str | None, dispatched_path: str) -> bool:
         """Write the seed obligation of a cross-seed, or complete the bare open row of (hash, tracker).
 
         Idempotent: an open row of (hash, tracker) that names its path or its origin is left as it is; one
@@ -598,7 +598,8 @@ class CrossSeedInjection:
         Args:
             injected_hash: The cross-seed's entry.
             tracker: The target tracker.
-            source: The origin's info-hash.
+            source: The origin's info-hash; ``None`` for an entry the engine did not inject. It was downloaded, or
+                nothing says it was not: a row that names an origin owes nothing (``obligations.judge``).
             dispatched_path: Where the shared files are.
 
         Returns:
@@ -742,6 +743,15 @@ class CrossSeedInjection:
             return
         shared = origin or entry
         dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
+        if entry.downloaded_bytes:
+            # Downloaded since the interruption (a grab of the same torrent): adopted as any entry the engine did
+            # not inject. It keeps its debt, and no switch turned off removes it.
+            if not self.owe(attempted, tracker, None, dispatched_path):
+                return
+            pairs.clear_attempt(source, tracker)
+            record(source, tracker, entry.save_path, PairOutcome("active", None, entry.name, attempted), origin_tracker)
+            logger.info("acquire.cross_seed.adopted", info_hash=source, entry_hash=attempted, tracker=tracker)
+            return
         if not self.owe(attempted, tracker, source, dispatched_path):
             return
         self.resume_and_tag(attempted, entry.save_path)

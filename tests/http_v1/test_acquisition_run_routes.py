@@ -362,17 +362,6 @@ def test_a_release_named_by_its_name_is_not_the_contracts_body(v1_client: Client
     assert response.status_code == 400
 
 
-def test_taking_a_seasons_episodes_with_none_offered_is_a_409(v1_client: ClientFactory) -> None:
-    """``takeSeasonEpisodes``: a season whose search offered no episode is refused by its code."""
-    client = v1_client()
-    _follow(client)
-    assert client.post(f"/acquisition/follows/{SILO_KEY}/seasons/1/grab").status_code == 201
-
-    response = client.post(f"/acquisition/follows/{SILO_KEY}/seasons/1/episodes")
-
-    assert (response.status_code, response.json()["code"]) == (409, "acquisition.nothing_to_take"), response.text
-
-
 def test_a_season_is_taken_201_then_reused_200(v1_client: ClientFactory) -> None:
     """``grabSeasonForFollow``: 201 with the prime's uid, then 200 ``reused``, nothing more queued."""
     client = v1_client()

@@ -92,7 +92,7 @@ _LEAVE_IT: Final = frozenset(
     "commandRemote playOnDevice changeRemoteQueue stopPlayback "
     # The follows, the searches and the downloads: what they bring is filed by a journey.
     "createFollow updateFollow deleteFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
-    "grabSeasonForFollow takeSeasonEpisodes grabForFollow rejectSuggestion undoSuggestionRejection "
+    "grabSeasonForFollow grabForFollow rejectSuggestion undoSuggestionRejection "
     "showOtherSuggestions runDetection "
     "requeueJourney setJourneyYear answerJourneyAudio resolvePlexMatch abandonJourney dismissClosure removeDownload "
     "previewRanking setAcquisitionProfile setAcquisitionPause createFollowRule updateFollowRule deleteFollowRule "

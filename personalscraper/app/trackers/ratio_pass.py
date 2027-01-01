@@ -625,6 +625,7 @@ class RatioRunner:
         if any(
             record.obligation.source_tracker == tracker.value
             and record.obligation.breached_at is not None
+            and record.obligation.cross_seed_of is None
             and record.breach_seen_at is None
             for record in self._deps.store.seed.list_records()
         ):

@@ -446,6 +446,10 @@ def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
     event_bus.emit(
         SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="removedHere", breached=True)
     )
+    # A cross-seed's: nothing was owed, nobody is told.
+    event_bus.emit(
+        SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="removedHere", cross_seed=True)
+    )
     assert push.sent == []
     event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
 
