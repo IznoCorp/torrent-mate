@@ -247,6 +247,20 @@ describe("the last search", () => {
     expect(html).toContain(words("notTakenWhy", { why: i18next.t("screens.rwk.reason.ceiling_reached") }));
   });
 
+  // RWK TAKES FREE VERSIONS ONLY: an act that can only be refused is not shown.
+  it("offers no take where no tap can overcome the reason, and keeps it where things may have changed", () => {
+    const offered = (notTaken: Schemas["RwkNotTaken"]): boolean => {
+      const state = pass();
+      state.last!.candidates[0] = { ...state.last!.candidates[0], notTaken };
+      world.pass = state;
+      return drawn().includes('data-rwk-take="c411-amber-lantern"');
+    };
+    for (const reason of ["freeleech_gone", "in_client"] as const) expect(offered(reason), reason).toBe(false);
+    for (const reason of ["ceiling_reached", "floor_reached", "batch_reached", "held_off", "freeleech_unconfirmed", "trial"] as const) {
+      expect(offered(reason), reason).toBe(true);
+    }
+  });
+
   it("words every code the contract can send, in both languages", async () => {
     const codes = (await import("../../../../../contract/openapi.json")).default.components.schemas;
     for (const language of ["fr", "en"]) {

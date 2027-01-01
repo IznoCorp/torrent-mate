@@ -6,6 +6,7 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { sizeOf, written } from "../../lib/byte-size";
+import type { Schemas } from "../../lib/contract-schemas";
 import { momentOf } from "../../lib/clock";
 import { trackerName } from "../../lib/tracker-name";
 import { Breakable, RELEASE_SEPARATORS } from "../../ui/breakable";
@@ -19,6 +20,10 @@ import { reasonWords, refusedCount } from "./ratio-words";
 
 // The decimals a yield is written with.
 const YIELD_DECIMALS = 2;
+
+// THE REASONS NO TAP OVERCOMES: the tracker now counts it, or the client already holds it. Every other one may have
+// changed since the pass (room, the day's batch, a tracker that did not answer), so the take stays offered.
+const FINAL: ReadonlySet<string> = new Set<Schemas["RwkNotTaken"]>(["freeleech_gone", "in_client"]);
 
 /** What the last pass needs. */
 type Props = { keeper: RatioKeeper; state: RatioPassState; pilot: boolean };
@@ -114,7 +119,7 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
                         <Chip tone="success" label={t("screens.rwk.taken")} />
                       </span>
                     ) : null}
-                    {!pilot ? null : (
+                    {!pilot || (!one.taken && one.notTaken !== null && FINAL.has(one.notTaken)) ? null : (
                       <span className="col-span-full mt-3">
                         {one.taken ? (
                           <button type="button" className={actionButton({ kind: "add", tone: "done", size: "footer" })}
