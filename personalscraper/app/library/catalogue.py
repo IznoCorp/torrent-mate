@@ -12,7 +12,7 @@ beyond the catalogue never offsets one missing inside it.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
@@ -64,10 +64,14 @@ class Completeness:
     Attributes:
         aired: Episodes aired (specials excluded).
         owned: Of those, the episodes held.
+        seasons_out: Seasons with an episode aired.
+        seasons_held: Of those, the ones whose aired episodes are all held.
     """
 
     aired: int
     owned: int
+    seasons_out: int = field(default=0, compare=False)
+    seasons_held: int = field(default=0, compare=False)
 
     @property
     def missing(self) -> int:
@@ -91,7 +95,11 @@ def completeness(
     if episodes is None:
         return None
     aired = aired_pairs(episodes, today)
-    return Completeness(aired=len(aired), owned=len(aired & owned))
+    seasons = {season for season, _ in aired}
+    short = {season for season, _ in aired - owned}
+    return Completeness(
+        aired=len(aired), owned=len(aired & owned), seasons_out=len(seasons), seasons_held=len(seasons - short)
+    )
 
 
 def missing_pairs(

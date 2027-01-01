@@ -15,7 +15,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
@@ -29,6 +29,7 @@ from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason
 
 if TYPE_CHECKING:
+    from personalscraper.api.metadata._base import NamedRef
     from personalscraper.app.owed.reads import OwedThing
 
 log = get_logger("app.library.facts")
@@ -189,10 +190,12 @@ class CastFact:
     Attributes:
         name: The person's name.
         role: The character played.
+        person_id: The person's TMDB id, ``None`` when nothing says it: no link is drawn then.
     """
 
     name: str
     role: str
+    person_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -274,6 +277,11 @@ class MediaSheetFacts:
             all the sheet has; ``None`` when it answered.
         owed: What the filed medium still misses, and when each thing is tried again.
         answered_by: The film a film's request brought in its place, for one the library does not hold.
+        director_people: The directors TMDB numbers.
+        creator_people: A show's creators TMDB numbers.
+        studios: The production companies, as TMDB numbers them.
+        networks: A show's networks.
+        saga: The saga a film belongs to, or ``None``.
     """
 
     title: str
@@ -309,6 +317,11 @@ class MediaSheetFacts:
     provider_refusal: RefusalCode | None = None
     owed: tuple[OwedThing, ...] = ()
     answered_by: str | None = None
+    director_people: tuple[NamedRef, ...] = ()
+    creator_people: tuple[NamedRef, ...] = ()
+    studios: tuple[NamedRef, ...] = ()
+    networks: tuple[NamedRef, ...] = ()
+    saga: NamedRef | None = None
 
 
 @dataclass(frozen=True)
@@ -382,7 +395,39 @@ def cast_of(details: MediaDetails) -> tuple[CastFact, ...]:
     Returns:
         One fact per cast member, a person listed twice (two roles) included twice.
     """
-    return tuple(CastFact(name=member.name, role=member.role) for member in details.cast)
+    return tuple(CastFact(name=member.name, role=member.role, person_id=member.person_id) for member in details.cast)
+
+
+def with_tmdb_refs(details: MediaDetails, tmdb: MediaDetails) -> MediaDetails:
+    """Give a TVDB answer the TMDB ids of what it names, from TMDB's answer for the same show.
+
+    TVDB numbers people its own way, so its cast is matched by name inside the same show's TMDB cast: a name TMDB
+    gives to nobody, or to two people, gets no id. Studios, networks and creators are TMDB's own, which TVDB lacks.
+
+    Args:
+        details: TVDB's answer.
+        tmdb: TMDB's answer for the same show.
+
+    Returns:
+        TVDB's answer with the ids.
+    """
+    named: dict[str, set[int]] = {}
+    for member in tmdb.cast:
+        if member.person_id is not None:
+            named.setdefault(folded(member.name).strip(), set()).add(member.person_id)
+
+    def identified(name: str) -> int | None:
+        """The one id a name stands for."""
+        found = named.get(folded(name).strip(), set())
+        return next(iter(found)) if len(found) == 1 else None
+
+    return replace(
+        details,
+        cast=[replace(member, person_id=identified(member.name)) for member in details.cast],
+        creator_refs=tmdb.creator_refs,
+        studios=tmdb.studios,
+        networks=tmdb.networks,
+    )
 
 
 def cast_portraits_of(details: MediaDetails) -> dict[str, str]:

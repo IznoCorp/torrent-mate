@@ -126,3 +126,14 @@ def test_an_account_holds_only_so_many_rules(
     _created(client)
     more = client.post("/acquisition/rules", json={**_BODY, "value": "2"})
     assert (more.status_code, more.json()["code"], more.json()["params"]) == (409, "rule.too_many", {"count": 1})
+
+
+def test_a_selection_and_a_show_say_what_following_would_ask_for(v1_client: Callable[..., TestClient]) -> None:
+    """A show counts its seasons already out; one the provider cannot answer for is said unknown."""
+    client = v1_client(rights=_ALL)
+    asked = ["movie:tmdb:1", "show:tmdb:2", "show:tmdb:500"]
+    answer = client.get("/acquisition/followed/estimate", params={"medium": asked}).json()
+    assert [(one["seasons"], one["episodes"]) for one in answer["items"]] == [(None, None), (2, 18), (None, None)]
+    assert answer["estimate"]["unknown"] >= 1
+    assert client.get("/acquisition/followed/estimate", params={"medium": ["movie:tmdb:1"] * 11}).status_code == 400
+    assert client.get("/acquisition/followed/estimate", params={"medium": "movie:tvdb:1"}).status_code == 400

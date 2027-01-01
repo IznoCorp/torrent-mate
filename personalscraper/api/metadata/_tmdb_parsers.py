@@ -20,6 +20,7 @@ from personalscraper.api.metadata._base import (
     CastMember,
     EpisodeInfo,
     MediaDetails,
+    NamedRef,
     Recommendation,
     SearchResult,
     SeasonDetails,
@@ -35,6 +36,8 @@ IMAGE_BASE = "https://image.tmdb.org/t/p/"
 PROFILE_SIZE = "w185"
 # The poster size a search result and a suggestion card take.
 POSTER_SIZE = "w500"
+# A company's or a network's logo.
+LOGO_SIZE = "w185"
 
 
 def _optional_float(value: Any) -> float | None:
@@ -203,6 +206,52 @@ def spell_in_latin(raw: dict[str, Any], english: dict[str, Any]) -> None:
             person["name"] = spelt.get(person.get("id")) or person["name"]
 
 
+def _ref_id(value: Any) -> int | None:
+    """Read a provider id.
+
+    Args:
+        value: Raw value from the provider payload.
+
+    Returns:
+        The id, or ``None`` for anything but a positive integer.
+    """
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _refs(entries: Any, *, logo: bool = False) -> list[NamedRef]:
+    """Map a list of named entries that carry a provider id, each id once, in the provider's order.
+
+    Args:
+        entries: Raw list from the provider payload.
+        logo: Whether each entry's logo is read.
+
+    Returns:
+        The references; an entry without an id or a name is left out.
+    """
+    kept: dict[int, NamedRef] = {}
+    for one in _entries(entries):
+        ref_id, name = _ref_id(one.get("id")), _optional_text(one.get("name"))
+        if ref_id is None or name is None:
+            continue
+        image = _build_image_url(one.get("logo_path"), LOGO_SIZE) or None if logo else None
+        kept.setdefault(ref_id, NamedRef(ref_id, name, image))
+    return list(kept.values())
+
+
+def _people_refs(entries: list[dict[str, Any]]) -> list[NamedRef]:
+    """Map people onto their references, in the order the sheet names them in (:func:`names_in_order`).
+
+    Args:
+        entries: Raw people.
+
+    Returns:
+        Each person once.
+    """
+    refs = _refs(entries)
+    order = {name: place for place, name in enumerate(names_in_order(ref.name for ref in refs))}
+    return sorted(refs, key=lambda ref: order[ref.name])
+
+
 def parse_cast(raw: dict[str, Any]) -> list[CastMember]:
     """Map a details response's cast → list[CastMember], in TMDB's ``order``.
 
@@ -236,6 +285,7 @@ def parse_cast(raw: dict[str, Any]) -> list[CastMember]:
                     name=name,
                     role=role if isinstance(role, str) else "",
                     portrait_url=_build_image_url(person.get("profile_path"), PROFILE_SIZE) or None,
+                    person_id=_ref_id(person.get("id")),
                 ),
             )
         )
@@ -535,6 +585,11 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         trailer_language=trailer_language,
         release_date=release_date,
         release_status=release_status,
+        director_refs=[] if is_tv else _people_refs(_directing(raw)),
+        creator_refs=_people_refs(_created_by(raw)) if is_tv else [],
+        studios=_refs(raw.get("production_companies"), logo=True),
+        networks=_refs(raw.get("networks"), logo=True) if is_tv else [],
+        collection=next(iter(_refs([raw.get("belongs_to_collection")])), None),
     )
 
 

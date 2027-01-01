@@ -14,7 +14,7 @@ from datetime import date
 import pytest
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
-from personalscraper.app.library.catalogue import Completeness
+from personalscraper.app.library.catalogue import Completeness, completeness
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import NOW, World
 
@@ -169,3 +169,15 @@ def test_a_held_number_the_catalogue_skips_is_off_catalogue(world: World) -> Non
 
     assert facts.tally == Completeness(aired=3, owned=2)
     assert facts.seasons[0].off_catalogue == (2, 9)
+
+
+def test_a_show_says_the_seasons_out_and_the_ones_held_whole() -> None:
+    """Of two seasons out, one lacks an episode; a season to come is not out."""
+    episodes = [
+        CatalogueEpisode(season, number, date(2020 if season < 3 else 2999, 1, 1), None)
+        for season in (1, 2, 3)
+        for number in (1, 2)
+    ]
+    counts = completeness(episodes, {(1, 1), (1, 2), (2, 1)}, date(2027, 1, 1))
+    assert counts is not None
+    assert (counts.seasons_out, counts.seasons_held) == (2, 1)
