@@ -1200,3 +1200,21 @@ class TestReadSuggestionsOfOneKind:
         answer = v1_client(rights=_REQUEST).get("/acquisition/suggestions", params={"kind": "anime"})
 
         assert answer.status_code == 400
+
+
+class TestShowOtherSuggestions:
+    """``POST /acquisition/suggestions/others``."""
+
+    def test_the_cards_shown_go_behind(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """The next first page opens on titles not shown."""
+        _deck(acquire, 50)
+        client = v1_client(rights=_REQUEST)
+        shown = [card["id"] for card in client.get("/acquisition/suggestions").json()["suggestions"]]
+
+        answer = client.post("/acquisition/suggestions/others", json={"shown": shown})
+        after = [card["id"] for card in client.get("/acquisition/suggestions").json()["suggestions"]]
+
+        assert (answer.status_code, answer.json()) == (200, {"restarted": False})
+        assert set(after).isdisjoint(shown) and len(after) == len(shown)

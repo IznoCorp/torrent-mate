@@ -401,6 +401,14 @@ export const decisionHeadingPlace = cva("mb-3");
  */
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
 
+/** The line over the deck: its source, and the control that asks for other titles. */
+export const deckSourceRow = cva("flex items-end");
+
+/** « D'autres suggestions », at the end of that line: a word, taller than its line to be tapped. */
+export const discoverOthers = cva(
+  "ml-auto shrink-0 border-0 bg-transparent px-7 pt-4 pb-0 text-2 font-semibold text-primary disabled:opacity-50",
+);
+
 /** The label and the field of a film's year, in its journey's panel. */
 export const filmYearForm = cva("flex flex-col gap-2 mt-6 mb-4 text-3 text-muted-foreground");
 

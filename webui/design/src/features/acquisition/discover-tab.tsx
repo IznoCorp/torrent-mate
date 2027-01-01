@@ -23,8 +23,10 @@ import { Markup } from "../../ui/markup";
 // the engine's reference, which is what a surface does once its content has
 // stopped being the engine's.
 import { deckHTML, fillSug, mountDeck, sugFoot } from "./discover-feed";
-import { deckBody } from "./variants";
-import { headerSentence } from "./panel-discover-header";
+import { deckBody, deckSourceRow, discoverOthers } from "./variants";
+import { discoverCounts, headerSentence } from "./panel-discover-header";
+import { discoverKindInForce, discoverKindWord } from "./discover-kind";
+import { PillSelect } from "../../ui/pill-select";
 import { suggestionsQuery } from "./queries";
 import { DeckSource } from "./deck-source";
 import { SourceNote } from "./source-note";
@@ -48,9 +50,20 @@ export function DiscoverTab(): ReactElement {
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const refused = read.isError && read.data === undefined;
   // NOTHING ANSWERED YET IS NOT AN EMPTY DECK: the loading face, in every mode, never a blank body.
-  const loading = !refused && (state.phase === "loading" || read.data === undefined);
+  const loading = !refused && (state.phase === "loading" || read.data === undefined || state.sugTurning === true);
   // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
-  const deckSource = <DeckSource source={refused ? null : read.data?.source} />;
+  // « D'AUTRES SUGGESTIONS » STANDS ON THAT LINE, in the three modes: a deck with a card has one.
+  const deckSource = (
+    <div className={deckSourceRow()}>
+      <DeckSource source={refused ? null : read.data?.source} />
+      {!refused && read.data?.source ? (
+        <button className={discoverOthers()} data-part="discover/others" data-discover-others=""
+          disabled={state.sugTurning === true}>
+          {t("discover.others")}
+        </button>
+      ) : null}
+    </div>
+  );
   // THE SOURCE'S LAST OUTCOME IS SAID ABOVE THE DECK, in every mode (row 916): `./source-note`. The feed's empty mark
   // and foot under it are drawn again when it lands (`installSuggestionsLookup`).
   const { data: sources = [] } = useRecommendationSources();
@@ -118,6 +131,7 @@ export function DiscoverTab(): ReactElement {
       sugFoot();
     }
   });
+  const kind = discoverKindInForce(state);
   const modes = [
     ["list", icons.list, t("screens.acquisition.modeList")],
     ["poster", icons.grid, t("screens.acquisition.modePosters")],
@@ -130,6 +144,13 @@ export function DiscoverTab(): ReactElement {
         {/* THE HEADER'S MESSAGE, in the row's free place beside the view switch —
             wrapping where the room is short, never cut; a tap opens it in a
             panel. It comes down into the body if the place is ever taken. */}
+        {/* THE FILTER BEFORE THE MESSAGE, in the row the view switch already takes: it costs the card no height. */}
+        <PillSelect
+          label={t(discoverKindWord(kind))}
+          count={discoverCounts(read.data, state.sugGone as Set<number>)?.[kind]}
+          pressed={kind !== "all"}
+          attributes={{ "data-discover-filter-pill": "" }}
+        />
         <div className={pillScroll({ train: false })} data-part="pill/list">
           <button className={liveStrip({ inline: true })} data-part="discover/header" data-discover-header="">
             <span className={liveDot()}></span>
@@ -138,7 +159,7 @@ export function DiscoverTab(): ReactElement {
                 ? t("screens.acquisition.headerUnavailable")
                 : state.phase === "loading" || read.data === undefined
                   ? t("screens.acquisition.headerLoading")
-                  : headerSentence(read.data, state.sugGone as Set<number>)}
+                  : headerSentence(read.data, state.sugGone as Set<number>, kind)}
             </span>
           </button>
         </div>

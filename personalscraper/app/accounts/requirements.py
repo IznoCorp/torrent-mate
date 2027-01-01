@@ -132,6 +132,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
             frozenset({Right.ACQUISITION_REQUEST, Right.SYSTEM_VIEW, Right.CONFIGURATION_VIEW})
         ),
         "rejectSuggestion": holds(Right.ACQUISITION_REQUEST),
+        "showOtherSuggestions": holds(Right.ACQUISITION_REQUEST),
         "undoSuggestionRejection": holds(Right.ACQUISITION_REQUEST),
         # The follow rules are their account's own. Stating one is following ahead of time: the follow's right. Asking
         # for a proposal makes the follow « Suivre » makes: its right, and the reads' and the refusal's too.

@@ -1167,6 +1167,18 @@ class SuggestionSubStore(Protocol):
         """Add *rows* after those the deck holds, in one transaction."""
         ...
 
+    def seen(self, account_id: str) -> dict[tuple[str, str, str], int]:
+        """Return the round each title was shown to an account in, by ``(provider, provider_id, kind)``."""
+        ...
+
+    def mark_seen(self, account_id: str, keys: Sequence[tuple[str, str, str]]) -> None:
+        """Mark titles shown to an account, in a round after every earlier one."""
+        ...
+
+    def forget_seen(self, account_id: str, keys: Sequence[tuple[str, str, str]]) -> None:
+        """Forget that titles were shown to an account."""
+        ...
+
     def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
         """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...

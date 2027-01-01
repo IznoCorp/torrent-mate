@@ -17030,6 +17030,55 @@
         "title": "SuggestionsRefreshModel",
         "type": "object"
       },
+      "SuggestionsShownModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsShown``: the cards in front of a reader who asks for others.\n\nAttributes:\n    shown: Their handles.\n    kind: The kind read alone, ``None`` for both.",
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "shown": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Shown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shown"
+        ],
+        "title": "SuggestionsShownModel",
+        "type": "object"
+      },
+      "SuggestionsTurnModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsTurn``: how asking for others ended.\n\nAttributes:\n    restarted: Every card had been shown: the deck starts again.",
+        "properties": {
+          "restarted": {
+            "title": "Restarted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restarted"
+        ],
+        "title": "SuggestionsTurnModel",
+        "type": "object"
+      },
       "SuggestionsUnavailableModel": {
         "additionalProperties": false,
         "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run; ``no_seed``: nothing is held nor followed.\n    sources: The recommenders, each with why it is no source; empty for ``no_seed``.",
@@ -24834,6 +24883,118 @@
           }
         },
         "summary": "Read Suggestions"
+      }
+    },
+    "/acquisition/suggestions/others": {
+      "post": {
+        "description": "Put the cards the reader was shown behind those they were not, for their account alone.\n\nArgs:\n    body: The cards in front of the reader, and the kind read alone.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether every card had been shown, so the deck starts again.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``suggestionId`` for a malformed handle.",
+        "operationId": "showOtherSuggestions",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionsShownModel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsTurnModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Show Other Suggestions"
       }
     },
     "/acquisition/suggestions/{suggestionId}/rejection": {

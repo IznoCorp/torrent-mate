@@ -39,7 +39,7 @@ _KNOWN_VOTES: Final[int] = 10
 _KNOWN_RUNTIME: Final[int] = 60
 
 #: TMDB's show genres that are programmes rather than series to follow: news, reality, soap and talk.
-_PROGRAMME_GENRES: Final[str] = "10763,10764,10766,10767"
+_NON_SERIES_GENRES: Final[str] = "10763,10764,10766,10767"
 
 #: The fewest votes of a title offered as popular: a burst of interest in an unknown one is not enough.
 _POPULAR_VOTES: Final[int] = 200
@@ -245,7 +245,7 @@ class TmdbExploreReads(TmdbCatalogueReads):
             "vote_count.gte": _POPULAR_VOTES,
         }
         if media_type == MediaType.TV:
-            params["without_genres"] = _PROGRAMME_GENRES
+            params["without_genres"] = _NON_SERIES_GENRES
         else:
             params["with_runtime.gte"] = _KNOWN_RUNTIME
         return parse_recommendations(self._object(f"/discover/{media_type}", params), "tmdb", media_type)

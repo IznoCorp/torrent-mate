@@ -3756,6 +3756,93 @@
         "description": "The ONE fact Découvrir, Système and Réglages read to say that a source refuses our key, does not answer, or was never asked (row 916). Derived once, by the refresh; no screen derives it from an empty deck."
       }
     },
+    "/acquisition/suggestions/others": {
+      "post": {
+        "operationId": "showOtherSuggestions",
+        "x-rights": "acquisition.request",
+        "summary": "Show other suggestions, for the signed-in account alone",
+        "description": "« D'autres suggestions », and the pull at the top of the deck. The cards named go behind those the account was not shown, the longest ago first among them; nothing is rejected, and no provider is asked. Once every card left of the kind read was shown, its marks are forgotten and the deck starts again (`restarted`). Another account's deck does not move, and nothing is published on the stream: only the reader's own gesture reorders their deck.",
+        "tags": [
+          "acquisition"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shown": {
+                    "type": "array",
+                    "maxItems": 2000,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "the `Suggestion.id` of each card in front of the reader"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show"
+                    ],
+                    "description": "the kind read alone, as `readSuggestions` takes it; absent, both"
+                  }
+                },
+                "required": [
+                  "shown"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the account's deck moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "restarted": {
+                      "type": "boolean",
+                      "description": "every card had been shown: the deck starts again"
+                    }
+                  },
+                  "required": [
+                    "restarted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      }
+    },
     "/acquisition/suggestions/{suggestionId}/rejection": {
       "post": {
         "operationId": "rejectSuggestion",

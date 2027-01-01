@@ -26,6 +26,7 @@ import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { withStops } from "./follow-stop";
+import { discoverKindInForce } from "./discover-kind";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
@@ -84,6 +85,10 @@ export const suggestionsQuery = {
 function suggestionPage(cursor: string | null): Promise<Schemas["SuggestionPage"]> {
   const parameters = new URLSearchParams();
   if (cursor !== null) parameters.set("cursor", cursor);
+  // THE SERVER FILTERS: the deck is paged, so a kind is asked for, never picked out of a page.
+  // Before the store is installed, what the device remembers speaks.
+  const kind = discoverKindInForce(store?.read().state ?? {});
+  if (kind !== "all") parameters.set("kind", kind);
   return read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
 }
 
@@ -166,6 +171,16 @@ export function hasMoreSuggestions(): boolean {
 /** Whether the last load of suggestions answered nothing. */
 export function isReserveExhausted(): boolean {
   return reserveExhausted;
+}
+
+/**
+ * Drops the cards held and reads the deck from its head: what the filter changes.
+ *
+ * @returns Once the deck is read again.
+ */
+export async function restartReserve(): Promise<void> {
+  reserveExhausted = false;
+  await suggestionsCache?.resetQueries({ queryKey: suggestionsQuery.queryKey });
 }
 
 /**

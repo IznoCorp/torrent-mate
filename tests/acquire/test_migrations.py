@@ -49,6 +49,7 @@ _EXPECTED_TABLES = {
     "wanted_candidate",
     "suggestion",
     "suggestion_seed",
+    "suggestion_seen",
     "tracker_observation",
     "tracker_day",
     "tracker_health",

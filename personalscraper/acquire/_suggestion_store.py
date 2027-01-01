@@ -136,6 +136,50 @@ class _SuggestionSubStore:
             ],
         )
 
+    def seen(self, account_id: str) -> dict[tuple[str, str, str], int]:
+        """Return what an account has been shown, and in which round.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            The round of each title marked, by ``(provider, provider_id, kind)``.
+        """
+        rows = self._conn.execute(
+            "SELECT provider, provider_id, kind, round FROM suggestion_seen WHERE account_id = ?", (account_id,)
+        ).fetchall()
+        return {(row[0], row[1], row[2]): row[3] for row in rows}
+
+    def mark_seen(self, account_id: str, keys: Sequence[tuple[str, str, str]]) -> None:
+        """Mark titles as shown to an account, in a round after every earlier one, in one transaction.
+
+        Args:
+            account_id: The account.
+            keys: The titles, ``(provider, provider_id, kind)``.
+        """
+        with self._write_tx(self._conn):
+            (latest,) = self._conn.execute(
+                "SELECT COALESCE(MAX(round), 0) FROM suggestion_seen WHERE account_id = ?", (account_id,)
+            ).fetchone()
+            self._conn.executemany(
+                "INSERT INTO suggestion_seen (account_id, provider, provider_id, kind, round) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT (account_id, provider, provider_id, kind) DO UPDATE SET round = excluded.round",
+                [(account_id, *key, latest + 1) for key in keys],
+            )
+
+    def forget_seen(self, account_id: str, keys: Sequence[tuple[str, str, str]]) -> None:
+        """Forget that titles were shown to an account, in one transaction.
+
+        Args:
+            account_id: The account.
+            keys: The titles.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "DELETE FROM suggestion_seen WHERE account_id = ? AND provider = ? AND provider_id = ? AND kind = ?",
+                [(account_id, *key) for key in keys],
+            )
+
     def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
         """Record when seeds were answered for, the deck left as it is (row 924).
 

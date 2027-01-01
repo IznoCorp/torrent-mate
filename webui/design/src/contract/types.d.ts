@@ -821,6 +821,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/suggestions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show other suggestions, for the signed-in account alone
+         * @description « D'autres suggestions », and the pull at the top of the deck. The cards named go behind those the account was not shown, the longest ago first among them; nothing is rejected, and no provider is asked. Once every card left of the kind read was shown, its marks are forgotten and the deck starts again (`restarted`). Another account's deck does not move, and nothing is published on the stream: only the reader's own gesture reorders their deck.
+         */
+        post: operations["showOtherSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/suggestions/{suggestionId}/rejection": {
         parameters: {
             query?: never;
@@ -8450,6 +8470,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecommendationSource"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    showOtherSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the `Suggestion.id` of each card in front of the reader */
+                    shown: string[];
+                    /**
+                     * @description the kind read alone, as `readSuggestions` takes it; absent, both
+                     * @enum {string}
+                     */
+                    kind?: "movie" | "show";
+                };
+            };
+        };
+        responses: {
+            /** @description the account's deck moved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description every card had been shown: the deck starts again */
+                        restarted: boolean;
+                    };
                 };
             };
             400: components["responses"]["Problem"];

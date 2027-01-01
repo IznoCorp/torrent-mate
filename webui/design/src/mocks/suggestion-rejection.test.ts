@@ -49,7 +49,20 @@ function wholeDeck(): string[] {
   return seen;
 }
 
-const SEEDED = SUGGESTIONS.map((one) => one.id);
+/**
+ * The seeds as the deck reads them: a film and a series in turn while both are left, the first card leading.
+ *
+ * @returns The seeds in that order.
+ */
+function inTurn() {
+  const films = SUGGESTIONS.filter((one) => one.kind === "movie");
+  const shows = SUGGESTIONS.filter((one) => one.kind !== "movie");
+  const [first, second] = SUGGESTIONS[0].kind === "movie" ? [films, shows] : [shows, films];
+  return Array.from({ length: Math.max(first.length, second.length) }, (_, turn) => [first[turn], second[turn]])
+    .flat().filter(Boolean);
+}
+
+const SEEDED = inTurn().map((one) => one.id);
 const FIRST = SEEDED[0];
 
 beforeEach(() => resetMockState());

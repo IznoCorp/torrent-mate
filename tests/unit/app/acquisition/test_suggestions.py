@@ -675,3 +675,103 @@ class TestFilmsAndShows:
         page = service.read(_actor(), None, kind="movie")
 
         assert (page.items, page.after) == ((), None)
+
+
+def _six(store: ConcreteAcquireStore) -> None:
+    """Three shows then three films."""
+    store.suggestions.replace_deck(
+        [_row("tmdb", f"s{n}") for n in range(3)] + [_row("tmdb", f"f{n}", "movie") for n in range(3)]
+    )
+
+
+class TestOtherSuggestions:
+    """A reader's own gesture puts what was shown behind what was not (2027-01-01)."""
+
+    def test_what_was_shown_goes_behind_what_was_not(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Each kind's unseen first, then the seen; nothing is rejected."""
+        _six(store)
+        service, _ = _service(tmp_path)
+
+        restarted = service.show_others(_actor(), ["show:tmdb:s0", "movie:tmdb:f0"], None)
+
+        assert restarted is False
+        assert _walk(service, 2) == ["s1", "f1", "s2", "f2", "s0", "f0"]
+        assert service.read(_actor(), None).totals == {"movie": 3, "show": 3}
+
+    def test_the_longest_unseen_comes_back_first(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Among the seen, the hand shown longest ago leads."""
+        store.suggestions.replace_deck([_row("tmdb", f"s{n}") for n in range(4)])
+        service, _ = _service(tmp_path)
+
+        service.show_others(_actor(), ["show:tmdb:s2"], None)
+        service.show_others(_actor(), ["show:tmdb:s0"], None)
+
+        assert _titles(service.read(_actor(), None).items) == ["s1", "s3", "s2", "s0"]
+
+    def test_it_is_the_accounts_own(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Another account's deck keeps its order."""
+        _six(store)
+        service, _ = _service(tmp_path)
+
+        service.show_others(_actor("account-a"), ["show:tmdb:s0"], None)
+
+        assert _titles(service.read(_actor("account-b"), None).items)[0] == "s0"
+
+    def test_a_personal_card_seen_goes_behind_a_popular_one_not_seen(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Within what is new, personal before popular; all of it before what was seen."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", "s0"), _row("tmdb", "p0", reason="popular_now", seed_key="popular"), _row("tmdb", "s1")]
+        )
+        service, _ = _service(tmp_path)
+
+        service.show_others(_actor(), ["show:tmdb:s0"], None)
+
+        assert _titles(service.read(_actor(), None).items) == ["s1", "p0", "s0"]
+
+    def test_a_deck_seen_whole_starts_again_and_says_so_once(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The marks are forgotten, so the next gesture is an ordinary one."""
+        store.suggestions.replace_deck([_row("tmdb", "s0"), _row("tmdb", "s1")])
+        service, _ = _service(tmp_path)
+
+        assert service.show_others(_actor(), ["show:tmdb:s0"], None) is False
+        assert service.show_others(_actor(), ["show:tmdb:s1"], None) is True
+        assert _titles(service.read(_actor(), None).items) == ["s0", "s1"]
+        assert service.show_others(_actor(), ["show:tmdb:s0"], None) is False
+
+    def test_a_filtered_reading_starts_its_own_kind_again(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The films seen whole start again; the shows' marks stay."""
+        _six(store)
+        service, _ = _service(tmp_path)
+        service.show_others(_actor(), ["show:tmdb:s0"], None)
+
+        restarted = service.show_others(_actor(), [f"movie:tmdb:f{n}" for n in range(3)], "movie")
+
+        assert restarted is True
+        assert _titles(service.read(_actor(), None, kind="show").items) == ["s1", "s2", "s0"]
+        assert _titles(service.read(_actor(), None, kind="movie").items) == ["f0", "f1", "f2"]
+
+    def test_the_marks_outlive_a_rebuilt_deck(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """A title seen is the same title in the next deck."""
+        _six(store)
+        service, _ = _service(tmp_path)
+        service.show_others(_actor(), ["show:tmdb:s0"], None)
+
+        _six(store)
+
+        assert _titles(service.read(_actor(), None, kind="show").items) == ["s1", "s2", "s0"]
+
+    def test_an_id_that_is_none_is_refused(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Only a card's handle is marked."""
+        service, _ = _service(tmp_path)
+
+        with pytest.raises(AppBadRequest):
+            service.show_others(_actor(), ["nothing"], None)
+
+    def test_an_actor_without_the_right_marks_nothing(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The same right as reading the deck."""
+        service, _ = _service(tmp_path)
+
+        with pytest.raises(AppForbidden):
+            service.show_others(_actor(rights=frozenset()), [], None)

@@ -2480,6 +2480,11 @@
       "unidentifiedActOf": "Identify {{title}}"
     },
     "acquisition": {
+      "discoverFilterTitle": "Show in “Discover”",
+      "discoverFilterMeta": "Movies and series to discover, with their count.",
+      "discoverFilterCount_one": "{{count}} title",
+      "discoverFilterCount_other": "{{count}} titles",
+      "headerOnly": "{{figure}} to discover",
       "tabNow": "In progress",
       "tabFollows": "Follows",
       "tabTodo": "To handle",
@@ -6338,6 +6343,12 @@
     "cancelRefused": "The cancellation was refused."
   },
   "discover": {
+    "others": "Other suggestions",
+    "restarted": "You have seen them all: starting again from the top.",
+    "othersRefused": "The other suggestions could not be shown.",
+    "noneOf": {"movie": "No movie to discover for the moment.", "show": "No series to discover for the moment."},
+    "noneOfRest": "Only some of the titles are shown.",
+    "showAll": "Show all",
     "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
     "notInterested": "Not interested",
     "skip": "Skip",
@@ -6377,6 +6388,7 @@
       "show": "Series"
     },
     "reason": {
+      "popular_now": {"unnamed": "Popular right now."},
       "on_plex_watchlist": {
         "unnamed": "On your Plex watchlist."
       },

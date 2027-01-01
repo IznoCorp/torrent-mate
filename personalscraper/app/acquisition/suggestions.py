@@ -527,7 +527,9 @@ class Suggestions:
                 standing = [one for one in standing if _place(one) > int(cursor[1:])]
             elif cursor.startswith("d"):
                 deck_place = cursor
-            served += [(row, place, None) for row, place in in_turn(left, deck_place)]
+            served += [
+                (row, place, None) for row, place in in_turn(left, deck_place, store.suggestions.seen(actor.account_id))
+            ]
             served += standing
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served])
@@ -661,6 +663,35 @@ class Suggestions:
             and not self._follows(actor, store, row)
             and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]
+
+    @requires("showOtherSuggestions")
+    def show_others(self, actor: Actor, shown: Sequence[str], kind: FollowKind | None) -> bool:
+        """Put the cards the actor's account was shown behind those it was not; nothing is rejected.
+
+        Once every card left of what is read was shown, its marks are forgotten and the deck starts again.
+        Nothing is published: only the reader's own gesture moves their deck, and this is it.
+
+        Args:
+            actor: Whose gesture it is; authorised by ``@requires`` (``acquisition.request``).
+            shown: The handles of the cards the reader had in front of them.
+            kind: The kind read alone, ``None`` for both.
+
+        Returns:
+            Whether the deck starts again.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``suggestionId`` when a handle is no card's.
+        """
+        keys = [_keyed_by(one) for one in shown]
+        with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
+            store.suggestions.mark_seen(actor.account_id, keys)
+            left = self._left(actor, store, ownership, _whole(store))
+            read = [_key_of(row) for row in left if kind is None or row.kind == kind]
+            marked = store.suggestions.seen(actor.account_id)
+            restarted = bool(read) and all(key in marked for key in read)
+            if restarted:
+                store.suggestions.forget_seen(actor.account_id, read)
+        return restarted
 
     @requires("rejectSuggestion")
     def reject(self, actor: Actor, suggestion_id: str) -> None:

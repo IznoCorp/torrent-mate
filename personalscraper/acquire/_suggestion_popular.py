@@ -20,8 +20,9 @@ POPULAR: Final[SuggestionReason] = "popular_now"
 #: What such a card holds in place of a seed: no title brought it.
 POPULAR_SEED: Final[str] = "popular"
 
-#: The cards of each kind a reader must be left with: one full page of the deck's read.
-POPULAR_FLOOR: Final[int] = 20
+#: The cards of each kind a reader must be left with: three hands of twenty of one kind, six of both, for a
+#: reader asking for other suggestions.
+POPULAR_FLOOR: Final[int] = 60
 
 #: The pages of twenty titles one run reads of each kind, at the most.
 MAX_PAGES: Final[int] = 5

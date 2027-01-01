@@ -346,6 +346,28 @@ class SearchResults(ContractModel):
         return cls(total=0, shown=0, results=[])
 
 
+class SuggestionsShownModel(ContractModel):
+    """The contract's ``SuggestionsShown``: the cards in front of a reader who asks for others.
+
+    Attributes:
+        shown: Their handles.
+        kind: The kind read alone, ``None`` for both.
+    """
+
+    shown: list[str] = Field(max_length=2000)
+    kind: Literal["movie", "show"] | None = None
+
+
+class SuggestionsTurnModel(ContractModel):
+    """The contract's ``SuggestionsTurn``: how asking for others ended.
+
+    Attributes:
+        restarted: Every card had been shown: the deck starts again.
+    """
+
+    restarted: bool
+
+
 class SuggestionReasonModel(ContractModel):
     """The contract's ``SuggestionReason``: a code the interface words, and the values its words name.
 
