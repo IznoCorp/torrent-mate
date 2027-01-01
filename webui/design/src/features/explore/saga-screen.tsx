@@ -7,14 +7,11 @@ import { useRights } from "../../lib/account";
 import { today } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SurfaceError } from "../../ui/state-surfaces";
-import type { FollowPorts } from "./follow-acts";
 import { followedKeys } from "./follow-keys";
-import { ExploreFrame, Filters, Head, Meter, Note } from "./parts";
+import { ExploreFrame, Filters, Head, Meter, Note, SortLine } from "./parts";
 import { sagaQuery } from "./queries";
-import { RuleButton } from "./rule-button";
-import { useSelection } from "./selection";
 import { kept, markOf } from "./shape";
-import { Ahead, NothingThere, ReadingPosters, SelectionHead, TitleGallery, type Marking } from "./title-list";
+import { Ahead, NothingThere, ReadingPosters, TitleGallery } from "./title-list";
 import type { ExploreTitle } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -55,7 +52,6 @@ export type SagaProps = {
   view: ExploreView;
   onView: (view: ExploreView) => void;
   follows: readonly Schemas["Follow"][] | undefined;
-  ports: FollowPorts;
 };
 
 /**
@@ -64,7 +60,7 @@ export type SagaProps = {
  * @param props See `SagaProps`.
  * @returns The screen.
  */
-export function SagaScreen({ id, name, view, onView, follows, ports }: SagaProps): ReactElement {
+export function SagaScreen({ id, name, view, onView, follows }: SagaProps): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   const canAsk = rights.holds("acquisition.request");
@@ -72,26 +68,21 @@ export function SagaScreen({ id, name, view, onView, follows, ports }: SagaProps
   const saga = useQuery(sagaQuery(id));
   const { released, ahead } = sagaTitles(saga.data?.matches ?? [], today());
   const drawn = kept(released, view.only ?? "all", followed);
-  const selection = useSelection(drawn, followed, ports);
-  const marking: Marking = { followed, canAsk, ports };
   const set = (change: Partial<ExploreView>) => onView(changed(view, change));
   const counted = (mark: string) => released.filter((title) => markOf(title, followed) === mark).length;
   return (
-    <ExploreFrame screenKey="saga" selecting={selection.selecting} head={(
+    <ExploreFrame screenKey="saga" head={(
       <>
         <Head name={name} line={t("screens.explore.saga")} picture={null} shape="studio" />
         {saga.data && !saga.data.possessionUnknown ? (
           <Meter tally={{ held: counted("held"), followed: counted("followed"), missing: counted("missing") }} />
-        ) : null}
-        {rights.holds("acquisition.follow") ? (
-          <RuleButton on={{ criterion: "collection", value: id, name }} label={t("screens.explore.followSaga")} />
         ) : null}
       </>
     )}>
       <Filters only={view.only ?? "all"} onOnly={(only) => set({ only })} />
       {saga.data?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
       <Ahead titles={ahead} total={ahead.length} open={view.ahead === true} onToggle={() => set({ ahead: !view.ahead })}
-        marking={marking} />
+        followed={followed} />
       {saga.isError ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={saga.error} onRetry={() => void saga.refetch()} />
       ) : saga.data === undefined ? <ReadingPosters />
@@ -99,8 +90,8 @@ export function SagaScreen({ id, name, view, onView, follows, ports }: SagaProps
           <NothingThere lead={t(released.length === 0 ? "screens.explore.none.movie" : "screens.explore.filtered")} said="" />
         ) : (
           <>
-            <SelectionHead said={t("screens.explore.sorted")} marking={marking} selection={selection} />
-            <TitleGallery titles={drawn} marking={marking} selection={selection} role={false} question={`saga:${id}:${view.only ?? "all"}`} />
+            <SortLine>{t("screens.explore.sorted")}</SortLine>
+            <TitleGallery titles={drawn} followed={followed} role={false} question={`saga:${id}:${view.only ?? "all"}`} />
           </>
         )}
     </ExploreFrame>

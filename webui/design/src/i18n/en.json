@@ -1543,7 +1543,9 @@
       "seasonQueued": "queued",
       "seasonRequested": "Requested",
       "seasonOnItsWay": "On its way",
-      "seasonStopped": "Stopped",
+      "seasonStopped": "To handle",
+      "seasonToCheck": "To check",
+      "seasonInPlace": "filed, its display in Plex is left",
       "episodeState": {
         "in_library": "In the library",
         "to_grab": "To grab",
@@ -2898,7 +2900,6 @@
       "nextSearch": "Next search at {{at}}.",
       "nextSearchOn": "Next search on {{day}}.",
       "nextSearchNone": "No automatic search is scheduled.",
-      "cadenceStopped": "Automatic search: stopped",
       "searchesOne": "{{count}} search",
       "searchesMany": "{{count}} searches",
       "emptyFilter": "No follow contains “{{term}}”.",
@@ -2932,14 +2933,6 @@
         "upToDate": "Up to date",
         "ended": "Ended",
         "paused": "Paused"
-      },
-      "cadence": {
-        "sentence": "Automatic search: {{frequency}}, {{when}}",
-        "unread": "Automatic search: {{expression}} (cadence not interpreted)",
-        "onceADay": "once a day",
-        "timesADay": "{{times}} times a day",
-        "atOne": "at {{hour}}",
-        "atMany": "at {{hours}} and {{last}}"
       },
       "todoEmptyTitle": "Nothing is blocked.",
       "todoEmptyBody": "What is moving is in “In progress”.",
@@ -4178,11 +4171,6 @@
       "emptyBody": "Create one: you will see the matching titles before saving it.",
       "toAnswer_one": "{{count}} to see",
       "toAnswer_other": "{{count}} to see",
-      "entry": "Follow rules",
-      "entryNone": "Follow a studio, a director, a collection or a title",
-      "entryFailed": "Your rules could not be read",
-      "entryCount_one": "{{count}} rule",
-      "entryCount_other": "{{count}} rules",
       "criteria": {
         "studio": "Studio",
         "director": "Director",
@@ -4322,13 +4310,6 @@
       "allYears": "All years",
       "year": "Year",
       "undated": "no date",
-      "add": "Follow “{{title}}”",
-      "pick": "Pick “{{title}}”",
-      "select": "Select",
-      "selectDone": "Done",
-      "barLabel": "Picked titles",
-      "full": "Ten at most at a time",
-      "weight": "about {{size}}",
       "kept": "List of {{date}}: the catalogue is not answering.",
       "possessionUnknown": "The library could not be read: what you already hold may not be marked.",
       "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
@@ -4381,28 +4362,6 @@
         "male": "{{role}} · born {{year}}",
         "unknown": "{{role}} · born {{year}}"
       },
-      "followPerson": {
-        "actor": {
-          "female": "Follow this actress",
-          "male": "Follow this actor",
-          "unknown": "Follow this person"
-        },
-        "director": {
-          "female": "Follow this director",
-          "male": "Follow this director",
-          "unknown": "Follow this person"
-        }
-      },
-      "followStudio": "Follow this studio",
-      "followSaga": "Follow this saga",
-      "rule": {
-        "stands": "New titles followed",
-        "hint": "New titles will be suggested to you. Nothing is downloaded without your consent.",
-        "set": "Set up",
-        "made": "New titles of “{{name}}” will be suggested to you.",
-        "undone": "“{{name}}” is no longer followed.",
-        "failed": "The rule could not be created."
-      },
       "word": {
         "held": "held",
         "followed": "followed",
@@ -4430,31 +4389,8 @@
           "hint": "Appearances, dubbing"
         }
       },
-      "confirm": {
-        "weight": "About {{size}} in all.",
-        "heading": "Follow “{{title}}”?",
-        "headingMany_one": "Follow {{count}} title?",
-        "headingMany_other": "Follow the {{count}} titles?",
-        "reading": "Reading the seasons already out…",
-        "seasons_one": "{{count}} season already out will be searched.",
-        "seasons_other": "{{count}} seasons already out will be searched.",
-        "unknown": "Every season already out will be searched.",
-        "failed": "The seasons could not be read. Nothing was asked.",
-        "cancel": "Cancel",
-        "go": "Follow"
-      },
       "ahead_one": "Coming · {{count}}",
-      "ahead_other": "Coming · {{count}}",
-      "picked_one": "{{count}} picked",
-      "picked_other": "{{count}} picked",
-      "followPicked_one": "Follow",
-      "followPicked_other": "Follow the {{count}}",
-      "followedMany_one": "{{count}} title followed.",
-      "followedMany_other": "{{count}} titles followed.",
-      "followedSome": "Followed: {{done}}. Refused: {{failed}}.",
-      "undoneMany_one": "{{count}} title is no longer followed.",
-      "undoneMany_other": "{{count}} titles are no longer followed.",
-      "undoRefused": "The undo was refused for some of the titles."
+      "ahead_other": "Coming · {{count}}"
     }
   },
   "surfaces": {
@@ -5262,7 +5198,7 @@
           "corrected": "Titles fixed",
           "problems": "Titles to fix",
           "copies_deleted": "Copies deleted",
-"media_to_move": "Media to move",
+          "media_to_move": "Media to move",
           "media_moved": "Media moved",
           "media_refused": "Refused",
           "media_not_judged": "Not judged",
@@ -5520,7 +5456,7 @@
     },
     "journeys": {
       "meta": "Journeys under way",
-      "stopped": "Stopped: {{state}}",
+      "stopped": "To handle: {{state}}",
       "none": "No journey under way any more."
     },
     "journey": {
@@ -6466,10 +6402,17 @@
     "others": "Other suggestions",
     "restarted": "You have seen them all: starting again from the top.",
     "othersRefused": "The other suggestions could not be shown.",
-    "noneOf": {"movie": "No movie to discover for the moment.", "show": "No series to discover for the moment."},
+    "noneOf": {
+      "movie": "No movie to discover for the moment.",
+      "show": "No series to discover for the moment."
+    },
     "noneOfRest": "Only some of the titles are shown.",
     "showAll": "Show all",
-    "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
+    "standing": {
+      "held": "In the library",
+      "followed": "Followed",
+      "requested": "Requested"
+    },
     "notInterested": "Not interested",
     "skip": "Skip",
     "more": "Read on",
@@ -6508,7 +6451,9 @@
       "show": "Series"
     },
     "reason": {
-      "popular_now": {"unnamed": "Popular right now."},
+      "popular_now": {
+        "unnamed": "Popular right now."
+      },
       "on_plex_watchlist": {
         "unnamed": "On your Plex watchlist."
       },

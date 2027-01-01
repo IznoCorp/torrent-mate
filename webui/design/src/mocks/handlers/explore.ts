@@ -123,15 +123,6 @@ function company(request: MockRequest): { held: Company; of: "studio" | "network
   return found.down ? silent() : { held: found, of };
 }
 
-/** What following one title would ask for; a show's seasons cycle from one, so both paths are drawn. */
-function estimated(medium: string): Schemas["FollowEstimateItem"] {
-  const [kind, , id] = medium.split(":");
-  if (kind !== "show") return { medium, kind: "movie", seasons: null, episodes: null, bytes: FILM_BYTES };
-  const seasons = 1 + (Number(id) % SEASON_CYCLE);
-  const episodes = seasons * EPISODES_PER_SEASON;
-  return { medium, kind: "show", seasons, episodes, bytes: episodes * EPISODE_BYTES };
-}
-
 /** Whether a studio is small enough for its header to say how its titles stand. */
 const whole = (one: Company) => {
   const count = one.movie.everything + one.show.everything;
@@ -141,10 +132,6 @@ const whole = (one: Company) => {
 /** Every route this subject answers. */
 export function exploreRoutes(): MockRoute[] {
   return [
-    route("estimateFollows", GET, "/acquisition/followed/estimate", (request) => {
-      const items = request.query.getAll("medium").map(estimated);
-      return { items, estimate: { bytes: items.reduce((sum, one) => sum + (one.bytes ?? 0), 0), unknown: 0 } };
-    }),
     route("readPerson", GET, "/people/{personId}", (request) => {
       const id = person(request);
       if (typeof id !== "string") return id;

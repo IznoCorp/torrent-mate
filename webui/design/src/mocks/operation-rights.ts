@@ -153,7 +153,6 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
   createFollow: "acquisition.request",
-  estimateFollows: "acquisition.request",
   // ANY COPY OF ONE'S CHOICE replaces what the library holds; a strictly better one is choosing one's own quality.
   askReplacement: ["library.delete", "acquisition.quality.own"],
   updateFollow: "acquisition.follow",

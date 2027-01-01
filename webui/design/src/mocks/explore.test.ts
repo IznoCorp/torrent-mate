@@ -45,12 +45,6 @@ describe("the exploration mocks", () => {
     expect(ask("readStudioTitles", { studioId: "9101" }, "of=network").payload.kind).toBe("show");
   });
 
-  it("says what a selection and a show of several seasons would ask for", () => {
-    const { payload } = ask("estimateFollows", {}, "medium=movie:tmdb:1&medium=show:tmdb:3");
-    expect(payload.items.map((one: { seasons: number | null }) => one.seasons)).toEqual([null, 4]);
-    expect(payload.estimate.bytes).toBeGreaterThan(payload.items[0].bytes);
-  });
-
   it("says one state a title, the seasons of a partial show, a film's weight, and totals only when known", () => {
     const films = ask("readPersonTitles", { personId: "900001" }).payload.items;
     const states = new Set(films.map((one: { state: string }) => one.state));

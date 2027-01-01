@@ -176,3 +176,19 @@ def test_a_history_that_does_not_answer_moves_nothing(store: AppStore, server: F
     """Asked again at the next hour, from the same instant."""
     assert _history(store, server).catch_up(_NOW) == 0
     assert _all(store) == []
+
+
+def test_a_film_or_show_plex_did_not_name_is_asked_again(store: AppStore, server: FakePlex) -> None:
+    """One read that failed left the viewing without its show for ever: « seen by » never named it."""
+    named = server._answers.pop(("GET", "/library/metadata/900"))
+    server.json("/status/sessions/history/all", {"totalSize": 1, "Metadata": [_row(1, 1_000_000)]})
+    assert _history(store, server).catch_up(_NOW) == 1
+    assert [one.provider for one in _all(store)] == [None]
+
+    server._answers[("GET", "/library/metadata/900")] = named
+    assert _history(store, server).catch_up(_NOW) == 0
+
+    assert [(one.provider, one.provider_id) for one in _all(store)] == [("tvdb", "77")]
+    asked = len(server.asked("/library/metadata/900"))
+    _history(store, server).catch_up(_NOW)
+    assert len(server.asked("/library/metadata/900")) == asked

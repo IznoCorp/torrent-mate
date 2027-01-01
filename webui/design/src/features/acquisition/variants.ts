@@ -1,6 +1,6 @@
 // ACQUISITION'S ADD SCREEN, as typed variants.
 //
-// AND DÉCOUVRIR'S SHAPES, « Suivis »' cadence line, and the small segmented
+// AND DÉCOUVRIR'S SHAPES, and the small segmented
 // control the add screen and the drawer share.
 //
 // The engine's gestures still find these surfaces by their class —
@@ -120,9 +120,6 @@ export const addFooterDismiss = cva(
   "grid place-items-center size-[44px] -mr-4 [border:0] bg-transparent " +
     "text-muted-foreground [&>svg]:size-5",
 );
-
-/** « Suivis »' line saying when the machine searches next. */
-export const cadence = cva("cadence text-2 text-muted-foreground pt-4 px-7 pb-0");
 
 /**
  * The surface holding the deck: the body, with less room under the pile. The

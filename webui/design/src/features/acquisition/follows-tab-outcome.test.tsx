@@ -8,15 +8,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Follow } from "./types";
-import { cadenceSentence } from "./follow-vocabulary";
 
-const CADENCE = "40 3,15 * * *";
 const schedule = vi.hoisted(() => ({ nextSearch: null as string | null | undefined }));
 const held = vi.hoisted(() => ({ follows: [] as unknown[] }));
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
-  useGrabCadence: () => ({ data: "40 3,15 * * *" }),
   useGrabNextSearch: () => ({ data: schedule.nextSearch }),
 }));
 vi.mock("../../lib/store-access", () => ({
@@ -50,23 +47,11 @@ async function textOf(follows: Follow[], nextSearch: string | null | undefined):
   return renderToStaticMarkup(createElement(FollowsTab)).replace(/<[^>]*>/g, " ").replace(/[ \n]+/g, " ");
 }
 
-describe("the Suivis header's cadence sentence", () => {
-  it("says the automatic search is stopped where the server schedules no next search", async () => {
-    const text = await textOf([pending], null);
-    expect(text).toContain(i18next.t("screens.acquisition.cadenceStopped"));
-    expect(text).not.toContain(cadenceSentence(CADENCE));
-  });
-
-  it("says the hours where a next search is scheduled", async () => {
-    const text = await textOf([pending], new Date(2026, 7, 10, 15, 40).toISOString());
-    expect(text).toContain(cadenceSentence(CADENCE));
-    expect(text).not.toContain(i18next.t("screens.acquisition.cadenceStopped"));
-  });
-
-  it("says neither while the next search is not read yet", async () => {
-    const text = await textOf([pending], undefined);
-    expect(text).not.toContain(i18next.t("screens.acquisition.cadenceStopped"));
-    expect(text).not.toContain(cadenceSentence(CADENCE));
+describe("the top of « Suivis »", () => {
+  it("draws the list right under its filters, whatever the schedule", async () => {
+    for (const next of [null, undefined, new Date(2026, 7, 10, 15, 40).toISOString()]) {
+      expect(await textOf([pending], next)).not.toContain("Recherche automatique");
+    }
   });
 });
 

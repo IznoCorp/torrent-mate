@@ -357,24 +357,11 @@ export type AcquisitionStatus = {
   runState: "queued" | "running" | "settled" | null;
 };
 
-/** The scheduler's answer, one key for the cadence line and the follow's sheet. */
+/** The scheduler's answer, one key for the follows' cards and the follow's sheet. */
 export const acquisitionStatusQuery = {
   queryKey: ACQUISITION_STATUS_KEY,
   queryFn: () => read<AcquisitionStatus>("/api/v1/acquisition/status"),
 };
-
-/**
- * The schedule the acquisition engine searches on, as the scheduler returns it.
- *
- * Returns:
- *     The query; its data is the cron expression, undefined until it lands.
- */
-export function useGrabCadence() {
-  return useQuery({
-    ...acquisitionStatusQuery,
-    select: (status: AcquisitionStatus) => status.cadence,
-  });
-}
 
 /**
  * When the next search runs, as the server states it.

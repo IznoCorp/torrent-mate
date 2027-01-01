@@ -11,7 +11,6 @@ import type { ReactElement } from "react";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { AcquisitionTabs } from "./acquisition-tabs";
 import { FollowsTab } from "./follows-tab";
-import { RulesRow } from "./rules-row";
 import { NowTab } from "./now-tab";
 import { TodoTab } from "./todo-tab";
 import { QueuedActs } from "../../ui/queued-acts";
@@ -60,7 +59,7 @@ export function AcquisitionPage(): ReactElement | null {
     <>
       <AcquisitionTabs />
       <QueuedActs verbs={STAGED_ACTS} standsAlone />
-      <FollowsTab lead={<RulesRow />} />
+      <FollowsTab />
     </>
   );
 }

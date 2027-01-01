@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import threading
 import time
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
 from contextvars import copy_context
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from personalscraper.app.library.listing import resolve_media_folder
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.image_file import ImageState
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import read_nfo_root
 from personalscraper.reports.reasons import StepReason
 
 __all__ = ["LOOK_WAIT_S", "FolderLook", "ImageJudge"]
@@ -57,10 +59,12 @@ class Looked:
     Attributes:
         lacks: What it lacks; ``None`` when no folder could be read.
         trailer: Whether it holds a trailer file.
+        trailer_url: The address that file came from, as the medium's NFO records it, or ``None``.
     """
 
     lacks: tuple[StepReason, ...] | None
     trailer: bool
+    trailer_url: str | None = None
 
 
 _UNREAD: Final = Looked(None, False)
@@ -91,6 +95,34 @@ def folder_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "s
             # A disk gone between the index and the read says nothing: the next folder may.
             continue
     return False
+
+
+def recorded_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> str | None:
+    """The address of the trailer filed with a medium, which the trailers step writes into its NFO.
+
+    Args:
+        mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        The address, or ``None`` when no NFO names one or none can be read.
+    """
+    for mount_path, folder in mounted:
+        resolved = resolve_media_folder(mount_path, folder)
+        if resolved is None:
+            continue
+        try:
+            sheets = [resolved[1] / "tvshow.nfo"] if kind == "show" else sorted(resolved[1].glob("[!.]*.nfo"))
+        except OSError:
+            continue
+        for sheet in sheets:
+            try:
+                address = (read_nfo_root(sheet).findtext("trailer") or "").strip()
+            except (ET.ParseError, OSError):
+                continue
+            if address:
+                return address
+    return None
 
 
 class ImageJudge(Protocol):
@@ -290,10 +322,9 @@ class FolderLook:
         try:
             if judge is None:
                 judge = self._judging()
-            reading.found = Looked(
-                lacks=folder_lacks(mounted, kind, _moving(judge, reading) if judge is not None else None),
-                trailer=folder_trailer(mounted, kind),
-            )
+            lacks = folder_lacks(mounted, kind, _moving(judge, reading) if judge is not None else None)
+            trailer = folder_trailer(mounted, kind)
+            reading.found = Looked(lacks, trailer, recorded_trailer(mounted, kind) if trailer else None)
             if judge is not None:
                 judge.keep()
         except Exception as exc:  # noqa: BLE001 — raised to the sheet that asked, which would wait for ever

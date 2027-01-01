@@ -14,7 +14,6 @@ const held = vi.hoisted(() => ({ follows: [] as unknown[], pill: "", filter: "" 
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
-  useGrabCadence: () => ({ data: undefined }),
   useGrabNextSearch: () => ({ data: undefined }),
 }));
 vi.mock("../../lib/store-access", () => ({

@@ -7,7 +7,6 @@ import { cva } from "../../ui/cva";
 export const explorePort = cva(
   "port @container/port flex-auto min-h-0 overflow-y-auto overflow-x-clip overscroll-y-none " +
     "[-webkit-overflow-scrolling:touch] pb-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-notice-h,0px)+var(--spacing-7))]",
-  { variants: { selecting: { true: "pb-[calc(var(--tm-bottom-bar-h,0px)+96px)]" } } },
 );
 
 /** The page: the head beside the list once the port is wide, above it on a phone. */
@@ -35,9 +34,6 @@ export const exploreFace = cva(
 /** The name, whole however long. */
 export const exploreName = cva("m-0 text-7 font-semibold leading-[1.12] tracking-[-0.02em] [overflow-wrap:anywhere]");
 
-/** What stands to the right of a line, as a plain word to tap. */
-export const wordAct = cva("min-h-[44px] [border:0] bg-transparent p-0 text-3 font-semibold text-primary-text");
-
 /** A fold: its label, its hint and its count. */
 export const foldHead = cva(
   "flex w-full items-center gap-4 rounded-3 border border-border bg-card px-6 min-h-[52px] text-left text-3",
@@ -46,12 +42,6 @@ export const foldHead = cva(
 /** A row of « À venir ». */
 export const aheadRow = cva(
   "grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-5 rounded-3 border border-border bg-card p-4",
-);
-
-/** The selection's bar, over the tab bar. */
-export const pickBar = cva(
-  "fixed left-0 right-0 bottom-0 z-[51] flex items-center gap-5 border-t border-border bg-popover px-7 pt-5 " +
-    "pb-[calc(var(--spacing-5)+env(safe-area-inset-bottom))] desk:left-[var(--tm-rail-w)]",
 );
 
 /** The meter's track and its two parts. */

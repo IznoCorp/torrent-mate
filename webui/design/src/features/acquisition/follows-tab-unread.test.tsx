@@ -11,7 +11,6 @@ vi.mock("../../lib/desktop", () => ({ useDesktop: () => held.desktop }));
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
-  useGrabCadence: () => ({ data: undefined }),
   useGrabNextSearch: () => ({ data: undefined }),
 }));
 vi.mock("../../lib/store-access", () => ({

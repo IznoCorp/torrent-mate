@@ -1,4 +1,4 @@
-// A marked poster: a real link to its sheet, one mark in its corner, « + » only where one may ask.
+// A marked poster: a real link to its sheet, one mark in its corner, its panel under a long press.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -23,9 +23,10 @@ describe("a marked poster", () => {
     expect(plainClick({ ...click, ctrlKey: true })).toBe(false);
   });
 
-  it("offers « + » only when it is given the act", () => {
-    expect(drawn()).not.toContain("marked-poster/add");
-    expect(drawn({ add: { label: "Suivre", run: () => {} } })).toContain('aria-label="Suivre"');
+  it("opens its panel on a long press, the tap staying its link's", () => {
+    const html = drawn({ panel: "media:movie:tmdb:7" });
+    expect(html).toMatch(/data-panel="media:movie:tmdb:7"[^>]*><a[^>]*data-verb-fence=""/);
+    expect(drawn({ panel: "media:movie:tmdb:7", href: null })).not.toContain("data-panel");
   });
 
   it("draws one mark, and its word under the poster", () => {
@@ -33,11 +34,5 @@ describe("a marked poster", () => {
     expect(html.match(/data-part="marked-poster\/mark"/g)).toHaveLength(1);
     expect(html).toContain("chez vous");
     expect(drawn({ mark: "unknown" })).not.toContain("marked-poster/mark");
-  });
-
-  it("stops taking titles once the selection is full, never giving one back", () => {
-    const pick = { picked: false, full: true, label: "Choisir", toggle: () => {} };
-    expect(drawn({ pick })).toContain('disabled=""');
-    expect(drawn({ pick: { ...pick, picked: true } })).not.toContain('disabled=""');
   });
 });

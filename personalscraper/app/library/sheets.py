@@ -42,6 +42,7 @@ from personalscraper.app.library.facts import (
     status_of,
     trailer_key_of,
     with_tmdb_refs,
+    youtube_key,
 )
 from personalscraper.app.library.folder_look import LOOK_WAIT_S, FolderLook, ImageJudge
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
@@ -367,9 +368,18 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        folder_read, lacks, trailer_filed, owed = self._folder_facts(held, mounted, answer.kind, ahead=ahead)
+        folder_read, lacks, trailer_filed, filed_from, owed = self._folder_facts(
+            held, mounted, answer.kind, ahead=ahead
+        )
+        title = held.title if held is not None else details.title
+        # THE ONE FILED IS WATCHED AT THE ADDRESS IT CAME FROM, save over a French one of the provider's: the engine
+        # looks for a French trailer, then a subtitled one, further than the provider's list (operator, 2027-01-01).
+        trailer = (trailer_key, details.trailer_name, details.trailer_language)
+        filed_key = youtube_key(filed_from)
+        if filed_key not in (None, trailer_key) and details.trailer_language != "fr":
+            trailer = (filed_key, title, "")
         return MediaSheetFacts(
-            title=held.title if held is not None else details.title,
+            title=title,
             kind=answer.kind,
             # ONE YEAR FOR ONE MEDIUM, as its title: the library's own, which its folder, its card and Plex say.
             year=held.year if held is not None and held.year is not None else details.year,
@@ -381,9 +391,9 @@ class MediaSheets:
             creators=answer.creators,
             cast=cast_of(details),
             cast_portraits=cast_portraits_of(details),
-            trailer_key=trailer_key,
-            trailer_name=details.trailer_name,
-            trailer_language=details.trailer_language,
+            trailer_key=trailer[0],
+            trailer_name=trailer[1],
+            trailer_language=trailer[2],
             ids=ids,
             status=status_of(details),
             owned=held is not None,
@@ -396,10 +406,9 @@ class MediaSheets:
             poster_high_definition_url=provider_poster,
             hero_url=hero_of(details),
             metadata_refreshed_at=datetime.fromtimestamp(refreshed).date() if refreshed is not None else None,
-            # THE TRAILER THE ENGINE FILED (row 409, D17): it searches TMDB in fallback
-            # languages this read does not ask, so « no trailer from the provider » was
-            # said over a folder holding one. Read on disk only when the provider gave none.
-            trailer_filed=trailer_key is None and trailer_filed,
+            # THE TRAILER THE ENGINE FILED (row 409, D17), from an address nothing records any more: « no trailer
+            # from the provider » was said over a folder holding one.
+            trailer_filed=trailer[0] is None and trailer_filed,
             lacks=lacks,
             folder_being_read=not folder_read,
             held_ids=dict(held.ids) if held is not None else {},
@@ -457,7 +466,7 @@ class MediaSheets:
 
     def _folder_facts(
         self, held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind, *, ahead: bool
-    ) -> tuple[bool, tuple[StepReason, ...], bool, tuple[OwedThing, ...]]:
+    ) -> tuple[bool, tuple[StepReason, ...], bool, str | None, tuple[OwedThing, ...]]:
         """Say what a held medium's folder lacks, and what is asked for again.
 
         Args:
@@ -467,22 +476,22 @@ class MediaSheets:
             ahead: Whether nobody has opened the sheet: the folder is not looked at.
 
         Returns:
-            Whether the folder was read in time, what it lacks, whether it holds a trailer, and what the medium is
-            owed: only what is recorded of it while its folder is not read.
+            Whether the folder was read in time, what it lacks, whether it holds a trailer, the address that one came
+            from, and what the medium is owed: only what is recorded of it while its folder is not read.
         """
         if held is None:
-            return True, (), False, ()
+            return True, (), False, None, ()
         found = None if ahead else self._folder_look.look(mounted, kind)
         if found is None:
-            return False, (), False, self._owed(held, None)
+            return False, (), False, None, self._owed(held, None)
         if found.lacks is None:
             # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
             unread = StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title})
-            return True, (unread,), found.trailer, self._owed(held, None)
+            return True, (unread,), found.trailer, found.trailer_url, self._owed(held, None)
         lacking = {part for one in found.lacks if (part := owed_part(one)) is not None}
         if not found.trailer:
             lacking.add(OwedKindId.TRAILER.value)
-        return True, found.lacks, found.trailer, self._owed(held, lacking)
+        return True, found.lacks, found.trailer, found.trailer_url, self._owed(held, lacking)
 
     def _provider_for(self, ref: MediaRef, held: IndexItem | None) -> tuple[str, str]:
         """Choose the provider and id a sheet is read at.

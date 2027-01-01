@@ -3,6 +3,9 @@
 1. The trailers, then the teasers, TMDB holds for the medium, in each language of the settings in turn,
    then in the medium's original language. TMDB says neither what a video is called nor how long it is: each
    is judged when it is read, before anything of it is downloaded (:meth:`TrailerFinder.refusal`).
+   FRENCH FIRST (operator, 2027-01-01): a French trailer, else one subtitled in French, an English one only when
+   there is neither. So where TMDB lists none in French, the search below is asked before the other languages are
+   tried, for the uploads whose title says one of the two.
 2. The uploads a YouTube search answers, only those that are the medium's trailer
    (:mod:`personalscraper.trailers.discovery.upload_judge`): asked with its title, then with its original
    title when the first gave none.
@@ -25,9 +28,11 @@ import yt_dlp.utils
 
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import original_language_of
+from personalscraper.core.trailer_title import french_of
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.trailers_cache import TrailersCache
 from personalscraper.trailers.discovery.upload_judge import (
+    Upload,
     bears_a_title,
     medium_named,
     other_than_the_trailer,
@@ -47,8 +52,13 @@ logger = get_logger(__name__)
 _ADDRESSES = {"youtube": "https://www.youtube.com/watch?v={key}", "vimeo": "https://vimeo.com/{key}"}
 
 
+def _watched(upload: Upload) -> str:
+    """The address an upload is watched at."""
+    return _ADDRESSES["youtube"].format(key=upload.id)
+
+
 def _trailers_first(videos: list[Video]) -> list[Video]:
-    """The videos worth trying: the trailers then the teasers, the official ones first in each.
+    """The videos worth trying: the trailers then the teasers; in each the subtitled ones last, the official ones first.
 
     A clip, a featurette or a making-of is no trailer, and is left out.
 
@@ -59,7 +69,10 @@ def _trailers_first(videos: list[Video]) -> list[Video]:
         Them, best first.
     """
     kinds = {"trailer": 0, "teaser": 1}
-    return sorted((v for v in videos if v.type in kinds and v.key), key=lambda v: (kinds[v.type], not v.official))
+    return sorted(
+        (v for v in videos if v.type in kinds and v.key),
+        key=lambda v: (kinds[v.type], french_of(v.name) == "subtitled", not v.official),
+    )
 
 
 class TrailerFinder:
@@ -138,13 +151,19 @@ class TrailerFinder:
         if tmdb_id is None:
             tmdb_id = self._tmdb_id_by(imdb_id, tvdb_id, media_type)
         seen: set[str] = set()
+        failed: list[Exception] = []
         original_language: str | None = None
         original_title: str | None = None
         if tmdb_id is not None:
-            for language in self._languages:
+            for place, language in enumerate(self._languages):
                 for url in self._provider_urls(tmdb_id, media_type, season_number, language, seen, unread):
                     self._listed[url] = (tmdb_id, media_type, title)
                     yield url
+                if place == 0 and language.startswith("fr") and (search_after_providers or not seen):
+                    for url in self._searched_in_french(title, year, season_number, tmdb_id, failed):
+                        if url not in seen:
+                            seen.add(url)
+                            yield url
             original_language, original_title = self._original(tmdb_id, media_type)
             if original_language and original_language not in {tag.split("-")[0].lower() for tag in self._languages}:
                 for url in self._provider_urls(tmdb_id, media_type, season_number, original_language, seen, unread):
@@ -155,9 +174,10 @@ class TrailerFinder:
         titles = [title]
         if original_title and original_title.casefold() != title.casefold():
             titles.append(original_title)
-        for asked in titles:
+        unread.extend(failed)
+        for asked in titles[1:] if failed else titles:  # a search that just failed is not asked again at once
             found = self._searched(asked, titles, year, season_number, tmdb_id, unread)
-            yield from (url for url in found if url not in seen)
+            yield from (url for url in map(_watched, found) if url not in seen)
             if found:
                 return
         if unread:
@@ -345,6 +365,30 @@ class TrailerFinder:
                 return found
         return None
 
+    def _searched_in_french(
+        self, title: str, year: int | None, season_number: int | None, tmdb_id: int, failed: list[Exception]
+    ) -> list[str]:
+        """The uploads of the medium's trailer whose title says French: the spoken ones, then the subtitled ones.
+
+        A search that fails or is not asked for now is no reason to go without the trailer TMDB lists in another
+        language: its failure is said once those were tried.
+
+        Args:
+            title: The medium's title.
+            year: Its year, or ``None``.
+            season_number: The season asked, or ``None``.
+            tmdb_id: The medium's TMDB id.
+            failed: What failed; a search that did is added.
+
+        Returns:
+            Their addresses, best first.
+        """
+        try:
+            found = self._searched(title, [title], year, season_number, tmdb_id, failed)
+        except CircuitOpenError:
+            return []
+        return [_watched(one) for speech in ("spoken", "subtitled") for one in found if french_of(one.title) == speech]
+
     def _searched(
         self,
         asked: str,
@@ -353,7 +397,7 @@ class TrailerFinder:
         season_number: int | None,
         tmdb_id: int | None,
         unread: list[Exception],
-    ) -> list[str]:
+    ) -> list[Upload]:
         """Search YouTube with one title, and keep the uploads that are the medium's trailer.
 
         Args:
@@ -365,7 +409,7 @@ class TrailerFinder:
             unread: What failed; a search that did is added.
 
         Returns:
-            Their addresses, best first; none when the search failed, which is not kept.
+            Them, best first; none when the search failed, which is not kept.
 
         Raises:
             CircuitOpenError: The search is not asked for now.
@@ -398,7 +442,7 @@ class TrailerFinder:
         if not kept and (likely := trailers_among(uploads, titles, year, season_number, sole=True)):
             kept = likely if self._borne_by_no_other(titles, tmdb_id) else []
         logger.info("trailer_searched", title=asked, year=year, answered=len(uploads), kept=[u.id for u in kept])
-        return [_ADDRESSES["youtube"].format(key=upload.id) for upload in kept]
+        return kept
 
     def _borne_by_no_other(self, titles: list[str], tmdb_id: int | None) -> bool:
         """Whether no other film nor show of TMDB bears one of the medium's titles.

@@ -9,12 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Follow } from "./types";
 
-const schedule = vi.hoisted(() => ({ cadence: "20 3,15 * * *", nextSearch: null as string | null }));
+const schedule = vi.hoisted(() => ({ nextSearch: null as string | null }));
 const held = vi.hoisted(() => ({ follows: [] as unknown[] }));
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
-  useGrabCadence: () => ({ data: schedule.cadence }),
   useGrabNextSearch: () => ({ data: schedule.nextSearch }),
 }));
 vi.mock("../../lib/store-access", () => ({

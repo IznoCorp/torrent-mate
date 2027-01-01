@@ -9,14 +9,11 @@ import { dateLabel } from "../../lib/clock";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { filterPill } from "../../ui/variants";
 import { followedKeys } from "./follow-keys";
-import type { FollowPorts } from "./follow-acts";
 import { useAllPages } from "./pages";
-import { ExploreFrame, Filters, ExploreFold, Head, KindTabs, Meter, Note } from "./parts";
+import { ExploreFrame, Filters, ExploreFold, Head, KindTabs, Meter, Note, SortLine } from "./parts";
 import { personQuery, personTitlesQuery, type Section } from "./queries";
-import { RuleButton, type RuleOn } from "./rule-button";
-import { useSelection } from "./selection";
 import { kept, tallied } from "./shape";
-import { Ahead, NothingThere, ReadingPosters, SelectionHead, TitleGallery, type Marking } from "./title-list";
+import { Ahead, NothingThere, ReadingPosters, TitleGallery } from "./title-list";
 import type { Job, Kind, Person } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -26,7 +23,6 @@ export type PersonProps = {
   view: ExploreView;
   onView: (view: ExploreView) => void;
   follows: readonly Schemas["Follow"][] | undefined;
-  ports: FollowPorts;
 };
 
 /**
@@ -45,24 +41,12 @@ export function personLine(person: Person, job: Job, t: ReturnType<typeof useTra
 }
 
 /**
- * The rule a person's page offers: a person is followed as an actor or as a director.
- *
- * @param person The person.
- * @param job The job drawn.
- * @returns What it matches, or null for a job no rule follows.
- */
-export function personRule(person: Person, job: Job): RuleOn | null {
-  if (job !== "acting" && job !== "directing") return null;
-  return { criterion: job === "acting" ? "actor" : "director", value: String(person.id), name: person.name };
-}
-
-/**
  * A person's page.
  *
  * @param props See `PersonProps`.
  * @returns The screen.
  */
-export function PersonScreen({ id, view, onView, follows, ports }: PersonProps): ReactElement {
+export function PersonScreen({ id, view, onView, follows }: PersonProps): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   const canAsk = rights.holds("acquisition.request");
@@ -89,8 +73,6 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
   const all = held(itemsOf(released));
   const ahead = canAsk ? [...itemsOf(upcoming), ...itemsOf(undated)] : [];
   const drawn = kept(all, view.only ?? "all", followed);
-  const selection = useSelection(drawn, followed, ports);
-  const marking: Marking = { followed, canAsk, ports };
   const set = (change: Partial<ExploreView>) => onView(changed(view, change));
 
   if (person.isError) {
@@ -104,22 +86,17 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
   if (data === undefined) {
     return <ExploreFrame screenKey="person" head={null}><ReadingPosters /></ExploreFrame>;
   }
-  const rule = personRule(data, job ?? data.defaultJob);
   const jobs = data.jobs.filter((one) => (kind === "movie" ? one.movies : one.shows) > 0);
   const keptFrom = data.keptFrom ?? first?.keptFrom;
-  const gender = data.gender ?? "unknown";
   return (
-    <ExploreFrame screenKey="person" selecting={selection.selecting} head={(
+    <ExploreFrame screenKey="person" head={(
       <>
         <Head name={data.name} line={personLine(data, job ?? data.defaultJob, t)} picture={data.portrait} shape="person" />
         {canAsk && first?.tally ? <Meter tally={tallied(first.tally, all, followed)} /> : null}
-        {rule !== null && rights.holds("acquisition.follow") ? (
-          <RuleButton on={rule} label={t(`screens.explore.followPerson.${rule.criterion}.${gender}`)} />
-        ) : null}
       </>
     )}>
       <KindTabs kind={kind} movies={first?.kinds.movies ?? head?.kinds.movies} shows={first?.kinds.shows ?? head?.kinds.shows}
-        onKind={(next) => { selection.end(); set({ tab: next }); }} />
+        onKind={(next) => set({ tab: next })} />
       {/* THE JOBS ON THEIR OWN ROW: they change which list is read, the filters what is kept of it. */}
       {jobs.length > 1 ? (
         <div className="flex flex-wrap gap-3" data-part="explore/jobs">
@@ -135,7 +112,7 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
       {keptFrom ? <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(keptFrom) ?? keptFrom })}</Note> : null}
       {first?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
       <Ahead titles={ahead} total={(sections?.upcoming ?? 0) + (sections?.undated ?? 0)} open={view.ahead === true}
-        onToggle={() => set({ ahead: !view.ahead })} marking={marking} />
+        onToggle={() => set({ ahead: !view.ahead })} followed={followed} />
       {released.isError ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={released.error} onRetry={() => void released.refetch()} />
       ) : first === undefined ? <ReadingPosters />
@@ -145,8 +122,8 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
             said={all.length === 0 ? t("screens.explore.noneSaid") : ""} />
         ) : (
           <>
-            <SelectionHead said={t("screens.explore.sorted")} marking={marking} selection={selection} />
-            <TitleGallery titles={drawn} marking={marking} selection={selection} role
+            <SortLine>{t("screens.explore.sorted")}</SortLine>
+            <TitleGallery titles={drawn} followed={followed} role
               question={`person:${id}:${kind}:${job}:${view.only ?? "all"}`} />
           </>
         )}
@@ -161,7 +138,7 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
             {section.isError ? (
               <SurfaceError subject={t("screens.explore.listSubject")} failure={section.error} onRetry={() => void section.refetch()} />
             ) : section.data === undefined ? <ReadingPosters />
-              : <TitleGallery titles={kept(held(itemsOf(section)), view.only ?? "all", followed)} marking={marking} role
+              : <TitleGallery titles={kept(held(itemsOf(section)), view.only ?? "all", followed)} followed={followed} role
                 question={`person:${id}:${kind}:${job}:${name}`} />}
           </ExploreFold>
         );

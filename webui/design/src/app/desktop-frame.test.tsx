@@ -44,7 +44,6 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 const { PageHost } = await import("./page-host");
 const { ActionButton } = await import("./action-button");
 const { Tabs } = await import("../ui/tabs");
-const { RulesRow } = await import("../features/acquisition/rules-row");
 const { KindTabs } = await import("../features/explore/parts");
 const { body, cardColumns, filterZone, screen } = await import("../ui/variants");
 // After the imports: a module that finds a document there expects a whole one.
@@ -126,9 +125,5 @@ describe("the page on a desktop", () => {
 
   it("starts a screen under the top bar", () => {
     expect(screen({ open: true })).toContain("desk:top-[var(--tm-head-h)]");
-  });
-
-  it("draws the follow rules' door no wider than its words", () => {
-    expect(drawn(createElement(RulesRow))).toContain("desk:w-max");
   });
 });

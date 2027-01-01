@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18next from "../../i18n";
-import { followRulesQuery } from "../../lib/follow-rules";
 import { PersonScreen } from "./person-screen";
 import { personQuery, personTitlesQuery } from "./queries";
 import { aTitle } from "./title-sample";
@@ -31,7 +30,6 @@ const TITLES = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2 }), aTi
 function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): string {
   const client = new QueryClient();
   client.setQueryData(personQuery("9").queryKey, PERSON as never);
-  client.setQueryData(followRulesQuery.queryKey, []);
   const released = personTitlesQuery({ id: "9", kind: "movie", job: "acting", section: "released" });
   client.setQueryData(released.queryKey, {
     pageParams: [1],
@@ -41,9 +39,8 @@ function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): stri
       tally: { held: 1, followed: 0, missing: 1 }, possessionUnknown: false, ...page,
     }],
   } as never);
-  const ports = { follow: () => Promise.resolve("added" as const), unfollow: () => Promise.resolve(), mayUnfollow: true };
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-    createElement(PersonScreen, { id: "9", view, onView: () => {}, follows: [], ports })));
+    createElement(PersonScreen, { id: "9", view, onView: () => {}, follows: [] })));
 }
 
 beforeEach(async () => {
@@ -52,12 +49,13 @@ beforeEach(async () => {
 });
 
 describe("an account that may ask for a title", () => {
-  it("sees the « + » on the absent one alone, the selection, the figures and the rule's button", () => {
+  it("sees every title, each with its panel, and the figures; nothing on the page follows anything", () => {
     const html = drawn();
-    expect(html.match(/data-part="marked-poster\/add"/g)).toHaveLength(1);
-    expect(html).toContain('data-part="explore/select"');
+    expect(html.match(/data-panel="media:movie:tmdb:\d+"/g)).toHaveLength(3);
+    // « SUIVRE » IS A TITLE'S OWN, on its sheet and its panel (operator, 2027-01-01). // french-ok: the act's own word
+    expect(html).not.toContain(i18next.t("panels.follow.offerFollow"));
+    expect(html).not.toMatch(/data-follow|aria-pressed="false" data-part="explore\/select/);
     expect(html).toContain("à découvrir");
-    expect(html).toContain(i18next.t("screens.explore.followPerson.actor.female"));
     expect(html).toContain("Actrice · née en 1971");
   });
 
@@ -78,16 +76,13 @@ describe("an account that may ask for a title", () => {
 });
 
 describe("an account that may not ask for a title", () => {
-  it("sees held titles only: no « + », no selection, no count of what is missing, no rule", () => {
+  it("sees held titles only, and no count of what is missing", () => {
     ui.rights = ["library.read"];
     const html = drawn();
     expect(html).toContain("Les Marées 1");
     expect(html).not.toContain("Les Marées 2");
-    expect(html).not.toContain("marked-poster/add");
-    expect(html).not.toContain("explore/select");
     expect(html).not.toContain("à découvrir");
     expect(html).not.toContain("explore/filters");
-    expect(html).not.toContain("explore/rule-follow");
   });
 });
 

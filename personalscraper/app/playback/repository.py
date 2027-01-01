@@ -450,6 +450,23 @@ class PlaybackRepository:
             )
 
     @serialised
+    def unidentified(self) -> dict[tuple[str, str], list[int]]:
+        """List the viewings whose film or show no provider names yet, by the Plex item it is.
+
+        Returns:
+            ``(kind, item)`` → the viewings; those Plex named no item for are left out.
+        """
+        rows = self._conn.execute(
+            "SELECT id, kind, CASE kind WHEN 'episode' THEN show_key ELSE rating_key END FROM viewing"
+            " WHERE provider IS NULL"
+        )
+        waiting: dict[tuple[str, str], list[int]] = {}
+        for viewing, kind, item in rows:
+            if item:
+                waiting.setdefault((kind, item), []).append(viewing)
+        return waiting
+
+    @serialised
     def put_item_ids(self, item_key: str, ids: Iterable[tuple[str, str]]) -> None:
         """Keep the ids a Plex item carries.
 

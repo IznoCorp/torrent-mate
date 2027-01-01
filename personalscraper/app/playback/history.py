@@ -8,6 +8,7 @@ watched by hand, not watched. Reading it twice writes nothing twice.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
@@ -23,6 +24,10 @@ log = get_logger("app.playback.history")
 
 #: The instant up to which the history was read, among ``app_setting``.
 READ_UNTIL_SETTING: Final = "playback.history_read_until"
+#: The Plex items whose ids are still to read, among ``app_setting``: ``[[kind, item, times asked], …]``.
+OWED_SETTING: Final = "playback.items_to_identify"
+#: How many times an item is asked for before it is left: one Plex no longer holds never answers. An hour apart.
+_ASKED_MAX: Final = 48
 #: How far from a heard viewing's span a row of the history may fall, in seconds.
 MATCH_S: Final = 600.0
 #: Rows closer than this to the same person's previous one were marked by hand, in seconds.
@@ -149,7 +154,7 @@ class PlaybackHistory:
         if devices is None:
             return 0
         start, written, latest = 0, 0, float(stored or 0)
-        pending: dict[tuple[str, str], list[int]] = {}
+        owed = self._owed()
         known_devices: dict[str, int] = {}
         while True:
             page = self._client.history(since=since, start=start)
@@ -159,15 +164,17 @@ class PlaybackHistory:
                 for row in page.rows:
                     if floor is not None and row.viewed_at < floor:
                         continue
-                    written += self._take(row, devices, known_devices, pending, now)
+                    written += self._take(row, devices, known_devices, owed, now)
                     latest = max(latest, float(row.viewed_at))
                 if latest:
                     # Oldest first: what was read stays read, whatever the next page answers.
                     self._store.settings.set_setting(READ_UNTIL_SETTING, str(latest))
+                # WITH THE ROWS THEMSELVES: a stop before their ids are read loses none of them.
+                self._owe(owed)
             start += page.read
             if not page.read or start >= page.total:
                 break
-        self._identify(pending)
+        self._identify(owed)
         return written
 
     def _take(
@@ -175,7 +182,7 @@ class PlaybackHistory:
         row: PlexHistoryRow,
         devices: Mapping[int, PlexDevice],
         known: dict[str, int],
-        pending: dict[tuple[str, str], list[int]],
+        owed: dict[tuple[str, str], int],
         now: float,
     ) -> int:
         """Write one row of the history.
@@ -184,7 +191,7 @@ class PlaybackHistory:
             row: It.
             devices: The server's devices by number.
             known: TorrentMate's number of the devices written during this reading.
-            pending: The items whose ids are still to read, with the viewings that wait for them.
+            owed: The items whose ids are still to read, each with the times it was asked; this row's is added.
             now: Epoch seconds.
 
         Returns:
@@ -210,7 +217,7 @@ class PlaybackHistory:
                 )
                 known[device.client_id] = device_id
         previous = playback.last_plex_end(person, at)
-        viewing = playback.add_viewing(
+        playback.add_viewing(
             {
                 "person_id": person,
                 "device_id": device_id,
@@ -231,30 +238,63 @@ class PlaybackHistory:
         )
         item = row.show_key if row.kind == "episode" else row.rating_key
         if item:
-            pending.setdefault((row.kind, item), []).append(viewing)
+            owed.setdefault((row.kind, item), 0)
         return 1
 
-    def _identify(self, pending: Mapping[tuple[str, str], list[int]]) -> None:
-        """Give the viewings just written the medium they are of.
+    def _owed(self) -> dict[tuple[str, str], int]:
+        """Read the items whose ids are still to read.
+
+        Returns:
+            ``(kind, item)`` → how many times it was asked.
+        """
+        stored = self._store.settings.setting(OWED_SETTING)
+        return {} if stored is None else {(kind, item): asked for kind, item, asked in json.loads(stored)}
+
+    def _owe(self, owed: Mapping[tuple[str, str], int]) -> None:
+        """Keep the items whose ids are still to read.
 
         Args:
-            pending: ``(kind, item)`` → the viewings.
+            owed: They, as :meth:`_owed` answers them.
         """
-        if not pending:
+        self._store.settings.set_setting(
+            OWED_SETTING, json.dumps([[kind, item, asked] for (kind, item), asked in owed.items()])
+        )
+
+    def _identify(self, owed: Mapping[tuple[str, str], int]) -> None:
+        """Give the viewings that wait for it the medium they are of; an item that did not answer stays owed.
+
+        Args:
+            owed: The items to ask, each with the times it was asked.
+        """
+        if not owed:
             return
         guids: dict[str, tuple[str, ...]] = {}
-        if len(pending) <= _ONE_BY_ONE:
-            for _kind, item in pending:
+        whole = True
+        if len(owed) <= _ONE_BY_ONE:
+            for _kind, item in owed:
                 found = self._client.medium(item)
                 if found is not None:
                     guids[item] = found.guids
+            whole = len(guids) == len(owed)
         else:
-            for section in self._client.sections():
-                guids.update(self._client.library_ids(section.key) or {})
+            sections = self._client.sections()
+            whole = bool(sections)
+            for section in sections:
+                listed = self._client.library_ids(section.key)
+                whole = whole and listed is not None
+                guids.update(listed or {})
+        # A LIBRARY READ WHOLE has answered for every item, those it no longer holds included.
+        left = {
+            key: asked + 1
+            for key, asked in owed.items()
+            if not whole and key[1] not in guids and asked + 1 < _ASKED_MAX
+        }
+        waiting = self._store.playback.unidentified()
         with self._store.immediate():
-            for (kind, item), viewings in pending.items():
+            for kind, item in owed:
                 self._store.playback.put_item_ids(item, item_ids(guids.get(item, ())))
                 ref = medium_ref(kind, guids.get(item, ()))
                 if ref is not None:
-                    self._store.playback.set_identity(viewings, *ref)
-        log.info("playback.history_identified", items=len(pending), found=len(guids))
+                    self._store.playback.set_identity(waiting.get((kind, item), ()), *ref)
+            self._owe(left)
+        log.info("playback.history_identified", items=len(owed), found=len(guids), left=len(left))

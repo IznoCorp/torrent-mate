@@ -6,6 +6,8 @@ fresh deck now asks the titles held or followed since, and a kind left short is 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S
 from personalscraper.api._contracts import ApiError, MediaType
@@ -204,3 +206,15 @@ class TestPopular:
 
         (row,) = [row for row in _deck(store) if row.provider_id == "1000"]
         assert row.reason == "similar_to_owned"
+
+    def test_a_title_named_by_another_provider_is_not_offered_twice(self, store: ConcreteAcquireStore) -> None:
+        """Trakt names a film the deck holds under its TMDB id: one card, now personal."""
+        refresh_suggestions(store, _FakeIndex([]), [], now=_NOW, max_seeds=10, popular=_Popular(), floor=20)
+        named = replace(_rec("t9", "Popular 1000", MediaType.MOVIE), external_ids={"tmdb": "1000"})
+        provider = _Provider(answers={"tt0900001": [named]})
+
+        refresh_suggestions(
+            store, _FakeIndex([_film(1)]), [provider], now=_NOW + _DAY, max_seeds=10, popular=_Popular(), floor=20
+        )
+
+        assert [row.reason for row in _deck(store) if row.title == "Popular 1000"] == ["similar_to_owned"]

@@ -504,26 +504,6 @@ class TmdbCatalogueReads:
             episodes=episodes if isinstance(episodes, int) and episodes > 0 else None,
         )
 
-    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
-        """Read a show's seasons, the specials left out, in one call.
-
-        Args:
-            tv_id: The show's TMDB id.
-
-        Returns:
-            Each season's first air date (``None`` when it has none) and number of episodes.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/tv/{tv_id}", {"language": self._language})
-        seasons = raw.get("seasons")
-        return [
-            (_text(one.get("air_date")) or None, count if isinstance(count := one.get("episode_count"), int) else 0)
-            for one in (seasons if isinstance(seasons, list) else [])
-            if isinstance(one, dict) and isinstance(one.get("season_number"), int) and one["season_number"] > 0
-        ]
-
     def find_studios(self, name: str) -> list[NamedSubject]:
         """Find studios by name, one page.
 

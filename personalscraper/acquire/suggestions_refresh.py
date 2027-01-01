@@ -624,14 +624,15 @@ def _add_new_seeds(
             continue
         # A CARD THE DECK HOLDS STAYS WHERE IT IS: it takes the new seed beside its own, a popular one becomes
         # personal.
+        by_token = {token: row for row in deck.values() for token in row_tokens(row)}
         moved = [
             replace(before, reason=row.reason, seed_key=row.seed_key, also_seeds=row.also_seeds)
             if before.reason == POPULAR
             else replace(before, also_seeds=tuple(dict.fromkeys((*before.also_seeds, row.seed_key))))
             for row in rows
-            if (before := deck.get(_identity_of(row))) is not None
+            if (before := _same_title(row, deck, by_token)) is not None
         ]
-        new = [replace(row, refreshed_at=built_at) for row in rows if _identity_of(row) not in deck]
+        new = [replace(row, refreshed_at=built_at) for row in rows if _same_title(row, deck, by_token) is None]
         store.suggestions.withdraw((), (), moved)
         store.suggestions.append(new)
         added = len(new)
@@ -639,6 +640,24 @@ def _add_new_seeds(
     _record_outcomes(store, tallies, now)
     store.suggestions.remember_seeds(answered)
     return SuggestionsRefreshReport(asked, failed, added, remaining)
+
+
+def _same_title(
+    row: SuggestionRow,
+    deck: Mapping[tuple[str, str, str], SuggestionRow],
+    by_token: Mapping[tuple[str, ...], SuggestionRow],
+) -> SuggestionRow | None:
+    """Find the deck's card of the same title, whichever provider names it.
+
+    Args:
+        row: The title.
+        deck: The deck's cards by identity.
+        by_token: The same by each id they carry.
+
+    Returns:
+        The card, or ``None``.
+    """
+    return deck.get(_identity_of(row)) or next((by_token[one] for one in row_tokens(row) if one in by_token), None)
 
 
 def _popular_beside(previous: Iterable[SuggestionRow], rows: Sequence[SuggestionRow]) -> list[SuggestionRow]:
