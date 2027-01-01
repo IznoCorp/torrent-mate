@@ -58,7 +58,7 @@
       },
       "AccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.",
+        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.\n    remote_on: Whether this environment commands its players.",
         "properties": {
           "avatar": {
             "anyOf": [
@@ -92,6 +92,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "remoteOn": {
+            "default": false,
+            "title": "Remoteon",
+            "type": "boolean"
           },
           "role": {
             "$ref": "#/components/schemas/RoleModel"
@@ -855,6 +860,16 @@
         },
         "title": "ChosenProfileModel",
         "type": "object"
+      },
+      "Circle": {
+        "description": "Who a Plex account is to this server.",
+        "enum": [
+          "owner",
+          "home",
+          "friend"
+        ],
+        "title": "Circle",
+        "type": "string"
       },
       "ClosureModel": {
         "additionalProperties": false,
@@ -2710,6 +2725,20 @@
         ],
         "title": "DeviceAcknowledged",
         "type": "object"
+      },
+      "DeviceKind": {
+        "description": "What a device is, as the interface draws it.",
+        "enum": [
+          "appleTv",
+          "television",
+          "phone",
+          "tablet",
+          "browser",
+          "computer",
+          "other"
+        ],
+        "title": "DeviceKind",
+        "type": "string"
       },
       "DiscardedModel": {
         "additionalProperties": false,
@@ -7979,6 +8008,182 @@
         "title": "MediaStatus",
         "type": "string"
       },
+      "MediumPersonModel": {
+        "additionalProperties": false,
+        "description": "What one person saw of a film or a show.\n\nAttributes:\n    person: Who.\n    finished: Whether they finished the film, or an episode.\n    episodes: How many distinct episodes they finished; absent for a film.\n    last_at: When they last watched.\n    last_season: The season of the last episode watched.\n    last_episode: Its number.\n    playing: Whether they are watching it now.",
+        "properties": {
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "lastAt": {
+            "description": "epoch seconds",
+            "title": "Lastat",
+            "type": "number"
+          },
+          "lastEpisode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastepisode"
+          },
+          "lastSeason": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastseason"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonModel"
+          },
+          "playing": {
+            "title": "Playing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person",
+          "finished",
+          "lastAt",
+          "playing"
+        ],
+        "title": "MediumPersonModel",
+        "type": "object"
+      },
+      "MediumPlayedModel": {
+        "additionalProperties": false,
+        "description": "What was or is watched.\n\nAttributes:\n    medium: The film or the show; absent when no longer known.\n    kind: ``movie`` or ``episode``.\n    title: The film's or the episode's; absent when Plex lost it.\n    show_title: The show's.\n    season: Season number.\n    episode: Episode number.\n    year: Year.\n    poster: An address of TorrentMate's, never Plex's.",
+        "properties": {
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "showTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Showtitle"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "MediumPlayedModel",
+        "type": "object"
+      },
+      "MediumViewingsAnswer": {
+        "additionalProperties": false,
+        "description": "Who saw a film or a show.\n\nAttributes:\n    people: Those the reader may see, the latest first.",
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/MediumPersonModel"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people"
+        ],
+        "title": "MediumViewingsAnswer",
+        "type": "object"
+      },
       "MissingSourceModel": {
         "additionalProperties": false,
         "description": "The contract's ``MissingSource``: one provider that could recommend and does not.\n\nAttributes:\n    provider: The provider's name.\n    secret: The key of the secret it needs.\n    cause: ``key_missing`` (the secret is not set) or ``not_configured`` (it is set, the provider is not listed).",
@@ -9137,6 +9342,46 @@
         "title": "PersonJobModel",
         "type": "object"
       },
+      "PersonModel": {
+        "additionalProperties": false,
+        "description": "One who watches.\n\nAttributes:\n    id: TorrentMate's number.\n    name: The name.\n    avatar: Their picture, when an account here is linked to them.\n    circle: Who they are to the Plex server.\n    me: Whether they are the reader.",
+        "properties": {
+          "avatar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar"
+          },
+          "circle": {
+            "$ref": "#/components/schemas/Circle"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "me": {
+            "title": "Me",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "circle",
+          "me"
+        ],
+        "title": "PersonModel",
+        "type": "object"
+      },
       "PersonSectionName": {
         "enum": [
           "released",
@@ -9469,6 +9714,228 @@
           "name"
         ],
         "title": "PipelineStep",
+        "type": "object"
+      },
+      "PlaybackDeviceModel": {
+        "additionalProperties": false,
+        "description": "One device something was watched on.\n\nAttributes:\n    id: TorrentMate's number.\n    name: Its name.\n    kind: What it is.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DeviceKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "PlaybackDeviceModel",
+        "type": "object"
+      },
+      "PlaybackModel": {
+        "additionalProperties": false,
+        "description": "One playback now.\n\nAttributes:\n    play_id: Names the playback while it lasts.\n    person: Who.\n    device: On what.\n    played: What.\n    state: Playing, paused or buffering.\n    position_ms: Where it was at ``position_at``.\n    position_at: When.\n    duration_ms: How long the item is.\n    started_at: When the viewing started.\n    at_home: Whether the device is on the home's network.\n    delivery: Sent as it is, copied or converted.\n    resolution_from: The file's resolution.\n    resolution_to: The resolution sent, when the video is converted.\n    kbps: The rate sent.\n    reason: Why it is converted.\n    commandable: Whether the reader may command the device.\n    stoppable: Whether the reader may end the playback.",
+        "properties": {
+          "atHome": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Athome"
+          },
+          "commandable": {
+            "title": "Commandable",
+            "type": "boolean"
+          },
+          "delivery": {
+            "enum": [
+              "direct",
+              "copy",
+              "converted"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaybackDeviceModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "kbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kbps"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonModel"
+          },
+          "playId": {
+            "title": "Playid",
+            "type": "string"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayedModel"
+          },
+          "positionAt": {
+            "description": "epoch seconds",
+            "title": "Positionat",
+            "type": "number"
+          },
+          "positionMs": {
+            "title": "Positionms",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video_format",
+                  "audio_format",
+                  "subtitles_burned",
+                  "bitrate",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "resolutionFrom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionfrom"
+          },
+          "resolutionTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionto"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stoppable": {
+            "title": "Stoppable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playId",
+          "person",
+          "played",
+          "state",
+          "positionMs",
+          "positionAt",
+          "delivery",
+          "commandable",
+          "stoppable"
+        ],
+        "title": "PlaybackModel",
+        "type": "object"
+      },
+      "PlaybacksAnswer": {
+        "additionalProperties": false,
+        "description": "What plays now.\n\nAttributes:\n    heard_at: When the Plex server was last heard; absent when it never was.\n    plex: ``away`` when it is not heard: nothing is listed then.\n    playbacks: The playbacks the reader may see.",
+        "properties": {
+          "heardAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heardat"
+          },
+          "playbacks": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybackModel"
+            },
+            "title": "Playbacks",
+            "type": "array"
+          },
+          "plex": {
+            "enum": [
+              "heard",
+              "away"
+            ],
+            "title": "Plex",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plex",
+          "playbacks"
+        ],
+        "title": "PlaybacksAnswer",
         "type": "object"
       },
       "PlexCheckModel": {
@@ -12274,6 +12741,15 @@
           "plex.pin_unknown",
           "plex.pin_expired",
           "media.not_found",
+          "playback.ended",
+          "playback.plex_away",
+          "remote.off",
+          "remote.device_gone",
+          "remote.not_listed",
+          "remote.moved",
+          "remote.not_accepted",
+          "remote.no_answer",
+          "remote.episode_needed",
           "media.ambiguous",
           "media.outside_sandbox",
           "provider.unavailable",
@@ -12576,6 +13052,596 @@
           "firstForCost"
         ],
         "title": "ReleaseModel",
+        "type": "object"
+      },
+      "RemoteAnswer": {
+        "additionalProperties": false,
+        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``silent`` otherwise.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.",
+        "properties": {
+          "audio": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteTrackModel"
+            },
+            "title": "Audio",
+            "type": "array"
+          },
+          "controls": {
+            "items": {
+              "$ref": "#/components/schemas/Verb"
+            },
+            "title": "Controls",
+            "type": "array"
+          },
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDeviceModel"
+          },
+          "lastAct": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteLastActModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteNowModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediumPlayedModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteQueueModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "silent"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitles": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteTrackModel"
+            },
+            "title": "Subtitles",
+            "type": "array"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "device",
+          "state",
+          "controls",
+          "audio",
+          "subtitles"
+        ],
+        "title": "RemoteAnswer",
+        "type": "object"
+      },
+      "RemoteCommandRequest": {
+        "additionalProperties": false,
+        "description": "One command.\n\nAttributes:\n    verb: The command.\n    value: The position in milliseconds, the volume, or the track's number.\n    item: The queue's place to jump to.\n    expects: What the person was looking at.",
+        "properties": {
+          "expects": {
+            "$ref": "#/components/schemas/RemoteExpectsModel"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "verb": {
+            "$ref": "#/components/schemas/Verb"
+          }
+        },
+        "required": [
+          "verb",
+          "expects"
+        ],
+        "title": "RemoteCommandRequest",
+        "type": "object"
+      },
+      "RemoteDeviceModel": {
+        "additionalProperties": false,
+        "description": "One device of the remote's list.\n\nAttributes:\n    device: It.\n    state: ``ready`` when it can be commanded now, ``seen`` when only heard of.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.",
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDeviceModel"
+          },
+          "playing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediumPlayedModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seenAt": {
+            "title": "Seenat",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "seen"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "state",
+          "seenAt"
+        ],
+        "title": "RemoteDeviceModel",
+        "type": "object"
+      },
+      "RemoteDevicesAnswer": {
+        "additionalProperties": false,
+        "description": "The devices that may be commanded here.\n\nAttributes:\n    devices: The ready ones first, Apple TVs before the others.",
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteDeviceModel"
+            },
+            "title": "Devices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "devices"
+        ],
+        "title": "RemoteDevicesAnswer",
+        "type": "object"
+      },
+      "RemoteExpectsModel": {
+        "additionalProperties": false,
+        "description": "What the person was looking at; both absent for a device that plays nothing.\n\nAttributes:\n    item: ``now.item``.\n    state: ``now.state``.",
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playing",
+                  "paused",
+                  "buffering"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "title": "RemoteExpectsModel",
+        "type": "object"
+      },
+      "RemoteLastActModel": {
+        "additionalProperties": false,
+        "description": "The last command the device took.\n\nAttributes:\n    verb: A command, or ``queue``.\n    by: The account's name; absent for a reader who may not see who watches.\n    at: When, epoch seconds.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "verb": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verb"
+              },
+              {
+                "const": "queue",
+                "type": "string"
+              }
+            ],
+            "title": "Verb"
+          }
+        },
+        "required": [
+          "verb",
+          "at"
+        ],
+        "title": "RemoteLastActModel",
+        "type": "object"
+      },
+      "RemoteNowModel": {
+        "additionalProperties": false,
+        "description": "What the device says it plays: what a command expects.\n\nAttributes:\n    item: Names the item, for ``expects``.\n    state: Playing, paused or buffering.\n    position_ms: Where it is.\n    duration_ms: How long it is.",
+        "properties": {
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "positionMs": {
+            "title": "Positionms",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "state",
+          "positionMs"
+        ],
+        "title": "RemoteNowModel",
+        "type": "object"
+      },
+      "RemotePlayRequest": {
+        "additionalProperties": false,
+        "description": "What to start on a device.\n\nAttributes:\n    medium: The film or the show.\n    kind: Which of the two.\n    scope: What of it: the film, the next episode to watch, the show, a season or an episode.\n    season: For a season or an episode.\n    episode: For an episode.\n    order: As aired, or at random.\n    replaces: ``now.item`` of the device, when it already plays something.",
+        "properties": {
+          "episode": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "order": {
+            "default": "aired",
+            "enum": [
+              "aired",
+              "random"
+            ],
+            "title": "Order",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "scope": {
+            "enum": [
+              "film",
+              "next",
+              "show",
+              "season",
+              "episode"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          }
+        },
+        "required": [
+          "medium",
+          "kind",
+          "scope"
+        ],
+        "title": "RemotePlayRequest",
+        "type": "object"
+      },
+      "RemoteQueueItemModel": {
+        "additionalProperties": false,
+        "description": "One item of the queue.\n\nAttributes:\n    item: Names its place, for ``jump``, ``remove`` and ``move``.\n    played: What it is.\n    duration_ms: How long it is.",
+        "properties": {
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationms"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayedModel"
+          }
+        },
+        "required": [
+          "item",
+          "played"
+        ],
+        "title": "RemoteQueueItemModel",
+        "type": "object"
+      },
+      "RemoteQueueModel": {
+        "additionalProperties": false,
+        "description": "The device's queue.\n\nAttributes:\n    version: Moves with each change.\n    items: In the order played.\n    shuffled: Whether it is shuffled.\n    may_shuffle: Whether it may be.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteQueueItemModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "mayShuffle": {
+            "title": "Mayshuffle",
+            "type": "boolean"
+          },
+          "shuffled": {
+            "title": "Shuffled",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "shuffled",
+          "mayShuffle"
+        ],
+        "title": "RemoteQueueModel",
+        "type": "object"
+      },
+      "RemoteQueueRequest": {
+        "additionalProperties": false,
+        "description": "One change of a queue.\n\nAttributes:\n    act: Add, remove, move or shuffle.\n    item: The place removed or moved.\n    after: The place it goes behind; absent for the head.\n    medium: What is added: a film, or with a season and an episode, an episode.\n    season: Its season.\n    episode: Its number.\n    expects_version: ``queue.version`` the person was looking at.",
+        "properties": {
+          "act": {
+            "enum": [
+              "add",
+              "remove",
+              "move",
+              "shuffle"
+            ],
+            "title": "Act",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "episode": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "expectsVersion": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Expectsversion",
+            "type": "integer"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "season": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          }
+        },
+        "required": [
+          "act",
+          "expectsVersion"
+        ],
+        "title": "RemoteQueueRequest",
+        "type": "object"
+      },
+      "RemoteTaken": {
+        "additionalProperties": false,
+        "description": "Plex took the act; the device's state says what came of it.\n\nAttributes:\n    taken: Always true.",
+        "properties": {
+          "taken": {
+            "const": true,
+            "default": true,
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        "title": "RemoteTaken",
+        "type": "object"
+      },
+      "RemoteTrackModel": {
+        "additionalProperties": false,
+        "description": "An audio or subtitle track.\n\nAttributes:\n    id: Its number, from 1; 0 asks for no subtitle.\n    label: As Plex words it.\n    selected: Whether it plays.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "selected"
+        ],
+        "title": "RemoteTrackModel",
         "type": "object"
       },
       "RemovalAsk": {
@@ -13071,7 +14137,10 @@
           "system.view",
           "configuration.view",
           "configuration.write",
-          "accounts.manage"
+          "accounts.manage",
+          "playback.view",
+          "playback.command",
+          "playback.stop"
         ],
         "title": "Right",
         "type": "string"
@@ -16630,6 +17699,23 @@
         "title": "StillInPlexModel",
         "type": "object"
       },
+      "StopPlaybackRequest": {
+        "additionalProperties": false,
+        "description": "The word shown on the screen whose playback is ended.\n\nAttributes:\n    message: It.",
+        "properties": {
+          "message": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "StopPlaybackRequest",
+        "type": "object"
+      },
       "StudioSectionName": {
         "enum": [
           "released",
@@ -18286,6 +19372,23 @@
         "title": "UploadCrossSeedBody",
         "type": "object"
       },
+      "Verb": {
+        "description": "A command a person gives a device.",
+        "enum": [
+          "play",
+          "pause",
+          "stop",
+          "seek",
+          "next",
+          "previous",
+          "jump",
+          "audio",
+          "subtitles",
+          "volume"
+        ],
+        "title": "Verb",
+        "type": "string"
+      },
       "Version": {
         "additionalProperties": false,
         "description": "``readVersion``'s answer (the contract's ``GET /version`` 200).\n\nAttributes:\n    version: The package version the running process serves.\n    commit: The git commit it booted with, or ``\"dev\"``.",
@@ -18385,6 +19488,216 @@
           "subtitles"
         ],
         "title": "VideoTracksModel",
+        "type": "object"
+      },
+      "ViewingChoicesAnswer": {
+        "additionalProperties": false,
+        "description": "What the history's filters may offer this reader.\n\nAttributes:\n    people: The people it may filter by.\n    devices: The devices.\n    since: The first viewing's instant; absent when there is none.",
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybackDeviceModel"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonModel"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "people",
+          "devices"
+        ],
+        "title": "ViewingChoicesAnswer",
+        "type": "object"
+      },
+      "ViewingModel": {
+        "additionalProperties": false,
+        "description": "One viewing.\n\nAttributes:\n    id: The viewing.\n    person: Who.\n    device: On what.\n    played: What.\n    started_at: When it started; absent for one known by Plex's history alone.\n    ended_at: When it ended; absent while it plays.\n    watched_seconds: Time watched; absent for one known by Plex's history alone.\n    duration_seconds: How long the item is.\n    finished: Whether it was watched to the server's threshold.\n    marked: Marked as watched by hand, not watched.\n    at_home: Whether the device was on the home's network.\n    delivery: Sent as it is, copied or converted.\n    resolution_from: The file's resolution.\n    resolution_to: The resolution sent.\n    mean_kbps: The mean rate sent.",
+        "properties": {
+          "atHome": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Athome"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "copy",
+                  "converted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaybackDeviceModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationseconds"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "marked": {
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "meanKbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meankbps"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonModel"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayedModel"
+          },
+          "resolutionFrom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionfrom"
+          },
+          "resolutionTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionto"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "watchedSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchedseconds"
+          }
+        },
+        "required": [
+          "id",
+          "person",
+          "played",
+          "finished",
+          "marked"
+        ],
+        "title": "ViewingModel",
+        "type": "object"
+      },
+      "ViewingsAnswer": {
+        "additionalProperties": false,
+        "description": "A page of the history.\n\nAttributes:\n    total: How many viewings match.\n    viewings: The page's, newest first.",
+        "properties": {
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "viewings": {
+            "items": {
+              "$ref": "#/components/schemas/ViewingModel"
+            },
+            "title": "Viewings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "viewings"
+        ],
+        "title": "ViewingsAnswer",
         "type": "object"
       },
       "WaitReason": {
@@ -31897,6 +33210,117 @@
         "summary": "Read Media Seasons"
       }
     },
+    "/media/{provider}/{providerId}/viewings": {
+      "get": {
+        "description": "Who saw a film or a show, as far as the reader may see.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    kind: Which of the two the id names.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One entry per person.",
+        "operationId": "readMediumViewings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Provider"
+            }
+          },
+          {
+            "in": "path",
+            "name": "providerId",
+            "required": true,
+            "schema": {
+              "title": "Providerid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediumViewingsAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Medium Viewings"
+      }
+    },
     "/notices": {
       "get": {
         "description": "The signed-in account's in-app notices, the newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its notices.",
@@ -33699,6 +35123,1213 @@
           }
         },
         "summary": "Set Watcher"
+      }
+    },
+    "/playback/now": {
+      "get": {
+        "description": "What plays on the Plex server now, as far as the reader may see.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The playbacks, and whether the server is heard.",
+        "operationId": "readPlaybacks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybacksAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Playbacks"
+      }
+    },
+    "/playback/now/{playId}/stop": {
+      "post": {
+        "description": "End a playback, with a word shown on its screen.\n\nArgs:\n    play_id: The playback.\n    body: The word.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    That Plex took it.",
+        "operationId": "stopPlayback",
+        "parameters": [
+          {
+            "description": "the playback",
+            "in": "path",
+            "name": "playId",
+            "required": true,
+            "schema": {
+              "description": "the playback",
+              "maxLength": 64,
+              "title": "Playid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopPlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteTaken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Stop Playback"
+      }
+    },
+    "/playback/viewings": {
+      "get": {
+        "description": "The viewings the reader may see, newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    person: One person alone.\n    kind: Films or episodes alone.\n    since: Ended after.\n    until: Ended before.\n    device: One device alone.\n    typed: Words of a title.\n    limit: How many.\n    offset: How many to skip.\n\nReturns:\n    The page, and how many match.",
+        "operationId": "readViewings",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Person"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "episode"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "epoch seconds",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "epoch seconds",
+              "title": "From"
+            }
+          },
+          {
+            "description": "epoch seconds",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "epoch seconds",
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Device"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingsAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Viewings"
+      }
+    },
+    "/playback/viewings/choices": {
+      "get": {
+        "description": "What the history's filters may offer this reader.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The people, the devices and since when.",
+        "operationId": "readViewingChoices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingChoicesAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Viewing Choices"
+      }
+    },
+    "/playback/viewings/{viewingId}/poster": {
+      "get": {
+        "description": "Plex's picture of what a viewing is of, relayed, for a medium the library holds no poster of.\n\nArgs:\n    viewing_id: The viewing.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The image.\n\nRaises:\n    AppNotFound: ``media.not_found`` for a viewing the reader may not see, or one without a picture.",
+        "operationId": "readViewingPoster",
+        "parameters": [
+          {
+            "description": "the viewing",
+            "in": "path",
+            "name": "viewingId",
+            "required": true,
+            "schema": {
+              "description": "the viewing",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Viewingid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "the picture"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Viewing Poster"
+      }
+    },
+    "/remote/devices": {
+      "get": {
+        "description": "The devices that may be commanded here; none while the remote is off.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The devices.",
+        "operationId": "readRemoteDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteDevicesAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Remote Devices"
+      }
+    },
+    "/remote/devices/{deviceId}": {
+      "get": {
+        "description": "One device's remote.\n\nArgs:\n    device_id: The device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What it plays and what may be done to it.",
+        "operationId": "readRemote",
+        "parameters": [
+          {
+            "description": "the device",
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "description": "the device",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Deviceid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Remote"
+      }
+    },
+    "/remote/devices/{deviceId}/commands": {
+      "post": {
+        "description": "Send one command to a device.\n\nArgs:\n    device_id: The device.\n    body: The command and what the person was looking at.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    That Plex took it.",
+        "operationId": "commandRemote",
+        "parameters": [
+          {
+            "description": "the device",
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "description": "the device",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Deviceid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteTaken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Command Remote"
+      }
+    },
+    "/remote/devices/{deviceId}/play": {
+      "post": {
+        "description": "Start a film, a show, a season or an episode on a device.\n\nArgs:\n    device_id: The device.\n    body: What to start.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    That Plex took it.",
+        "operationId": "playOnDevice",
+        "parameters": [
+          {
+            "description": "the device",
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "description": "the device",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Deviceid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemotePlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteTaken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Play On Device"
+      }
+    },
+    "/remote/devices/{deviceId}/queue": {
+      "post": {
+        "description": "Add to a device's queue, take from it, move in it or shuffle it.\n\nArgs:\n    device_id: The device.\n    body: The change and the version it was chosen on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The remote after it.",
+        "operationId": "changeRemoteQueue",
+        "parameters": [
+          {
+            "description": "the device",
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "description": "the device",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Deviceid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteQueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Change Remote Queue"
       }
     },
     "/roles": {

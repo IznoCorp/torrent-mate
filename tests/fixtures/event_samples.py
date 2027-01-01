@@ -19,6 +19,7 @@ from personalscraper.app.accounts.events import (
     RosterChanged,
 )
 from personalscraper.app.owed.events import OwedTried
+from personalscraper.app.playback.events import PlaybackChanged, RemoteMoved, ViewingRecorded
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.events import RunAdmitted, RunProgressed, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -743,6 +744,24 @@ def make_preprod_purge_completed() -> PreprodPurgeCompleted:
 def make_ratio_pass_changed() -> RatioPassChanged:
     """Realistic RatioPassChanged factory — one pass's results moved."""
     return RatioPassChanged(run_uid="f3a1c2d4e5f60718293a4b5c6d7e8f90")
+
+
+@register_factory(PlaybackChanged)
+def make_playback_changed() -> PlaybackChanged:
+    """Realistic PlaybackChanged factory — something moved on the Plex server."""
+    return PlaybackChanged()
+
+
+@register_factory(ViewingRecorded)
+def make_viewing_recorded() -> ViewingRecorded:
+    """Realistic ViewingRecorded factory — a viewing written."""
+    return ViewingRecorded()
+
+
+@register_factory(RemoteMoved)
+def make_remote_moved() -> RemoteMoved:
+    """Realistic RemoteMoved factory — a command taken."""
+    return RemoteMoved()
 
 
 @register_factory(RatioMeasured)

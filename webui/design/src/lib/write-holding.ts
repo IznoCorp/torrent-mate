@@ -159,6 +159,19 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   // KEPT AS A DECISION'S CHOICE IS, through its undo and an outage: it carries the state its files were shown in, and
   // the server refuses it once one of them changed.
+  // A COMMAND REPLAYED LATER would act on whatever the television plays then.
+  commandRemote: {
+    method: "POST", template: "/remote/devices/{deviceId}/commands", holding: "never", gesture: "screens.playback.command",
+  },
+  playOnDevice: {
+    method: "POST", template: "/remote/devices/{deviceId}/play", holding: "never", gesture: "screens.playback.play",
+  },
+  changeRemoteQueue: {
+    method: "POST", template: "/remote/devices/{deviceId}/queue", holding: "never", gesture: "screens.playback.queue",
+  },
+  stopPlayback: {
+    method: "POST", template: "/playback/now/{playId}/stop", holding: "never", gesture: "screens.playback.stop",
+  },
   correctFolderIdentity: { method: "POST", template: "/library/identity", holding: "held" },
   // A REPLAY DAYS LATER would exchange images of a folder a person looks at with others.
   returnQuarantined: {

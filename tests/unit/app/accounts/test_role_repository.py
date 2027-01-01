@@ -28,6 +28,7 @@ _OWN = frozenset(
         Right.ACQUISITION_PAUSE_OWN,
     }
 )
+_HOME = _OWN | {Right.PLAYBACK_COMMAND}
 
 
 @pytest.fixture
@@ -67,7 +68,7 @@ class TestRoles:
         """The seeds, in seed order, with their kinds, rights and starts; no seed has a name."""
         assert repo.roles() == [
             Role(id="admin", name=None, kind=RoleKind.ADMIN, rights=frozenset(), default_for=frozenset()),
-            Role(id="household", name=None, kind=RoleKind.ORDINARY, rights=_OWN, default_for=frozenset({"plexHome"})),
+            Role(id="household", name=None, kind=RoleKind.ORDINARY, rights=_HOME, default_for=frozenset({"plexHome"})),
             Role(
                 id="plex-guest",
                 name=None,

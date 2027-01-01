@@ -88,7 +88,10 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "owed_look": (LEFT, _ENVIRONMENT),
     "pipeline_run": (LEFT, _JOURNEY),
     "plex_gone": (LEFT, "preprod paths Plex is to be told are gone"),
+    "playback_now": (LEFT, "what plays as this environment hears it"),
+    "plex_device": (REBUILT, "read from Plex"),
     "plex_link": (LEFT, "made by signing in; read to match accounts"),
+    "plex_person": (REBUILT, "read from Plex"),
     "plex_pin": (LEFT, _ENVIRONMENT),
     "plex_watchlist": (REBUILT, "read from Plex"),
     "push_subscription": (LEFT, "a device subscribes to one address"),
@@ -107,5 +110,6 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "tunnel": (LEFT, _JOURNEY),
     "tunnel_block": (LEFT, _JOURNEY),
     "tunnel_rung": (LEFT, _JOURNEY),
+    "viewing": (REBUILT, "read from Plex's history, which each environment imports itself"),
     "written_file": (CARRIED, "what the app wrote in a folder, and a category a person chose"),
 }

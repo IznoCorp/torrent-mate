@@ -69,6 +69,8 @@ personalscraper/            the Python package
 │   ├── acquisition/, decisions/, maintenance/, library/, history/, staging/, system/, tracker/…
 │   │                       the services the HTTP routes and the CLI call
 │   ├── tunnels/            a release carried from completion to its Plex match
+│   ├── playback/           PlexRemote: what plays on the Plex server, the viewings recorded, who sees which
+│   ├── remote/             PlexRemote: the players' commands, starting a medium, the queue
 │   ├── notifications/      which event reaches which account
 │   ├── configuration/      the settings, their files and secrets, restart status
 │   └── reprise/            the one-off reprise of v0's data (deleted with the way back to v0)
@@ -118,7 +120,7 @@ the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`
 | --- | --- | --- |
 | `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
 | `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health, the aired catalogue and the library's synopses in the metadata language |
-| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions, the destructive journal and the proof of the files the application wrote into a media folder** |
+| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions, the destructive journal and the proof of the files the application wrote into a media folder**, the viewings of the Plex server |
 
 Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and
 038, `app.db` 028 (`indexer/migrations/`, `acquire/migrations/`, `app/store/migrations/`). A store that is neither empty nor at its baseline's
@@ -134,7 +136,9 @@ writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructi
   session on every other path. Synchronous routes run in FastAPI's threadpool; only the event relay is async.
 - `personalscraper supervise` — the supervisor: the one process that starts everything else (pipeline runs,
   acquisitions, scheduled jobs, tunnels, cross-seed searches), under a lease in `app.db`. Its workers are detached
-  children that outlive it, so the next supervisor adopts a run in flight.
+  children that outlive it, so the next supervisor adopts a run in flight. It also hears the Plex server on two threads
+  of its own (`app/playback/listener.py`), unless `playback.record` is off ([`plex-playback-api.md`](plex-playback-api.md)).
+  A command to a player goes from the web process straight to Plex, never through the supervisor's queue.
 - one-shot commands typed by hand, which hold the lease themselves when no supervisor runs.
 
 **The event stream.** Producers publish EventBus events through `subscribers/redis_stream.py` onto a Redis stream
@@ -165,6 +169,7 @@ Each row names one owner (write authority); several readers are allowed.
 | Follows, wanted rows, obligations | `acquire/` | the supervisor's passes, the HTTP routes | `acquire.db` |
 | Run history, decisions, destructive journal | the engine, through the three ports | the history routes, `maintenance` | `app.db` |
 | The lease and the request queue | the supervisor | `System`, the admission, the item locks | `app.db` |
+| Viewings, what plays now | `app/playback/` (the supervisor's listener) | the playback routes | `app.db` |
 | Ingested torrents | `ingest` | `ingest` and the tunnels' arrivals | `ingested_torrents.json` in `data_dir` |
 | Events | each emitter | the subscribers (logs, Redis stream, notifications) | in process |
 

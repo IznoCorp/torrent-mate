@@ -16,7 +16,8 @@
         "acquisition.follow",
         "acquisition.todo.view",
         "acquisition.pilot.own",
-        "acquisition.pause.own"
+        "acquisition.pause.own",
+        "playback.command"
       ],
       "defaultFor": [
         "plexHome"

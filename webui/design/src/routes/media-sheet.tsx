@@ -14,6 +14,7 @@ import { rootRoute } from "../app/root-route";
 import { offeredPauses } from "../features/acquisition/follow-pause";
 import { followActions, useFollows } from "../features/acquisition/queries";
 import { MediaScreen } from "../features/media/media-screen";
+import { SeenBy } from "../features/playback/seen-by";
 import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
 import { useRights } from "../lib/account";
 import { mediaSearch, type MediaKind } from "../lib/held-identity";
@@ -37,6 +38,7 @@ function MediaRouteScreen() {
       followsUnread={unreadOf(follows)}
       followPauses={(follow) => offeredPauses(follow, rights)}
       crossSeed={(provider, id, kind) => <MediaCrossSeed provider={provider} identifier={id} kind={kind} />}
+      seenBy={(provider, id, kind, aired) => <SeenBy provider={provider} id={id} kind={kind} total={aired} />}
     />
   );
 }

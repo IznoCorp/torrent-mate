@@ -1,0 +1,67 @@
+# What TorrentMate reads of the Plex server for its playbacks
+
+PlexRemote's reads (`api/plex_playback.py`, `app/playback/`) are GETs alone; what acts on a player is
+`api/plex_remote.py`'s and nothing else's (`app/remote/`).
+
+## What is asked, and how often
+
+The supervisor's listener, one per environment, and nothing when `playback.record` is off.
+
+| Request | When |
+| --- | --- |
+| `/:/eventsource/notifications?filters=playing` | one connection, kept open; reopened after 5, 15 then 60 s |
+| `/status/sessions` | after a notification, at most once a second; every 30 s while something plays; every 5 min otherwise |
+| `/library/metadata/{key}?includeGuids=1` | once per item that starts |
+| `/status/sessions/history/all` | at start and every hour, from where the last reading ended |
+| `/accounts`, `/devices`, plex.tv `/api/v2/home/users` | at start, once a day, and on an account or device never met |
+| `/library/sections`, section listings, `/allLeaves` | at the import, for the rows that carry no provider id |
+| `/:/prefs` | at start: the threshold of « watched » |
+
+The web process asks `/library/metadata/{key}/thumb` when a screen shows a viewing of a medium the library holds
+no poster of, and what the remote asks (below).
+
+## What is recorded
+
+- A viewing heard live carries its start, the time watched, the delivery and the device. One known by the server's
+  history alone carries its end only; `marked` when it was marked as watched by hand (a burst under 20 s apart).
+- The history is joined to what was heard (same account, same item, within 10 min), never written twice.
+- The whole history the server holds is imported once; nothing is deleted unless `playback.keep_days` is set.
+
+## Who sees what
+
+`playback.view` sees who watches what: what plays now, the history, its filters and pictures, a sheet's « Vu par »,
+everybody's; without it none of it is read nor its events relayed. It is the Admin's alone by default, and everybody's
+history is recorded whoever may read it. `playback.command` is the remote, the home role's by default: the devices it
+may command and what is on the one commanded, through the remote's own reads, which name nobody (no watcher, no author
+of the last act) and list no device it cannot command (unlisted, or playing away from home). Own viewings are those of
+the plex.tv identity the account is linked to; without `playback.view`, « next episode » is offered only on a device
+whose last watcher is the account. `playback.stop` ends a playback, and means nothing without `playback.view`. The
+account says `remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on.
+Neither Plex's identifiers, session ids nor tokens are served.
+
+## The remote
+
+Nothing below was tried on a real device, and nothing was sent to the real server. It is built on python-plexapi's
+reading of Plex Companion and on the study's trial script, against a fake server.
+
+- Everything goes through the server, with `X-Plex-Target-Client-Identifier`, TorrentMate's own
+  `X-Plex-Client-Identifier` (`torrentmate-remote-<environment>`) and a growing `commandID`.
+- `/player/playback/play|pause|stop|skipNext|skipPrevious|seekTo|skipTo|setStreams|setParameters|refreshPlayQueue`
+  (`type=video`), `/player/timeline/poll?wait=0`, `/player/playback/playMedia` with a temporary token from
+  `/security/token` (never the owner's) and the server's address on the route to the device when `PLEX_URL` is a
+  loopback, `/playQueues`, `/status/sessions/terminate`.
+- `/clients` at most every 10 s, and only when the remote, its devices or a playback is read by one who commands.
+- `conf/remote_scope.may_command` is asked before each request: a sandbox commands only the listed devices.
+- A device Plex does not list in `/clients` is seen playing and not commanded: the case of the Apple TV of
+  2027-01-01.
+- Televisions take the same protocol, with no code per brand; none was tried.
+
+## Not captured
+
+One running session was captured (an Apple TV, direct play, 2027-01-01, field names only): `Player` carries
+`machineIdentifier`, `product`, `version`, `platform`, `local`, `relayed`, `state`, `userID`,
+`playbackSessionId`; `Session` carries `id`, `bandwidth`, `location`; a direct play has no `TranscodeSession` and
+`Part.decision=directplay`; the codecs are on `Media`. A converted playback was not captured: it is read as
+python-plexapi names it. An absent field is tolerated. That Apple TV (Plex 2026.24.1) is listed by no
+`/clients`: playing and not commandable is the normal case. The shapes of the history, `/accounts`, `/devices` and `/api/v2/home/users` were read on
+the real server on 2027-01-01 (field names and types only).

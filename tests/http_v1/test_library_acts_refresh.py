@@ -88,6 +88,8 @@ _LEAVE_IT: Final = frozenset(
     "unregisterPushDevice markNoticesRead signInWithPlex startPlexSignIn reassignRequester createAccount updateAccount "
     "deleteAccount createRole updateRole deleteRole resetAccountPassword setAccountAccess updateSecrets "
     "updateConfigurationFile restartWeb pausePipeline resumePipeline killPipeline setWatcher "
+    # The remote acts on players, never on the library.
+    "commandRemote playOnDevice changeRemoteQueue stopPlayback "
     # The follows, the searches and the downloads: what they bring is filed by a journey.
     "createFollow updateFollow deleteFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
     "grabSeasonForFollow takeSeasonEpisodes grabForFollow rejectSuggestion undoSuggestionRejection "

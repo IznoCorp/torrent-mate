@@ -37,6 +37,9 @@ class Right(StrEnum):
     CONFIGURATION_VIEW = "configuration.view"
     CONFIGURATION_WRITE = "configuration.write"
     ACCOUNTS_MANAGE = "accounts.manage"
+    PLAYBACK_VIEW = "playback.view"
+    PLAYBACK_COMMAND = "playback.command"
+    PLAYBACK_STOP = "playback.stop"
 
 
 #: Every WRITE right — what an instance's forbidden-writes list may name (ruling 23).
@@ -58,6 +61,8 @@ WRITE_RIGHTS: Final[frozenset[Right]] = frozenset(
         Right.TRACKERS_UPLOAD,
         Right.CONFIGURATION_WRITE,
         Right.ACCOUNTS_MANAGE,
+        Right.PLAYBACK_COMMAND,
+        Right.PLAYBACK_STOP,
     }
 )
 

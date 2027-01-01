@@ -59,6 +59,14 @@
     {
       "name": "notifications",
       "description": "what reaches the account's devices, and which kinds"
+    },
+    {
+      "name": "playback",
+      "description": "what plays on the Plex server and what was watched"
+    },
+    {
+      "name": "remote",
+      "description": "commanding the players of the Plex server"
     }
   ],
   "paths": {
@@ -12790,6 +12798,431 @@
         "x-unseeded": "an acknowledgement."
       }
     },
+    "/playback/now": {
+      "get": {
+        "operationId": "readPlaybacks",
+        "x-rights": "playback.view",
+        "summary": "What plays on the Plex server now",
+        "description": "Every playback of the server the reader may see, as the one listener last heard it. `plex` is `away` when the server is not heard: nothing is listed then, and `heardAt` says since when. `positionMs` with `positionAt` lets the page move the bar between two reads. Plex's identifiers, session ids and tokens are never served. Refreshed on `PlaybackChanged`.",
+        "tags": [
+          "playback"
+        ],
+        "responses": {
+          "200": {
+            "description": "the playbacks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "heardAt": {
+                      "description": "epoch seconds",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "playbacks": {
+                      "items": {
+                        "$ref": "#/components/schemas/Playback"
+                      },
+                      "type": "array"
+                    },
+                    "plex": {
+                      "enum": [
+                        "heard",
+                        "away"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plex",
+                    "playbacks"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings": {
+      "get": {
+        "operationId": "readViewings",
+        "x-rights": "playback.view",
+        "summary": "The history of viewings, newest first",
+        "description": "A page of the viewings, everybody's. Refreshed on `ViewingRecorded`.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "movie",
+                "episode"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "viewings": {
+                      "items": {
+                        "$ref": "#/components/schemas/Viewing"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "viewings"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings/choices": {
+      "get": {
+        "operationId": "readViewingChoices",
+        "x-rights": "playback.view",
+        "summary": "What the history's filters may offer",
+        "description": "The people and devices the history may be filtered by, and the first instant it holds.",
+        "tags": [
+          "playback"
+        ],
+        "responses": {
+          "200": {
+            "description": "the choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "devices": {
+                      "items": {
+                        "$ref": "#/components/schemas/PlaybackDevice"
+                      },
+                      "type": "array"
+                    },
+                    "people": {
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      },
+                      "type": "array"
+                    },
+                    "since": {
+                      "description": "epoch seconds",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "people",
+                    "devices"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings/{viewingId}/poster": {
+      "get": {
+        "operationId": "readViewingPoster",
+        "x-rights": "playback.view",
+        "summary": "Plex's picture of what a viewing is of",
+        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing that does not exist.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "viewingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the picture",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: an image, no fixture holds one"
+      }
+    },
+    "/media/{provider}/{providerId}/viewings": {
+      "get": {
+        "operationId": "readMediumViewings",
+        "x-rights": "playback.view",
+        "summary": "Who saw a film or a show",
+        "description": "The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tvdb",
+                "tmdb",
+                "imdb"
+              ]
+            }
+          },
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "who saw it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "people": {
+                      "items": {
+                        "$ref": "#/components/schemas/MediumPerson"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "people"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
     "/people/{personId}": {
       "get": {
         "operationId": "readPerson",
@@ -13214,6 +13647,522 @@
           }
         ],
         "x-unseeded": "invented sizes: the layer measures no library."
+      }
+    },
+    "/remote/devices": {
+      "get": {
+        "operationId": "readRemoteDevices",
+        "x-rights": "playback.command",
+        "summary": "The devices that may be commanded here",
+        "description": "The players Plex lists as controllable, and those heard of in the last 30 days: the ready ones first, Apple TVs before the others. `seen` is a device heard of and not controllable, the normal case of a recent Apple TV. Empty while the remote is off (`playback.remote`). A device the environment does not list (`playback.remote_devices`) is left out. Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.",
+        "tags": [
+          "remote"
+        ],
+        "responses": {
+          "200": {
+            "description": "the devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "devices": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteDevice"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "devices"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no device is commanded by the layer, which answers no device"
+      }
+    },
+    "/remote/devices/{deviceId}": {
+      "get": {
+        "operationId": "readRemote",
+        "x-rights": "playback.command",
+        "summary": "One device's remote",
+        "description": "What the device plays and what may be done: only `controls` is drawn. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. Refused 409 `remote.off`, 404 `remote.device_gone`, 403 `right.missing` when somebody the reader may not see is watching on it. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the remote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audio": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteTrack"
+                      },
+                      "type": "array"
+                    },
+                    "controls": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteVerb"
+                      },
+                      "type": "array"
+                    },
+                    "device": {
+                      "$ref": "#/components/schemas/PlaybackDevice"
+                    },
+                    "lastAct": {
+                      "$ref": "#/components/schemas/RemoteLastAct"
+                    },
+                    "now": {
+                      "$ref": "#/components/schemas/RemoteNow"
+                    },
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
+                    },
+                    "queue": {
+                      "$ref": "#/components/schemas/RemoteQueue"
+                    },
+                    "state": {
+                      "enum": [
+                        "ready",
+                        "silent"
+                      ],
+                      "type": "string"
+                    },
+                    "subtitles": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteTrack"
+                      },
+                      "type": "array"
+                    },
+                    "volume": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "device",
+                    "state",
+                    "controls",
+                    "audio",
+                    "subtitles"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no device is commanded by the layer, which answers no device"
+      }
+    },
+    "/remote/devices/{deviceId}/commands": {
+      "post": {
+        "operationId": "commandRemote",
+        "x-rights": "playback.command",
+        "summary": "Send one command",
+        "description": "One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503).",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the act taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "taken": {
+                      "const": true
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/remote/devices/{deviceId}/play": {
+      "post": {
+        "operationId": "playOnDevice",
+        "x-rights": "playback.command",
+        "summary": "Start something on a device",
+        "description": "A film, a show, a season or an episode, as aired or at random (specials are left out of a whole show). `next` is the first unfinished episode of whoever last watched on the device; refused 409 `remote.episode_needed` when that is not known. A device that plays something is replaced only when `replaces` names its `now.item` (else 409 `remote.moved`). The device is given a temporary token, never the owner's.",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemotePlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "the start taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "taken": {
+                      "const": true
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/remote/devices/{deviceId}/queue": {
+      "post": {
+        "operationId": "changeRemoteQueue",
+        "x-rights": "playback.command",
+        "summary": "Change a device's queue",
+        "description": "Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again.",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteQueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the remote after it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audio": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteTrack"
+                      },
+                      "type": "array"
+                    },
+                    "controls": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteVerb"
+                      },
+                      "type": "array"
+                    },
+                    "device": {
+                      "$ref": "#/components/schemas/PlaybackDevice"
+                    },
+                    "lastAct": {
+                      "$ref": "#/components/schemas/RemoteLastAct"
+                    },
+                    "now": {
+                      "$ref": "#/components/schemas/RemoteNow"
+                    },
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
+                    },
+                    "queue": {
+                      "$ref": "#/components/schemas/RemoteQueue"
+                    },
+                    "state": {
+                      "enum": [
+                        "ready",
+                        "silent"
+                      ],
+                      "type": "string"
+                    },
+                    "subtitles": {
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteTrack"
+                      },
+                      "type": "array"
+                    },
+                    "volume": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "device",
+                    "state",
+                    "controls",
+                    "audio",
+                    "subtitles"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no device is commanded by the layer, which answers no device"
+      }
+    },
+    "/playback/now/{playId}/stop": {
+      "post": {
+        "operationId": "stopPlayback",
+        "x-rights": "playback.stop",
+        "summary": "End a playback",
+        "description": "The server ends it, with `message` shown on the screen. Refused 404 `playback.ended`, also for a playback the reader may not see.",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "playId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopPlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the act taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "taken": {
+                      "const": true
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
       }
     }
   },
@@ -15486,6 +16435,10 @@
               "$ref": "#/components/schemas/Right"
             },
             "description": "THE INSTANCE'S forbidden writes (ruling 23): every write right on today's read-only instance, `library.delete` alone on the future preprod, empty on production. Read from the server, never guessed from an address."
+          },
+          "remoteOn": {
+            "type": "boolean",
+            "description": "Whether this environment commands its players."
           }
         },
         "required": [
@@ -19585,7 +20538,10 @@
           "system.view",
           "configuration.view",
           "configuration.write",
-          "accounts.manage"
+          "accounts.manage",
+          "playback.view",
+          "playback.command",
+          "playback.stop"
         ],
         "description": "ONE RIGHT OF THE ACL (§ 17, ruling 17: every access, a view or an act, is a right). Rights belong to ROLES, never to an account (ruling 20). The interface reads the set an account holds and offers exactly what it opens; it never compares a role's name."
       },
@@ -21253,7 +22209,16 @@
           "rule.too_many",
           "ratio.off",
           "ratio.no_tracker",
-          "ratio.candidate_not_found"
+          "ratio.candidate_not_found",
+          "playback.ended",
+          "playback.plex_away",
+          "remote.off",
+          "remote.device_gone",
+          "remote.not_listed",
+          "remote.moved",
+          "remote.not_accepted",
+          "remote.no_answer",
+          "remote.episode_needed"
         ],
         "description": "WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`."
       },
@@ -24640,6 +25605,384 @@
           "runUid"
         ]
       },
+      "Playback": {
+        "properties": {
+          "atHome": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "commandable": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "enum": [
+              "direct",
+              "copy",
+              "converted"
+            ],
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDevice"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kbps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "playId": {
+            "type": "string"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          },
+          "positionAt": {
+            "description": "epoch seconds",
+            "type": "number"
+          },
+          "positionMs": {
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "video_format",
+              "audio_format",
+              "subtitles_burned",
+              "bitrate",
+              "unknown"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "type": "string"
+          },
+          "stoppable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playId",
+          "person",
+          "played",
+          "state",
+          "positionMs",
+          "positionAt",
+          "delivery",
+          "commandable",
+          "stoppable"
+        ],
+        "type": "object",
+        "description": "One playback now. `commandable` and `stoppable` already count the reader's rights."
+      },
+      "PlaybackDevice": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlaybackDeviceKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "description": "A device something was watched on. `id` is TorrentMate's; `kind` is a closed code the interface words."
+      },
+      "PlaybackDeviceKind": {
+        "enum": [
+          "appleTv",
+          "television",
+          "phone",
+          "tablet",
+          "browser",
+          "computer",
+          "other"
+        ],
+        "type": "string",
+        "description": "What a device is."
+      },
+      "Person": {
+        "properties": {
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "circle": {
+            "$ref": "#/components/schemas/PlexCircle"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "me": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "circle",
+          "me"
+        ],
+        "type": "object",
+        "description": "One who watches on the Plex server. `me` is the reader, known by the plex.tv identity their account is linked to."
+      },
+      "PlexCircle": {
+        "enum": [
+          "owner",
+          "home",
+          "friend"
+        ],
+        "type": "string",
+        "description": "Who a Plex account is to the server."
+      },
+      "MediumPlayed": {
+        "properties": {
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "showTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "description": "What was or is watched. `medium` is the film or the show, absent when no longer known; `poster` is always an address of TorrentMate."
+      },
+      "Viewing": {
+        "properties": {
+          "atHome": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "delivery": {
+            "enum": [
+              "direct",
+              "copy",
+              "converted"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDevice"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "marked": {
+            "type": "boolean"
+          },
+          "meanKbps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          },
+          "resolutionFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "watchedSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "person",
+          "played",
+          "finished",
+          "marked"
+        ],
+        "type": "object",
+        "description": "One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand."
+      },
+      "Provider": {
+        "enum": [
+          "tvdb",
+          "tmdb",
+          "imdb"
+        ],
+        "type": "string"
+      },
+      "MediumPerson": {
+        "properties": {
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "lastAt": {
+            "description": "epoch seconds",
+            "type": "number"
+          },
+          "lastEpisode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastSeason": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "playing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person",
+          "finished",
+          "lastAt",
+          "playing"
+        ],
+        "type": "object",
+        "description": "What one person saw of a film or a show."
+      },
       "SheetPerson": {
         "type": "object",
         "description": "a person a page can be opened for",
@@ -25278,6 +26621,366 @@
           "items",
           "estimate"
         ]
+      },
+      "RemoteDevice": {
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDevice"
+          },
+          "playing": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          },
+          "seenAt": {
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "seen"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "state",
+          "seenAt"
+        ],
+        "type": "object",
+        "description": "One device of the remote's list."
+      },
+      "RemoteTrack": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "selected"
+        ],
+        "type": "object",
+        "description": "An audio or subtitle track; `id` counts from 1."
+      },
+      "RemoteVerb": {
+        "enum": [
+          "play",
+          "pause",
+          "stop",
+          "seek",
+          "next",
+          "previous",
+          "jump",
+          "audio",
+          "subtitles",
+          "volume"
+        ],
+        "type": "string",
+        "description": "A command a person gives a device."
+      },
+      "RemoteLastAct": {
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verb": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteVerb"
+              },
+              {
+                "const": "queue"
+              }
+            ]
+          }
+        },
+        "required": [
+          "verb",
+          "at"
+        ],
+        "type": "object",
+        "description": "The last command the device took, and who gave it."
+      },
+      "RemoteNow": {
+        "properties": {
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "item": {
+            "type": "string"
+          },
+          "positionMs": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "state",
+          "positionMs"
+        ],
+        "type": "object",
+        "description": "What the device says it plays: what a command expects."
+      },
+      "RemoteQueue": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteQueueItem"
+            },
+            "type": "array"
+          },
+          "mayShuffle": {
+            "type": "boolean"
+          },
+          "shuffled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "shuffled",
+          "mayShuffle"
+        ],
+        "type": "object",
+        "description": "The device's queue."
+      },
+      "RemoteQueueItem": {
+        "properties": {
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "item": {
+            "type": "string"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          }
+        },
+        "required": [
+          "item",
+          "played"
+        ],
+        "type": "object",
+        "description": "One item of the queue; `item` names its place."
+      },
+      "RemoteCommandRequest": {
+        "properties": {
+          "expects": {
+            "$ref": "#/components/schemas/RemoteExpects"
+          },
+          "item": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "verb": {
+            "$ref": "#/components/schemas/RemoteVerb"
+          }
+        },
+        "required": [
+          "verb",
+          "expects"
+        ],
+        "type": "object"
+      },
+      "RemoteExpects": {
+        "properties": {
+          "item": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object",
+        "description": "What the person was looking at; empty for a device that plays nothing."
+      },
+      "RemotePlayRequest": {
+        "properties": {
+          "episode": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "order": {
+            "enum": [
+              "aired",
+              "random"
+            ],
+            "type": "string"
+          },
+          "replaces": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "enum": [
+              "film",
+              "next",
+              "show",
+              "season",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "season": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "medium",
+          "kind",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "RemoteQueueRequest": {
+        "properties": {
+          "act": {
+            "enum": [
+              "add",
+              "remove",
+              "move",
+              "shuffle"
+            ],
+            "type": "string"
+          },
+          "after": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "episode": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expectsVersion": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "item": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "medium": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "season": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "act",
+          "expectsVersion"
+        ],
+        "type": "object"
+      },
+      "StopPlaybackRequest": {
+        "properties": {
+          "message": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
       }
     },
     "responses": {

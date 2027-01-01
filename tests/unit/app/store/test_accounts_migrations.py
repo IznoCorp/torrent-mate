@@ -104,7 +104,7 @@ class TestFreshFile:
 
     def test_reaches_version_twenty_one(self, fresh: sqlite3.Connection) -> None:
         """Every migration applied."""
-        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 55
+        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 57
 
     def test_seeds_the_five_roles_with_their_kinds_and_no_name(self, fresh: sqlite3.Connection) -> None:
         """The maquette's five roles; a seeded role carries no name (its id is translated by the interface)."""
@@ -130,8 +130,9 @@ class TestFreshFile:
             "acquisition.pilot.own",
             "acquisition.pause.own",
         }
+        # PlexRemote (the operator, 2027-01-01): the home commands its televisions; who watches what is the Admin's.
         assert rights == {
-            "household": own,
+            "household": own | {"playback.command"},
             "plex-guest": {"library.read"},
             "requester": own,
             "local-guest": {"library.read"},
@@ -309,3 +310,19 @@ def test_a_corrections_id_is_never_given_again(tmp_path: Path) -> None:
     conn.close()
     assert given is not None and again is not None
     assert (given > 2, again > given) == (True, True)
+
+
+def test_a_home_role_already_there_gets_the_televisions_and_nothing_else(tmp_path: Path) -> None:
+    """An ``app.db`` in service: the home role it holds is given the remote; no role is given the sight."""
+    db_path = _file_at(tmp_path, 55)
+    with sqlite3.connect(db_path) as database:
+        database.execute("DELETE FROM role_right WHERE role_id = 'household' AND right_name = 'acquisition.follow'")
+
+    conn = open_db(db_path)
+    try:
+        apply_migrations(conn, _MIGRATIONS_DIR)
+        rows = list(conn.execute("SELECT role_id, right_name FROM role_right"))
+    finally:
+        conn.close()
+    assert ("household", "acquisition.follow") not in rows
+    assert [row for row in rows if row[1].startswith("playback.")] == [("household", "playback.command")]

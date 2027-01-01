@@ -30,6 +30,9 @@ from personalscraper.app.idempotency.service import IdempotencyService
 from personalscraper.app.owed import (
     events as _owed_events,  # noqa: F401 — registers OwedTried
 )
+from personalscraper.app.playback import (
+    events as _playback_events,  # noqa: F401 — registers PlaybackChanged, ViewingRecorded and RemoteMoved
+)
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import (
     events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunProgressed, RunSettled
@@ -75,6 +78,8 @@ if TYPE_CHECKING:
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.owed.reads import OwedReads
+    from personalscraper.app.playback.service import PlaybackService
+    from personalscraper.app.remote.service import RemoteService
     from personalscraper.app.system.service import SystemService
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.publication import UploadService
@@ -254,6 +259,8 @@ class AppServices:
         system: The system's and maintenance's services (K8).
         configuration: Settings' services (K8).
         acts: The acts asked by hand, done at once or once nothing holds what they touch.
+        playback: What plays on the Plex server and what was watched, cut by what the reader may see.
+        remote: Commands the server's players, within the reader's rights and the environment's guard.
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -288,6 +295,8 @@ class AppServices:
     system: SystemServices
     configuration: ConfigurationServices
     acts: HandActs
+    playback: PlaybackService
+    remote: RemoteService
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
     push_relay: PushRelay | None = None

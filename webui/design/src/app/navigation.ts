@@ -39,6 +39,7 @@ import { DiscoverBody } from "./discover-body";
 import { LibraryPage } from "../features/library/page";
 import { MaintenancePage } from "../features/maintenance/page";
 import { NotFoundPage } from "./not-found";
+import { PlaybackPage } from "../features/playback/page";
 import { SettingsPage } from "../features/settings/page";
 import { systemBadge, useSystemBadgeReads } from "../features/system/badge";
 import { SystemPage } from "../features/system/page";
@@ -67,6 +68,10 @@ export type NavigationRow = {
   icon: string;
   /** Where the drawer files it. A page with no group is not in the drawer. */
   group?: NavigationGroup;
+  /**
+   * A second way to open it, beside `opens`: what a right alone does not say.
+   */
+  alsoOpens?: (rights: Rights) => boolean;
   /** Whether it sits in the bottom bar. */
   inBar: boolean;
   /**
@@ -168,20 +173,18 @@ export const NAVIGATION: readonly NavigationRow[] = [
     slotReplacesTabBar: true,
   },
   {
-    // « TRACKERS », THE BAR'S THIRD PLACE: inserted between Médiathèque and
-    // Découvrir, never appended after a free slot. Its two tabs are dials of
-    // the page, not pages.
-    id: "trackers",
-    opens: ["trackers.view"],
-    path: PAGE_PATHS.trackers,
-    Body: TrackersPage,
-    labelKey: "navigation.pages.trackers",
-    icon: icons.transfer,
+    // « LECTURE », THE BAR'S THIRD PLACE (the operator, 2027-01-01): what plays now and what was watched. More
+    // accounts hold it than « Trackers », whose place it took.
+    id: "play",
+    opens: ["playback.view"],
+    // THE REMOTE'S RIGHT OPENS IT ONCE THE REMOTE IS ON: before, the page would have nothing for it.
+    alsoOpens: (rights) => Boolean(rights.remoteOn) && rights.holds("playback.command"),
+    path: PAGE_PATHS.play,
+    Body: PlaybackPage,
+    labelKey: "navigation.pages.play",
+    icon: icons.cast,
     group: "supervision",
     inBar: true,
-    holdsEdits: true,
-    badge: trackersBadge,
-    useBadgeReads: useTrackersBadgeReads,
   },
   {
     // « DÉCOUVRIR », A PAGE OF THE BAR: it left
@@ -194,6 +197,21 @@ export const NAVIGATION: readonly NavigationRow[] = [
     icon: icons.star,
     group: "supervision",
     inBar: true,
+  },
+  {
+    // « TRACKERS », LAST OF SUPERVISION AND IN THE MENU ALONE: its count adds to the menu button's. Its two tabs are
+    // dials of the page, not pages.
+    id: "trackers",
+    opens: ["trackers.view"],
+    path: PAGE_PATHS.trackers,
+    Body: TrackersPage,
+    labelKey: "navigation.pages.trackers",
+    icon: icons.transfer,
+    group: "supervision",
+    inBar: false,
+    holdsEdits: true,
+    badge: trackersBadge,
+    useBadgeReads: useTrackersBadgeReads,
   },
   {
     id: "sys",
@@ -315,7 +333,7 @@ export function rowFor(id: string | undefined): NavigationRow | undefined {
  *     True when the row asks for no right or the account holds one it asks for.
  */
 export function opensFor(row: NavigationRow, rights: Rights): boolean {
-  return row.opens === undefined || rights.holdsAny(row.opens);
+  return row.opens === undefined || rights.holdsAny(row.opens) || Boolean(row.alsoOpens?.(rights));
 }
 
 /** The pages the drawer and the bar may draw — never the frame's own two. */

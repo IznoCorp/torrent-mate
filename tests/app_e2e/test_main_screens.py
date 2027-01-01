@@ -22,6 +22,8 @@ _SCREENS: Final = (
     "/media",
     "/trackers",
     "/discover",
+    "/playback",
+    "/playback?watch=history",
     "/system",
     "/maintenance",
     "/settings",

@@ -14,4 +14,13 @@ export const OPENING_DIALS = {
   trackersTab: "torrents",
   trackersFilter: "",
   trackersObligation: "",
+  /* « Lecture »: its open tab, and what the history is filtered to. */
+  playTab: "now",
+  playPerson: "",
+  playPeriod: "",
+  playKind: "",
+  playDevice: "",
+  /* What the detail beside the list shows, on a desktop: no address holds it. */
+  playChosen: "",
+  playViewing: 0,
 } as const;

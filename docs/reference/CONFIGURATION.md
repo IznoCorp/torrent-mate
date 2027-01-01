@@ -331,6 +331,18 @@ The seeding obligations the economy block carries, and how the application reads
 The job ids, their default cadence per environment and which of them are heavy are in
 [`operations.md`](operations.md#scheduling).
 
+### `playback.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `playback.record` | bool | true | The supervisor hears the Plex server, records the viewings and imports the server's history. Off, nothing is asked of Plex for it. |
+| `playback.keep_days` | int ≥ 1 or null | null | How long a viewing is kept; `null` keeps everything, the server's whole history included. |
+| `playback.remote` | bool | false | The remote acts: commands, « Lire sur », the queue, ending a playback. Off until the trial on a real device has passed; read at the web process's start. |
+| `playback.remote_devices` | list of Plex identifiers or null | null | The devices that may be commanded. `null`: every device in `prod`, **none** in `dev` and `staging`, which share the real Plex server. `personalscraper remote-devices` prints the identifiers. |
+
+`web.plex_sign_in_only` wins: with it nothing is heard. What is asked of Plex, and how often:
+[`plex-playback-api.md`](plex-playback-api.md).
+
 ### `web.json5`
 
 | Key | Type | Default | Meaning |
