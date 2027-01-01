@@ -388,12 +388,13 @@ export function searchNameOf(folder: string): string {
 // and the identification read it, and a screen reached by its address crossed
 // no door to write it. Its staged medium goes with it, as the screen opener
 // writes the pair (`app/history-bridge.ts`): the one this folder's door carried,
-// and none where the door was another folder's — a medium never outlives its target.
+// else the one the screen's address names (a reload keeps nothing else, and the
+// search's own address says neither). Never another folder's door's.
 registerVerb("manual", (folder) => {
-  const { resolveTarget, resolveMedium: carried } = store.read().state;
-  const sameFolder = String(resolveTarget ?? "").normalize("NFC") === folder.normalize("NFC");
-  store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined,
-    ...(sameFolder ? {} : { resolveJourney: null }) });
+  const sameFolder = String(store.read().state.resolveTarget ?? "").normalize("NFC") === folder.normalize("NFC");
+  if (!sameFolder) store.write({ resolveMedium: undefined, resolveJourney: null });
+  const { medium, journey } = openedOn();
+  store.write({ resolveTarget: folder, resolveMedium: medium, resolveJourney: journey });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
   screens.add(searchNameOf(folderTitle(folder)), "identify");

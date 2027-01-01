@@ -73,5 +73,10 @@ describe("a follow made from nothing", () => {
     client.setQueryData(KEY, []);
     await add();
     expect(drawn()).toMatchObject([{ status: "unverified" }]);
+
+    // BESIDE ANOTHER FOLLOW, whose row the cache shares with the new list: the object drawn is then a copy.
+    client.setQueryData(KEY, [{ ...FOLLOW, title: "Another Kitchen", ids: { tvdb: 9002 } }]);
+    await add();
+    expect(drawn()).toMatchObject([{ status: "unverified", ids: { tvdb: 9001 } }, { ids: { tvdb: 9002 } }]);
   });
 });
