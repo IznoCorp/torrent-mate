@@ -299,7 +299,7 @@ export const deckColumnMore = cva(
  * wear the colour of a refusal; « Pas intéressé » removes the card.
  */
 export const deckHint = cva(
-  "dhint absolute top-[14px] left-1/2 z-10 whitespace-nowrap [transform:translateX(-50%)] py-2 px-5 rounded-full border-2 text-3 font-extrabold tracking-[0.03em] opacity-0 " +
+  "dhint absolute top-[14px] left-1/2 whitespace-nowrap [transform:translateX(-50%)] py-2 px-5 rounded-full border-2 text-3 font-extrabold tracking-[0.03em] opacity-0 " +
     "[transition:opacity_var(--duration-1)_var(--ease-standard)] pointer-events-none",
   {
     variants: {
