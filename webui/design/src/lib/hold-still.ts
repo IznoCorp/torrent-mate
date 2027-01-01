@@ -2,7 +2,7 @@
 //
 // An item that leaves or arrives ABOVE the reader moved every row under their eyes: a list written as one string and a
 // windowed one both lose the node the browser was holding, and an older iPhone holds none. So the place is kept here,
-// once, for every scrolling view: what is on screen is noted while nothing changes, and when the page changes, before
+// once, for every scrolling view, and the browser's own anchoring is off (`styles/base.css`): what is on screen is noted while nothing changes, and when the page changes, before
 // it is painted, the view is scrolled by what its rows moved.
 //
 // IT KNOWS NO LIST: what it holds by is what can be tapped, named by the identifiers it carries, and the headings,
@@ -31,7 +31,7 @@ const ROUNDING = 1;
 let numbered = 0;
 
 /** What was on screen in one view and where, when it was read at `readAt`; the view has since been scrolled to `scrolled`. */
-type Place = { readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number> };
+export type Place = { readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number> };
 
 /** How much of a view may scroll by before it is read again: as much is read past its head and its foot. */
 const READ_AGAIN = 0.5;
@@ -155,6 +155,22 @@ export function movedBy(before: ReadonlyMap<string, number>, after: ReadonlyMap<
 }
 
 /**
+ * How far to scroll a view for what is read to stand where the reader has it.
+ *
+ * A SCROLL NOT ANNOUNCED YET is the reader's own: WebKit moves the view before it says so, and a row that left in
+ * between was taken for somebody's wish. What the scroll explains is left to it, and the rest alone is given back.
+ *
+ * @param place What was read.
+ * @param now Where each control stands.
+ * @param scrolled How far the view is scrolled by now, by a finger or by code.
+ * @returns The distance; 0 when the rows did not move on the screen, whoever held them.
+ */
+export function owed(place: Place, now: ReadonlyMap<string, number>, scrolled: number): number {
+  const onScreen = movedBy(carried(place), now);
+  return scrolled === place.scrolled || onScreen === 0 ? onScreen : movedBy(carried({ ...place, scrolled }), now);
+}
+
+/**
  * Notes what is on screen in a view.
  *
  * @param view The view.
@@ -196,10 +212,11 @@ export function isLeftAlone(view: Pick<Element, "scrollTop" | "scrollHeight" | "
  */
 function hold(view: Element): void {
   const place = places.get(view);
-  // SCROLLED IN THE SAME TURN: whoever did it has put the reader where it wanted.
-  if (place !== undefined && isLeftAlone(view, place.scrolled)) {
-    const moved = movedBy(carried(place), new Map([...controlsOf(view)].map(([name, { top }]) => [name, top])));
-    if (moved !== 0) view.scrollTop += moved;
+  if (place !== undefined && view.scrollTop > 0) {
+    const now = new Map([...controlsOf(view)].map(([name, { top }]) => [name, top]));
+    const moved = owed(place, now, isLeftAlone(view, place.scrolled) ? place.scrolled : view.scrollTop);
+    // BY SO MUCH, NEVER TO A PLACE: Firefox drops the rest of a wheel's step when the view is sent to a place.
+    if (moved !== 0) view.scrollBy({ top: moved, behavior: "instant" });
   }
   note(view);
 }
@@ -207,9 +224,9 @@ function hold(view: Element): void {
 /** Keeps every view of the page still, from now on. */
 export function installHoldStill(): void {
   const sized = new WeakSet<Element>();
-  // WHAT GROWS OR CLOSES BY ITSELF changes no node: what is on screen is noted again as it goes.
+  // WHAT GROWS OR CLOSES BY ITSELF changes no node (a picture that lands, a row that collapses): held as it goes.
   const sizes = new ResizeObserver((entries) => {
-    for (const view of new Set(entries.map((entry) => entry.target.closest(VIEWS)))) if (view !== null) note(view);
+    for (const view of new Set(entries.map((entry) => entry.target.closest(VIEWS)))) if (view !== null) hold(view);
   });
   document.addEventListener("scroll", (event) => {
     if (event.target instanceof Element && event.target.matches(VIEWS)) follow(event.target);

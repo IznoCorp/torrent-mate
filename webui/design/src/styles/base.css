@@ -418,6 +418,14 @@ input[type="search"]::-webkit-search-decoration {
   opacity: 0.5;
 }
 
+/* ONE HAND HOLDS THE PLACE READ, and it is `lib/hold-still.ts`, in every engine: with the browser's own beside it,
+ * WebKit gave a row that left during a scroll back twice.
+ */
+#port,
+[data-part="viewport"] {
+  overflow-anchor: none;
+}
+
 /* The tab bar sits above a screen (z-50), so a screen must reserve its
    height, or its last action is stuck underneath. R4 — anchor to what you
    belong to. Contextual for the same reason: the scrollport cannot know it is

@@ -5,6 +5,7 @@ Found by a reading of every screen in the three engines (2027-01-01).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.app_e2e.conftest import AppServer
-from tests.app_e2e.test_lists_hold_still import ROWS, _open, _serve
+from tests.app_e2e.test_lists_hold_still import READ, ROUNDING, ROWS, SEEN, _medium, _open, _serve
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Playwright
@@ -119,3 +120,39 @@ def test_the_keyboard_s_ring_is_drawn_on_a_field(
     page.keyboard.press("Tab")
     page.locator(field).focus()
     assert page.evaluate(RING)
+
+
+@pytest.mark.parametrize("step", [40, -40], ids=["down", "up"])
+def test_a_row_that_leaves_during_a_scroll_leaves_the_scroll_alone(
+    app_server: AppServer, signed_in_page: Page, step: int
+) -> None:
+    """WebKit jumped a whole row, its scroll not being announced yet; Firefox lost a step of the wheel."""
+    page = signed_in_page
+    asked = "**/api/v1/acquisition/followed*"
+    held = [_medium(number) for number in range(1, 41)]
+    page.route(asked, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(held)))
+    page.clock.install()
+    page.goto(f"{app_server.origin}/acquisition")
+    page.locator("#port [data-part='card/body']").nth(7).wait_for()
+    page.evaluate("document.querySelector('#port').scrollTop = 1800")
+    page.wait_for_timeout(400)
+    before = page.evaluate(READ)
+
+    del held[3]
+    page.evaluate(SEEN, "hidden")
+    page.clock.fast_forward("02:00")
+    page.mouse.move(200, 500)
+    steps = 12
+    for turn in range(steps):
+        page.mouse.wheel(0, step)
+        if turn == 2:  # noqa: PLR2004 — the scroll is under way
+            page.evaluate(SEEN, "visible")
+        page.wait_for_timeout(40)
+    page.wait_for_timeout(600)
+    after = page.evaluate("""() => Object.fromEntries(
+      [...document.querySelectorAll('#port [data-part="card/body"][data-panel]')]
+        .map((row) => [row.dataset.panel, row.getBoundingClientRect().top]))""")
+    assert page.locator("#port [data-part='card/body']").count() == len(held)
+    travelled = {round(after[name] - top) for name, top in before.items()}
+    assert travelled
+    assert all(abs(one + step * steps) <= ROUNDING for one in travelled), travelled

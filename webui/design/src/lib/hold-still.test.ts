@@ -1,7 +1,7 @@
 // What keeps a list where it is read (`hold-still.ts`): which controls tell a place, and how far to scroll back.
 import { describe, expect, it } from "vitest";
 
-import { carried, isLeftAlone, movedBy, nameOf } from "./hold-still";
+import { carried, isLeftAlone, movedBy, nameOf, owed } from "./hold-still";
 
 /** A control of the page, as far as its name is read. */
 const control = (dataset: Record<string, string>, href: string | null = null, textContent = ""): HTMLElement =>
@@ -84,5 +84,24 @@ describe("what was read, once scrolled further", () => {
 
   it("is what is on the screen when nothing was scrolled", () => {
     expect([...carried({ ...read, scrolled: 900 })].map(([name]) => name)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("what a view owes to the reader", () => {
+  const read = { readAt: 900, scrolled: 900, edge: 100, foot: 800, tops: new Map([["a", 200], ["b", 334], ["c", 468]]) };
+  const at = (by: number): Map<string, number> => new Map([["a", 200 + by], ["b", 334 + by], ["c", 468 + by]]);
+
+  it("is what the rows moved, when the view was not scrolled", () => {
+    expect(owed(read, at(-134), 900)).toBe(-134);
+  });
+
+  it("is the departure alone, when a finger scrolled and nothing said so yet", () => {
+    expect(owed(read, at(-40 - 134), 940)).toBe(-134);
+    expect(owed(read, at(40 - 134), 860)).toBe(-134);
+  });
+
+  it("is nothing when the scroll explains it all, or when somebody held the rows already", () => {
+    expect(owed(read, at(-40), 940)).toBe(0);
+    expect(owed(read, at(0), 766)).toBe(0);
   });
 });
