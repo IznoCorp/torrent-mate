@@ -10,6 +10,7 @@
     "moved": "La lecture a changé entre-temps.",
     "not_accepted": "L'appareil n'a pas pris la commande.",
     "no_answer": "L'appareil n'a pas répondu à temps.",
+    "outdated": "L'application Plex de l'appareil est trop ancienne : rien n'a été envoyé.",
     "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
   },
   "request": {
