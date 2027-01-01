@@ -434,6 +434,20 @@ def _better_said(better: BetterCopy) -> tuple[str, dict[str, str | float | None]
     return _BETTER_QUALITY, {"quality": better.quality}, f":better:{better.quality}"
 
 
+def _sheet_of(media_ref: MediaRef, kind: str | None) -> str:
+    """Address a medium's sheet.
+
+    Args:
+        media_ref: Its ids, at least one.
+        kind: ``movie`` or ``show``; ``None`` when not known.
+
+    Returns:
+        The address in the application.
+    """
+    provider, provider_id = ref_key(media_ref)
+    return f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
+
+
 def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | None]]:
     """Say the follows a detection ended: each by its title, or the first few and how many others.
 
@@ -711,7 +725,7 @@ class PushRelay:
         if event.media_ref is not None:
             provider, provider_id = ref_key(event.media_ref)
             medium = f"{kind or ''}:{provider.value}:{provider_id}"
-            link = f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
+            link = _sheet_of(event.media_ref, kind)
         else:
             medium = f"item:{event.item}"
             link = _LIBRARY_LINK
@@ -853,7 +867,8 @@ class PushRelay:
         """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
 
         ONE FOR ALL OF THEM: a first detection ends nine at once, whose first few are named. Each account is told of
-        its own (§17): those it asked for, or every one when it reads every acquisition. The tap opens the run.
+        its own (§17): those it asked for, or every one when it reads every acquisition. The tap opens the run; of ONE
+        follow, its sheet, where « Suivre » keeps it (the operator, 2027-01-02).
 
         Args:
             run_uid: The detection's run.
@@ -861,18 +876,20 @@ class PushRelay:
         """
         readers = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)}
         all_of_them = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
-        told: dict[str, list[str]] = {}
+        told: dict[str, list[tuple[str, str]]] = {}
         for one in follows:
-            title = self._shown_title(one.media_ref, one.kind, one.title)
+            sheet = _FOLLOWS_LINK if one.media_ref is None else _sheet_of(one.media_ref, one.kind)
+            said = (self._shown_title(one.media_ref, one.kind, one.title), sheet)
             for account_id in {*all_of_them, *self._asked_by(one.media_ref, one.kind)}:
-                told.setdefault(account_id, []).append(title)
-        for account_id, titles in sorted(told.items()):
-            code, params = _follows_said(titles)
+                told.setdefault(account_id, []).append(said)
+        for account_id, ended in sorted(told.items()):
+            code, params = _follows_said([title for title, _ in ended])
+            of_several = f"/run/{quote(run_uid, safe='')}" if account_id in readers else _FOLLOWS_LINK
             self._relay(
                 _ARRIVED,
                 code,
                 partial(dict, params),
-                f"/run/{quote(run_uid, safe='')}" if account_id in readers else _FOLLOWS_LINK,
+                ended[0][1] if len(ended) == 1 else of_several,
                 object_key=run_uid,
                 only=partial(frozenset, (account_id,)),
             )
