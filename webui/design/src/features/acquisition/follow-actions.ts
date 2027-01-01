@@ -7,6 +7,7 @@
 // NO VERB IS ADDED HERE. « Récupérer cette saison », « Remettre en file » and
 // « Re-scraper » from the journey belong to the lot that wires the tunnel's
 // verbs; what this file does is offer exactly what the engine's producer did.
+import { seasonEpisodesAction } from "../media/season-episodes";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
@@ -182,6 +183,9 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
       target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
+  // NO PACK, EPISODES FOUND ONE BY ONE: taking them is the way out, never the profile.
+  const episodes = seasonEpisodesAction(facts.acquisitionCard);
+  if (episodes !== null) return episodes;
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
   // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
   // OR THE SETTING OF THE COST LIMIT that refused them, which no profile lifts.
