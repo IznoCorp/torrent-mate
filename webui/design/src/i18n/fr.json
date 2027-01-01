@@ -1280,7 +1280,12 @@
       },
       "replace": "Remplacer…",
       "answeredBy": "non recherché : le fichier reçu était « {{other}} »",
-      "askAgain": "Chercher à nouveau"
+      "askAgain": "Chercher à nouveau",
+      "saga": "Saga",
+      "studios_one": "Studio",
+      "studios_other": "Studios",
+      "networks_one": "Chaîne",
+      "networks_other": "Chaînes"
     },
     "profile": {
       "joinedChoices": "Ce titre est déjà demandé : vous choisissez votre seule résolution minimale, et la plus haute demandée s'applique. Les sources, codecs, pistes et la VOSTFR ci-dessus sont ceux en vigueur.",
@@ -3846,7 +3851,8 @@
         "director": "Réalisateur",
         "collection": "Saga",
         "title": "Titre",
-        "imdb": "Identifiant IMDb"
+        "imdb": "Identifiant IMDb",
+        "actor": "Acteur"
       },
       "kinds": {
         "both": "Films et séries",
@@ -3927,14 +3933,16 @@
           "director": "Les films réalisés par cette personne.",
           "collection": "Les films de cette saga, les annoncés compris.",
           "title": "Les titres qui contiennent tous ces mots, en français ou en version originale.",
-          "imdb": "Un seul titre, même s'il n'est pas encore annoncé : la règle l'attend."
+          "imdb": "Un seul titre, même s'il n'est pas encore annoncé : la règle l'attend.",
+          "actor": "Les films et les séries où joue cette personne."
         },
         "typed": {
           "studio": "Nom du studio",
           "director": "Nom du réalisateur",
           "collection": "Nom de la saga",
           "title": "Mots du titre",
-          "imdb": "Identifiant ou lien IMDb"
+          "imdb": "Identifiant ou lien IMDb",
+          "actor": "Nom de l’acteur ou de l’actrice"
         },
         "find": "Chercher",
         "see": "Voir les titres",
@@ -3959,6 +3967,154 @@
       },
       "askedByRule": "Demandé par la règle {{label}}",
       "askedByRuleItself": "Demandé automatiquement par la règle {{label}}"
+    },
+    "explore": {
+      "back": "Retour",
+      "personSubject": "cette personne",
+      "studioSubject": "ce studio",
+      "networkSubject": "cette chaîne",
+      "listSubject": "cette liste",
+      "studio": "Studio",
+      "network": "Chaîne",
+      "saga": "Saga",
+      "reading": "Lecture du catalogue…",
+      "sorted": "Du plus récent au plus ancien",
+      "shown": "{{shown}} affichés sur {{total}}, du plus récent au plus ancien",
+      "more": "Afficher la suite",
+      "seeAll": "Tout voir",
+      "allYears": "Toutes les années",
+      "year": "Année",
+      "undated": "sans date",
+      "add": "Suivre « {{title}} »",
+      "pick": "Choisir « {{title}} »",
+      "select": "Sélectionner",
+      "selectDone": "Terminer",
+      "barLabel": "Titres choisis",
+      "full": "Dix au plus à la fois",
+      "weight": "environ {{size}}",
+      "kept": "Liste du {{date}} : le catalogue ne répond pas.",
+      "possessionUnknown": "La médiathèque n’a pas pu être lue : ce que vous avez déjà n’est peut-être pas marqué.",
+      "filtered": "Aucun titre dans ce filtre.",
+      "noneSaid": "Le catalogue n’en cite aucun ici.",
+      "none": {
+        "movie": "Aucun film connu.",
+        "show": "Aucune série connue."
+      },
+      "tab": {
+        "movie": "Films",
+        "show": "Séries"
+      },
+      "only": {
+        "all": "Tout",
+        "missing": "Pas chez vous",
+        "held": "Chez vous"
+      },
+      "job": {
+        "acting": "Interprétation",
+        "directing": "Réalisation",
+        "writing": "Scénario",
+        "producing": "Production"
+      },
+      "role": {
+        "acting": {
+          "female": "Actrice",
+          "male": "Acteur",
+          "unknown": "Interprétation"
+        },
+        "directing": {
+          "female": "Réalisatrice",
+          "male": "Réalisateur",
+          "unknown": "Réalisation"
+        },
+        "writing": {
+          "female": "Scénariste",
+          "male": "Scénariste",
+          "unknown": "Scénario"
+        },
+        "producing": {
+          "female": "Productrice",
+          "male": "Producteur",
+          "unknown": "Production"
+        }
+      },
+      "born": {
+        "female": "{{role}} · née en {{year}}",
+        "male": "{{role}} · né en {{year}}",
+        "unknown": "{{role}} · naissance en {{year}}"
+      },
+      "followPerson": {
+        "actor": {
+          "female": "Suivre cette actrice",
+          "male": "Suivre cet acteur",
+          "unknown": "Suivre cette personne"
+        },
+        "director": {
+          "female": "Suivre cette réalisatrice",
+          "male": "Suivre ce réalisateur",
+          "unknown": "Suivre cette personne"
+        }
+      },
+      "followStudio": "Suivre ce studio",
+      "followSaga": "Suivre cette saga",
+      "rule": {
+        "stands": "Nouveautés suivies",
+        "hint": "Les nouveaux titres vous seront proposés. Rien n’est téléchargé sans votre accord.",
+        "set": "Régler",
+        "made": "Les nouveautés de « {{name}} » vous seront proposées.",
+        "undone": "« {{name}} » n’est plus suivi.",
+        "failed": "La règle n’a pas pu être créée."
+      },
+      "word": {
+        "held": "chez vous",
+        "followed": "suivi",
+        "partial": "en partie",
+        "unknown": "non vérifié",
+        "refused": "refusé",
+        "others": "suivi par un autre compte",
+        "seasons_one": "{{count}} saison sur {{total}}",
+        "seasons_other": "{{count}} saisons sur {{total}}"
+      },
+      "tally": {
+        "held_one": "{{count}} chez vous",
+        "held_other": "{{count}} chez vous",
+        "followed_one": "{{count}} suivi",
+        "followed_other": "{{count}} suivis",
+        "missing": "{{count}} à découvrir"
+      },
+      "fold": {
+        "own": {
+          "label": "Dans son propre rôle",
+          "hint": "Documentaires, cérémonies, entretiens"
+        },
+        "small": {
+          "label": "Petits rôles et voix",
+          "hint": "Apparitions, doublages"
+        }
+      },
+      "confirm": {
+        "heading": "Suivre « {{title}} » ?",
+        "headingMany_one": "Suivre {{count}} titre ?",
+        "headingMany_other": "Suivre les {{count}} titres ?",
+        "reading": "Lecture des saisons déjà sorties…",
+        "seasons_one": "{{count}} saison déjà sortie sera cherchée.",
+        "seasons_other": "{{count}} saisons déjà sorties seront cherchées.",
+        "unknown": "Toutes les saisons déjà sorties seront cherchées.",
+        "failed": "Les saisons n’ont pas pu être lues. Rien n’a été demandé.",
+        "cancel": "Annuler",
+        "go": "Suivre"
+      },
+      "ahead_one": "À venir · {{count}}",
+      "ahead_other": "À venir · {{count}}",
+      "picked_one": "{{count}} choisi",
+      "picked_other": "{{count}} choisis",
+      "followPicked_one": "Suivre",
+      "followPicked_other": "Suivre les {{count}}",
+      "followedMany_one": "{{count}} titre suivi.",
+      "followedMany_other": "{{count}} titres suivis.",
+      "followedSome": "Suivis : {{done}}. Refusés : {{failed}}.",
+      "undoneMany_one": "{{count}} titre n’est plus suivi.",
+      "undoneMany_other": "{{count}} titres ne sont plus suivis.",
+      "undoRefused": "L’annulation a été refusée pour une partie des titres."
     }
   },
   "surfaces": {

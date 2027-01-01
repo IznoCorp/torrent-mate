@@ -98,3 +98,7 @@ export const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"] as const;
 export const RATIO_KEEPER_KEY = ["/api/v1/trackers/ratio-keeper"] as const;
 /** What each torrent gives back. */
 export const YIELDS_KEY = ["/api/v1/trackers/yields"] as const;
+/** The people a sheet names, and their titles. */
+export const PEOPLE_KEY = ["/api/v1/people"] as const;
+/** The studios and networks, and their titles. */
+export const STUDIOS_KEY = ["/api/v1/studios"] as const;
