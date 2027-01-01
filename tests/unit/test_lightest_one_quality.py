@@ -182,4 +182,5 @@ def test_a_file_extension_in_a_name_earns_nothing() -> None:
     named = replace(one, title=title, tracker_id="named", format=parse_title_quality(title)["format"])
     shared = replace(_release(marks, 3, 100), tracker_id="shared")
 
-    assert _order(named, shared, profile=QualityProfile()) == ["shared", "named"]
+    # The two are one release: the copy the ranking puts first is the only one kept.
+    assert _order(named, shared, profile=QualityProfile()) == ["shared"]

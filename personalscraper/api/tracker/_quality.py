@@ -82,7 +82,10 @@ _FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,4})*|\d
 
 #: The channels a name states: a layout (``5.1``, ``DDP5.1``, ``AAC 2 0``) or a count (``6CH``). Only the layouts
 #: that exist: ``DV.8.1`` is a profile of Dolby Vision, ``v2.0`` a version. The point is left out after a DDP alone.
-_LAYOUT = re.compile(r"(?<![\dv])(1[. ]0|[2-5][. ][01]|[67][. ]1|(?<=ddp)[57]1)(?!\d)", re.IGNORECASE)
+#: A Dolby codec's own figure may be glued before the layout (``EAC35.1``): read as one number, it stated no sound.
+_LAYOUT = re.compile(
+    r"(?:(?<![\dv])|(?<=ac3)|(?<=ac-3))(1[. ]0|[2-5][. ][01]|[67][. ]1|(?<=ddp)[57]1)(?!\d)", re.IGNORECASE
+)
 _CHANNEL_COUNT = re.compile(r"(?<!\d)([1-9])ch\b", re.IGNORECASE)
 _CHANNEL_WORDS = {"stereo": 2, "mono": 1}
 _CHANNEL_WORD = re.compile(r"\b(stereo|mono)\b", re.IGNORECASE)
