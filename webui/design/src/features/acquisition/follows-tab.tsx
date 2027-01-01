@@ -15,7 +15,8 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
 import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
-import { tileBadgeOf } from "./tile-badge";
+import { badgeLegend, tileBadgeOf } from "./tile-badge";
+import { Legend } from "../../ui/legend";
 import { cadence, followRows } from "./variants";
 import { useDesktop } from "../../lib/desktop";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
@@ -354,12 +355,15 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     );
   } else if (state.followMode === "grid") {
     content = (
-      <IndexedRows index={marks} total={visible.length}>
-        <Markup
-          className={posterGrid()} data-part="grid"
-          html={visible.map(tileOf).join("")}
-        />
-      </IndexedRows>
+      <>
+        <Legend entries={badgeLegend(visible)} />
+        <IndexedRows index={marks} total={visible.length}>
+          <Markup
+            className={posterGrid()} data-part="grid"
+            html={visible.map(tileOf).join("")}
+          />
+        </IndexedRows>
+      </>
     );
   } else if (state.followMode === "group") {
     content = (
