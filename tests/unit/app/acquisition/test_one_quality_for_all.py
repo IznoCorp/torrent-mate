@@ -105,7 +105,7 @@ def _follow(world: FollowWorld, account: AccountId, key: AcquisitionKey, floor: 
 
 
 def _want(world: FollowWorld, followed_id: int, kind: str, status: str = "pending") -> int:
-    """Write the row the detection would: the film, season 1, or its first episode.
+    """Write the row the detection would: the film, season 1, or its first episode; a film's ask already open stands.
 
     Args:
         world: The world.
@@ -118,6 +118,12 @@ def _want(world: FollowWorld, followed_id: int, kind: str, status: str = "pendin
     """
     ref = world.row(followed_id).media_ref
     numbers = {"movie": (None, None), "season": (1, None), "episode": (1, 1)}[kind]
+    if kind == "movie" and (
+        asked := world.store.wanted.find(followed_id=followed_id, kind="movie", season=None, episode=None)
+    ):
+        assert asked.id is not None
+        world.store.wanted.set_status(asked.id, status)  # type: ignore[arg-type]
+        return asked.id
     return world.store.wanted.add(
         WantedItem(
             media_ref=ref,

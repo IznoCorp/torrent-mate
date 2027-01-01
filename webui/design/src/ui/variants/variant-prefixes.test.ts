@@ -1,25 +1,32 @@
 // A class under a variant nobody declares is never generated, and says nothing: `desktop:` stood on the follows' rows
 // for `desk:`, and their desktop height was the phone's. Every prefixed class the sources write is read here by
 // Tailwind itself, over the application's own theme.
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { __unstable__loadDesignSystem as loadDesignSystem } from "tailwindcss";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
+import { readFileSync } from "node:fs";
+// @ts-expect-error -- the same.
+import { createRequire } from "node:module";
+// @ts-expect-error -- the same.
+import { dirname } from "node:path";
+// @ts-expect-error -- the same.
+import { fileURLToPath } from "node:url";
 
 const SOURCES = import.meta.glob<string>(
   ["../../**/*.ts", "../../**/*.tsx", "!../../**/*.test.ts", "!../../**/*.test.tsx"],
   { query: "?raw", import: "default", eager: true },
 );
 
-const THEME = fileURLToPath(new URL("../../styles/theme.css", import.meta.url));
+const THEME: string = fileURLToPath(new URL("../../styles/theme.css", import.meta.url));
+
+// A comment writes CSS declarations (« position:relative »), which read as a class under a variant.
+const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
 
 /** The prefixed class names the sources write: split on what ends a class, never on the quotes inside brackets. */
 const CLASSES = [
   ...new Set(
     Object.values(SOURCES).flatMap((source) =>
-      source.split(/[\s"`]+/).map((one) => one.replace(/^'+|'+[,;)]*$/g, "")).filter((one) => one.includes(":")),
+      source.replace(COMMENTS, " ").split(/[\s"`]+/).map((one) => one.replace(/^'+|'+[,;)]*$/g, "")).filter((one) => one.includes(":")),
     ),
   ),
 ];
@@ -41,7 +48,7 @@ async function design() {
   return loadDesignSystem(readFileSync(THEME, "utf8"), {
     base: dirname(THEME),
     loadStylesheet: async (id: string, base: string) => {
-      const path = require.resolve(id === "tailwindcss" ? "tailwindcss/index.css" : id, { paths: [base] });
+      const path: string = require.resolve(id === "tailwindcss" ? "tailwindcss/index.css" : id, { paths: [base] });
       return { path, base: dirname(path), content: readFileSync(path, "utf8") };
     },
   });

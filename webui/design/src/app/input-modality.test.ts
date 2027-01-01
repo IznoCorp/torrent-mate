@@ -5,6 +5,8 @@
 // `focus-pointer-arrival.test.ts`; the browser's drawing is measured by the report's Playwright run.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arrivalFocusRings } from "./input-modality";
+// @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
+import { readFileSync } from "node:fs";
 
 describe("the ring on a layer's arrival", () => {
   it("is not drawn after a pointer", () => {
@@ -86,5 +88,13 @@ describe("the listeners that record the last input", () => {
     installModality();
 
     expect(heard).toHaveLength(2);
+  });
+});
+
+describe("the ring a pointer reader did not ask for", () => {
+  it("is withheld by the base layer's rule, a field's kept", () => {
+    const rule = /:root\[data-input="pointer"\] :focus-visible:not\(input, textarea, select, \[contenteditable\]\) \{\s*outline: none;/;
+
+    expect(readFileSync(new URL("../styles/base.css", import.meta.url), "utf8")).toMatch(rule);
   });
 });
