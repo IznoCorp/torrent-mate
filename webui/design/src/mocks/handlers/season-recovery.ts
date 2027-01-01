@@ -180,11 +180,14 @@ export function takeAloneEpisodes(title: string, season: number): number | null 
     const numbers = [...alone.found, ...alone.missing];
     asked = numbers.length;
     const { searchRefusals: _refusals, foundNothing: _nothing, allFiltered: _filtered, ...card } = offering;
-    state[list] = (state[list] as HeldCard[]).flatMap((one) => (one !== offering ? [one]
-      : numbers.map((episode): HeldCard => ({
-        ...card, episode: episode as HeldCard["episode"],
-        secondaryLine: `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`,
-      }))));
+    const episodes = numbers.map((episode): HeldCard => ({
+      ...card, episode: episode as HeldCard["episode"],
+      secondaryLine: `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`,
+    }));
+    state[list] = (state[list] as HeldCard[]).filter((one) => one !== offering);
+    // ASKED, THEY ARE ON THEIR WAY: nothing of them waits on a person.
+    const flying = list === BLOCKED ? FLIGHT_LISTS : [list];
+    for (const one of flying) state[one] = [...episodes, ...(state[one] as HeldCard[])];
   }
   return asked;
 }
