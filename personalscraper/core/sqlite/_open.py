@@ -106,6 +106,7 @@ def open_db(
     rebuild: bool = False,
     allow_fk_orphans: bool = False,
     errors: OpenDbErrorFactories | None = None,
+    factory: type[sqlite3.Connection] = sqlite3.Connection,
 ) -> sqlite3.Connection:
     """Open (or create) a SQLite database at *path*, applying the canonical PRAGMAs.
 
@@ -138,6 +139,7 @@ def open_db(
         errors: Optional :class:`OpenDbErrorFactories` wiring rich exception
             constructors.  When ``None``, bare ``Sqlite*Error`` markers are
             raised.
+        factory: The class of the connection returned.
 
     Returns:
         An open :class:`sqlite3.Connection` with all PRAGMAs applied.
@@ -189,7 +191,7 @@ def open_db(
         _quarantine_if_corrupt(path, rebuild=rebuild, factories=factories)
 
     # --- Open and configure ---
-    conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False, factory=factory)
     apply_pragmas(conn)
 
     # --- FK orphan pre-check (DEV #19) ---

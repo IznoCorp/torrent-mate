@@ -1175,7 +1175,8 @@ def _build_tunnel_services(
         sheet_medium,
     )
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, Queue, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.shared_reading import SharedReading  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1278,6 +1279,19 @@ def _build_tunnel_services(
             reading=one_store.reading,
         )
 
+    shared_queue: SharedReading[Queue] = SharedReading()
+
+    def read_queue(reader: Actor) -> Queue:
+        """Read the queue for an account, sharing a reading that begins after this call.
+
+        Args:
+            reader: The account; everything its answer depends on is its value.
+
+        Returns:
+            The queue.
+        """
+        return shared_queue.read(reader, lambda: open_cards().queue(reader))
+
     decisions = DecisionService(
         db_path=config.app_db_path,
         store=app_store,
@@ -1322,6 +1336,7 @@ def _build_tunnel_services(
             told_plex=told_plex,
         ),
         cards=open_cards,
+        queue=read_queue,
         levers=_build_levers(config, app_store, event_bus),
         decisions=decisions,
         decision_media=lambda: DecisionMedia(

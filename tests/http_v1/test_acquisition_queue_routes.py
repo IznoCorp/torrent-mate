@@ -1338,3 +1338,37 @@ def test_one_reading_of_the_queue_opens_the_acquire_store_once(
     assert response.status_code == 200
     assert len(response.json()["arrivals"]) == 3
     assert len(opened) == 1
+
+
+def test_one_reading_of_the_queue_builds_no_journey_at_its_end(
+    v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journey at its end costs a reading nothing: the history grows and never falls."""
+    client = v1_client(rights=_READER)
+    _stored(client, "tunnel-open")
+    for number in range(20):
+        _moved(
+            client,
+            _stored(client, f"tunnel-done-{number}", info_hash=f"{number:040d}"),
+            lambda tunnel: tunnel.done(1300),
+        )
+    built: list[str] = []
+    real = Tunnel.__init__
+
+    def _counted(self: Tunnel, *args: Any, **kwargs: Any) -> None:
+        """Count the tunnels built.
+
+        Args:
+            self: The tunnel.
+            *args: Its own.
+            **kwargs: Its own.
+        """
+        real(self, *args, **kwargs)
+        built.append(self.id)
+
+    monkeypatch.setattr(Tunnel, "__init__", _counted)
+
+    response = client.get("/acquisition/to-handle")
+
+    assert [card["journeyId"] for card in response.json()["arrivals"]] == ["tunnel-open"]
+    assert built == ["tunnel-open"]

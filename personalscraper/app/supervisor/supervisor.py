@@ -120,7 +120,6 @@ from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import MOVING_STATES, TunnelId
 from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
-from personalscraper.core.sqlite import note_failure
 from personalscraper.lock import (
     is_index_held,
     is_library_folder_held,
@@ -908,7 +907,6 @@ class Supervisor:
         try:
             tick()
         except Exception as exc:  # the loop outlives a failed tick; the next one retries
-            note_failure(exc)
             count = failures.get(name, 0) + 1
             failures[name] = count
             log.exception("supervisor.tick_failed", tick=name, consecutive=count)

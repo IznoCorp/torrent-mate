@@ -7,8 +7,8 @@ checked. Later openings of that same file only connect, with the same pragmas.
 "The same file" is its identity (device, inode, and birth time where the system gives one), the migrations
 directory, and the schema version it was left at: a file replaced, restored, quarantined, deleted or migrated by
 another checkout is checked whole again. What damage the file takes in place while the process runs is raised by
-SQLite on the damaged page; :func:`note_failure` then forgets every check, and the next opening refuses and
-quarantines as a first one does.
+SQLite on the damaged page; the connection (:mod:`._watched`) then forgets every check, and the next opening
+refuses and quarantines as a first one does.
 """
 
 from __future__ import annotations
@@ -21,11 +21,9 @@ from pathlib import Path
 
 from personalscraper.core.sqlite._lock import db_lock
 from personalscraper.core.sqlite._migrate import apply_migrations
-from personalscraper.core.sqlite._open import _CORRUPT_SIGNALS, OpenDbErrorFactories, open_db
+from personalscraper.core.sqlite._open import OpenDbErrorFactories, open_db
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.logger import get_logger
-
-log = get_logger("core.sqlite.checked")
+from personalscraper.core.sqlite._watched import ON_DAMAGE, WatchedConnection
 
 _Key = tuple[str, str]
 _Identity = tuple[int, int, float]
@@ -98,7 +96,7 @@ def open_checked(
         with db_lock(path, timeout=lock_timeout, error_factory=lock_error):
             if guard is not None:
                 guard()
-            conn = open_db(path, errors=errors)
+            conn = open_db(path, errors=errors, factory=WatchedConnection)
             apply_migrations(conn, migrations_dir, error_factory=migration_error)
             identity = _identity(key[0])
             if identity is not None:
@@ -138,22 +136,21 @@ def _connect_checked(key: _Key) -> sqlite3.Connection | None:
     identity, version = held
     if _identity(key[0]) != identity:
         return None
+    conn: sqlite3.Connection | None = None
+    uri = f"{Path(key[0]).as_uri()}?mode=rw"
     try:
-        conn = sqlite3.connect(
-            f"{Path(key[0]).as_uri()}?mode=rw", uri=True, isolation_level=None, check_same_thread=False
-        )
-    except sqlite3.Error:
-        return None
-    try:
+        conn = sqlite3.connect(uri, uri=True, isolation_level=None, check_same_thread=False, factory=WatchedConnection)
         apply_pragmas(conn)
         if conn.execute("PRAGMA user_version").fetchone()[0] == version:
             return conn
     except sqlite3.Error:
         pass
     except BaseException:
-        conn.close()
+        if conn is not None:
+            conn.close()
         raise
-    conn.close()
+    if conn is not None:
+        conn.close()
     return None
 
 
@@ -162,21 +159,4 @@ def forget_checked() -> None:
     _CHECKED.clear()
 
 
-def note_failure(failure: BaseException) -> None:
-    """Forget every check when a failure, or what caused it, says a database is damaged.
-
-    It moves and rebuilds nothing: the next opening checks the file, and refuses and quarantines it only if the
-    check finds it so.
-
-    Args:
-        failure: What was raised.
-    """
-    seen: set[int] = set()
-    current: BaseException | None = failure
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if isinstance(current, sqlite3.DatabaseError) and any(s in str(current).lower() for s in _CORRUPT_SIGNALS):
-            log.error("core.sqlite.checked.damaged_while_running", error=str(current))
-            forget_checked()
-            return
-        current = current.__cause__ or current.__context__
+ON_DAMAGE.append(forget_checked)
