@@ -1,0 +1,7 @@
+{
+  // PlexRemote: what TorrentMate hears of the playbacks on the Plex server (PLEX_URL, PLEX_TOKEN).
+  playback: {
+    record: true, // hear, record and import the viewings; false = no listener
+    keep_days: null, // null keeps everything; a number forgets the older viewings
+  },
+}

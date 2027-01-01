@@ -29,6 +29,7 @@ export const RIGHTS: readonly Right[] = [
   "acquisition.see.others", "acquisition.todo.view", "acquisition.quality.own", "acquisition.pause.own",
   "acquisition.reassign", "pipeline.control", "trackers.view", "trackers.control", "trackers.upload",
   "system.view", "configuration.view", "configuration.write", "accounts.manage",
+  "playback.view", "playback.see.home", "playback.see.all",
 ];
 
 /**

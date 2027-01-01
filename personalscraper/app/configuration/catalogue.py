@@ -64,7 +64,7 @@ _TOPIC_FILES: Final[Mapping[TopicId, tuple[str, ...]]] = {
     TopicId.NAMING: ("patterns", "encoding"),
     TopicId.ACQUISITION: ("acquire", "tracker", "ranking", "thresholds", "torrent", "watch_seed"),
     TopicId.IDENTITY: ("metadata", "providers", "scraper", "trailers"),
-    TopicId.SERVICE: ("indexer", "notify", "web", "pipeline", MASTER_NAME),
+    TopicId.SERVICE: ("indexer", "notify", "web", "pipeline", "playback", MASTER_NAME),
     TopicId.SCHEDULES: ("schedules",),
 }
 
@@ -98,6 +98,7 @@ HOME_FILES: Final[Mapping[str, str]] = {
     "rwk": "watch_seed",
     "web": "web",
     "pipeline": "pipeline",
+    "playback": "playback",
     "schedules": "schedules",
     "metadata": "metadata",
     "torrent": "torrent",

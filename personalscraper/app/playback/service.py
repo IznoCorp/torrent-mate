@@ -1,0 +1,362 @@
+"""The reads of the playback, cut by what the reader may see.
+
+Everybody sees their own viewings, « own » being the plex.tv identity their account here is linked to.
+``playback.see.home`` adds what plays now for the owner and the members of the home; ``playback.see.all`` adds
+everybody, now and in the history. Somebody else's title is never in an answer, a total nor a filter's choices.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Final, Literal
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.library.one_title import TitleBook
+from personalscraper.app.playback.listener import HEARD_AT_SETTING, IDLE_S, PLEX_SETTING
+from personalscraper.app.playback.model import (
+    Circle,
+    Device,
+    DeviceRow,
+    MediumPerson,
+    Person,
+    PersonRow,
+    Playback,
+    Played,
+    Viewing,
+    ViewingQuery,
+    ViewingRow,
+)
+from personalscraper.app.store.store import AppStore
+from personalscraper.core.identity import MediaRef
+
+__all__ = ["PlaybackService"]
+
+#: Past this silence the server is said away.
+_AWAY_S: Final = IDLE_S + 60.0
+#: The relay of Plex's picture of a viewing's item.
+_POSTER_ROUTE: Final = "/api/v1/playback/viewings/{viewing}/poster"
+_AVATAR: Final = "https://plex.tv/users/{uuid}/avatar"
+
+#: The link of one account: its plex.tv id, whether it owns the server, and its plex.tv uuid.
+type Link = tuple[int, bool, str]
+#: Whether the reader may command or end the playback on a device.
+type May = Callable[[Actor, DeviceRow], bool]
+
+
+def _never(actor: Actor, device: DeviceRow) -> bool:
+    """Say that nothing is commanded.
+
+    Args:
+        actor: Who asks.
+        device: Which device.
+
+    Returns:
+        ``False``.
+    """
+    return False
+
+
+class PlaybackService:
+    """Reads what plays and what was watched."""
+
+    def __init__(
+        self,
+        store: AppStore,
+        *,
+        book: Callable[[], TitleBook],
+        link_of: Callable[[str], Link | None],
+        picture: Callable[[str], tuple[bytes, str] | None] | None = None,
+        commandable: May = _never,
+        stoppable: May = _never,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Keep what is read.
+
+        Args:
+            store: The environment's ``app.db``.
+            book: The library's titles and posters.
+            link_of: An account's link to its plex.tv identity.
+            picture: Reads Plex's picture of an item; ``None`` without a Plex.
+            commandable: Whether the reader may command a device.
+            stoppable: Whether the reader may end what a device plays.
+            clock: Epoch seconds.
+        """
+        self._store = store
+        self._book = book
+        self._link_of = link_of
+        self._picture = picture
+        self._commandable = commandable
+        self._stoppable = stoppable
+        self._clock = clock
+
+    # -- The reads ----------------------------------------------------------
+
+    @requires("readPlaybacks")
+    def read_now(self, actor: Actor) -> tuple[float | None, Literal["heard", "away"], list[Playback]]:
+        """Read what plays now.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            When the server was last heard, whether it is heard, and what plays; nothing when it is away.
+        """
+        settings = self._store.settings
+        stored = settings.setting(HEARD_AT_SETTING)
+        heard_at = None if stored is None else float(stored)
+        if heard_at is None or settings.setting(PLEX_SETTING) == "away" or self._clock() - heard_at > _AWAY_S:
+            return heard_at, "away", []
+        people = self._visible(actor, now=True)
+        devices = {one.id: one for one in self._store.playback.devices()}
+        book = self._book()
+        found = []
+        for now in self._store.playback.now():
+            person = people.get(now.viewing.person_id)
+            if person is None:
+                continue
+            row = None if now.viewing.device_id is None else devices.get(now.viewing.device_id)
+            found.append(
+                Playback(
+                    now=now,
+                    person=person,
+                    device=None if row is None else _device(row),
+                    played=self._played(now.viewing, book),
+                    commandable=row is not None and self._commandable(actor, row),
+                    stoppable=row is not None and bool(now.session_id) and self._stoppable(actor, row),
+                )
+            )
+        return heard_at, "heard", found
+
+    @requires("readViewings")
+    def read_viewings(
+        self,
+        actor: Actor,
+        *,
+        person: int | None = None,
+        kind: str | None = None,
+        since: float | None = None,
+        until: float | None = None,
+        device: int | None = None,
+        typed: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[int, list[Viewing]]:
+        """Read a page of the history, newest first.
+
+        Args:
+            actor: Who reads.
+            person: One person alone.
+            kind: ``movie`` or ``episode``.
+            since: Ended after.
+            until: Ended before.
+            device: One device alone.
+            typed: Words of a title.
+            limit: How many.
+            offset: How many to skip.
+
+        Returns:
+            How many match among what the reader may see, and the page's.
+        """
+        people = self._visible(actor, now=False)
+        wanted = frozenset(people) if person is None else frozenset(people) & {person}
+        total, rows = self._store.playback.page(
+            ViewingQuery(
+                people=wanted,
+                kind=kind,
+                device_id=device,
+                since=since,
+                until=until,
+                typed=typed,
+                limit=limit,
+                offset=offset,
+            )
+        )
+        devices = {one.id: one for one in self._store.playback.devices()}
+        book = self._book()
+        return total, [
+            Viewing(
+                row=row,
+                person=people[row.person_id],
+                device=None if row.device_id is None else _device(devices[row.device_id]),
+                played=self._played(row, book),
+            )
+            for row in rows
+        ]
+
+    @requires("readViewingChoices")
+    def read_choices(self, actor: Actor) -> tuple[list[Person], list[Device], float | None]:
+        """Read what the history's filters may offer the reader.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            The people and devices it may filter by, and since when there are viewings.
+        """
+        people = self._visible(actor, now=False)
+        seen, devices, since = self._store.playback.seen_by(frozenset(people))
+        return (
+            [person for number, person in people.items() if number in seen],
+            [_device(one) for one in self._store.playback.devices() if one.id in devices],
+            since,
+        )
+
+    @requires("readMediumViewings")
+    def read_medium(self, actor: Actor, provider: str, provider_id: str, kind: str) -> list[MediumPerson]:
+        """Read who saw a film or a show.
+
+        Args:
+            actor: Who reads.
+            provider: The provider.
+            provider_id: The id there.
+            kind: ``movie`` or ``show``.
+
+        Returns:
+            One entry per person the reader may see who watched it, the latest first.
+        """
+        people = self._visible(actor, now=False)
+        watched = "episode" if kind == "show" else "movie"
+        rows = self._store.playback.of_medium(provider, provider_id, watched, frozenset(people))
+        playing = {now.viewing.id for now in self._store.playback.now()}
+        by_person: dict[int, list[ViewingRow]] = {}
+        for row in rows:
+            by_person.setdefault(row.person_id, []).append(row)
+        return [
+            MediumPerson(
+                person=people[number],
+                finished=any(row.finished for row in theirs),
+                episodes=None
+                if watched == "movie"
+                else len({(row.season, row.episode) for row in theirs if row.finished}),
+                last_at=theirs[0].ended_at or theirs[0].started_at or 0.0,
+                last_season=theirs[0].season,
+                last_episode=theirs[0].episode,
+                playing=any(row.id in playing for row in theirs),
+            )
+            for number, theirs in by_person.items()
+        ]
+
+    @requires("readViewingPoster")
+    def read_poster(self, actor: Actor, viewing_id: int) -> tuple[bytes, str]:
+        """Relay Plex's picture of what a viewing is of.
+
+        Args:
+            actor: Who reads.
+            viewing_id: The viewing.
+
+        Returns:
+            The image and its type.
+
+        Raises:
+            AppNotFound: ``media.not_found`` for a viewing the reader may not see, or one Plex has no picture of.
+        """
+        row = self._store.playback.viewing(viewing_id)
+        found = None
+        if row is not None and self._picture is not None:
+            playing = any(now.viewing.id == viewing_id for now in self._store.playback.now())
+            if row.person_id in self._visible(actor, now=playing):
+                key = row.show_key if row.kind == "episode" else row.rating_key
+                found = None if not key else self._picture(key)
+        if found is None:
+            raise AppNotFound("No picture is held of this viewing.", code=RefusalCode.MEDIA_NOT_FOUND)
+        return found
+
+    # -- What the reader may see ---------------------------------------------
+
+    def _visible(self, actor: Actor, *, now: bool) -> dict[int, Person]:
+        """Say whose playbacks the reader may see.
+
+        Args:
+            actor: Who reads.
+            now: For what plays now, not for the history.
+
+        Returns:
+            TorrentMate's number → the person.
+        """
+        link = self._link_of(actor.account_id)
+        everybody = actor.holds(Right.PLAYBACK_SEE_ALL)
+        home = now and actor.holds(Right.PLAYBACK_SEE_HOME)
+        found: dict[int, Person] = {}
+        for row in self._store.playback.people():
+            me = link is not None and _is(row, link)
+            if me or everybody or (home and row.circle is not Circle.FRIEND):
+                avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
+                found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
+        return found
+
+    def _played(self, row: ViewingRow, book: TitleBook) -> Played:
+        """Say what a viewing is of, with the library's title and poster when it holds the medium.
+
+        Args:
+            row: The viewing.
+            book: The library's titles.
+
+        Returns:
+            It.
+        """
+        ref = _ref(row.provider, row.provider_id)
+        kind: Literal["movie", "show"] = "show" if row.kind == "episode" else "movie"
+        held = book.held(ref, kind)
+        poster = book.poster(ref, kind)
+        if poster is None and self._picture is not None and (row.show_key if kind == "show" else row.rating_key):
+            poster = _POSTER_ROUTE.format(viewing=row.id)
+        return Played(
+            provider=row.provider,
+            provider_id=row.provider_id,
+            kind=row.kind,
+            title=(held or row.title) if kind == "movie" else row.title,
+            show_title=(held or row.show_title) if kind == "show" else None,
+            season=row.season,
+            episode=row.episode,
+            year=row.year,
+            poster=poster,
+        )
+
+
+def _is(person: PersonRow, link: Link) -> bool:
+    """Say whether a person is the reader.
+
+    Args:
+        person: One who watches.
+        link: The reader's link.
+
+    Returns:
+        Whether their plex.tv id is the reader's, or both own the server.
+    """
+    plex_id, owner, _uuid = link
+    return person.plex_id == plex_id or (owner and person.circle is Circle.OWNER)
+
+
+def _device(row: DeviceRow) -> Device:
+    """Say a device to a reader.
+
+    Args:
+        row: The device.
+
+    Returns:
+        It, without Plex's identifier.
+    """
+    return Device(row.id, row.name, row.kind)
+
+
+def _ref(provider: str | None, provider_id: str | None) -> MediaRef | None:
+    """Build the reference of a stored id.
+
+    Args:
+        provider: The provider.
+        provider_id: The id.
+
+    Returns:
+        It; ``None`` when there is none or it is not one the provider writes.
+    """
+    if provider is None or provider_id is None:
+        return None
+    if provider == "imdb":
+        return MediaRef(imdb_id=provider_id)
+    if not provider_id.isdigit():
+        return None
+    return MediaRef(tvdb_id=int(provider_id)) if provider == "tvdb" else MediaRef(tmdb_id=int(provider_id))

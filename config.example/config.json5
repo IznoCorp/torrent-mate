@@ -27,6 +27,7 @@
     "watch_seed.json5",
     "web.json5",
     "pipeline.json5",
+    "playback.json5",
     "schedules.json5",
   ],
 }

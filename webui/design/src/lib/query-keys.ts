@@ -70,6 +70,12 @@ export const SHEETS_KEY = ["/api/v1/media"] as const;
 export const SEASONS_KEY = ["/api/v1/media/seasons"] as const;
 /** The cross-seed of the media held. */
 export const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"] as const;
+/** What plays on the Plex server now. */
+export const PLAYBACK_NOW_KEY = ["/api/v1/playback/now"] as const;
+/** The history of viewings, and its filters. */
+export const VIEWINGS_KEY = ["/api/v1/playback/viewings"] as const;
+/** Who saw a medium. */
+export const MEDIUM_VIEWINGS_KEY = ["/api/v1/media/viewings"] as const;
 /** The notices. */
 export const NOTICES_KEY = ["/api/v1/notices"] as const;
 /** Which notifications the account takes. */

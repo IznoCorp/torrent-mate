@@ -95,6 +95,9 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/acquisition/status": ("readAcquisitionStatus",),
     "/api/v1/accounts": ("readAccounts",),
     "/api/v1/acts": ("readQueuedActs",),
+    "/api/v1/playback/now": ("readPlaybacks",),
+    "/api/v1/playback/viewings": ("readViewings", "readViewingChoices"),
+    "/api/v1/media/viewings": ("readMediumViewings",),
 }
 
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
@@ -209,7 +212,17 @@ def test_the_rules_are_read() -> None:
     """The reader finds the rules: a reader finding none would hold everything below green."""
     features = {rule.feature for rule in _live_rules()}
 
-    assert features == {"account", "acquisition", "library", "maintenance", "media", "settings", "system", "trackers"}
+    assert features == {
+        "account",
+        "acquisition",
+        "library",
+        "maintenance",
+        "media",
+        "playback",
+        "settings",
+        "system",
+        "trackers",
+    }
     assert all(rule.types for rule in _live_rules())
     assert len(_live_rules()) >= 30
 

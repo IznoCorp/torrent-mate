@@ -30,6 +30,7 @@ from personalscraper.app.composition import (
     attach_tracker_health,
     build_app_context,
     build_app_services,
+    playback_listener,
     record_configuration_boot,
 )
 from personalscraper.app.configuration.restart import BootProcess
@@ -731,6 +732,10 @@ def supervise(ctx: typer.Context) -> None:
         config_dir=resolve_config_path(ctx.obj.config_override),
         event_bus=app_context.event_bus,
     )
+    # What plays is heard on threads of its own: the loop waits for nothing of Plex.
+    listener = playback_listener(config, settings, app_context.event_bus)
+    if listener is not None:
+        listener.start()
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)
@@ -738,6 +743,8 @@ def supervise(ctx: typer.Context) -> None:
         # Logged by the loop (``supervisor.ticks_failing``); a non-zero exit makes PM2 restart it.
         raise typer.Exit(1) from None
     finally:
+        if listener is not None:
+            listener.stop()
         if redis_publisher is not None:
             redis_publisher.close()
         services.close()

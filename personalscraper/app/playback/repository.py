@@ -1,0 +1,598 @@
+"""The tables of the playback in ``app.db`` (migration 056): people, devices, viewings and what plays now."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Collection, Mapping
+from dataclasses import fields
+from typing import Any, Final
+
+from personalscraper.app.playback.model import Circle, DeviceRow, NowRow, PersonRow, ViewingQuery, ViewingRow
+from personalscraper.app.store.transaction import atomic
+from personalscraper.core.sqlite import serialised
+from personalscraper.core.title_search import best_rank
+
+__all__ = ["PlaybackRepository"]
+
+_VIEWING_COLUMNS: Final = tuple(one.name for one in fields(ViewingRow))
+#: The columns a viewing is written with or updated by.
+_WRITABLE: Final = frozenset(_VIEWING_COLUMNS) - {"id"} | {"saved_at", "history_key"}
+_SELECT: Final = "SELECT " + ", ".join(f"viewing.{one}" for one in _VIEWING_COLUMNS) + " FROM viewing"  # noqa: S608 — column names of this module
+#: When a viewing happened, as the indexes order it.
+_WHEN: Final = "COALESCE(viewing.ended_at, viewing.started_at)"
+#: The most ids one statement names.
+_CHUNK: Final = 500
+
+
+def _viewing(row: tuple[Any, ...]) -> ViewingRow:
+    """Build a viewing from a row selected in the columns' order.
+
+    Args:
+        row: The row.
+
+    Returns:
+        It.
+    """
+    values = dict(zip(_VIEWING_COLUMNS, row, strict=True))
+    values["marked"] = bool(values["marked"])
+    values["finished"] = bool(values["finished"])
+    values["at_home"] = None if values["at_home"] is None else bool(values["at_home"])
+    return ViewingRow(**values)
+
+
+def _marks(count: int) -> str:
+    """Write the placeholders of a list.
+
+    Args:
+        count: How many.
+
+    Returns:
+        ``?, ?, …``.
+    """
+    return ", ".join("?" * count)
+
+
+class PlaybackRepository:
+    """The playback's tables over one ``app.db`` connection it is GIVEN; it opens nothing."""
+
+    def __init__(self, conn: sqlite3.Connection, *, lock: threading.RLock | None = None) -> None:
+        """Wrap an open, migrated ``app.db`` connection.
+
+        Args:
+            conn: The connection, in autocommit mode.
+            lock: The lock every user of ``conn`` holds around it (the store's).
+        """
+        self._conn = conn
+        self._lock = lock if lock is not None else threading.RLock()
+
+    # -- People -------------------------------------------------------------
+
+    @serialised
+    def people(self) -> list[PersonRow]:
+        """Read who watches.
+
+        Returns:
+            Them, by name.
+        """
+        rows = self._conn.execute(
+            "SELECT id, server_account_id, plex_id, name, circle FROM plex_person ORDER BY name COLLATE NOCASE, id"
+        )
+        return [
+            PersonRow(id=row[0], server_account_id=row[1], plex_id=row[2], name=row[3], circle=Circle(row[4]))
+            for row in rows
+        ]
+
+    @serialised
+    def put_person(self, server_account_id: int, *, plex_id: int | None, name: str, circle: Circle, now: float) -> int:
+        """Write what the server and plex.tv say of one account.
+
+        Args:
+            server_account_id: The server's number.
+            plex_id: plex.tv's.
+            name: The name.
+            circle: Who they are.
+            now: Epoch seconds.
+
+        Returns:
+            TorrentMate's number of the person.
+        """
+        self._conn.execute(
+            "INSERT INTO plex_person (server_account_id, plex_id, name, circle, read_at) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (server_account_id) DO UPDATE SET plex_id = excluded.plex_id, name = excluded.name,"
+            " circle = excluded.circle, read_at = excluded.read_at",
+            (server_account_id, plex_id, name, circle.value, now),
+        )
+        return self._person_id(server_account_id)
+
+    @serialised
+    def person_of(self, server_account_id: int, *, name: str, now: float) -> int:
+        """Give a person's number, writing one unknown as a friend: the circle that shows the least.
+
+        Args:
+            server_account_id: The server's number.
+            name: The name, for one unknown.
+            now: Epoch seconds.
+
+        Returns:
+            TorrentMate's number of the person.
+        """
+        self._conn.execute(
+            "INSERT OR IGNORE INTO plex_person (server_account_id, plex_id, name, circle, read_at)"
+            " VALUES (?, NULL, ?, ?, ?)",
+            (server_account_id, name, Circle.FRIEND.value, now),
+        )
+        return self._person_id(server_account_id)
+
+    def _person_id(self, server_account_id: int) -> int:
+        """Read the number of a person written.
+
+        Args:
+            server_account_id: The server's number.
+
+        Returns:
+            TorrentMate's.
+        """
+        row = self._conn.execute(
+            "SELECT id FROM plex_person WHERE server_account_id = ?", (server_account_id,)
+        ).fetchone()
+        return int(row[0])
+
+    # -- Devices ------------------------------------------------------------
+
+    @serialised
+    def devices(self) -> list[DeviceRow]:
+        """Read the devices.
+
+        Returns:
+            Them.
+        """
+        rows = self._conn.execute(
+            "SELECT id, machine_id, name, platform, product, version, capabilities, listed_at, seen_at, last_act,"
+            " last_act_by, last_act_at FROM plex_device ORDER BY name COLLATE NOCASE, id"
+        )
+        return [
+            DeviceRow(
+                id=row[0],
+                machine_id=row[1],
+                name=row[2],
+                platform=row[3],
+                product=row[4],
+                version=row[5],
+                capabilities=tuple(json.loads(row[6])),
+                listed_at=row[7],
+                seen_at=row[8],
+                last_act=row[9],
+                last_act_by=row[10],
+                last_act_at=row[11],
+            )
+            for row in rows
+        ]
+
+    @serialised
+    def put_device(
+        self,
+        machine_id: str,
+        *,
+        seen_at: float,
+        name: str = "",
+        platform: str = "",
+        product: str = "",
+        version: str = "",
+    ) -> int:
+        """Write what is heard of a device; what is not said keeps what was.
+
+        Args:
+            machine_id: Plex's identifier.
+            seen_at: When it was heard of.
+            name: Its name.
+            platform: Its system.
+            product: Its application.
+            version: The application's version.
+
+        Returns:
+            TorrentMate's number of the device.
+        """
+        self._conn.execute(
+            "INSERT INTO plex_device (machine_id, name, platform, product, version, seen_at) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (machine_id) DO UPDATE SET"
+            " name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,"
+            " platform = CASE WHEN excluded.platform = '' THEN platform ELSE excluded.platform END,"
+            " product = CASE WHEN excluded.product = '' THEN product ELSE excluded.product END,"
+            " version = CASE WHEN excluded.version = '' THEN version ELSE excluded.version END,"
+            " seen_at = MAX(seen_at, excluded.seen_at)",
+            (machine_id, name, platform, product, version, seen_at),
+        )
+        row = self._conn.execute("SELECT id FROM plex_device WHERE machine_id = ?", (machine_id,)).fetchone()
+        return int(row[0])
+
+    @serialised
+    def mark_listed(self, device_id: int, capabilities: Collection[str], now: float) -> None:
+        """Record that the server lists a device as controllable.
+
+        Args:
+            device_id: The device.
+            capabilities: What it announces.
+            now: Epoch seconds.
+        """
+        self._conn.execute(
+            "UPDATE plex_device SET capabilities = ?, listed_at = ?, seen_at = ? WHERE id = ?",
+            (json.dumps(sorted(capabilities)), now, now, device_id),
+        )
+
+    @serialised
+    def record_act(self, device_id: int, act: str, account_id: str, now: float) -> None:
+        """Keep the last command a device took, and who gave it.
+
+        Args:
+            device_id: The device.
+            act: The command.
+            account_id: The account.
+            now: Epoch seconds.
+        """
+        self._conn.execute(
+            "UPDATE plex_device SET last_act = ?, last_act_by = ?, last_act_at = ? WHERE id = ?",
+            (act, account_id, now, device_id),
+        )
+
+    # -- Viewings -----------------------------------------------------------
+
+    @serialised
+    def add_viewing(self, values: Mapping[str, Any]) -> int:
+        """Write one viewing.
+
+        Args:
+            values: Its columns.
+
+        Returns:
+            Its number.
+        """
+        names = [name for name in values if name in _WRITABLE]
+        cursor = self._conn.execute(
+            f"INSERT INTO viewing ({', '.join(names)}) VALUES ({_marks(len(names))})",  # noqa: S608 — the module's columns
+            [values[name] for name in names],
+        )
+        return int(cursor.lastrowid or 0)
+
+    @serialised
+    def update_viewing(self, viewing_id: int, values: Mapping[str, Any]) -> None:
+        """Change columns of one viewing.
+
+        Args:
+            viewing_id: It.
+            values: The columns.
+        """
+        names = [name for name in values if name in _WRITABLE]
+        self._conn.execute(
+            f"UPDATE viewing SET {', '.join(f'{name} = ?' for name in names)} WHERE id = ?",  # noqa: S608 — idem
+            [*(values[name] for name in names), viewing_id],
+        )
+
+    @serialised
+    def viewing(self, viewing_id: int) -> ViewingRow | None:
+        """Read one viewing.
+
+        Args:
+            viewing_id: It.
+
+        Returns:
+            It, or ``None``.
+        """
+        row = self._conn.execute(f"{_SELECT} WHERE viewing.id = ?", (viewing_id,)).fetchone()
+        return None if row is None else _viewing(row)
+
+    @serialised
+    def resumable(self, person_id: int, device_id: int | None, rating_key: str, since: float) -> ViewingRow | None:
+        """Find the unfinished viewing a new session of the same item carries on.
+
+        Args:
+            person_id: Who.
+            device_id: On what.
+            rating_key: Which item.
+            since: Not ended before this.
+
+        Returns:
+            It, or ``None``.
+        """
+        row = self._conn.execute(
+            f"{_SELECT} WHERE person_id = ? AND device_id IS ? AND rating_key = ? AND source = 'heard'"
+            " AND finished = 0 AND ended_at >= ? ORDER BY ended_at DESC LIMIT 1",
+            (person_id, device_id, rating_key, since),
+        ).fetchone()
+        return None if row is None else _viewing(row)
+
+    @serialised
+    def close_left_open(self) -> int:
+        """Close, at their last save, the viewings a stopped listener left open, and empty what plays now.
+
+        Returns:
+            How many were closed.
+        """
+        with atomic(self._conn, "playback_restart"):
+            closed = self._conn.execute(
+                "UPDATE viewing SET ended_at = COALESCE(saved_at, started_at) WHERE ended_at IS NULL"
+            ).rowcount
+            self._conn.execute("DELETE FROM playback_now")
+        return closed
+
+    @serialised
+    def has_history_key(self, history_key: str) -> bool:
+        """Say whether a row of Plex's history is here already.
+
+        Args:
+            history_key: Plex's key of it.
+
+        Returns:
+            Whether it is.
+        """
+        return self._conn.execute("SELECT 1 FROM viewing WHERE history_key = ?", (history_key,)).fetchone() is not None
+
+    @serialised
+    def heard_without_key(self, person_id: int, rating_key: str, at: float, slack: float) -> int | None:
+        """Find the heard viewing a row of Plex's history is about.
+
+        Args:
+            person_id: Who.
+            rating_key: Which item.
+            at: The row's instant.
+            slack: How far from the viewing's span it may fall.
+
+        Returns:
+            The viewing, or ``None``.
+        """
+        row = self._conn.execute(
+            "SELECT id FROM viewing WHERE person_id = ? AND rating_key = ? AND source = 'heard'"
+            " AND history_key IS NULL AND started_at - ? <= ? AND (ended_at IS NULL OR ended_at + ? >= ?)"
+            " ORDER BY started_at DESC LIMIT 1",
+            (person_id, rating_key, slack, at, slack, at),
+        ).fetchone()
+        return None if row is None else int(row[0])
+
+    @serialised
+    def absorb_plex_row(self, viewing_id: int, slack: float) -> None:
+        """Make one row of a heard viewing and of the row of Plex's history read before it was heard.
+
+        Args:
+            viewing_id: The heard viewing, ended.
+            slack: How far from its span Plex's row may fall.
+        """
+        heard = self.viewing(viewing_id)
+        if heard is None or heard.started_at is None or heard.rating_key is None:
+            return
+        with atomic(self._conn, "playback_absorb"):
+            row = self._conn.execute(
+                "SELECT id, history_key FROM viewing WHERE source = 'plex' AND person_id = ? AND rating_key = ?"
+                " AND ended_at BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM viewing AS mine WHERE mine.id = ?"
+                " AND mine.history_key IS NOT NULL) ORDER BY ended_at LIMIT 1",
+                (
+                    heard.person_id,
+                    heard.rating_key,
+                    heard.started_at - slack,
+                    (heard.ended_at or heard.started_at) + slack,
+                    viewing_id,
+                ),
+            ).fetchone()
+            if row is None:
+                return
+            self._conn.execute("DELETE FROM viewing WHERE id = ?", (row[0],))
+            self._conn.execute("UPDATE viewing SET history_key = ? WHERE id = ?", (row[1], viewing_id))
+
+    @serialised
+    def last_plex_end(self, person_id: int, before: float) -> float | None:
+        """Read when a person's previous row of Plex's history was.
+
+        Args:
+            person_id: Who.
+            before: Before this instant, included.
+
+        Returns:
+            Its instant, or ``None``.
+        """
+        row = self._conn.execute(
+            "SELECT MAX(ended_at) FROM viewing WHERE person_id = ? AND source = 'plex' AND ended_at <= ?",
+            (person_id, before),
+        ).fetchone()
+        return None if row[0] is None else float(row[0])
+
+    @serialised
+    def set_identity(self, ids: Collection[int], provider: str, provider_id: str) -> None:
+        """Give viewings the medium they are of.
+
+        Args:
+            ids: The viewings.
+            provider: The provider.
+            provider_id: The film's or the show's id there.
+        """
+        wanted = list(ids)
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            self._conn.execute(
+                f"UPDATE viewing SET provider = ?, provider_id = ? WHERE id IN ({_marks(len(chunk))})",  # noqa: S608
+                (provider, provider_id, *chunk),
+            )
+
+    @serialised
+    def delete_before(self, instant: float) -> int:
+        """Forget the viewings ended before an instant.
+
+        Args:
+            instant: Epoch seconds.
+
+        Returns:
+            How many.
+        """
+        return self._conn.execute("DELETE FROM viewing WHERE ended_at < ?", (instant,)).rowcount
+
+    @serialised
+    def page(self, query: ViewingQuery) -> tuple[int, list[ViewingRow]]:
+        """Read a page of the history, newest first.
+
+        Args:
+            query: What is asked.
+
+        Returns:
+            How many match, and the page's.
+        """
+        if not query.people:
+            return 0, []
+        where, values = self._where(query)
+        total = self._conn.execute(f"SELECT COUNT(*) FROM viewing WHERE {where}", values).fetchone()[0]  # noqa: S608
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE {where} ORDER BY {_WHEN} DESC, viewing.id DESC LIMIT ? OFFSET ?",
+            (*values, query.limit, query.offset),
+        )
+        return int(total), [_viewing(row) for row in rows]
+
+    def _where(self, query: ViewingQuery) -> tuple[str, list[Any]]:
+        """Write the condition of a question on the history.
+
+        Args:
+            query: What is asked.
+
+        Returns:
+            The condition, of fixed words and placeholders alone, and the values.
+        """
+        clauses = [f"viewing.person_id IN ({_marks(len(query.people))})"]
+        values: list[Any] = sorted(query.people)
+        for clause, value in (
+            ("viewing.kind = ?", query.kind),
+            ("viewing.device_id = ?", query.device_id),
+            (f"{_WHEN} >= ?", query.since),
+            (f"{_WHEN} <= ?", query.until),
+        ):
+            if value is not None:
+                clauses.append(clause)
+                values.append(value)
+        if query.typed:
+            typed = query.typed
+            # The one rule of a search by title, applied where the rows are.
+            self._conn.create_function(
+                "tm_title_found",
+                2,
+                lambda title, show: best_rank((title, show), typed) is not None,
+            )
+            clauses.append("tm_title_found(viewing.title, viewing.show_title)")
+        return " AND ".join(clauses), values
+
+    @serialised
+    def of_medium(self, provider: str, provider_id: str, kind: str, people: Collection[int]) -> list[ViewingRow]:
+        """Read the viewings of one film or show.
+
+        Args:
+            provider: The provider.
+            provider_id: The id there.
+            kind: ``movie`` or ``episode``.
+            people: Whose.
+
+        Returns:
+            Them, newest first.
+        """
+        if not people:
+            return []
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE provider = ? AND provider_id = ? AND kind = ?"
+            f" AND person_id IN ({_marks(len(people))}) ORDER BY {_WHEN} DESC, viewing.id DESC",
+            (provider, provider_id, kind, *sorted(people)),
+        )
+        return [_viewing(row) for row in rows]
+
+    @serialised
+    def seen_by(self, people: Collection[int]) -> tuple[set[int], set[int], float | None]:
+        """Read what the filters of the history may offer over some people.
+
+        Args:
+            people: Whose.
+
+        Returns:
+            Who of them has a viewing, on which devices, and since when.
+        """
+        if not people:
+            return set(), set(), None
+        where = f"person_id IN ({_marks(len(people))})"
+        values = sorted(people)
+        found = {row[0] for row in self._conn.execute(f"SELECT DISTINCT person_id FROM viewing WHERE {where}", values)}  # noqa: S608
+        devices = {
+            row[0]
+            for row in self._conn.execute(
+                f"SELECT DISTINCT device_id FROM viewing WHERE {where} AND device_id IS NOT NULL",  # noqa: S608
+                values,
+            )
+        }
+        since = self._conn.execute(f"SELECT MIN({_WHEN}) FROM viewing WHERE {where}", values).fetchone()[0]  # noqa: S608
+        return found, devices, since
+
+    # -- What plays now -----------------------------------------------------
+
+    @serialised
+    def put_now(
+        self,
+        *,
+        session_key: str,
+        viewing_id: int,
+        session_id: str,
+        state: str,
+        position_ms: int,
+        position_at: float,
+        kbps: int | None,
+        reason: str | None,
+        play_id: str,
+    ) -> None:
+        """Write where one playback is; its ``play_id`` is kept once given.
+
+        Args:
+            session_key: The server's number of it.
+            viewing_id: Its viewing.
+            session_id: What ending it needs.
+            state: ``playing``, ``paused`` or ``buffering``.
+            position_ms: Where it is.
+            position_at: When.
+            kbps: The rate sent.
+            reason: Why it is converted.
+            play_id: What the contract names, for a new one.
+        """
+        self._conn.execute(
+            "INSERT INTO playback_now VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_key) DO UPDATE SET"
+            " play_id = CASE WHEN viewing_id = excluded.viewing_id THEN play_id ELSE excluded.play_id END,"
+            " viewing_id = excluded.viewing_id, session_id = excluded.session_id, state = excluded.state,"
+            " position_ms = excluded.position_ms, position_at = excluded.position_at, kbps = excluded.kbps,"
+            " reason = excluded.reason",
+            (session_key, viewing_id, session_id, state, position_ms, position_at, kbps, reason, play_id),
+        )
+
+    @serialised
+    def drop_now(self, session_key: str) -> None:
+        """Forget one playback.
+
+        Args:
+            session_key: The server's number of it.
+        """
+        self._conn.execute("DELETE FROM playback_now WHERE session_key = ?", (session_key,))
+
+    @serialised
+    def now(self) -> list[NowRow]:
+        """Read what plays.
+
+        Returns:
+            Each playback with its viewing, the latest started first.
+        """
+        columns = ", ".join(f"viewing.{one}" for one in _VIEWING_COLUMNS)
+        rows = self._conn.execute(
+            "SELECT play_id, session_key, session_id, state, position_ms, position_at, playback_now.kbps,"  # noqa: S608
+            f" reason, {columns} FROM playback_now JOIN viewing ON viewing.id = viewing_id"
+            " ORDER BY viewing.started_at DESC, viewing.id DESC"
+        )
+        return [
+            NowRow(
+                play_id=row[0],
+                session_key=row[1],
+                session_id=row[2] or "",
+                state=row[3],
+                position_ms=row[4],
+                position_at=row[5],
+                kbps=row[6],
+                reason=row[7],
+                viewing=_viewing(row[8:]),
+            )
+            for row in rows
+        ]

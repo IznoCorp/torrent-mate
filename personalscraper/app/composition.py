@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass, fields
@@ -16,12 +17,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.api.plex import PlexClient
-from personalscraper.api.plex_account import PlexAccountClient
+from personalscraper.api.plex_account import PlexAccountClient, PlexAccountError
 from personalscraper.api.transport import CircuitPolicy, RetryPolicy
 from personalscraper.app.accounts.credentials import CredentialService
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.notices import NoticeService
 from personalscraper.app.accounts.own_sessions import OwnSessionService
-from personalscraper.app.accounts.plex_sign_in import PlexSignInService
+from personalscraper.app.accounts.plex_sign_in import CLIENT_IDENTIFIER_SETTING, PRODUCTS, PlexSignInService
 from personalscraper.app.accounts.roles import RoleService
 from personalscraper.app.accounts.roster import RosterService
 from personalscraper.app.accounts.sessions import SessionService
@@ -99,6 +101,8 @@ if TYPE_CHECKING:
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.owed.reads import OwedReads
+    from personalscraper.app.playback.listener import PlaybackListener
+    from personalscraper.app.playback.service import PlaybackService
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.model import CrossSeedJob
@@ -791,6 +795,7 @@ def build_app_services(
         ),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
+        playback=_build_playback(config, settings, app_store),
         acts=HandActs(
             store=app_store,
             runs=runs,
@@ -1940,6 +1945,86 @@ class _PerCallFollowLookup:
         """
         with closing(self._open_store()) as store:
             return store.follow.find_all_by_refs(lookups)
+
+
+def _build_playback(config: Config, settings: Settings, app_store: AppStore) -> PlaybackService:
+    """Build PlexRemote's reads.
+
+    Inert: ``app.db``, the library's index and Plex are asked at the first read.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings (``PLEX_URL``, ``PLEX_TOKEN``).
+        app_store: The environment's ``app.db``.
+
+    Returns:
+        The reads; without a Plex token it relays no picture.
+    """
+    from personalscraper.api.plex_playback import PlexPlayback  # noqa: PLC0415 — loaded where Plex is read
+    from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.app.playback.service import Link, PlaybackService  # noqa: PLC0415 — idem
+
+    library = library_settings(config, settings)
+    picture = PlexPlayback(library.plex_url, library.plex_token).picture if library.plex_token else None
+
+    def link_of(account_id: str) -> Link | None:
+        """Read an account's link to plex.tv.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            Its plex.tv id, whether it owns the server, and its uuid; ``None`` when not linked.
+        """
+        link = app_store.accounts.plex_link(AccountId(account_id))
+        return None if link is None else (link.plex_id, link.server_access == "owner", link.plex_uuid)
+
+    return PlaybackService(app_store, book=titles_of(config).book, link_of=link_of, picture=picture)
+
+
+def playback_listener(config: Config, settings: Settings, event_bus: EventBus) -> PlaybackListener | None:
+    """Build the supervisor's listener on the Plex server, on a connection of ``app.db`` of its own.
+
+    Args:
+        config: The typed configuration (``playback``, ``web.plex_sign_in_only``).
+        settings: The env-var settings (``PLEX_URL``, ``PLEX_TOKEN``).
+        event_bus: Where the moves are said.
+
+    Returns:
+        The listener; ``None`` where nothing is recorded, or no Plex token serves more than the sign-in.
+    """
+    from personalscraper.api.plex_playback import PlexPlayback  # noqa: PLC0415 — loaded where Plex is read
+    from personalscraper.app.playback.history import PlaybackHistory, PlexHome  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.listener import PlaybackListener  # noqa: PLC0415 — idem
+    from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
+
+    library = library_settings(config, settings)
+    if not config.playback.record or not library.plex_token:
+        return None
+    store = build_app_store(config)
+    client = PlexPlayback(library.plex_url, library.plex_token)
+
+    def home() -> PlexHome | None:
+        """Read the owner's Plex Home from plex.tv.
+
+        Returns:
+            It; ``None`` when plex.tv does not say.
+        """
+        with store.immediate():
+            identifier = store.settings.setting(CLIENT_IDENTIFIER_SETTING)
+            if identifier is None:
+                identifier = uuid.uuid4().hex
+                store.settings.set_setting(CLIENT_IDENTIFIER_SETTING, identifier)
+        account = PlexAccountClient(product=PRODUCTS[current_environment()], client_identifier=identifier)
+        try:
+            users = account.home_users(library.plex_token)
+        except PlexAccountError:
+            return None
+        owner = next((number for number, admin in users.items() if admin), None)
+        return PlexHome(owner_plex_id=owner, members=frozenset(users))
+
+    history = PlaybackHistory(store, client, home=home)
+    return PlaybackListener(store, client, history, event_bus, keep_days=config.playback.keep_days)
 
 
 def _build_plex_sign_in(

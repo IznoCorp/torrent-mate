@@ -53,6 +53,7 @@ from personalscraper.http_v1.routes import (
     off_catalogue,
     owed,
     pipeline,
+    playback,
     staging,
     system,
     trackers,
@@ -235,6 +236,7 @@ def create_v1_app(
     include_v1_router(app, trackers.router)
     include_v1_router(app, downloads.router)
     include_v1_router(app, cross_seed.router)
+    include_v1_router(app, playback.router)
     include_v1_router(app, configuration.router)
     # Outside the perimeter, which authorises requests: the stream refuses by close code and
     # authorises every delivery itself (``routes/events.py``). The only such route.
