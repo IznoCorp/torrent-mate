@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import multiprocessing
 import os
 import shutil
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
 
@@ -15,9 +16,10 @@ import pytest
 
 from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.acquire.errors import AcquireCorruptError
-from personalscraper.acquire.store import ConcreteAcquireStore
+from personalscraper.acquire.store import ConcreteAcquireStore, open_acquire_db
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.sqlite import _open
+from personalscraper.core.sqlite._read_only import connect_read_only
 
 
 @pytest.fixture
@@ -201,3 +203,55 @@ def test_a_forked_child_checks_for_itself(tmp_path: Path, checks: list[Path]) ->
     os.waitpid(pid, 0)
 
     assert said == "1"
+
+
+def _damage(db: Path, table: str) -> None:
+    """Overwrite a table's root page in place, the file staying the same one.
+
+    Args:
+        db: The store's file, no connection left on it.
+        table: The table to damage.
+    """
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        root = conn.execute("SELECT rootpage FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+    with db.open("r+b") as raw:
+        raw.seek((root - 1) * size)
+        raw.write(b"\xa5" * size)
+
+
+def _fetch(conn: sqlite3.Connection) -> None:
+    """Read with ``fetchall``.
+
+    Args:
+        conn: The connection.
+    """
+    conn.execute("SELECT * FROM wanted").fetchall()
+
+
+def _iterate(conn: sqlite3.Connection) -> None:
+    """Read by iterating a cursor.
+
+    Args:
+        conn: The connection.
+    """
+    list(conn.cursor().execute("SELECT * FROM wanted"))
+
+
+@pytest.mark.parametrize("read", [_fetch, _iterate])
+@pytest.mark.parametrize("opener", [open_acquire_db, connect_read_only])
+def test_damage_a_reader_swallows_is_refused_at_the_next_opening(
+    opener: Callable[[Path], sqlite3.Connection], read: Callable[[sqlite3.Connection], None], tmp_path: Path
+) -> None:
+    """A page damaged in place, its error caught and dropped: the next opening checks, quarantines and refuses."""
+    db = tmp_path / "acquire.db"
+    _acquire(db)
+    _damage(db, "wanted")
+
+    with closing(opener(db)) as conn, contextlib.suppress(Exception):
+        read(conn)
+
+    with pytest.raises(AcquireCorruptError):
+        _acquire(db)
+    assert list(tmp_path.glob("acquire.db.corrupt-*"))
