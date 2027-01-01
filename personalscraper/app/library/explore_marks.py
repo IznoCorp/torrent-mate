@@ -294,6 +294,7 @@ def _may_be_held(title: RuleMatch, untold: dict[tuple[str, str], list[int | None
     """
     for name in (title.title, title.original_title):
         years = untold.get((title.kind, _name(name)), [])
-        if any(year is None or title.year is None or year == title.year for year in years):
+        # A year apart is two catalogues dating one premiere: not known, so it may be it.
+        if any(year is None or title.year is None or abs(year - title.year) <= 1 for year in years):
             return True
     return False
