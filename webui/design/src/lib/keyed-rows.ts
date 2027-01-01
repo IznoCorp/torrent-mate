@@ -42,6 +42,17 @@ function drawn(row: KeyedRow): Element {
 }
 
 /**
+ * Says what a node put there by someone else now stands for: an animation that moves nodes by hand leaves them so, and
+ * the next drawing keeps them.
+ *
+ * @param node The node, which has the shape of the markup.
+ * @param row The row it stands for.
+ */
+export function adopt(node: Element, row: KeyedRow): void {
+  drawnFrom.set(node, { ...row, pattern: parsed(row.markup) });
+}
+
+/**
  * Brings what is on screen from one drawing to the next, touching only what differs between the two: what the page put
  * there since (a picture's arrival, a gesture's mark) stays.
  *
