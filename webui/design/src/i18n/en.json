@@ -1381,6 +1381,8 @@
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
+      "emptyBodyRead": "Only the candidates matching the quality profile are listed.",
+      "emptyCostBodyRead": "Only the releases the cost limits let through are listed.",
       "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
       "noTrackerOn": "No tracker is enabled: the search had nothing to ask.",

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useEngineDrawing } from "../../lib/engine-drawing";
+import { useRights } from "../../lib/account";
 import { bridge } from "../../lib/shell-doors";
 import { Icon } from "../../ui/icon";
 import { actionButton, backAction, body, screen, screenBar, screenBarNote, scrollport } from "../../ui/variants";
@@ -25,6 +26,7 @@ export function ProfileFrame({
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
+  const rights = useRights();
   return (
     <section
       className={screen({ open: true })}
@@ -52,14 +54,17 @@ export function ProfileFrame({
           data-part="surface/body"
         >
           {children}
-          <button
-            className={actionButton({ kind: "cardFoot" })}
-            data-part="card/foot"
-            data-ranking-editor=""
-          >
-            <Icon paths={icons.sort} />
-            {t("screens.profile.rankingWeights")}
-          </button>
+          {/* NO DOOR TO WHAT THE ACCOUNT MAY NOT READ: the ranking is Réglages', and answered it with a reserved page. */}
+          {!rights.holds("configuration.view") ? null : (
+            <button
+              className={actionButton({ kind: "cardFoot" })}
+              data-part="card/foot"
+              data-ranking-editor=""
+            >
+              <Icon paths={icons.sort} />
+              {t("screens.profile.rankingWeights")}
+            </button>
+          )}
         </div>
       </div>
     </section>

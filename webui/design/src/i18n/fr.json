@@ -1381,6 +1381,8 @@
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
+      "emptyBodyRead": "Seuls les candidats conformes au profil de qualité sont listés.",
+      "emptyCostBodyRead": "Seules les releases que les limites de coût laissent passer sont listées.",
       "emptyCostBody": "Seules les releases que les limites de coût laissent passer sont listées. Relever la limite peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
       "noTrackerOn": "Aucun tracker n'est activé : la recherche n'a rien pu interroger.",
