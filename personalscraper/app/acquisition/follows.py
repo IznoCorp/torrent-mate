@@ -842,7 +842,6 @@ class FollowService:
         release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
         ref = self._identity(key, kind)
         coming = self._on_its_way(actor)
-        opened = False
         with self._guarded(key) as store:
             if guard is not None:
                 guard.before(store)
@@ -881,18 +880,29 @@ class FollowService:
             started = started or ((only_asked or strayed) and row is not None and row.active)
             # THE FILM'S ASK IS IN THE QUEUE FROM THE TAP: its search waits its turn behind the other passes, and
             # « En cours », which reads the asks, showed nothing of the film until the detection opened it.
-            if started and prime and kind == "movie" and row is not None:
-                opened = self._open_film_ask(store, row, coming, now)
+            opened = started and prime and self._open_film_ask(store, row, coming, now)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
-        if not held and row is not None:
+        self._say_asked(row, held=held, opened=opened)
+        return self._after_write(actor, key, follow.id, started and prime, again, until)
+
+    def _say_asked(self, row: FollowedSeries | None, *, held: bool, opened: bool) -> None:
+        """Say a follow asked, and the film's ask it opened, once committed.
+
+        Args:
+            row: The follow's row.
+            held: Whether the actor asked for it already: nothing new is followed.
+            opened: Whether a film's ask was written.
+        """
+        if row is None:
+            return
+        if not held:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.shown_title))
-        if opened and row is not None:
+        if opened:
             self._bus.emit(
                 WantedEnqueued(media_ref=row.media_ref, kind="movie", season=None, episode=None, trigger="automatic")
             )
-        return self._after_write(actor, key, follow.id, started and prime, again, until)
 
-    def _open_film_ask(self, store: AcquireStore, row: FollowedSeries, coming: Coming, now: int) -> bool:
+    def _open_film_ask(self, store: AcquireStore, row: FollowedSeries | None, coming: Coming, now: int) -> bool:
         """Open a film follow's ask, as the detection of its first search would.
 
         Inside the caller's transaction. Nothing is written for a film the library holds or one already on its way,
@@ -900,13 +910,15 @@ class FollowService:
 
         Args:
             store: The open acquire store.
-            row: The film follow's row.
+            row: The follow's row; nothing is written for a show's.
             coming: What is on its way to the library.
             now: The instant of the ask.
 
         Returns:
             Whether a new row was written.
         """
+        if row is None or row.kind != "movie":
+            return False
         assert row.id is not None
         want = WantedItem(
             media_ref=row.media_ref,
