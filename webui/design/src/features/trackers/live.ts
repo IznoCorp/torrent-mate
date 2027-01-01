@@ -7,7 +7,7 @@
 // injection, a refusal, a search's outcome and a draft's move a torrent's pairs
 // and its tracker's counts, and the media sheet's block that reads the same pairs (L18).
 import type { LiveRule } from "../../lib/live-rule";
-import { DOWNLOADS_KEY, LEDGER_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, RATIO_COSTS_KEY, RATIO_KEEPER_KEY, TRACKERS_KEY, YIELDS_KEY } from "../../lib/query-keys";
+import { DOWNLOADS_KEY, LEDGER_KEY, MEDIA_CROSS_SEED_KEY, OBLIGATIONS_KEY, RATIO_COSTS_KEY, RATIO_KEEPER_KEY, RATIO_PASS_KEY, TRACKERS_KEY, YIELDS_KEY } from "../../lib/query-keys";
 
 /** Every rule this feature contributes to the relay. */
 export const trackersLiveRules: readonly LiveRule[] = [
@@ -15,6 +15,11 @@ export const trackersLiveRules: readonly LiveRule[] = [
     types: ["DownloadStarted", "DownloadCompleted", "TorrentRemoved", "ConfigurationChanged"],
     keys: [RATIO_KEEPER_KEY],
     because: "a torrent added or removed moves the room RWK takes, and its ceiling is a setting saved on another screen",
+  },
+  {
+    types: ["RatioPassChanged"],
+    keys: [RATIO_PASS_KEY, RATIO_KEEPER_KEY, DOWNLOADS_KEY],
+    because: "a pass of RWK, or a take, moves its candidates, what it took today and the torrents it holds",
   },
   {
     types: ["TunnelResumed"],

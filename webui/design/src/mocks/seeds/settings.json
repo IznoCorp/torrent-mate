@@ -941,6 +941,12 @@
       },
       {
         "file": "watch_seed",
+        "key": "rwk.mode",
+        "type": "text",
+        "raw": "trial"
+      },
+      {
+        "file": "watch_seed",
         "key": "rwk.disk_ceiling_gb",
         "type": "number",
         "raw": 100
@@ -956,6 +962,42 @@
         "key": "rwk.download_dir",
         "type": "text",
         "raw": null
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.c411.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.c411.batch",
+        "type": "number",
+        "raw": 10
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.v3x.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.v3x.batch",
+        "type": "number",
+        "raw": 10
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.draupnirr.enabled",
+        "type": "boolean",
+        "raw": false
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.trackers.draupnirr.batch",
+        "type": "number",
+        "raw": 10
       },
       {
         "file": "watch_seed",

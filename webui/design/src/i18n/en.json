@@ -79,6 +79,8 @@
   },
   "settings": {
     "labels": {
+      "rwk.mode": "RWK mode",
+      "batch": "Takes a day",
       "torrent_complete_dir": "Folder where qBittorrent drops finished torrents",
       "staging_dir": "Sorting area",
       "data_dir": "Pipeline data folder",
@@ -439,6 +441,9 @@
       "unprobeable": "it cannot be checked"
     },
     "notes": {
+      "rwk.mode": "« off »: RWK searches and takes nothing. « trial »: it searches and says what it would take. « on »: it takes.",
+      "rwk.trackers.*.enabled": "RWK searches and takes on this tracker. Off: it leaves it alone.",
+      "rwk.trackers.*.batch": "The most torrents RWK takes from this tracker in a day.",
       "config_version": "Version of the configuration's format.",
       "overlays": "The files the configuration reads, in order. Each holds settings of its own.",
       "paths.torrent_complete_dir": "Where qBittorrent puts finished torrents.",
@@ -674,6 +679,10 @@
       "previewErrorSubject": "the ranking preview"
     },
     "rwk": {
+      "searchNow": "Look now",
+      "take": "Take",
+      "confirmTrial": "In trial, RWK makes real searches on your accounts of the trackers switched on. It takes nothing.",
+      "confirmOn": "On, RWK makes real searches and downloads: the torrents fill the disk and owe seeding under each tracker's rules.",
       "errorSubject": "RWK",
       "notDownloading": "RWK keeps torrents to raise the ratio, apart from all the others. It downloads nothing for now: the automatic picking is not built yet.",
       "used": "Space taken",
@@ -6118,6 +6127,11 @@
     }
   },
   "refusals": {
+    "ratio": {
+      "off": "RWK is off: nothing was queued.",
+      "no_tracker": "No tracker is switched on for RWK: nothing was queued.",
+      "candidate_not_found": "This release is no longer in the list: look again."
+    },
     "suggestion": {
       "not_found": "That suggestion is no longer offered: nothing was changed."
     },

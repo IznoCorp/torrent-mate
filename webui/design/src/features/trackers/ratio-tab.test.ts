@@ -22,6 +22,7 @@ const kept: Download[] = [
 const ROOM: RatioKeeper = {
   clientAvailable: true, clientOff: false, tag: "rwk-prod", ceilingBytes: 100 * GIB, usedBytes: 40 * GIB, othersBytes: 0,
   freeSpaceFloorBytes: 150 * GIB, freeSpaceBytes: 800 * GIB, folderSet: true,
+  mode: "off", trackers: [],
 };
 const SETTINGS = [{ file: "watch_seed", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 }] as unknown as Setting[];
 

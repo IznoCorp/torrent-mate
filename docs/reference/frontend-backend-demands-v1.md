@@ -24,10 +24,10 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | | |
 | --- | ---: |
-| operations the interface requires | 162 |
+| operations the interface requires | 165 |
 | operations v1 serves | 162 |
-| required and not served | 0 |
-| served, different response shape | 0 |
+| required and not served | 3 |
+| served, different response shape | 1 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
 | fields carried pre-formatted | 1 |
@@ -38,11 +38,17 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 ## 1. Operations the interface requires and v1 does not serve
 
-None.
+| operation | operationId | what it is for |
+| --- | --- | --- |
+| `GET /api/v1/trackers/ratio-keeper/pass` | `readRatioPass` | What RWK's last pass read and took |
+| `POST /api/v1/trackers/ratio-keeper/candidates/{candidateId}/take` | `takeRatioCandidate` | RWK: take this one |
+| `POST /api/v1/trackers/ratio-keeper/pass` | `runRatioPass` | RWK: look now |
 
 ## 2. Operations both declare, whose response carries different property names
 
-None.
+| operation | the interface adds | v1 has and the interface does not use |
+| --- | --- | --- |
+| `GET /api/v1/trackers/ratio-keeper` (`readRatioKeeper`) | `batch`, `enabled`, `mode`, `name`, `takenToday`, `trackers` | — |
 
 ## 2b. Operations both declare, whose path parameter is spelled differently
 

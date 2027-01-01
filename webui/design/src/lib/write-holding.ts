@@ -337,6 +337,12 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   createRole: { method: "POST", template: "/roles", holding: "held", saidAfterReload: true },
   updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held", settles: "/roles/{roleId}", replaces: true, saidAfterReload: true },
   searchCrossSeed: { method: "POST", template: "/torrents/{infoHash}/cross-seed/search", holding: "held" },
+  // RWK ON DEMAND: both may start downloads that owe their seeding, so neither is kept to be sent days later.
+  runRatioPass: { method: "POST", template: "/trackers/ratio-keeper/pass", holding: "never", gesture: "screens.rwk.searchNow" },
+  takeRatioCandidate: {
+    method: "POST", template: "/trackers/ratio-keeper/candidates/{candidateId}/take", holding: "never",
+    gesture: "screens.rwk.take",
+  },
 };
 
 /**
