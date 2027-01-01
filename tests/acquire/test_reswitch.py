@@ -9,6 +9,7 @@ never strands a row whose hash was not recorded.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 import logging
 import sqlite3
@@ -23,8 +24,8 @@ from personalscraper.acquire._reswitch import (
     DEFAULT_DEAD_AFTER_S,
     MAX_PASS_GAP_S,
     ReswitchSummary,
-    reswitch_stalled,
 )
+from personalscraper.acquire._reswitch import reswitch_stalled as _reswitch_stalled
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import SeedObligation, WantedItem, grab_failure_of
 from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
@@ -50,6 +51,9 @@ _NOW = 2_000_000_000.0
 
 #: Free space the readings answer by default: far more than any test torrent still has to receive.
 _ROOMY = 10**15
+
+#: These tests judge the stall rules, not what a tracker is owed (``test_reswitch_seed_hold.py``): nothing is owed.
+reswitch_stalled = functools.partial(_reswitch_stalled, seed_hold=lambda _item: None)
 
 
 @pytest.fixture(autouse=True)

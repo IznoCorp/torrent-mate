@@ -532,11 +532,14 @@ class Leaving:
     """What the client said of a torrent at the moment the application removed it.
 
     Attributes:
-        completed: Whether its download ever completed; a tracker counts no seeding owed on one that did not.
+        completed: Whether its download ever completed.
+        share: The part of it downloaded, 1.0 being the whole: what a tracker that counts a download never
+            completed reads (:func:`download_owes`).
         figures: Its own ratio and seed time then.
     """
 
     completed: bool
+    share: float
     figures: Figures
 
 
@@ -547,11 +550,67 @@ def leaving_of(item: TorrentItem) -> Leaving:
         item: The entry, as the client lists it.
 
     Returns:
-        Whether its download completed (its progress is whole, or the client dates its completion), and
-        its ratio and seed time.
+        Whether its download completed (its progress is whole, or the client dates its completion), the
+        part downloaded, and its ratio and seed time.
     """
     completed = item.progress >= 1.0 or item.completion_on is not None
-    return Leaving(completed=completed, figures=Figures(item.ratio, item.seeding_time_s))
+    # The larger of the two readings: a torrent whose files left reads 0 % though the tracker counted its bytes.
+    share = item.progress
+    if item.downloaded_bytes and item.size_bytes > 0:
+        share = max(share, item.downloaded_bytes / item.size_bytes)
+    return Leaving(completed=completed, share=share, figures=Figures(item.ratio, item.seeding_time_s))
+
+
+def download_owes(economy: TrackerEconomyConfig | None, leaving: Leaving) -> bool:
+    """Say whether a download got far enough for its tracker to count seeding on it: THE one answer.
+
+    A completed one always did. One never completed did from the part its tracker writes
+    (``hit_and_run_min_downloaded``); a tracker that writes none counts completed downloads alone.
+
+    Args:
+        economy: The tracker's rules, ``None`` when none is written.
+        leaving: What the client says of the torrent.
+
+    Returns:
+        Whether seeding is counted on it.
+    """
+    if leaving.completed:
+        return True
+    least = None if economy is None else economy.hit_and_run_min_downloaded
+    return least is not None and leaving.share >= least
+
+
+#: Why a torrent that received data may not be taken out of the client by the application itself.
+type SeedHold = Literal["seeding_owed", "rules_unknown"]
+
+
+def seed_hold(
+    rows: Sequence[SeedObligation],
+    tracker: str | None,
+    economies: Mapping[str, TrackerEconomyConfig],
+    leaving: Leaving,
+) -> SeedHold | None:
+    """Say why a torrent that received data must stay in the client, ``None`` when taking it out breaks nothing.
+
+    Args:
+        rows: Its unreleased obligations.
+        tracker: The tracker it runs on, ``None`` when none is resolved.
+        economies: Each tracker's economy now.
+        leaving: What the client says of it.
+
+    Returns:
+        ``rules_unknown`` when no tracker is known for it or one's rules are not written, ``seeding_owed``
+        when its download counts (:func:`download_owes`) and an obligation is not met or none was written,
+        else ``None``.
+    """
+    names = {row.source_tracker for row in rows} | ({tracker} if tracker is not None else set())
+    if not names or not names <= economies.keys() or any(rules_unwritten(row, economies) for row in rows):
+        return "rules_unknown"
+    if not any(download_owes(economies[name], leaving) for name in names):
+        return None
+    if rows and all(judge(row, economies, figures=leaving.figures).met for row in rows):
+        return None
+    return "seeding_owed"
 
 
 def _seen_seeding(obligation: SeedObligation) -> bool:
@@ -581,8 +640,9 @@ def owed_now(
     * the row is open, not broken already, and its rules are written (unknown is never stamped broken);
     * the sweep never stamped it met: a met row stays met, whatever rule its tracker has written since (a
       rule tightened afterwards binds what is kept, :func:`judge`, never what was broken);
-    * its download completed. With *leaving*, the client says so; with none (the torrent is already gone),
-      a sweep must have read it seeding (:func:`_seen_seeding`) — a download given up owes no seeding;
+    * its download counts. With *leaving*, it completed or reached the part its tracker counts
+      (:func:`download_owes`); with none (the torrent is already gone), a sweep must have read it seeding
+      (:func:`_seen_seeding`), as nothing then says how much of it was downloaded;
     * its figures miss the binding rule: *leaving*'s own ratio and seed time when the removal has them,
       else, or when the client reports no seed time, the wall clock on the binding seed floor
       (:func:`judge`, K5 O-13).
@@ -594,7 +654,8 @@ def owed_now(
         leaving: What the client said of the torrent as it was removed; ``None`` when nobody read it then.
 
     Returns:
-        ``True`` only for an open row positively known unmet on a torrent known to have seeded or completed.
+        ``True`` only for an open row positively known unmet on a torrent known to have seeded, completed or
+        reached the part its tracker counts.
     """
     if obligation.released_at is not None or obligation.breached_at is not None:
         return False
@@ -607,7 +668,7 @@ def owed_now(
         # last reading, which is up to one sweep old and would stamp broken a row met since.
         verdict = judge(replace(obligation, observed_at=None, absent_since=None), economies, now=now)
         return not verdict.unwritten and not verdict.met
-    if not leaving.completed:
+    if not download_owes(economies.get(obligation.source_tracker), leaving):
         return False
     verdict = judge(obligation, economies, figures=leaving.figures)
     if verdict.unwritten or verdict.met:

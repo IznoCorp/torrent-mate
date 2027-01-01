@@ -213,6 +213,8 @@ _WithheldReason = Literal[
     "download_path_unknown",
     "no_other_release",
     "search_unanswered",
+    "seeding_owed",
+    "rules_unknown",
 ]
 
 

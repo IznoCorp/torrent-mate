@@ -130,6 +130,7 @@
       "min_seed_time": "Durée de partage minimale",
       "alert_threshold": "Seuil d'alerte du ratio",
       "hit_and_run_grace": "Tolérance avant de considérer un abandon",
+      "hit_and_run_min_downloaded": "Part téléchargée à partir de laquelle le partage est dû",
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepte les uploads",
       "verify_seed_pure": "Vérifier qu'un partage reste intact",
@@ -4557,6 +4558,8 @@
         "download_path_unknown": "qBittorrent n'indique pas le dossier où ce téléchargement s'écrit : son disque ne peut pas être vérifié",
         "no_other_release": "aucune autre version n'est proposée : ce téléchargement est gardé, la recherche sera refaite",
         "search_unanswered": "la recherche d'une autre version n'a pas abouti : ce téléchargement est gardé",
+        "seeding_owed": "son tracker attend encore le partage de ce qui a été téléchargé : il reste dans le client, vous pouvez le retirer vous-même",
+        "rules_unknown": "les règles de partage de son tracker sont inconnues : il reste dans le client, vous pouvez le retirer vous-même",
         "unknown": "cause inconnue"
       }
     },

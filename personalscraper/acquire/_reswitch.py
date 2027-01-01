@@ -78,6 +78,10 @@ a byte moving now or seen by the frequent reader, or a torrent that received dat
 then kept, never dated again by those two. Every other withholding (connection, disk, pass gap, client down)
 stands whatever was proved. A download that received anything keeps the rules above.
 
+A DOWNLOAD THAT RECEIVED DATA stays in the client, ``seeding_owed``, when its tracker counts seeding on the
+part downloaded and it is not met, and ``rules_unknown`` when what it owes is not known (``seed_hold``,
+:func:`~personalscraper.acquire.obligations.seed_hold`). The person's own removal stays possible.
+
 A switch given ``other_release`` asks it BEFORE anything is written: no other release (or a search that did not
 conclude) keeps the torrent, said ``no_other_release`` / ``search_unanswered``.
 
@@ -133,6 +137,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.acquire.obligations import SeedHold
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
@@ -293,6 +298,10 @@ class ReswitchSummary:
     no_other_release: tuple[str, ...] = field(default=(), compare=False)
     #: The name of each dead download kept because the search for another release did not conclude.
     search_unanswered: tuple[str, ...] = field(default=(), compare=False)
+    #: The name of each dead download kept because its tracker is still owed its seeding.
+    seeding_owed: tuple[str, ...] = field(default=(), compare=False)
+    #: The name of each dead download kept because what its tracker is owed is not known.
+    rules_unknown: tuple[str, ...] = field(default=(), compare=False)
     #: The wanted rows switched, for the caller to search at once (compared by no equality).
     switched_rows: tuple[int, ...] = field(default=(), compare=False)
 
@@ -989,6 +998,7 @@ def reswitch_stalled(
     journal: ReswitchJournal | None = None,
     files_reading: Callable[[TorrentItem], FilesReading] | None = None,
     other_release: Callable[[int, str, str], bool | None] | None = None,
+    seed_hold: Callable[[TorrentItem], SeedHold | None] | None = None,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).
 
@@ -1017,6 +1027,9 @@ def reswitch_stalled(
             unmet obligation lets the files go.
         other_release: Says, for a wanted row, its dead hash and its torrent's name, whether another release
             is offered; ``None`` when the search did not conclude. ``None`` for the argument asks nothing.
+        seed_hold: Says why a dead download that received data must stay in the client
+            (:meth:`DeleteAuthority.seed_hold`). ``None`` (no authority wired) knows no tracker's rules:
+            every such download stays, ``rules_unknown``.
 
     Returns:
         A :class:`ReswitchSummary` with the checked / reswitched counts, why the pass switched nothing
@@ -1100,6 +1113,8 @@ def reswitch_stalled(
     stopped: tuple[str, str, StoppedWhere] | None = None
     no_other: list[str] = []
     unanswered: list[str] = []
+    owed: list[str] = []
+    unruled: list[str] = []
     switched_rows: list[int] = []
     for read in dead:
         item, info_hash = read.item, read.grabbed_hash.lower()
@@ -1121,6 +1136,14 @@ def reswitch_stalled(
             size_unknown.append(item.name)
             left[info_hash] = "size_unknown"
             continue
+
+        if item.progress > 0 or item.downloaded_bytes:
+            hold = "rules_unknown" if seed_hold is None else seed_hold(item)
+            if hold is not None:
+                log.info("acquire.reswitch.kept_for_seeding", info_hash=info_hash, reason=hold)
+                (owed if hold == "seeding_owed" else unruled).append(item.name)
+                left[info_hash] = hold
+                continue
 
         if other_release is not None:
             try:
@@ -1224,6 +1247,8 @@ def reswitch_stalled(
         stopped=stopped,
         no_other_release=tuple(no_other),
         search_unanswered=tuple(unanswered),
+        seeding_owed=tuple(owed),
+        rules_unknown=tuple(unruled),
         switched_rows=tuple(switched_rows),
     )
 

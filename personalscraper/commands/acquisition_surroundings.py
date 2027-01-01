@@ -362,6 +362,8 @@ def reswitch_before_run(
             files_reading=authority.files_reading if authority is not None else None,
             # A dead download is removed only once another release is offered.
             other_release=grab.service.offers_other_release if grab is not None else None,
+            # A download that received data leaves the client only when its tracker is owed nothing.
+            seed_hold=authority.seed_hold if authority is not None else None,
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
@@ -389,6 +391,10 @@ def reswitch_before_run(
         console.print(label + t("cli_acquisition.grab.reswitch_no_other_release", name=name))
     for name in summary.search_unanswered:
         console.print(label + t("cli_acquisition.grab.reswitch_search_unanswered", name=name))
+    for name in summary.seeding_owed:
+        console.print(label + t("cli_acquisition.grab.reswitch_seeding_owed", name=name))
+    for name in summary.rules_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_rules_unknown", name=name))
     for name, error in summary.delete_raised:
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)

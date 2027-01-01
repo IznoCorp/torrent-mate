@@ -29,7 +29,14 @@ _FLOOR_S = 259_200  # 72 h, C411's seed-time floor
 _NOW = 1_800_000_000
 _CONFIRM_S = 1800
 #: A torrent wholly downloaded that names no path: the sweep of its files says nothing of it.
-_WHOLE = {"state": "uploading", "progress": 1.0, "completion_on": _NOW, "content_path": None, "save_path": ""}
+_WHOLE = {
+    "state": "uploading",
+    "progress": 1.0,
+    "completion_on": _NOW,
+    "content_path": None,
+    "save_path": "",
+    "downloaded_bytes": None,
+}
 _RULE = DEFAULT_SEED_RULE
 #: The economy of the tracker every row here is owed to: met by seed time OR ratio, as before migration 041.
 _ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=_FLOOR_S)}
