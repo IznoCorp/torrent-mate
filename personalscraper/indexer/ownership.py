@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from personalscraper._fs_utils import name_key
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.ownership import LiveTitles, OwnershipUnknown, reason_of
@@ -572,33 +573,49 @@ class IndexerOwnershipChecker:
             raise OwnershipUnknown("disks_unfinished", ", ".join(labels))
         raise OwnershipUnknown("never_scanned")
 
-    def awaiting_index(self, folder: Path) -> bool:
-        """Say whether the library is still owed files of a folder (the ``TellsAwaitingIndex`` port).
+    def filing_owed(self, folder: Path) -> bool:
+        """Say whether the library is still to be told files of a folder (the ``TellsAwaitingIndex`` port).
 
-        A filing owed says so from before its copy until its files are linked; the disk says so of what no record
-        names (maintenance off). A disk that is not there answers nothing either.
+        A filing owed says so from before its copy until its files are linked. A disk that is not there answers
+        nothing either.
 
         Args:
             folder: A media folder of the library.
 
         Returns:
-            ``True`` while a filing of it is not told to the index, its disk is absent, or a video of it is linked
-            to nothing.
+            ``True`` while a filing of it is not told to the index, or its disk is absent.
+
+        Raises:
+            sqlite3.Error: When the index cannot be read.
+        """
+        owed = self._owed_folders() if self._owed_folders is not None else ()
+        there = name_key(str(folder))
+        if any(is_same_or_under(name_key(one), there) or is_same_or_under(there, name_key(one)) for one in owed):
+            return True
+        conn = self._ensure_open()
+        return any(
+            is_same_or_under(there, name_key(mount)) and not Path(mount).is_dir()
+            for (mount,) in conn.execute("SELECT mount_path FROM disk WHERE mount_path IS NOT NULL")
+        )
+
+    def unlinked_videos(self, folder: Path) -> list[str]:
+        """The videos of a folder the index gives to no medium (the ``TellsAwaitingIndex`` port).
+
+        What the disk says of the files no record names (maintenance off, a link refused).
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            Their file names.
 
         Raises:
             sqlite3.Error: When the index cannot be read.
             OSError: When the folder cannot be listed.
         """
-        from personalscraper.indexer.reidentify import videos_unlinked  # noqa: PLC0415 — the scanner loads here
+        from personalscraper.indexer.reidentify import unlinked_videos  # noqa: PLC0415 — the scanner loads here
 
-        owed = self._owed_folders() if self._owed_folders is not None else ()
-        if any(is_same_or_under(one, folder) or is_same_or_under(folder, one) for one in owed):
-            return True
-        conn = self._ensure_open()
-        for (mount,) in conn.execute("SELECT mount_path FROM disk WHERE mount_path IS NOT NULL"):
-            if is_same_or_under(folder, mount) and not Path(mount).is_dir():
-                return True
-        return videos_unlinked(conn, folder)
+        return unlinked_videos(self._ensure_open(), folder)
 
     def owns(
         self,

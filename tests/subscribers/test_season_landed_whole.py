@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -117,16 +118,17 @@ def _episode(folder: Path, number: int) -> None:
     (folder / "Saison 01" / f"S01E{number:02d} - Episode.mkv").write_bytes(bytes([number]) * 4096)
 
 
-def _show_held_in_part(config: Config) -> Path:
+def _show_held_in_part(config: Config, name: str = "Dark (2017)") -> Path:
     """File a show the library holds episode 1 of, indexed and linked.
 
     Args:
         config: The configuration.
+        name: The folder's name.
 
     Returns:
         Its folder.
     """
-    folder = Path(config.disks[0].path) / config.category("tv_shows").folder_name / "Dark (2017)"
+    folder = Path(config.disks[0].path) / config.category("tv_shows").folder_name / name
     (folder / "Saison 01").mkdir(parents=True)
     _episode(folder, 1)
     (folder / "tvshow.nfo").write_text(
@@ -139,12 +141,13 @@ def _show_held_in_part(config: Config) -> Path:
     return folder
 
 
-def _asked_season(store: ConcreteAcquireStore, folder: Path) -> int:
+def _asked_season(store: ConcreteAcquireStore, folder: Path, filed_ago: int = 0) -> int:
     """Have the season asked, its pack grabbed and its journey filed in *folder*, three episodes aired.
 
     Args:
         store: The acquire store.
         folder: The show's folder.
+        filed_ago: How long ago it was filed, in seconds.
 
     Returns:
         The season row's id.
@@ -166,7 +169,7 @@ def _asked_season(store: ConcreteAcquireStore, folder: Path) -> int:
     store.provenance.upsert_grab(
         _HASH, followed_id=followed_id, media_ref=ref, kind="season", grabbed_at=1_750_000_000, season=1
     )
-    file_journey(store, _HASH, dispatch_path=str(folder), dispatched_at=int(time.time()))
+    file_journey(store, _HASH, dispatch_path=str(folder), dispatched_at=int(time.time()) - filed_ago)
     return wanted_id
 
 
@@ -334,3 +337,53 @@ def test_a_torrent_gone_while_its_files_are_not_linked_is_not_sought_again(
 
     assert summary.requeued_missing == 0
     assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_folder_the_index_spells_otherwise_is_not_waited_for(config: Config, store: ConcreteAcquireStore) -> None:
+    """Another letter case and another Unicode form name the same folder: a pack truly short falls back."""
+    folder = _show_held_in_part(config, unicodedata.normalize("NFC", "Dark été (2017)"))
+    wanted_id = _asked_season(store, folder)
+    _episode(folder, 2)
+    run_scoped_refresh(config, config.disks[0].id, [folder])
+    with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
+        for path_id, rel_path in conn.execute("SELECT id, rel_path FROM path").fetchall():
+            other = unicodedata.normalize("NFD", rel_path.replace("Dark été", "DARK ÉTÉ"))
+            conn.execute("UPDATE path SET rel_path = ? WHERE id = ?", (other, path_id))
+        conn.commit()
+
+    reconcile_wanted(store, build_ownership_checker(config), client_items=None, event_bus=EventBus())
+
+    assert store.wanted.get(wanted_id).status == "fallback_episodes"  # type: ignore[union-attr]
+    assert _episodes_asked(store) == [3]
+
+
+_TWO_DAYS = 2 * 86_400
+
+
+@pytest.mark.parametrize(("on_disk", "status", "asked"), [((2,), "fallback_episodes", [3]), ((2, 3), "done", [])])
+def test_a_video_never_linked_is_judged_by_its_name_after_a_day(
+    config: Config, store: ConcreteAcquireStore, on_disk: tuple[int, ...], status: str, asked: list[int]
+) -> None:
+    """No filing owed and a day gone: the doubt ends, and no episode a file names is sought again."""
+    folder = _show_held_in_part(config)
+    wanted_id = _asked_season(store, folder, filed_ago=_TWO_DAYS)
+    for number in on_disk:
+        _episode(folder, number)
+
+    reconcile_wanted(store, build_ownership_checker(config), client_items=None, event_bus=EventBus())
+
+    assert store.wanted.get(wanted_id).status == status  # type: ignore[union-attr]
+    assert _episodes_asked(store) == asked
+
+
+def test_a_filing_still_owed_is_waited_for_however_long(config: Config, store: ConcreteAcquireStore) -> None:
+    """The doctor counts it after a day; its files say nothing of what is still to come."""
+    folder = _show_held_in_part(config)
+    wanted_id = _asked_season(store, folder, filed_ago=_TWO_DAYS)
+    _episode(folder, 2)
+    filed_index.owe_again(config, folder)
+
+    reconcile_wanted(store, build_ownership_checker(config), client_items=None, event_bus=EventBus())
+
+    assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]
+    assert _episodes_asked(store) == []

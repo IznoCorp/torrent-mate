@@ -93,6 +93,7 @@ from personalscraper.core.ownership import (
     TellsUnknown,
     reason_of,
 )
+from personalscraper.episode_names import episodes_said
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -105,6 +106,9 @@ if TYPE_CHECKING:
     from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.reconcile")
+
+#: How long a video linked to nothing, owed by no filing, is waited for after the filing before the row is judged.
+INDEX_DOUBT_S = 86_400
 
 #: ``watch_state`` namespace of the absence marks: the first sweep that read a hash absent from the client.
 #: One reading lacking a torrent is no removal (a client restarting answers before its torrents are loaded):
@@ -321,31 +325,64 @@ def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:
     return journey is not None and journey.status in LANDED_JOURNEY_STATUSES
 
 
-def _awaits_the_index(store: AcquireStore, ownership: OwnershipChecker, row_hash: str) -> bool:
-    """Whether this grab was filed in a folder whose files the index does not hold whole yet.
+def _index_doubt(store: AcquireStore, ownership: OwnershipChecker, row_hash: str, now: int) -> tuple[bool, list[str]]:
+    """Whether « not owned » can be said of a grab filed in a folder, and what the disk alone holds there.
 
     The journey says « filed » from before the copy, and the files have no episode until the relink that follows
     the scan. Between the two, « not owned » says nothing: a season held in part read as a pack come up short, and
     its new episodes as missing.
 
+    THE DOUBT IS BOUNDED. A filing still owed, or an absent disk, is waited for however long: ``library-doctor`` and
+    the health check say them. A video linked to nothing that no filing owes is waited for a day after the filing;
+    past it the row is judged, each such video counted as held by its name, so nothing on the disk is sought again.
+
     Args:
         store: The acquire store (``provenance`` sub-store).
-        ownership: The library's ownership port; one that cannot tell answers ``False``.
+        ownership: The library's ownership port; one that cannot tell answers no doubt.
         row_hash: Lowercase info-hash of the grabbed release.
+        now: The sweep's clock.
 
     Returns:
-        ``True`` to leave the row as it is; a check that failed is ``True`` too.
+        Whether to leave the row as it is (a check that failed too), and the names of the videos to count as held.
     """
     if not isinstance(ownership, TellsAwaitingIndex):
-        return False
+        return False, []
     journey = store.provenance.by_hash(row_hash)
     if journey is None or journey.status not in LANDED_JOURNEY_STATUSES or not journey.dispatch_path:
-        return False
+        return False, []
+    folder = Path(journey.dispatch_path)
     try:
-        return ownership.awaiting_index(Path(journey.dispatch_path))
+        if ownership.filing_owed(folder):
+            return True, []
+        unlinked = ownership.unlinked_videos(folder)
     except Exception as exc:  # noqa: BLE001 — no answer is a doubt: the row waits for the next sweep
         log.warning("acquire.reconcile.index_unread", info_hash=row_hash, error=str(exc))
-        return True
+        return True, []
+    if unlinked and now - (journey.dispatched_at or now) < INDEX_DOUBT_S:
+        return True, []
+    return False, unlinked
+
+
+def _counting_disk(row: WantedItem, season: SeasonOwnership, names: list[str]) -> tuple[bool, SeasonOwnership]:
+    """Judge a row the library does not own with the videos the disk alone holds counted as held.
+
+    Args:
+        row: The wanted row.
+        season: What the library says of the season.
+        names: The videos linked to nothing in the folder it was filed in.
+
+    Returns:
+        Whether the work is held, and the season with the episodes a name says taken off what misses.
+    """
+    said = {pair for name in names for pair in episodes_said(name)}
+    if row.kind == "movie":
+        return True, season
+    if row.kind == "episode":
+        return (row.season, row.episode) in said, season
+    if season.missing is None:
+        return False, season
+    missing = tuple(episode for episode in season.missing if (row.season, episode) not in said)
+    return not missing, SeasonOwnership(aired=season.aired, missing=missing)
 
 
 def _resolve_provider(store: AcquireStore, row_hash: str) -> str:
@@ -898,6 +935,19 @@ def reconcile_wanted(
             )
             continue
 
+        # Filed, and its files not all linked yet: « not owned » is no answer, so no exit below is taken (no
+        # fallback, no requeue of a torrent gone). Judged again by the next sweep: the one that ends the filing,
+        # the supervisor's retry of a filing still owed, or the search's, detect's and grab's own.
+        if not owned and row.grabbed_hash:
+            waits, on_disk = _index_doubt(store, ownership, row.grabbed_hash.lower(), now)
+            if waits:
+                log.info("acquire.reconcile.awaits_index", wanted_id=row.id, info_hash=row.grabbed_hash.lower())
+                in_flight += 1
+                continue
+            if on_disk:
+                owned, season_ownership = _counting_disk(row, season_ownership, on_disk)
+                log.warning("acquire.reconcile.judged_on_unlinked_videos", wanted_id=row.id, videos=on_disk, held=owned)
+
         if owned:
             row_hash = (row.grabbed_hash or "").lower()
             if vanished is not None and _vanished_from(row_hash, client_hashes, foreign):
@@ -933,14 +983,6 @@ def reconcile_wanted(
             # Keyed on the HASH, not on ``status == 'grabbed'``: the hash is what
             # says « a torrent was added for this row », and it outlives the
             # status (crash window, legacy rows).
-            continue
-
-        # Filed, and its files not all linked yet: « not owned » is no answer, so neither exit below is taken (no
-        # fallback, no requeue of a torrent gone). Judged again by the next sweep: the one that ends the filing,
-        # the supervisor's retry of a filing still owed, or the search's, detect's and grab's own.
-        if _awaits_the_index(store, ownership, row_hash):
-            log.info("acquire.reconcile.awaits_index", wanted_id=row.id, info_hash=row_hash)
-            in_flight += 1
             continue
 
         # A season pack that REACHED the library without carrying every aired
