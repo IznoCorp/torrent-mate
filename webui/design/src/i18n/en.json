@@ -231,7 +231,7 @@
       "category": "Category of its torrents",
       "download_root": "Download folder",
       "instance_tags": "Instance tags",
-      "ratio_tag": "Tag of the torrents kept for the ratio (RWK)",
+      "ratio_tag": "Mark of the torrents kept for the ratio (RWK)",
       "disk_ceiling_gb": "Disk space ceiling",
       "free_space_floor_gb": "Space to leave free",
       "download_dir": "Arrival folder",
@@ -831,7 +831,8 @@
       "tagWhy": "this installation's own",
       "tagUnsetWhy": "It is set with the torrent client: “rwk-” followed by the installation's name.",
       "edit": "Tap to change",
-      "byHand": "changed by hand in {{file}}",
+      "byHandMode": "RWK's mode cannot be changed from this page.",
+      "byHand": "cannot be changed from this page",
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "No configured tracker",
@@ -980,10 +981,10 @@
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} people sharing",
       "points": {
         "none": "Gain unknown: this tracker does not say how it counts its points.",
-        "published_one": "Should bring {{points}} bonus point a day for each GiB shared, by the tracker's published rules.",
-        "published_other": "Should bring {{points}} bonus points a day for each GiB shared, by the tracker's published rules.",
-        "estimate_one": "Should bring about {{points}} bonus point a day for each GiB shared, by an unofficial estimate.",
-        "estimate_other": "Should bring about {{points}} bonus points a day for each GiB shared, by an unofficial estimate."
+        "published_one": "Should bring {{points}} bonus point a day, by the tracker's published rules.",
+        "published_other": "Should bring {{points}} bonus points a day, by the tracker's published rules.",
+        "estimate_one": "Should bring about {{points}} bonus point a day, by an unofficial estimate.",
+        "estimate_other": "Should bring about {{points}} bonus points a day, by an unofficial estimate."
       },
       "rank": {
         "points": "Placed by this gain: the most points first.",
@@ -3806,6 +3807,7 @@
       "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back.",
       "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
       "restartBar": "Restart needed",
+      "restartBarSaved": "what was saved",
       "restartBarFiles": "To take {{files}} into account.",
       "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here.",
       "restartRuns": {
@@ -5456,6 +5458,8 @@
       "emptyDropsDefault": "Leaving this field empty sets the default value ({{value}}) aside: this setting then holds none.",
       "emptyRemoves": "Leaving this field empty removes the saved value ({{value}}): this setting then holds none.",
       "commit": "Apply",
+      "saveNow": "Save",
+      "savedNow": "“Save” writes this value at once.",
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
       "choices": "This list takes these names only: {{names}}.",

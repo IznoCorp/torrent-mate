@@ -11,7 +11,7 @@ import { useEffect, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { sizeOf } from "../../lib/byte-size";
 import { useRights } from "../../lib/account";
-import { fileName, savedFile } from "../../lib/setting-files";
+import { savedFile } from "../../lib/setting-files";
 import { toast } from "../../lib/shell-doors";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
@@ -35,7 +35,7 @@ export type { RatioKeeper };
 type Say = (key: string, values?: Record<string, unknown>) => string;
 
 /**
- * The way to one of RWK's settings: its panel where a save can write it, the file's name where none can.
+ * The way to one of RWK's settings: its panel where a save can write it, and that it cannot be changed here where none can.
  * NONE FOR AN ACCOUNT THAT MAY NOT CHANGE IT: it reads the figure, and is invited to nothing.
  *
  * @param key The setting's key.
@@ -51,7 +51,7 @@ function wayTo(
   if (setting === undefined || !writable) return {};
   return savedFile(setting.file)
     ? { target: { bound: `${setting.file}:${setting.key}` }, words: say("edit") }
-    : { words: say("byHand", { file: fileName(setting.file) }) };
+    : { words: say("byHand") };
 }
 
 /**

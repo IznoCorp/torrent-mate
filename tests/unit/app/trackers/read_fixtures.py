@@ -141,6 +141,7 @@ def entry(
     content_path: Path | None = None,
     size_bytes: int = 1_000,
     seeding_time_s: int | None = None,
+    completion_on: int | None = None,
     error_code: TorrentErrorCode | None = None,
 ) -> TorrentItem:
     """Build a client entry.
@@ -157,6 +158,7 @@ def entry(
         content_path: Where its content sits.
         size_bytes: Its size.
         seeding_time_s: Seconds seeded.
+        completion_on: When its download ended.
         error_code: The client's error, as a code.
 
     Returns:
@@ -173,6 +175,7 @@ def entry(
         tracker_url=tracker_url,
         ratio=ratio,
         content_path=content_path,
+        completion_on=completion_on,
         seeding_time_s=seeding_time_s,
         error_code=error_code,
     )

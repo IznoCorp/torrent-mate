@@ -170,21 +170,22 @@ const CAPTIONS = ["chosen", "among", "by", "when"] as const;
  * The place of a decision still being read: its heading, its rows and its act, each as high as what comes.
  *
  * @param props.act Whether the reader is offered « Corriger ».
+ * @param props.facts Whether the reader is told how the medium was identified.
  * @returns The place.
  */
-function DecisionAwaited({ act }: { act: boolean }) {
+function DecisionAwaited({ act, facts }: { act: boolean; facts: boolean }) {
   const { t } = useTranslation();
   return (
     <section data-part="decision/awaited" aria-busy="true">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+      {facts ? <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
         {CAPTIONS.map((caption) => (
           <div key={caption} className={keyValueRow()} data-part="key-value">
             <span>{t(`surfaces.decision.${caption}`)}</span>
             <span><SkeletonLine width="half" /></span>
           </div>
         ))}
-      </div>
+      </div> : null}
       {act ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
   );
@@ -263,12 +264,16 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
   const rights = useRights();
   const correctOffered = rights.holds("pipeline.control");
+  // HOW IT WAS IDENTIFIED IS ADVANCED INFORMATION, under its own right (operator, 2027-01-01): without it, the act alone
+  // for who may correct, and nothing for the others.
+  const told = rights.holds("library.details");
   const followed = useFollowedCorrection(subject.kind, namesOf(subject));
   const standing = followed === null || data === undefined ? null : standingOf(followed, data, read.dataUpdatedAt);
   const decision = standing?.decision ?? settledDecisionOf(data, subject);
   // NOT SERVED TO THIS ACCOUNT, whatever it may correct: nothing to read again, and nothing said to be missing.
   const served = !rights.known || rights.holdsAny(DECISIONS_RIGHTS);
-  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
+  if (!told && !correctOffered) return null;
+  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} facts={told} />;
   const medium = correctOffered ? sheetMedium(subject) : null;
   // NOT READ IS NOT « NONE »: there may be one. Said of what the library may hold, « Corriger » kept, which needs none of
   // them.
@@ -315,7 +320,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   return (
     <section data-part="decision" data-decision-id={decision.id} data-settled-by={decision.settledBy}>
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+      {told ? <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
         {rows.map(([part, caption, value]) => (
           <div key={part} className={keyValueRow()} data-part="key-value" data-decision-part={part}>
             <span>{caption}</span>
@@ -332,7 +337,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
             {decisionStateDetail(decision.state)}
           </p>
         )}
-      </div>
+      </div> : null}
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
       {awaited ? <div className={sheetActions()}><CorrectAwaited /></div>
