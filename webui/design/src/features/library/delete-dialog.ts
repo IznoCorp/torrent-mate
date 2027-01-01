@@ -23,6 +23,7 @@ import { sizeOf } from "../../lib/byte-size";
 import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import { keptReason } from "../../lib/kept-reason";
+import { refusalCode } from "../../lib/refusal";
 import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
 import { broughtTitles, dialog, followedTitles, othersFollowing, readFollowedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -76,7 +77,7 @@ export type Doomed = {
  */
 async function removeMedia(
   doomed: Doomed[], went: (gone: Doomed[], rowsOnly: number, then: string) => void, control?: Element | null,
-  aside: OnItsWay[] = [],
+  aside: OnItsWay[] = [], refusedSays?: (refusal: unknown) => string,
 ): Promise<void> {
   // TAKEN AT THE CONFIRMATION (the operator, 2026-12-26): the dialog has closed and the server may take long
   // seconds over the folders; the deletion is said in progress until its answer is, and a second one asks nothing.
@@ -93,7 +94,7 @@ async function removeMedia(
   try {
     if (aside.length > 0) set = await setAsideFirst(aside);
     if (!set.whole) return;
-    answer = await deleteLibraryItems?.(doomed);
+    answer = await deleteLibraryItems?.(doomed, refusedSays);
   } finally {
     end();
   }
@@ -674,6 +675,27 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
      the tap registry answers a verb in the CAPTURE phase and stops the click
      there, so a button carrying one never reached its own `onClick` and the
      removal it confirms never ran. */
+  const stopFollowsOf = (media: readonly Doomed[]): number => {
+    let count = 0;
+    for (const one of media) {
+      const followTitle = followedAs(followingNow, one.title);
+      // NOT ONE THE ACCOUNT DOES NOT FOLLOW, which is not its to stop; nor one that ends for everybody with its film.
+      const held = sharing(one.title);
+      if (followTitle === undefined || (held !== null && (!held.mine || brought.includes(one.title)))) continue;
+      stopFollow?.(followTitle);
+      count += 1;
+    }
+    return count;
+  };
+  // A REFUSAL MUST NOT DROP THE WISH TO STOP THE FOLLOW (two people deleting one show, 2026-12-31): a medium refused
+  // because it had already left is gone as asked, and its follow is stopped; any other refusal says it goes on.
+  const followWhenRefused = (words: string) => (refusal: unknown): string => {
+    const { params } = refusal as { params?: { provider?: unknown; providerId?: unknown } };
+    const left = refusalCode(refusal as { code?: unknown }) !== "media.not_found" ? []
+      : going.filter((one) => one.ref.provider === params?.provider && one.ref.providerId === params?.providerId);
+    if (stopFollowsOf(left) === 0) return say("followGoesOn");
+    return followed.length > 1 ? say("followStoppedNamed", { title: left[0].title }) : words;
+  };
   const removeSaying = (follow?: string, stop = false) => () =>
     removeMedia(told, (gone, rowsOnly, then) => {
       // THE FOLLOW IS STOPPED, NOT ONLY SAID STOPPED (B-689): both confirmations
@@ -681,13 +703,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       // follow lived on everywhere. It is stopped under ITS title (« Silo »), the
       // one `followedAs` reads, never the row's (« Silo (2023) »). Only for a
       // medium that WENT: a kept one is still there to follow.
-      if (stop) for (const one of gone) {
-        const followTitle = followedAs(followingNow, one.title);
-        // NOT ONE THE ACCOUNT DOES NOT FOLLOW, which is not its to stop; nor one that ends for everybody with its film.
-        const held = sharing(one.title);
-        if (followTitle === undefined || (held !== null && (!held.mine || brought.includes(one.title)))) continue;
-        stopFollow?.(followTitle);
-      }
+      if (stop) stopFollowsOf(gone);
       if (gone.length < going.length) return;
       // NO FILE WENT WHERE NO FOLDER WAS LEFT: the sentence says the row left the library, never « deleted ».
       const none = rowsOnly === gone.length;
@@ -696,7 +712,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
           ? say(none ? "doneRowsOnlyMany" : "doneMany", { count: titles.length })
           : say(none ? "doneRowsOnly" : "done", { title: titles[0] });
       toast?.show({ message: `${follow ? `${removed} ${follow}` : removed}${then}` });
-    }, control, asideToo && coming !== null ? settable(coming) : []);
+    }, control, asideToo && coming !== null ? settable(coming) : [], stop && follow ? followWhenRefused(follow) : undefined);
   const actions: DialogDescriptor["actions"] = [];
   if (followed.length > 0) {
     // WHERE EVERY FOLLOW ENDS WITH ITS FILM, the act says so too; NONE where the account follows nothing that stays.

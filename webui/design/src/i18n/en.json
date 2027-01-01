@@ -5193,6 +5193,8 @@
         "followedByOthers": "“{{title}}” is followed by {{names}} too.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
+        "followGoesOn": "The follow was not stopped: it goes on.",
+        "followStoppedNamed": "The follow of “{{title}}” is stopped; the others go on.",
         "deleteAndLeave": "Delete and stop following it myself",
         "followLeft": "You no longer follow it; others still do.",
         "followLeftSome": "Your follows are stopped; what others follow too goes on for them.",
