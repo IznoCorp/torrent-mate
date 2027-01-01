@@ -5484,7 +5484,9 @@
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
       "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
-      "releaseCost": "Ratio cost of this release: {{cost}}, fixed when it was taken."
+      "takenFree": "Free download: the tracker does not count it.",
+      "takenCounted": "The tracker counts {{size}} for this download.",
+      "takenUncounted": "The tracker does not say whether it counts this download."
     },
     "notMedia": {
       "title": "This is not a title",
