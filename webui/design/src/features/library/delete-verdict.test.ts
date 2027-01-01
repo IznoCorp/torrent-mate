@@ -80,7 +80,7 @@ function verdict(one: { ref: MediaRef }, over: Record<string, unknown> = {}): Re
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
-const OWED_UNTIL = "Partage dû au tracker jusqu'au "; // french-ok: the kept reason, as rendered
+const OWED_UNTIL = "Encore en partage jusqu'au "; // french-ok: the kept reason, as rendered
 const NOTHING_GOES = "en serait supprimé."; // french-ok: the verdict of a kept medium
 const WOULD_BE_KEPT = "« Yannick » serait gardé"; // french-ok: the heading when nothing would go
 const ONE_OF_TWO = "Supprimer 1 des 2 médias sélectionnés ?"; // french-ok: the title counts what goes

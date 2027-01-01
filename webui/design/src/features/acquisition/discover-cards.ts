@@ -163,9 +163,7 @@ export function deckCard(
           ${poster}
         </${opener}>
         <div class="${deckFactsPlace()}" data-part="deck/facts" data-deck-facts="${escape(suggestion.id)}" data-verb-fence></div>
-      </div>
-      ${hints}
-    </article>`;
+      </div>${hints}</article>`;
 }
 
 /** The gesture labels the card that takes the top place has to inherit. */

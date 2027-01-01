@@ -16,6 +16,8 @@
 // which way the row travels in `data-travel`, so the back shows the word of that
 // side alone — the leaving card would otherwise let the other side's show through.
 
+import { installDragClick } from "./drag-click";
+
 /** How far a finger travels before the gesture commits to an axis. */
 const AXIS_DEAD_ZONE_PIXELS = 6;
 
@@ -51,10 +53,12 @@ type Drag = { row: HTMLElement; card: HTMLElement; x: number; y: number; axis: "
  */
 export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void {
   let drag: Drag | null = null;
+  const click = installDragClick();
 
   frame.addEventListener(
     "pointerdown",
     (event) => {
+      click.begin();
       const row = (event.target as HTMLElement).closest?.(swipe.rows);
       if (!(row instanceof HTMLElement) || !event.isPrimary) return;
       const card = row.querySelector('[data-part="card"]');
@@ -82,13 +86,15 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
     { passive: true },
   );
 
-  const release = (): void => {
+  const release = (taken: boolean): void => {
     if (!drag) return;
     const released = drag;
     drag = null;
     if (released.axis !== "x") return;
     released.card.classList.remove(DRAG_MARK);
-    if (Math.abs(released.offset) > COMMIT_TRAVEL_PIXELS) {
+    click.end(released.offset);
+    // A GESTURE THE BROWSER TOOK BACK decides nothing, as on a pile's card.
+    if (!taken && Math.abs(released.offset) > COMMIT_TRAVEL_PIXELS) {
       const left = released.offset < 0;
       released.card.style.transform = `translateX(${left ? -FLIGHT_PIXELS : FLIGHT_PIXELS}px)`;
       (left ? swipe.onLeft : swipe.onRight)(released.row);
@@ -98,6 +104,6 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
     delete released.row.dataset.travel;
   };
 
-  window.addEventListener("pointerup", release);
-  window.addEventListener("pointercancel", release);
+  window.addEventListener("pointerup", () => release(false));
+  window.addEventListener("pointercancel", () => release(true));
 }

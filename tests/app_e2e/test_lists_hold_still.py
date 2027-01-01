@@ -15,7 +15,7 @@ import pytest
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page, Route
+    from playwright.sync_api import Browser, BrowserContext, Page, Route, WebSocketRoute
 
 pytestmark = pytest.mark.app_e2e
 
@@ -228,6 +228,52 @@ def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
     assert said["x"] >= 0
     assert said["x"] + said["width"] <= 390  # noqa: PLR2004 — the phone's own width
     assert card.evaluate(OPACITY) == 1
+
+
+@pytest.mark.parametrize("thrown", [0, 1], ids=["as it opens", "once a card was passed"])
+def test_a_card_in_hand_stays_there_when_the_server_answers(
+    app_server: AppServer, signed_in_page: Page, thrown: int
+) -> None:
+    """The pile was written whole at every answer: the card went back to its place, and its swipe decided nothing."""
+    page = signed_in_page
+    deck = _serve(page)
+    streams: list[WebSocketRoute] = []
+
+    def stream(socket: WebSocketRoute) -> None:
+        """Open the page's stream."""
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    page.wait_for_timeout(600)
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    for _ in range(thrown):
+        page.mouse.move(middle, height)
+        page.mouse.down()
+        page.mouse.move(middle - 150, height, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(700)
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + 60, height, steps=6)
+    held = card.element_handle()
+    assert held is not None
+    # ONE TITLE LEFT MEANWHILE, the last of the three that are drawn: what is under the card in hand changes.
+    deck[:] = [one for one in deck if one["id"] != f"s{3 + thrown}"]
+    with page.expect_response("**/api/v1/acquisition/suggestions"):
+        streams[-1].send(json.dumps({"id": "1-0", "type": "SuggestionsChanged", "data": {}}))
+    page.wait_for_timeout(500)
+    assert held.evaluate("(card) => [card.isConnected, card.dataset.depth]") == [True, "0"]
+    assert held.evaluate("(card) => new DOMMatrix(getComputedStyle(card).transform).e") == pytest.approx(
+        60, abs=ROUNDING
+    )
+    under = '[...document.querySelectorAll(\'[data-part="deck/card"]\')].map((one) => one.textContent).join(" ")'
+    assert f"Kestrel {3 + thrown} " not in page.evaluate(under).replace("\n", " ")
 
 
 def test_an_answer_landing_under_a_held_card_leaves_it_in_the_hand(app_server: AppServer, signed_in_page: Page) -> None:

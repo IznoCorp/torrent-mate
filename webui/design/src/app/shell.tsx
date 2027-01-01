@@ -94,6 +94,7 @@ import { resumeAskedCommands } from "../features/maintenance/command-end";
 import { resumeAskedRestart } from "../features/settings/restart";
 import { resumeAskedCrossSeeds } from "../features/trackers/cross-seed-end";
 import { installVerbs } from "../lib/verbs";
+import { keepPicturesInPlace } from "../lib/picture-drag";
 import { installSwipeArbitration } from "../lib/swipe-arbitration";
 import { installPullIndicator } from "./pull-indicator";
 import { turnShownDeck } from "../features/acquisition/discover-others";
@@ -276,6 +277,7 @@ installPushRefresh(queryClient);
 if (device) {
   installSwipeArbitration(device);
   installDiscoverSwipe(device);
+  keepPicturesInPlace(device);
 }
 /* AND THE PULL, on the scrollport rather than the frame: the gesture is read
    where the scrolling happens, and the indicator it draws sits above it. A
