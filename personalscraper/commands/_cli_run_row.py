@@ -27,7 +27,6 @@ a crashed cron.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 import uuid
@@ -35,6 +34,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.app.acquisition.runner import grab_options_json
 from personalscraper.app.composition import build_engine_ports
 from personalscraper.logger import get_logger
 
@@ -151,7 +151,7 @@ def cli_run_row(
                     pid=os.getpid(),
                     kind="maintenance",
                     command=command,
-                    options_json=None if followed_id is None else json.dumps({"followed_id": followed_id}),
+                    options_json=None if followed_id is None else grab_options_json(followed_id),
                     if_absent=True,
                 )
                 owns_row = True

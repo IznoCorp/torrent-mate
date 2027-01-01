@@ -15,6 +15,7 @@ import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.acquisition.runner import grab_options_json
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.events import RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -126,7 +127,7 @@ class _Passes:
             _HAND_PID,
             kind="maintenance",
             command="search",
-            options_json=None if followed_id is None else f'{{"followed_id": {followed_id}}}',
+            options_json=None if followed_id is None else grab_options_json(followed_id),
         )
 
 
@@ -246,5 +247,5 @@ def test_a_search_typed_for_one_follow_says_so_on_its_row(passes: _Passes, monke
         running = PipelineRunWriter(passes.config.app_db_path).running_commands()
 
     assert [(command, options) for _uid, command, _pid, options in running] == [
-        ("search", f'{{"followed_id": {passes.follows[1]}}}')
+        ("search", grab_options_json(passes.follows[1]))
     ]
