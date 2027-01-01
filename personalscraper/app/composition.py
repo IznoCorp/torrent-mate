@@ -2418,9 +2418,11 @@ def build_ownership_checker(config: Config) -> OwnershipChecker:
     # Lazy import: indexer/ pulls the SQLite machinery; defer it so commands that
     # never build an AppContext stay import-light. app/composition is NOT subject to
     # the acquire/ layering guard, so this indexer import is legal here.
+    from personalscraper.app.tunnels.filed_index import index_owed  # noqa: PLC0415 — the engine loads lazily
     from personalscraper.indexer.ownership import (  # noqa: PLC0415 — defers the indexer's SQLite machinery (see above)
         IndexerOwnershipChecker,
     )
 
-    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing.
-    return IndexerOwnershipChecker(db_path, strict=True)
+    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing. And the folders
+    # the index was not told of yet: « not owned » is no answer of them.
+    return IndexerOwnershipChecker(db_path, strict=True, owed_folders=partial(index_owed, config.paths.data_dir))

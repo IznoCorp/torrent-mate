@@ -11,6 +11,7 @@ at the composition root. This ensures acquire/ never imports indexer/.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -135,6 +136,28 @@ class TellsUnknown(Protocol):
 
         Returns:
             One of :class:`OwnershipUnknown`'s reasons; ``None`` when it can.
+        """
+        ...
+
+
+@runtime_checkable
+class TellsAwaitingIndex(Protocol):
+    """A checker that tells a folder whose files the index does not hold whole yet.
+
+    « Not owned » read of such a folder is no answer: the files may be there, not linked to their episodes.
+    """
+
+    def awaiting_index(self, folder: Path) -> bool:
+        """Say whether the library is still owed files of a folder.
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            ``True`` while a filing of it is not told to the index, or a video of it is linked to nothing.
+
+        Raises:
+            Exception: Whatever the index or the disk raises: nothing is known then.
         """
         ...
 

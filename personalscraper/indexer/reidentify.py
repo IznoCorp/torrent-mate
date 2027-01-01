@@ -15,6 +15,7 @@ as the disk lists it, and the correction as the scrape wrote it.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -117,6 +118,27 @@ def _files_of(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[tuple[i
             ).fetchall()
         )
     return found
+
+
+def videos_unlinked(conn: sqlite3.Connection, folder: Path) -> bool:
+    """Whether the disk has a video below a folder that the index gives to no medium.
+
+    Args:
+        conn: The index.
+        folder: The folder.
+
+    Returns:
+        ``True`` when one is not indexed, or indexed and linked to nothing.
+
+    Raises:
+        OSError: The folder is there and cannot be listed.
+    """
+    if folder.is_dir():
+        os.listdir(folder)  # the walk says nothing of a folder it cannot list: here it is no answer
+    held = {
+        dispatch_path_key(name_key(path)) for _file_id, owner, path in _files_of(conn, [folder]) if owner is not None
+    }
+    return any(dispatch_path_key(name_key(video)) not in held for video in videos_below(str(folder)))
 
 
 def _owners(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[int]:
