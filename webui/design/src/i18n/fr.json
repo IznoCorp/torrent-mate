@@ -3117,7 +3117,12 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions par Plex à votre compte et, si vous voyez Système, les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue. Elle garde aussi le remplacement d'un téléchargement arrêté, pour les titres que vous suivez. Une connexion par mot de passe n'y laisse pas d'avis, et les autres notifications d'acquisitions et de trackers n'y sont pas listées : leurs écrans les gardent.",
+          "holds": {
+            "signIns": "Cette liste garde les connexions par Plex à votre compte. Une connexion par mot de passe n'y laisse pas d'avis.",
+            "machine": "Elle garde les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue.",
+            "replaced": "Elle garde le remplacement d'un téléchargement arrêté, pour les titres que vous suivez.",
+            "elsewhere": "Les autres notifications n'y sont pas listées : leurs écrans les gardent."
+          },
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",

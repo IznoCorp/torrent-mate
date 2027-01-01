@@ -12,7 +12,15 @@ import i18next from "../../i18n";
 import EN from "../../i18n/en.json";
 import FR from "../../i18n/fr.json";
 
-const held = vi.hoisted(() => ({ notices: undefined as object | undefined }));
+const held = vi.hoisted(() => ({ notices: undefined as object | undefined, rights: [] as string[] }));
+
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({
+    known: true, forbidden: [], holds: (right: string) => held.rights.includes(right),
+    holdsAny: (rights: readonly string[]) => rights.some((right) => held.rights.includes(right)),
+  }),
+}));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
@@ -28,22 +36,40 @@ async function block(): Promise<string> {
     .replaceAll("&#x27;", "'");
 }
 
+const SAID = FR.screens.accountPage.sessions.notices.holds;
+
 describe("the notices section", () => {
   it.each([
     ["while it is read", undefined],
     ["empty", { notices: [] }],
   ])("says what the list holds, %s", async (_state, notices) => {
-    held.notices = notices;
+    Object.assign(held, { notices, rights: ["library.read", "acquisition.follow", "system.view"] });
     const html = await block();
     expect(html).toContain('data-part="profile/notices-holds"');
-    expect(html).toContain(FR.screens.accountPage.sessions.notices.holds);
+    for (const sentence of Object.values(SAID)) expect(html).toContain(sentence);
+  });
+
+  it("tells an account that only reads the library of its sign-ins alone", async () => {
+    Object.assign(held, { notices: { notices: [] }, rights: ["library.read"] });
+    const html = await block();
+    expect(html).toContain(SAID.signIns);
+    for (const sentence of [SAID.machine, SAID.replaced, SAID.elsewhere]) expect(html).not.toContain(sentence);
+  });
+
+  it("names the machine's alerts to those who see « Système » alone", async () => {
+    Object.assign(held, { notices: { notices: [] }, rights: ["library.read", "acquisition.follow"] });
+    const html = await block();
+    expect(html).toContain(SAID.replaced);
+    expect(html).toContain(SAID.elsewhere);
+    expect(html).not.toContain(SAID.machine);
   });
 
   it("names the sign-ins and the machine's alerts it keeps, and the pushes it does not, in both languages", () => {
-    expect(FR.screens.accountPage.sessions.notices.holds).toContain("alertes de la machine"); // french-ok: the catalogue's words
-    expect(EN.screens.accountPage.sessions.notices.holds).toContain("machine's alerts");
-    expect(FR.screens.accountPage.sessions.notices.holds).toContain("connexions"); // french-ok: the catalogue's word
-    expect(FR.screens.accountPage.sessions.notices.holds).toContain("n'y sont pas listées"); // french-ok: the catalogue's words
-    expect(EN.screens.accountPage.sessions.notices.holds).toContain("not listed");
+    const english = EN.screens.accountPage.sessions.notices.holds;
+    expect(SAID.machine).toContain("alertes de la machine"); // french-ok: the catalogue's words
+    expect(english.machine).toContain("machine's alerts");
+    expect(SAID.signIns).toContain("connexions"); // french-ok: the catalogue's word
+    expect(SAID.elsewhere).toContain("n'y sont pas listées"); // french-ok: the catalogue's words
+    expect(english.elsewhere).toContain("not listed");
   });
 });

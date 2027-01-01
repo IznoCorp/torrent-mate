@@ -29,6 +29,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
+import { useRights } from "../../lib/account";
 import { momentOf } from "../../lib/clock";
 import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
@@ -229,6 +230,7 @@ export function SessionsSection({ still, landed }: { still: boolean; landed: boo
 export function NoticesList({ landed }: { landed: boolean }): ReactElement {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const rights = useRights();
   const notices = useNotices();
   const [marking, setMarking] = useState<"rest" | "marking" | "failed" | "held">("rest");
   const list = notices.data?.notices ?? [];
@@ -264,8 +266,13 @@ export function NoticesList({ landed }: { landed: boolean }): ReactElement {
     <div className={`${noticesSection({ state })} ${section()}`} data-part="profile/notices" data-state={state} data-unread={unread.length}>
       <h3 className={sectionHeading()} data-part="heading">{t(`${WORDS}.notices.heading`)}</h3>
       {/* WHAT THE LIST HOLDS, said: the machine's alerts pushed to the devices are kept in it (a reader who
-          received « disque plein » looked for it here), the acquisition and tracker pushes are not. */}
-      <p className={qualityHint()} data-part="profile/notices-holds">{t(`${WORDS}.notices.holds`)}</p>
+          received « disque plein » looked for it here), the acquisition and tracker pushes are not. Each sentence is
+          for those its notices reach: a guest read of alerts and of follows they never have. */}
+      <p className={qualityHint()} data-part="profile/notices-holds">
+        {(["signIns", ...(rights.holds("system.view") ? ["machine"] : []), ...(rights.holds("acquisition.follow") ? ["replaced"] : []),
+          ...(rights.holdsAny(["acquisition.follow", "trackers.view", "system.view"]) ? ["elsewhere"] : [])])
+          .map((one) => t(`${WORDS}.notices.holds.${one}`)).join(" ")}
+      </p>
       {state === "loading" ? (
         <p className={qualityHint()} role="status" data-part="profile/notices-loading">{t(`${WORDS}.notices.loading`)}</p>
       ) : null}

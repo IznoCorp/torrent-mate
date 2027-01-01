@@ -3117,7 +3117,12 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. It also keeps the replacement of a stopped download, for the titles you follow. A password sign-in leaves no notice here, and the other acquisition and tracker notifications are not listed here: their screens keep them.",
+          "holds": {
+            "signIns": "This list keeps the Plex sign-ins to your account. A password sign-in leaves no notice here.",
+            "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
+            "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
+            "elsewhere": "The other notifications are not listed here: their screens keep them."
+          },
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
