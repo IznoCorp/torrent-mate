@@ -97,6 +97,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         # A copy onto a disk: the card and the journey for a tunnel's, the runs for both it and a run's.
         "FilingProgressed": ("readAcquisitionQueue", "readStaging", "readJourney", "readPipelineHistory"),
@@ -242,6 +243,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "RegistryBootValidated": ("readIndexHealth", "readServices"),
         "LibraryScanCompleted": (
@@ -262,6 +264,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "DiskFullWarning": ("readDisks",),
         "ServiceStateChanged": ("readServices", "readDependencies", "readSchedulers"),
@@ -315,6 +318,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "OffCatalogueAnswered": ("readOffCatalogue",),
         "LibraryEpisodesCorrected": (
@@ -344,12 +348,12 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "SeriesFollowed": (
             "readFollows",
             "readSuggestions",
             "readAcquisitionQueue",
-            "readFollowRules",
             "readJourney",
             "readLibraryIncomplete",
             "readMediaSeasons",
@@ -357,12 +361,12 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "SeriesUnfollowed": (
             "readFollows",
             "readSuggestions",
             "readAcquisitionQueue",
-            "readFollowRules",
             "readJourney",
             "readLibraryIncomplete",
             "readMediaSeasons",
@@ -370,6 +374,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "FilmAcquired": (
             "readFollows",
@@ -385,6 +390,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPersonTitles",
             "readStudio",
             "readStudioTitles",
+            "readSagaTitles",
         ),
         "WantedEnqueued": (
             "readAcquisitionQueue",

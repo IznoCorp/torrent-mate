@@ -28,9 +28,6 @@ import { qualityRoute } from "../routes/quality";
 import { rankingRoute } from "../routes/ranking";
 import { roleCreateRoute } from "../routes/role-create";
 import { accountCreateRoute } from "../routes/account-create";
-import { rulesRoute } from "../routes/rules";
-import { ruleCreateRoute } from "../routes/rule-create";
-import { ruleRoute } from "../routes/rule";
 import { releasesRoute } from "../routes/releases";
 import { playbackRoute, playbackDeviceRoute } from "../routes/playback";
 import { resolutionRoute } from "../routes/resolution";
@@ -100,9 +97,6 @@ export const router = createRouter({
     personRoute,
     studioRoute,
     sagaRoute,
-    rulesRoute,
-    ruleCreateRoute,
-    ruleRoute,
     releasesRoute,
     resolutionRoute,
     playbackDeviceRoute,

@@ -111,3 +111,5 @@ export const YIELDS_KEY = ["/api/v1/trackers/yields"] as const;
 export const PEOPLE_KEY = ["/api/v1/people"] as const;
 /** The studios and networks, and their titles. */
 export const STUDIOS_KEY = ["/api/v1/studios"] as const;
+/** The sagas, and their films. */
+export const SAGAS_KEY = ["/api/v1/sagas"] as const;

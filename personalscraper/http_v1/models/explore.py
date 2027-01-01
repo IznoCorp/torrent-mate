@@ -1,4 +1,4 @@
-"""The exploration pages' bodies: a person, a studio, and their titles."""
+"""The exploration pages' bodies: a person, a studio, their titles, and a saga's."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from personalscraper.app.library.explore import (
     ExploreTitle,
     PersonTitles,
     PersonView,
+    SagaTitles,
     StudioTitles,
     StudioView,
     Tally,
@@ -16,7 +17,7 @@ from personalscraper.app.library.explore import (
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 
-__all__ = ["ExplorePersonModel", "ExploreStudioModel", "PersonTitlesModel", "StudioTitlesModel"]
+__all__ = ["ExplorePersonModel", "ExploreStudioModel", "PersonTitlesModel", "SagaTitlesModel", "StudioTitlesModel"]
 
 type TitleKind = Literal["movie", "show"]
 type PersonJob = Literal["acting", "directing", "writing", "producing"]
@@ -411,6 +412,37 @@ class StudioTitlesModel(ContractModel):
             page_count=read.page_count,
             total=read.total,
             complete=read.complete,
+            possession_unknown=read.possession_unknown,
+            **kept,
+        )
+
+
+class SagaTitlesModel(ContractModel):
+    """The contract's ``SagaTitles``: every film of a saga.
+
+    Attributes:
+        items: The films.
+        possession_unknown: The library could not be read whole.
+        kept_from: As on a person's header.
+    """
+
+    items: list[ExploreTitleModel]
+    possession_unknown: bool
+    kept_from: date | None = None
+
+    @classmethod
+    def from_read(cls, read: SagaTitles) -> SagaTitlesModel:
+        """Map the list.
+
+        Args:
+            read: The service's.
+
+        Returns:
+            The body.
+        """
+        kept = {} if read.kept_from is None else {"kept_from": read.kept_from}
+        return cls(
+            items=[ExploreTitleModel.from_title(one) for one in read.items],
             possession_unknown=read.possession_unknown,
             **kept,
         )

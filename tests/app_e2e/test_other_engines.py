@@ -95,7 +95,7 @@ def test_a_row_held_by_its_poster_is_swiped_away(app_server: AppServer, signed_i
 def test_a_list_of_choices_is_as_tall_as_the_fields_beside_it(app_server: AppServer, signed_in_page: Page) -> None:
     """WebKit gives a list of choices no padding above nor below: it measured 26 px."""
     page = signed_in_page
-    page.goto(f"{app_server.origin}/acquisition/rules/new")
+    page.goto(f"{app_server.origin}/accounts/new")
     page.locator("#creation-criterion").wait_for()
     heights = page.evaluate("[...document.querySelectorAll('select')].map((one) => one.getBoundingClientRect().height)")
     assert heights
@@ -104,7 +104,7 @@ def test_a_list_of_choices_is_as_tall_as_the_fields_beside_it(app_server: AppSer
 
 @pytest.mark.parametrize(
     ("address", "field"),
-    [("/acquisition/rules/new", "#creation-criterion"), ("/media", "#libq")],
+    [("/accounts/new", "#creation-criterion"), ("/media", "#libq")],
     ids=["form", "search"],
 )
 def test_the_keyboard_s_ring_is_drawn_on_a_field(

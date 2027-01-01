@@ -36,8 +36,7 @@ const PARTS: Record<string, Part> = {
   "a native select": {
     draws: /<select\b/, use: "`ui/pill-select.tsx` over a list; a native select is a form's field",
     holders: [
-      "account/account-create-screen.tsx", "follow-rules/rule-create-screen.tsx",
-      "follow-rules/rule-screen.tsx", "maintenance/off-catalogue-form.tsx", "settings/panel-field.tsx", "settings/schedule-field.tsx",
+      "account/account-create-screen.tsx", "maintenance/off-catalogue-form.tsx", "settings/panel-field.tsx", "settings/schedule-field.tsx",
     ],
   },
   "a search field": {
@@ -50,7 +49,7 @@ const PARTS: Record<string, Part> = {
   "a poster": {
     draws: /<PosterArtwork\b/, use: "the list's tile or card (`ui/tile.ts`, `ui/card-markup.ts`)",
     holders: [
-      "acquisition/resolution-cards.tsx", "explore/parts.tsx", "follow-rules/match-card.tsx",
+      "acquisition/resolution-cards.tsx", "explore/parts.tsx",
       "media/media-hero.tsx", "playback/parts.tsx",
     ],
   },

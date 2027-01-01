@@ -573,7 +573,7 @@ class TestClose:
 def test_an_account_whose_access_is_cut_acts_on_nothing_it_left_standing(
     store: AppStore, sessions: SessionService
 ) -> None:
-    """Its sessions are gone; what it left standing (a follow rule) finds no actor either, until it is given back."""
+    """Its sessions are gone; what it left standing finds no actor either, until it is given back."""
     actor = sessions.current_actor(AccountId(_ACCOUNT_ID))
     assert actor is not None and actor.account_id == _ACCOUNT_ID
     store.accounts.set_sign_in_allowed(AccountId(_ACCOUNT_ID), allowed=False, now=2.0)

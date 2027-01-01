@@ -123,7 +123,6 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.media.saga", "screens.media.studios_one", "screens.media.studios_other",
   "screens.explore.studio", "screens.explore.saga", "screens.explore.kind.movie", "screens.explore.sort.title",
   // « Studio » and « Films » are the same words in both languages.
-  "screens.rules.criteria.studio", "screens.rules.kinds.movie",
   "panels.sort.ways.az.inverse", "verbs.library.sortedWays.az.normal", "verbs.library.sortedWays.az.inverse",
   "verbs.library.delete.videoFilesValue",
   "verbs.trackers.remove.bodyFiles", "verbs.library.delete.keptSeparator", "verbs.trackers.remove.filesSize",

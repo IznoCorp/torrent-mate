@@ -57,6 +57,7 @@ describe("what a filing step reads again", () => {
       "/api/v1/media",
       "/api/v1/media/seasons",
       "/api/v1/people",
+      "/api/v1/sagas",
       "/api/v1/staging/media",
       "/api/v1/studios",
     ]);

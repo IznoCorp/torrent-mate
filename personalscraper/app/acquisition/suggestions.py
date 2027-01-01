@@ -657,7 +657,7 @@ class Suggestions:
         """
         on_watchlist = {one for row in watched for one in _every_key(row)}
         rows = self._own_taste(actor, store, ownership, rows)
-        # UNDER EVERY ID: a title refused from a follow rule is known by its TMDB id, its card by a slug.
+        # UNDER EVERY ID: a title refused on an exploration page is known by its TMDB id, its card by a slug.
         rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
         return [
             row
