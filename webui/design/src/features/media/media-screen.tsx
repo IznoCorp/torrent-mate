@@ -455,9 +455,10 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             servedPending={followedTitle !== null && servedStates === undefined}
           />
 
-          </div>
-          {/* ON A DESKTOP, who watched it stands under what the library holds. */}
+          {/* ON A DESKTOP, who watched it stands under what the library holds, and is laid out with it: drawn
+              before, the block pushed it down. */}
           {desktop ? watched : null}
+          </div>
           </div>
 
           <div className={sheetColumn()} data-part="media/aside">
