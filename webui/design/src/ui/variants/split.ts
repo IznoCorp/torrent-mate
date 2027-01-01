@@ -18,6 +18,9 @@ const PANEL_ROWS =
   // THE ONE CHOSEN: the menu's own ground, and a bar at its edge. An inset shadow, so that nothing moves.
   "[&_.card[data-chosen]]:bg-[color-mix(in_oklab,var(--color-primary)_14%,var(--color-background))] " +
   "[&_.card[data-chosen]]:[box-shadow:inset_3px_0_0_var(--color-primary)] " +
+  // THE WHOLE ROW CHOOSES: its body answers for the margins around its words, under the row's own controls.
+  "[&_.card]:isolate [&_.cbody]:after:absolute [&_.cbody]:after:inset-0 [&_.cbody]:after:content-[''] " +
+  "[&_.ccol>div:not(.ctop)]:pointer-events-none [&_.ccol>div:not(.ctop)>*]:pointer-events-auto " +
   // A SMALL POSTER, at a poster's own shape; a folder in the same box.
   "[&_.card>:is(.poster,.folder)]:w-[40px] [&_.card>:is(.poster,.folder)]:h-[58px] [&_.card>.folder]:aspect-auto " +
   "[&_.card>:is(.poster,.folder)]:self-center [&_.card>:is(.poster,.folder)]:ml-5 [&_.card>:is(.poster,.folder)]:my-2 " +
@@ -41,6 +44,11 @@ const PANEL_ROWS =
   "[&_.filters>.search]:w-auto! [&_.filters>.search]:flex-[1_1_0]! [&_.filters>.search]:min-w-[120px] " +
   "[&_.filters>.pillbar]:flex-[0_1_auto]! [&_.filters>.vswwrap.invisible]:hidden [&_.pillbar>.vswwrap.invisible]:hidden";
 
+/** A row's own controls, over the body that answers for the whole row. */
+export const rowControls = cva(
+  "[&_.card>:is(button,a,[data-mediasheet])]:z-[1] [&_.ccol>div:not(.ctop)]:z-[1] [&_.ctop>:not(.cbody)]:z-[1]",
+);
+
 /** The two side by side: the list at its width, the detail at the reading column's at most. */
 export const splitView = cva("", {
   variants: {
@@ -48,7 +56,7 @@ export const splitView = cva("", {
       true: "grid grid-cols-[minmax(0,var(--tm-split-list-w))_minmax(0,var(--tm-column-w))] "
         + "items-start gap-x-[var(--tm-split-gap)]",
       // THE PANEL TAKES ITS ROOM FROM THE PAGE WHOLE (`styles/base.css`), so the list needs no box.
-      panel: `contents ${PANEL_ROWS}`,
+      panel: `contents ${PANEL_ROWS} ${rowControls()}`,
       false: "contents",
     },
   },

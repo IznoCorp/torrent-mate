@@ -161,3 +161,27 @@ def test_the_acts_beside_the_list_stay_while_the_seasons_are_read(app_server: Ap
         route.fulfill(json=answer)
     expect(page.locator(_BESIDE).locator("[data-part=season]")).to_have_count(3)
     assert page.evaluate(tops) == before
+
+
+def test_a_whole_row_answers_the_click_beside_the_panel(app_server: AppServer, signed_in_page: Page) -> None:
+    """The margins above and under its text did nothing: a tenth of a row, a third where its name holds on one line."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page = signed_in_page
+    _follows(app_server, page, 1440)
+    expect(page.locator(_BESIDE)).to_contain_text("Invented Avocet")
+    deaf = page.locator("[data-part=card]").evaluate_all(
+        """(cards) => cards.flatMap((card) => {
+          const { left, top, width, height } = card.getBoundingClientRect();
+          const points = [];
+          for (let x = left + 2; x < left + width - 2; x += 8)
+            for (let y = top + 2; y < top + height - 2; y += 3) points.push([x, y]);
+          return points.filter(([x, y]) => !document.elementFromPoint(x, y)?.closest("button, a"));
+        }).length"""
+    )
+    assert deaf == 0
+    row = page.locator("[data-part=card]", has_text="Invented Curlew")
+    box = row.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] - 3)
+    expect(page.locator(_BESIDE)).to_contain_text("Invented Curlew")

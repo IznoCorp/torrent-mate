@@ -78,6 +78,7 @@ SITE = re.compile(r"`([^`]+)`\s+\(([^)]+)\)")
 # here, where the arm reads them, rather than left to be recognised.
 LOCAL_DETAILS = {
     ("tableTick", 1): "a table row's tick, over what opens the row and covers it whole",
+    ("rowControls", 1): "a row's own controls beside the panel, over the body that answers for the whole row",
     ("stripDot", 1): "the same dot, drawn by its variant, over the stepper's own connector line",
     ("sheetDragBand", 1): "the sheet's drag band over the sheet's own head",
     ("sheetGrab", 1): "the side sheet's upright grip over its own content's left padding, on a desktop",
