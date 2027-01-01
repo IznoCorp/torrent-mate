@@ -17,6 +17,12 @@ killed. Each tree killed leaves a `GUARD KILLED` line in its
 log (`~/Library/Logs/machine-guard.log`, `MACHINE_GUARD_LOG`), which the
 orchestrator watches.
 
+WHAT IT ONLY NAMES. Agents also run from a checkout's `.claude/worktrees/*`,
+from any session's scratchpad (`/private/tmp/claude-<uid>/…`) and from the play
+stands (`/private/tmp/preprod-play-*`). A heavy tree there is logged as `GUARD
+SEEN, not stopped` with its working directory and is never signalled: the
+operator is told before anything that may serve him is stopped.
+
 WHAT IT NEVER TOUCHES. A service, known by its executable: Plex, Parsec,
 qBittorrent, a PM2 daemon and anything those start, WindowServer, launchd — no
 `claude` process, ever (its binary, a versioned binary, the npm package or the
@@ -149,6 +155,21 @@ def agent_places(home: str) -> re.Pattern[str]:
     return re.compile(rf"{re.escape(home)}/dev/workspaces/|(?:/private)?/tmp/claude-\d+/{re.escape(scratchpad)}")
 
 
+def seen_places(home: str) -> re.Pattern[str]:
+    """Where agents also run, and where the guard names a tree without stopping it.
+
+    Args:
+        home: The operator's home directory.
+
+    Returns:
+        The pattern a working directory under such a place matches from its start.
+    """
+    return re.compile(
+        rf"{re.escape(home)}/(?:[^/]+/)*?\.claude/worktrees/"
+        r"|(?:/private)?/tmp/claude-\d+/|(?:/private)?/tmp/preprod-play-"
+    )
+
+
 def runs_from_agent(process: Process, places: re.Pattern[str]) -> bool:
     """Whether a process runs from an agent's checkout or scratchpad.
 
@@ -246,7 +267,9 @@ def _children(table: Iterable[Process]) -> dict[int, list[int]]:
     return children
 
 
-def choose_victims(table: list[Process], *, me: int, home: str, min_cpu: float = MIN_TREE_CPU) -> list[Tree]:
+def choose_victims(
+    table: list[Process], *, me: int, home: str, min_cpu: float = MIN_TREE_CPU, places: re.Pattern[str] | None = None
+) -> list[Tree]:
     """The trees the guard kills in a process table, the heaviest first.
 
     A tree's root is the highest process of an agent's run: one that runs from
@@ -259,13 +282,14 @@ def choose_victims(table: list[Process], *, me: int, home: str, min_cpu: float =
         me: The guard's own pid; it and its ancestors are never chosen.
         home: The operator's home directory.
         min_cpu: The least % CPU a tree must burn to be chosen.
+        places: The places a tree is chosen from; the agents' places (`agent_places`) when None.
 
     Returns:
         The trees to kill.
     """
     by_pid = {process.pid: process for process in table}
     children = _children(table)
-    places = agent_places(home)
+    places = places or agent_places(home)
 
     mine: set[int] = set()
     pid = me
@@ -416,6 +440,11 @@ def tick(
     for tree in top_trees(snapshot):
         log.write(f"  {_describe(tree)}")
     victims = choose_victims(snapshot, me=me, home=home)
+    taken = {pid for tree in victims for pid in tree.pids}
+    cwds = {process.pid: process.cwd for process in snapshot}
+    for tree in choose_victims(snapshot, me=me, home=home, places=seen_places(home)):
+        if not taken & set(tree.pids):
+            log.write(f"GUARD SEEN, not stopped: {_describe(tree)} — from {cwds.get(tree.root, '')}")
     if not victims:
         log.write("no agent tree to kill — the load is someone else's")
         return 0

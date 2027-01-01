@@ -14,8 +14,9 @@ Concurrency model (CORRECTED — see DESIGN §6.3):
     obligation writer.  The store does **NOT** hold a lifetime flock.
 
     The core ``db_lock`` (flock) is taken **only briefly** around
-    open + migrate (idempotent ``apply_migrations`` — a no-op once the schema is
-    current), then released immediately.  It is a **strict leaf**: never held
+    a whole opening (open, checks, migrations), which runs once per process and
+    database file (:func:`~personalscraper.core.sqlite.open_checked`); later openings
+    take no lock at all.  It is released immediately.  It is a **strict leaf**: never held
     across an FS operation or a qBit HTTP call, never acquired with
     ``timeout=0``, never held for the store's lifetime.  The total lock order is
     ``indexer_lock > acquire.db.lock > app.db.lock`` (``app.db.lock`` is a
@@ -38,7 +39,7 @@ Lazy open:
     this is intentional and fail-open-friendly (the future delete-permit treats
     store-unavailable as ALLOW).
 
-Connection: opened by :func:`personalscraper.core.sqlite.open_db`, which uses
+Connection: opened by :func:`personalscraper.core.sqlite.open_checked`, which uses
 ``isolation_level=None`` (autocommit).  Writes are wrapped in explicit
 ``BEGIN IMMEDIATE`` / ``COMMIT`` / ``ROLLBACK`` (indexer convention) so a failed
 write does not leave a half-applied transaction.  ``conn.row_factory`` is set to
@@ -61,6 +62,7 @@ import time
 from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -120,7 +122,7 @@ from personalscraper.acquire.unplaced_obligations import TorrentTraces, may_be_f
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
-from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
+from personalscraper.core.sqlite import connect_read_only, open_checked
 from personalscraper.core.sqlite._open import OpenDbErrorFactories
 from personalscraper.logger import get_logger
 
@@ -190,6 +192,31 @@ def refuse_if_quarantined(db_path: Path) -> None:
         raise AcquireCorruptError(db_path, db_path.parent, listing_error=exc) from exc
     if quarantined:
         raise AcquireCorruptError(db_path, quarantined[0])
+
+
+def open_acquire_db(db_path: Path) -> sqlite3.Connection:
+    """Open ``acquire.db``: checked and migrated once per process and file, refused while quarantined.
+
+    Args:
+        db_path: Path of ``acquire.db``.
+
+    Returns:
+        The connection; the caller closes it.
+
+    Raises:
+        AcquireLockError: If the brief migration lock of a whole opening cannot be acquired.
+        AcquireCorruptError: If ``acquire.db`` is malformed, or a quarantined copy lies beside it.
+        AcquireMigrationError: If a pending migration fails to apply.
+    """
+    return open_checked(
+        db_path,
+        migrations_dir=_MIGRATIONS_DIR,
+        lock_timeout=_MIGRATION_LOCK_TIMEOUT_S,
+        lock_error=AcquireLockError,
+        errors=_OPEN_DB_ERROR_FACTORIES,
+        migration_error=AcquireMigrationError,
+        guard=partial(refuse_if_quarantined, db_path),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2280,14 +2307,9 @@ class ConcreteAcquireStore:
         return cls(db_path, _read_only=True)
 
     def _ensure_open(self) -> sqlite3.Connection:
-        """Open the connection and migrate the schema on first access.
+        """Open the connection on first access (:func:`open_acquire_db`).
 
-        Takes the core ``db_lock`` (flock) with a generous timeout ONLY
-        around ``open_db`` + ``apply_migrations`` and releases it immediately —
-        the lock spans a single ``with`` block, never the store's lifetime.
-        ``apply_migrations`` is idempotent, so the steady-state path holds the
-        lock for microseconds.  After this, ``self._conn`` stays open with no
-        held lock; subsequent calls return it directly.
+        After this, ``self._conn`` stays open with no held lock; subsequent calls return it directly.
 
         Returns:
             The open :class:`sqlite3.Connection` to ``acquire.db``.
@@ -2308,17 +2330,9 @@ class ConcreteAcquireStore:
             self._conn = connect_read_only(self._db_path)
             return self._conn
 
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        # Brief leaf lock around open+migrate only (generous timeout, NOT 0).
-        # Released the instant the `with` block exits; the connection survives.
-        with db_lock(
-            self._db_path,
-            timeout=_MIGRATION_LOCK_TIMEOUT_S,
-            error_factory=AcquireLockError,
-        ):
-            refuse_if_quarantined(self._db_path)
-            conn = open_db(self._db_path, errors=_OPEN_DB_ERROR_FACTORIES)
-            apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AcquireMigrationError)
+        # The brief lock, the checks and the migration run once per process and file; the quarantine is
+        # looked for at every opening.
+        conn = open_acquire_db(self._db_path)
 
         self._conn = conn
         log.info("acquire.store.opened", db_path=str(self._db_path))

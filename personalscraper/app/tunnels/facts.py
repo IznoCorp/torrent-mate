@@ -22,14 +22,15 @@ The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingT
 from __future__ import annotations
 
 import math
+import threading
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing, nullcontext
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import Cadence
@@ -369,6 +370,74 @@ class AskedUnit:
             Whether it does (:func:`~personalscraper.app.tunnels.read_model.left_aside`).
         """
         return left_aside(reader, self.askers)
+
+
+class ReadingStore:
+    """One acquire store for one reading: each opening inside :meth:`reading` is that one store.
+
+    Outside a reading, each opening is a store of its own. A reading belongs to its thread.
+    """
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold the opener; nothing is opened.
+
+        Args:
+            open_store: Builds an acquire store.
+        """
+        self._open_store = open_store
+        self._held = threading.local()
+
+    def open(self) -> AcquireStore:
+        """Open a store, or borrow the reading's.
+
+        Returns:
+            The store; closing a borrowed one leaves it open.
+        """
+        held: AcquireStore | None = getattr(self._held, "store", None)
+        return self._open_store() if held is None else cast("AcquireStore", _Borrowed(held))
+
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Hold one store for the block, closed at its end; a reading inside another is part of it.
+
+        Yields:
+            Nothing.
+        """
+        if getattr(self._held, "store", None) is not None:
+            yield
+            return
+        with closing(self._open_store()) as store:
+            self._held.store = store
+            try:
+                yield
+            finally:
+                self._held.store = None
+
+
+class _Borrowed:
+    """A reading's store as one of its readers holds it: everything it has, and a close that does nothing."""
+
+    def __init__(self, store: AcquireStore) -> None:
+        """Hold the store.
+
+        Args:
+            store: The reading's.
+        """
+        self._store = store
+
+    def __getattr__(self, name: str) -> Any:
+        """Answer what the store answers.
+
+        Args:
+            name: The attribute.
+
+        Returns:
+            The store's own.
+        """
+        return getattr(self._store, name)
+
+    def close(self) -> None:
+        """Leave the store open: the reading closes it."""
 
 
 class AcquireFacts:

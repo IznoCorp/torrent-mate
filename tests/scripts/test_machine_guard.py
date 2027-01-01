@@ -457,3 +457,74 @@ def test_the_guard_runs_from_a_stdlib_copy_declared_in_no_ecosystem() -> None:
 
     assert imported <= set(sys.stdlib_module_names), imported - set(sys.stdlib_module_names)
     assert "machine_guard" not in (ROOT / "ecosystem.config.js").read_text(encoding="utf-8")
+
+
+# Where agents also run since 2026-12: Claude Code's own worktrees, any session's scratchpad, the
+# play stands. Seen and named there, never signalled.
+WORKTREE = f"{MAIN_CHECKOUT}/.claude/worktrees/agent-a1b2c3"
+STAND = "/private/tmp/preprod-play-the_season_asked_first"
+NEW_PLACES = [WORKTREE, MAIN_SCRATCHPAD, STAND]
+
+
+def saturated_tick(table: list[object], tmp_path: Path) -> tuple[list[int], str]:
+    """The third minute above capacity, on a fake table, with no signal sent anywhere real.
+
+    Args:
+        table: The process table.
+        tmp_path: Where the log goes.
+
+    Returns:
+        The pids signalled and the log.
+    """
+    signalled: list[int] = []
+    log = tmp_path / "machine-guard.log"
+    guard.tick(
+        guard.SUSTAINED_MINUTES - 1,
+        load=20.0,
+        capacity=8.0,
+        table=lambda: table,
+        started=lambda: {process.pid: STARTED for process in table},
+        send=lambda pid, number: signalled.append(pid),
+        log=guard.Log(log),
+        me=9999,
+        home=HOME,
+        grace_seconds=0,
+    )
+    return signalled, log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("place", NEW_PLACES)
+def test_a_heavy_tree_in_a_new_agent_place_is_named_and_left_running(place: str, tmp_path: Path) -> None:
+    """The operator is told before anything that may serve him is stopped."""
+    table = [
+        proc(100, 1, 3.0, "claude", MAIN_CHECKOUT),
+        proc(101, 100, 0.0, "/bin/zsh -c npx vitest run", place),
+        proc(102, 101, 400.0, "node vitest", place),
+    ]
+
+    signalled, said = saturated_tick(table, tmp_path)
+
+    assert signalled == []
+    assert "GUARD SEEN, not stopped: pid 101 (2 processes, 400% CPU)" in said, said
+    assert place in said, said
+    assert "GUARD KILLED" not in said
+
+
+def test_a_workspace_tree_is_still_killed_and_not_named_twice(tmp_path: Path) -> None:
+    """Today's rule for the workspaces is unchanged."""
+    table = [proc(200, 1, 300.0, "yes", CHECKOUT), proc(300, 1, 300.0, "node stand.js", STAND)]
+
+    signalled, said = saturated_tick(table, tmp_path)
+
+    assert set(signalled) == {200}
+    assert "GUARD KILLED pid 200" in said
+    assert "GUARD SEEN, not stopped: pid 300" in said
+    assert "GUARD SEEN, not stopped: pid 200" not in said
+
+
+@pytest.mark.parametrize("place", [MAIN_CHECKOUT, f"{HOME}/deploy/torrentmate-app"])
+def test_a_checkout_that_serves_is_no_agent_place(place: str, tmp_path: Path) -> None:
+    """The main checkout and the deployed ones are not named as an agent's."""
+    _, said = saturated_tick([proc(400, 1, 300.0, "python serve.py", place)], tmp_path)
+
+    assert "GUARD SEEN" not in said

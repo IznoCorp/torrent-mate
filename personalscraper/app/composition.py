@@ -1161,6 +1161,7 @@ def _build_tunnel_services(
         AcquireRequests,
         AcquireTrackers,
         ProvenanceGrabDates,
+        ReadingStore,
         SharedTorrentClient,
         WatchedDownloads,
         queued_follow_passes,
@@ -1176,7 +1177,8 @@ def _build_tunnel_services(
         sheet_medium,
     )
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, Queue, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.shared_reading import SharedReading  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1230,10 +1232,12 @@ def _build_tunnel_services(
             The reads.
         """
         owner_id = owner()
+        # ONE STORE FOR ONE READING of the queue: its facts open it once for a torrent, a download, a tracker.
+        one_store = ReadingStore(lambda: build_acquire_store(config.acquire))
         return CardReads(
             app_store.tunnels,
             AcquireFacts(
-                open_store=lambda: build_acquire_store(config.acquire),
+                open_store=one_store.open,
                 name_of=name_of,
                 owner=owner,
                 cadence=cadence_from_config(config.acquire.cadence),
@@ -1246,14 +1250,12 @@ def _build_tunnel_services(
                 on_its_way=_way_of(config, acquire_db),
                 holds=lambda: account_rights(app_store),
             ),
-            WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
-            if client is not None
-            else _NoDownloads(),
+            WatchedDownloads(client, one_store.open) if client is not None else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
             trackers=AcquireTrackers(
-                open_store=lambda: build_acquire_store(config.acquire),
+                open_store=one_store.open,
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
@@ -1267,7 +1269,7 @@ def _build_tunnel_services(
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
             lost=AcquireLostSeeds(
-                lambda: build_acquire_store(config.acquire),
+                one_store.open,
                 CorrectedMediaRead(app_store.tunnels, held_key, identification_under(config.paths.staging_dir)),
             ),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
@@ -1276,7 +1278,21 @@ def _build_tunnel_services(
             sheet_medium=sheet_medium,
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
             name_of=name_of,
+            reading=one_store.reading,
         )
+
+    shared_queue: SharedReading[Queue] = SharedReading()
+
+    def read_queue(reader: Actor) -> Queue:
+        """Read the queue for an account, sharing a reading that begins after this call.
+
+        Args:
+            reader: The account; everything its answer depends on is its value.
+
+        Returns:
+            The queue.
+        """
+        return shared_queue.read(reader, lambda: open_cards().queue(reader))
 
     decisions = DecisionService(
         db_path=config.app_db_path,
@@ -1322,6 +1338,7 @@ def _build_tunnel_services(
             told_plex=told_plex,
         ),
         cards=open_cards,
+        queue=read_queue,
         levers=_build_levers(config, app_store, event_bus),
         decisions=decisions,
         decision_media=lambda: DecisionMedia(
@@ -2472,9 +2489,11 @@ def build_ownership_checker(config: Config) -> OwnershipChecker:
     # Lazy import: indexer/ pulls the SQLite machinery; defer it so commands that
     # never build an AppContext stay import-light. app/composition is NOT subject to
     # the acquire/ layering guard, so this indexer import is legal here.
+    from personalscraper.app.tunnels.filed_index import index_owed  # noqa: PLC0415 — the engine loads lazily
     from personalscraper.indexer.ownership import (  # noqa: PLC0415 — defers the indexer's SQLite machinery (see above)
         IndexerOwnershipChecker,
     )
 
-    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing.
-    return IndexerOwnershipChecker(db_path, strict=True)
+    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing. And the folders
+    # the index was not told of yet: « not owned » is no answer of them.
+    return IndexerOwnershipChecker(db_path, strict=True, owed_folders=partial(index_owed, config.paths.data_dir))

@@ -35,17 +35,15 @@ from typing import TYPE_CHECKING, Protocol, cast
 from personalscraper._fs_utils import name_variants
 from personalscraper.acquire._store_rows import _media_ref_from_json
 from personalscraper.acquire.domain import follow_admits, has_aired, series_has_ended, undated_aired_by
-from personalscraper.acquire.errors import AcquireCorruptError, AcquireLockError, AcquireMigrationError
+from personalscraper.acquire.errors import AcquireCorruptError
 from personalscraper.acquire.store import (
-    _MIGRATION_LOCK_TIMEOUT_S,
-    _OPEN_DB_ERROR_FACTORIES,
     _write_tx,
-    refuse_if_quarantined,
+    open_acquire_db,
 )
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -315,12 +313,7 @@ class CatalogueStore:
         if self._read_only:
             raise CatalogueReadOnlyError("the catalogue store was opened read-only")
         if self._conn is None:
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
-            with db_lock(self._db_path, timeout=_MIGRATION_LOCK_TIMEOUT_S, error_factory=AcquireLockError):
-                refuse_if_quarantined(self._db_path)
-                conn = open_db(self._db_path, errors=_OPEN_DB_ERROR_FACTORIES)
-                apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AcquireMigrationError)
-            self._conn = conn
+            self._conn = open_acquire_db(self._db_path)
         return self._conn
 
     def _reader(self) -> sqlite3.Connection | None:

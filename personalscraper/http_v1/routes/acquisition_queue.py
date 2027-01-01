@@ -104,7 +104,7 @@ def read_acquisition_queue(
         ``takeable``, ``blocked``, ``inFlight`` and ``arrivals``, as the actor may see them.
     """
     del scenario  # the maquette's dial: v1 has one world
-    return AcquisitionQueueModel.from_queue(app_services.tunnels.cards().queue(signed_in))
+    return AcquisitionQueueModel.from_queue(app_services.tunnels.queue(signed_in))
 
 
 @router.get(

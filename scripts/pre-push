@@ -27,9 +27,20 @@ run_check() {
   rm -f "$output"
 }
 
-run_check "ruff check"          uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/
-run_check "ruff format --check" uv run --locked --extra dev ruff format --check personalscraper/ tests/
-run_check "mypy"                uv run --locked --extra dev mypy personalscraper/
+# Checked once per tree. git runs this file from the main checkout for every worktree: one cut before
+# `check_once.py` runs its checks directly.
+once() {
+  local tool="$1"; shift
+  if [[ -f scripts/check_once.py ]]; then
+    python3 scripts/check_once.py "$tool" -- "$@"
+  else
+    "$@"
+  fi
+}
+
+run_check "ruff check"          once ruff uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/
+run_check "ruff format --check" once ruff uv run --locked --extra dev ruff format --check personalscraper/ tests/
+run_check "mypy"                once mypy uv run --locked --extra dev mypy personalscraper/
 
 if [[ "$failures" -eq 0 ]]; then
   exit 0

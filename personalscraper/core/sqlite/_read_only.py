@@ -13,6 +13,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.sqlite._watched import WatchedConnection
+
 #: The primary result code of « unable to open database file » (``SQLITE_CANTOPEN``).
 _SQLITE_CANTOPEN = 14
 
@@ -85,6 +87,7 @@ def connect_read_only(db_path: Path, **connect_args: Any) -> sqlite3.Connection:
     if not isinstance(db_path, Path):
         # A configuration double hands a mock where a path is expected: its text would name a file here.
         raise sqlite3.OperationalError(f"the store's file is not a path: {type(db_path).__name__}")
+    connect_args.setdefault("factory", WatchedConnection)
     try:
         return _open(db_path, "ro", connect_args)
     except sqlite3.OperationalError as first:

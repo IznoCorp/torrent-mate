@@ -10,10 +10,11 @@ process loaded when it started. Each aggregate is reached through its own reposi
 one connection and its lock; :meth:`AppStore.immediate` makes calls across them one transaction.
 
 Concurrency model: the same as ``acquire/store.py``. WAL plus ``busy_timeout`` in the
-canonical PRAGMA set; the core ``db_lock`` is taken only briefly around open + migrate
-and released at once. It is a strict leaf, never held across another lock, so the lock
-order is ``tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock >
-app.db.lock`` (the tunnel, disk and library folder locks are ``lock.py``'s).
+canonical PRAGMA set; the core ``db_lock`` is taken only briefly around the whole opening
+(:func:`~personalscraper.core.sqlite.open_checked`, once per process and file) and released
+at once. It is a strict leaf, never held across another lock, so the lock order is
+``tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``
+(the tunnel, disk and library folder locks are ``lock.py``'s).
 
 Lazy open: :func:`build_app_store` returns an inert handle (no directory, no connection,
 no lock, no migration); the file opens on the first access to a repository or to
@@ -53,7 +54,7 @@ from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.queue_repository import QueueRepository
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.app_store import APP_MIGRATIONS_DIR
-from personalscraper.core.sqlite import apply_migrations, db_lock, open_db, safe_rollback
+from personalscraper.core.sqlite import open_checked, safe_rollback
 from personalscraper.logger import get_logger
 from personalscraper.push.store import SqlitePushSubscriptionStore
 
@@ -70,7 +71,7 @@ _MIGRATION_LOCK_TIMEOUT_S: Final = 10.0
 
 
 class AppStore:
-    """The environment's ``app.db``: inert until first use; ``db_lock`` → ``open_db`` → ``apply_migrations``."""
+    """The environment's ``app.db``: inert until first use; opened by ``open_checked``."""
 
     def __init__(self, db_path: Path) -> None:
         """Build an inert handle; nothing is opened.
@@ -134,10 +135,12 @@ class AppStore:
             if self._conn is not None:
                 return self._conn
 
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
-            with db_lock(self._db_path, timeout=_MIGRATION_LOCK_TIMEOUT_S):
-                conn = open_db(self._db_path)
-                apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AppMigrationError)
+            conn = open_checked(
+                self._db_path,
+                migrations_dir=_MIGRATIONS_DIR,
+                lock_timeout=_MIGRATION_LOCK_TIMEOUT_S,
+                migration_error=AppMigrationError,
+            )
 
             self._conn = conn
             log.debug("app.store.opened", db_path=str(self._db_path))

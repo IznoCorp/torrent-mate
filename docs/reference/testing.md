@@ -162,6 +162,25 @@ run tested, no label, a job skipped or red, a later red run, an answer it cannot
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the fallback table from a whole
 run's junit artefacts.
 
+## On this machine: the queue and the checks
+
+- **The queue** (`scripts/heavy.sh`, its rules in its header). A demand waits one hour at most and a run
+  lasts one hour at most, its suspensions for Plex aside (`HEAVY_MAX_WAIT_SECONDS`, `HEAVY_MAX_RUN_SECONDS`);
+  past either it ends with exit 75 and says so. A waiting demand whose launcher is gone leaves the queue:
+  a demand left behind with `nohup` is not waited for.
+- **The operator's screen comes first.** Every run starts at `nice -n 15`, in the utility class on
+  macOS, which its children inherit.
+- **One demand plays once.** A demand identical to an older one still waiting or running (same checkout,
+  working tree, folder, command and check variables) waits for it and, when that run is green and the
+  tree has not moved, exits 0 without playing; its output stays with the first caller. Only a pure check
+  is compared (`scripts/tree_state.py`: pytest, vitest, the typecheck, mypy, ruff, `make lint`/`check`,
+  without report, coverage, update, browser or network options). A doubt or a red plays.
+- **One check per tree.** Ruff and mypy of the push hook and of `make lint` run through
+  `scripts/check_once.py`: a working tree already green with the same command and tool version is not
+  checked again. The stamps live in the queue's home and a reboot empties them.
+- **Vitest takes two workers at most** (`webui/design/worker-cap.mjs`), whatever `--maxWorkers` asks;
+  GitHub's runners keep their count.
+
 ## On this machine: the tests of a diff
 
 `python3 scripts/choose-tests.py near [--base origin/develop] [--run]` lists the few tests truly related to this checkout's
