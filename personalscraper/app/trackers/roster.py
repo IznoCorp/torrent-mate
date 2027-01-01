@@ -350,7 +350,7 @@ def _broken_obligations(
     for record in records:
         by_hash.setdefault(record.obligation.info_hash.lower(), []).append(record)
     wanted = wanted_by_hash(store, by_hash)
-    held = {} if corrected is None else corrected.held(store, wanted)
+    held = {} if corrected is None else corrected.held(store, wanted, by_hash)
     result = []
     for info_hash, rows in by_hash.items():
         path = next((row.obligation.dispatched_path for row in rows if row.obligation.dispatched_path), None)

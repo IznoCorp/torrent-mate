@@ -512,6 +512,22 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
+def test_a_journey_another_filing_took_reads_identified_shelved_and_verified(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """It never scraped nor filed by itself: its medium is filed, and its own Plex check passed."""
+    tunnel = _tunnel("t-taken", rungs=[])
+    tunnel.filed_path = "/library/Silo"
+    tunnel.advance(Rung.PLEX, 100)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    for token in (LadderRung.IDENTIFIED, LadderRung.SHELVED, LadderRung.VERIFIED):
+        assert found[token].state is StageState.DONE, token
+
+
 def test_a_tunnel_waiting_inside_its_scrape_says_another_holds_its_medium(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
