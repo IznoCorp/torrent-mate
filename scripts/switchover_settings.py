@@ -49,7 +49,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -439,6 +439,19 @@ def check_day(day: str | None, v0_data: Path) -> None:
         raise Refused(f"{', '.join(running)} runs and has read its settings: stop it first")
 
 
+def written_today(prod_dir: Path) -> set[str]:
+    """The overlay files a run of today rewrote, by the copies it kept of them.
+
+    Args:
+        prod_dir: Production's overlay.
+
+    Returns:
+        Their names.
+    """
+    today = datetime.now(ZoneInfo("Europe/Paris")).strftime("%Y%m%d")
+    return {one.name for one in (prod_dir / ".backups").glob(f"switchover-{today}-*/*")}
+
+
 def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], names: Mapping[str, str]) -> list[Path]:
     """Write the overlay's files and the missing names, after a copy of each file.
 
@@ -474,18 +487,38 @@ def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], n
         kept.append(Path(shutil.copy2(env_file, copy_of)))
         copy_of.chmod(0o600)
         write_env_keys(dict(names), env_file)
-    if edits and not commit_config_dir(prod_dir, "switchover: the preprod's settings carried", sorted(edits)):
+    # A run cut before its commit left its files written: this one commits them with its own.
+    changed = sorted({*edits, *written_today(prod_dir)})
+    if changed and not commit_config_dir(prod_dir, "switchover: the preprod's settings carried", changed):
         raise Refused(f"the overlay is written, but git did not commit it in {prod_dir}: commit it by hand")
     return kept
 
 
-def chosen_of(found: Sequence[Difference], take: Sequence[str], leave: Sequence[str]) -> list[Difference]:
+def held_alike(staging_dir: Path, prod_dir: Path) -> set[str]:
+    """The keys production already holds at the preprod's value: what a run cut midway had written.
+
+    Args:
+        staging_dir: The preprod's overlay.
+        prod_dir: Production's.
+
+    Returns:
+        Their dotted paths.
+    """
+    staging, _ = read_overlay(staging_dir)
+    prod, _ = read_overlay(prod_dir)
+    return {key for key, value in staging.items() if prod.get(key, ABSENT) == value}
+
+
+def chosen_of(
+    found: Sequence[Difference], take: Sequence[str], leave: Sequence[str], alike: Collection[str] = ()
+) -> list[Difference]:
     """Say what is carried of what differs.
 
     Args:
         found: What differs.
         take: The ``--take`` keys.
         leave: The ``--leave`` keys.
+        alike: The keys both overlays hold alike (:func:`held_alike`): a ``--take`` of one is already done.
 
     Returns:
         What is carried.
@@ -493,8 +526,10 @@ def chosen_of(found: Sequence[Difference], take: Sequence[str], leave: Sequence[
     Raises:
         Refused: A key named takes or leaves nothing.
     """
-    for key in [*take, *leave]:
-        if not any(_under(one.key, key) for one in found):
+    differs = [one.key for one in found]
+    # The day's command is written once and run again after a cut: what it took is then in production already.
+    for key, known in [*((one, [*differs, *alike]) for one in take), *((one, differs) for one in leave)]:
+        if not any(_under(other, key) for other in known):
             raise Refused(f"{key} names no key that differs")
     ratio_left = any(_under("rwk.mode", key) for key in leave)
     return [
@@ -539,7 +574,8 @@ def verify(args: argparse.Namespace) -> int:
         raise Refused(f"{args.prod}/.backups keeps no file of the day: --apply was not run")
     # The oldest of the day: a second --apply keeps files the first had already written.
     of_the_day = [one for one in kept if one.name[:19] == kept[-1].name[:19]]
-    carried = chosen_of(differences(args.staging, args.prod, of_the_day[0]), args.take, args.leave)
+    former = differences(args.staging, args.prod, of_the_day[0])
+    carried = chosen_of(former, args.take, args.leave, held_alike(args.staging, args.prod))
     now, _ = read_overlay(args.prod)
     _, corrections = genre_corrections(args.prod, of_the_day[0])
     name, left = genre_corrections(args.prod)
@@ -609,7 +645,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise Refused("--verify reads what --apply wrote: run it after, alone")
             return verify(args)
         found = differences(args.staging, args.prod)
-        chosen = chosen_of(found, args.take, args.leave)
+        chosen = chosen_of(found, args.take, args.leave, held_alike(args.staging, args.prod))
         for one in found:
             mark = "→" if one in chosen else " "
             hand = ", set in the interface" if one.by_hand else ""

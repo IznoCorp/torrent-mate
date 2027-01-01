@@ -538,3 +538,29 @@ def test_rwk_left_writes_no_tag_and_no_folder(machine: Machine) -> None:
     assert machine.run("--apply", "--day", _TODAY, "--leave", "rwk") == 0
     assert "rwk" not in (machine.prod / "acquire.json5").read_text(encoding="utf-8")
     assert "ratio_tag" not in (machine.prod / "torrent.json5").read_text(encoding="utf-8")
+
+
+def test_a_day_cut_while_it_wrote_the_secrets_is_finished_by_the_same_command(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The overlay is written and not committed, the secrets not completed: the day's command is run again."""
+    day = ("--apply", "--day", _TODAY, "--take", "tracker.providers.c411.cross_seed")
+
+    def cut(*_args: object) -> None:
+        raise OSError("cut")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(machine.module, "write_env_keys", cut)
+        assert machine.run(*day) == 1
+    assert _git(machine.prod, "status", "--porcelain") != ""
+    capsys.readouterr()
+
+    assert machine.run(*day) == 0, capsys.readouterr().err
+    assert "V3X_API_KEY=planted-v3x" in machine.prod_env.read_text(encoding="utf-8")
+    assert _git(machine.prod, "status", "--porcelain") == ""
+    assert machine.run("--verify", "--take", "tracker.providers.c411.cross_seed") == 0, capsys.readouterr().out
+
+
+def test_a_take_of_a_key_neither_overlay_holds_is_still_refused(machine: Machine) -> None:
+    """A mistyped key takes nothing: it is refused, as before."""
+    assert machine.run("--take", "tracker.providers.c411.cross_sed") == 1

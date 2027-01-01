@@ -310,7 +310,7 @@ def _follows(
     acquire = preprod.stores.acquire_db
     requesters = rows(acquire, "SELECT * FROM acquisition_requester")
     marks = ",".join("?" * len(STILL_WANTED))
-    wanted = rows(acquire, f"SELECT * FROM wanted WHERE status IN ({marks})", *STILL_WANTED)  # noqa: S608
+    wanted = rows(acquire, f"SELECT * FROM wanted WHERE status IN ({marks}) ORDER BY id", *STILL_WANTED)  # noqa: S608
     set_aside = rows(acquire, "SELECT * FROM episode_set_aside")
     carried: list[Follow] = []
     held: list[Follow] = []

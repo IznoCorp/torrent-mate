@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire.delete_authority import build_delete_authority
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
@@ -531,6 +532,35 @@ def _held_follow(conn: sqlite3.Connection, row: Row) -> tuple[int, bool] | None:
     return followed_id, removed
 
 
+def _key(wanted: Row) -> tuple[object, object, object]:
+    """What a request asks for within its follow.
+
+    Args:
+        wanted: The ``wanted`` row.
+
+    Returns:
+        Its kind, season and episode.
+    """
+    return wanted["kind"], wanted["season"], wanted["episode"]
+
+
+def _statuses_by_key(conn: sqlite3.Connection, followed_id: int) -> dict[tuple[object, object, object], set[str]]:
+    """The statuses of a follow's requests in production's store.
+
+    Args:
+        conn: Production's store.
+        followed_id: The follow.
+
+    Returns:
+        By what they ask for, their statuses.
+    """
+    found: dict[tuple[object, object, object], set[str]] = {}
+    sql = "SELECT kind, season, episode, status FROM wanted WHERE followed_id = ?"
+    for kind, season, episode, status in conn.execute(sql, (followed_id,)):
+        found.setdefault((kind, season, episode), set()).add(status)
+    return found
+
+
 def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
     """Write one follow, its requesters and what it still asks for; a follow production holds is merged.
 
@@ -557,12 +587,12 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
         insert(conn, "episode_set_aside", {**mark, "followed_id": followed_id})
     for ask in follow.requesters:
         insert(conn, "acquisition_requester", {**ask, "followed_id": followed_id})
+    # Compared with what production held BEFORE these rows: a season split, then asked whole again, stands as a
+    # closed row and an open one at one key, and both go.
+    held_rows = _statuses_by_key(conn, followed_id)
     for wanted in follow.wanted:
-        at_key = conn.execute(
-            "SELECT 1 FROM wanted WHERE followed_id = ? AND kind = ? AND season IS ? AND episode IS ?",
-            (followed_id, wanted["kind"], wanted["season"], wanted["episode"]),
-        ).fetchone()
-        if at_key is None:
+        there = held_rows.get(_key(wanted), set())
+        if not there or (wanted["status"] in OPEN_WANTED_STATUSES and not there & OPEN_WANTED_STATUSES):
             status = "pending" if wanted["status"] in ("searching", "available") else wanted["status"]
             kept = {name: value for name, value in wanted.items() if name not in ("id", "absorbed_by")}
             insert(conn, "wanted", {**kept, "followed_id": followed_id, "status": status})
@@ -1375,6 +1405,13 @@ def _wrong_follows(preprod: Side, prod: Side, selection: Selection, journal: dic
             for mark in follow.marks:
                 if conn.execute(sql, (standing[0], mark["season"], mark["episode"])).fetchone() is None:
                     yield f"follow {label}: season {mark['season']} set aside in the preprod is not in production"
+            held_rows = _statuses_by_key(conn, standing[0])
+            for wanted in follow.wanted:
+                there = held_rows.get(_key(wanted), set())
+                if not there or (wanted["status"] in OPEN_WANTED_STATUSES and not there & OPEN_WANTED_STATUSES):
+                    episode = "" if wanted["episode"] is None else f" episode {wanted['episode']}"
+                    season = "" if wanted["season"] is None else f" season {wanted['season']}"
+                    yield f"follow {label}: the {wanted['status']} request of{season}{episode} is not in production"
     for key in journal["follows"]:
         sql = "SELECT active FROM followed_series WHERE id = ?"
         if any(row["active"] for row in rows(preprod.stores.acquire_db, sql, int(key))):
