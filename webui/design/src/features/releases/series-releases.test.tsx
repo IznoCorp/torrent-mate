@@ -12,6 +12,7 @@ import { openItemsOf } from "./open-items";
 
 const asked: string[] = [];
 const captured = vi.hoisted(() => ({ options: null as null | { queryFn: () => Promise<unknown>; enabled?: boolean; queryKey: unknown[] } }));
+vi.mock("./no-tracker", () => ({ useNoTrackerOn: () => false }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: never) => void (captured.options = options),
 }));

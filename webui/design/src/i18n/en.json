@@ -1018,6 +1018,7 @@
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
       "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
+      "noTrackerOn": "No tracker is enabled: the search had nothing to ask.",
       "nothingSought": "Nothing is being acquired for this title: there is no release to choose.",
       "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick.",
       "subject": "the releases",

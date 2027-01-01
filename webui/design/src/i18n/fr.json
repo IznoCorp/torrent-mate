@@ -1018,6 +1018,7 @@
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
       "emptyCostBody": "Seules les releases que les limites de coût laissent passer sont listées. Relever la limite peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
+      "noTrackerOn": "Aucun tracker n'est activé : la recherche n'a rien pu interroger.",
       "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir.",
       "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir.",
       "subject": "les releases",
