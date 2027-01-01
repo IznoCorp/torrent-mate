@@ -6,7 +6,7 @@
 // it is painted, the view is scrolled by what its rows moved.
 //
 // IT KNOWS NO LIST: what it holds by is what can be tapped, named by the identifiers it carries, and the headings,
-// folds and rows that bear none, each for as long as it is the same element.
+// folds and rows that bear none, each for as long as it is the same element saying the same thing.
 //
 // WHAT IT LEAVES ALONE: a view at its top, where what arrives is to be seen; a view somebody else scrolled in the same
 // turn (a new drawing taken to its top); a change under the first row read, which moves nothing above; and a list put
@@ -21,6 +21,9 @@ const HOLDS = 'a[href], button, [data-panel], [data-key], h1, h2, h3, summary, [
 /** What a tap or a state writes on an element without making it another one. */
 const PASSING = new Set(["feedback", "pressing", "loaded", "travel", "on", "open", "state", "focus", "active", "announced", "inLibrary"]);
 
+/** How much of its words tells an element that bears no identifier. */
+const WORDS = 24;
+
 /** Under this many pixels, a move is a rounding. */
 const ROUNDING = 1;
 
@@ -32,13 +35,13 @@ type Place = { scrolled: number; tops: Map<string, number> };
 
 const places = new WeakMap<Element, Place>();
 const numbers = new WeakMap<Element, number>();
-const pinned = new WeakMap<Element, Element | null>();
 
 /**
  * What tells one control from the others: its address, or the identifiers it carries.
  *
  * @param node The control.
- * @returns Its name; the element's own number when it carries none.
+ * @returns Its name; when it carries none, the element's own number and its first words, since a list drawn by place
+ *   gives the same element to another row.
  */
 export function nameOf(node: HTMLElement): string {
   const said = Object.entries(node.dataset).filter(([key, value]) => !PASSING.has(key) && value !== "");
@@ -46,55 +49,50 @@ export function nameOf(node: HTMLElement): string {
   // A PART ALONE IS A KIND OF CONTROL, not one of them.
   if (href === "" && said.every(([key]) => key === "part")) {
     if (!numbers.has(node)) numbers.set(node, numbered += 1);
-    return `#${numbers.get(node)}`;
+    return `#${numbers.get(node)} ${(node.textContent ?? "").trim().slice(0, WORDS)}`;
   }
   return [href, ...said.map(([key, value]) => `${key}=${value}`).sort()].join("|");
 }
 
 /**
- * What keeps a control on the screen by itself while its view scrolls.
+ * What keeps a control on the screen by itself while its view scrolls. Asked anew each time: the same zone is pinned
+ * in one of its page's layouts and scrolls in another.
  *
  * @param node The control.
  * @param view The view.
+ * @param known What was answered in this reading.
  * @returns The pinned element it is in, or null.
  */
-function pinOf(node: Element, view: Element): Element | null {
+function pinOf(node: Element, view: Element, known: Map<Element, Element | null>): Element | null {
   if (node === view || node.parentElement === null) return null;
-  const known = pinned.get(node);
-  if (known !== undefined) return known;
+  const answered = known.get(node);
+  if (answered !== undefined) return answered;
   const position = getComputedStyle(node).position;
-  const pin = position === "sticky" || position === "fixed" ? node : pinOf(node.parentElement, view);
-  pinned.set(node, pin);
+  // PLACED BY WHAT IS OUTSIDE THE VIEW: a page's heading for a screen reader does not scroll with the page.
+  const isOutside = position === "absolute" && !view.contains((node as HTMLElement).offsetParent);
+  const pin = position === "sticky" || position === "fixed" || isOutside ? node : pinOf(node.parentElement, view, known);
+  known.set(node, pin);
   return pin;
 }
 
 /**
- * Where each control of a view stands, those two bear the same name left out.
+ * Each control of a view by its name, those two bear the same name left out.
  *
  * @param view The view.
- * @returns The top of each, by name, and the foot of what is pinned over the head of the view.
+ * @returns The controls and their tops.
  */
-function topsOf(view: Element): { tops: Map<string, number>; edge: number } {
-  const head = view.getBoundingClientRect().top;
-  const pins = new Set<Element>();
-  const tops = new Map<string, number>();
+function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number }> {
+  const controls = new Map<string, { node: HTMLElement; top: number }>();
   const twice = new Set<string>();
   for (const node of view.querySelectorAll<HTMLElement>(HOLDS)) {
     const box = node.getBoundingClientRect();
     if (box.height === 0) continue;
-    const pin = pinOf(node, view);
-    if (pin !== null) { pins.add(pin); continue; }
     const name = nameOf(node);
-    if (tops.has(name)) twice.add(name);
-    tops.set(name, box.top);
+    if (controls.has(name)) twice.add(name);
+    controls.set(name, { node, top: box.top });
   }
-  for (const name of twice) tops.delete(name);
-  let edge = head;
-  for (const pin of pins) {
-    const box = pin.getBoundingClientRect();
-    if (box.top <= head + ROUNDING) edge = Math.max(edge, box.bottom);
-  }
-  return { tops, edge };
+  for (const name of twice) controls.delete(name);
+  return controls;
 }
 
 /**
@@ -104,9 +102,19 @@ function topsOf(view: Element): { tops: Map<string, number>; edge: number } {
  * @returns The top of each, by name.
  */
 function readIn(view: Element): Map<string, number> {
-  const { tops, edge } = topsOf(view);
-  const foot = view.getBoundingClientRect().bottom;
-  return new Map([...tops].filter(([, top]) => top >= edge - ROUNDING && top < foot));
+  const { top: head, bottom: foot } = view.getBoundingClientRect();
+  const known = new Map<Element, Element | null>();
+  const read = new Map<string, number>();
+  let edge = head;
+  for (const [name, { node, top }] of controlsOf(view)) {
+    if (top < head - ROUNDING || top >= foot) continue;
+    const pin = pinOf(node, view, known);
+    if (pin === null) { read.set(name, top); continue; }
+    const box = pin.getBoundingClientRect();
+    if (box.top <= head + ROUNDING) edge = Math.max(edge, box.bottom);
+  }
+  for (const [name, top] of read) if (top < edge - ROUNDING) read.delete(name);
+  return read;
 }
 
 /**
@@ -142,6 +150,19 @@ function note(view: Element): void {
 }
 
 /**
+ * Whether nobody scrolled a view since it was read: it stands where it was, or its end came up to it.
+ *
+ * @param view The view.
+ * @param scrolled How far it was scrolled.
+ * @returns False when somebody took it elsewhere, its top included.
+ */
+export function isLeftAlone(view: Pick<Element, "scrollTop" | "scrollHeight" | "clientHeight">, scrolled: number): boolean {
+  if (Math.abs(view.scrollTop - scrolled) < ROUNDING) return true;
+  const end = view.scrollHeight - view.clientHeight;
+  return view.scrollTop > 0 && end < scrolled && Math.abs(view.scrollTop - end) < ROUNDING;
+}
+
+/**
  * Gives a view back the place it was read at, after the page changed in it.
  *
  * @param view The view.
@@ -149,8 +170,8 @@ function note(view: Element): void {
 function hold(view: Element): void {
   const place = places.get(view);
   // SCROLLED IN THE SAME TURN: whoever did it has put the reader where it wanted.
-  if (place !== undefined && Math.abs(view.scrollTop - place.scrolled) < ROUNDING) {
-    const moved = movedBy(place.tops, topsOf(view).tops);
+  if (place !== undefined && isLeftAlone(view, place.scrolled)) {
+    const moved = movedBy(place.tops, new Map([...controlsOf(view)].map(([name, { top }]) => [name, top])));
     if (moved !== 0) view.scrollTop += moved;
   }
   note(view);

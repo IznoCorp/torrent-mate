@@ -329,6 +329,25 @@ def test_a_row_that_leaves_or_comes_above_moves_nothing_read(
     assert _moves(before, page.evaluate(READ)) == {}
 
 
+def test_a_suggestion_that_leaves_above_moves_nothing_read(app_server: AppServer, signed_in_page: Page) -> None:
+    """Nothing is pinned over this list: the page's heading, which does not scroll, says nothing of its place."""
+    page = signed_in_page
+    deck = _serve(page)
+    page.clock.install()
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=list]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.evaluate(NO_ANCHORING)
+    page.evaluate("document.querySelector('#port').scrollTop = 1500")
+    page.wait_for_timeout(400)
+    before = {title: top for title, top in page.evaluate(ROWS).items() if 200 < top < 700}  # noqa: PLR2004 — on screen
+    assert len(before) > 1
+
+    del deck[3]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    assert _moves(before, page.evaluate(ROWS)) == {}
+
+
 def _read_again(page: Page, asked: str) -> None:
     """Have the page read its list again, as an application come back to does.
 
