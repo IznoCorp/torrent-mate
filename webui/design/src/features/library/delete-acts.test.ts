@@ -11,7 +11,7 @@ import { QueryClient } from "@tanstack/react-query";
 import i18next from "../../lib/unit-words";
 import { producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { queueKey, stagingKey } from "../../lib/queue";
-import { membershipQuery, type Membership } from "../../lib/membership";
+import { unidentifiedMembershipQuery, type Membership } from "../../lib/membership";
 import { followsQuery, incompleteShowsQuery } from "../acquisition/queries";
 import type { LibraryRow } from "./types";
 
@@ -68,7 +68,7 @@ function cacheHolding(membership: Membership): PanelCache {
   held.setQueryData(queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] });
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled: [] });
   held.setQueryData(followsQuery().queryKey, []);
-  held.setQueryData(membershipQuery(TITLE).queryKey, membership);
+  held.setQueryData(unidentifiedMembershipQuery().queryKey, membership);
   held.setQueryData(incompleteShowsQuery.queryKey, []);
   world.client = held;
   return { held: (key: readonly unknown[]) => held.getQueryData(key as unknown[]) } as unknown as PanelCache;

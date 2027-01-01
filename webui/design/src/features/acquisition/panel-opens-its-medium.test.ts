@@ -83,7 +83,7 @@ async function tap(markup: string): Promise<{ address: string; panel: PanelDescr
   return { address, panel: ask() };
 }
 
-const libraryCard = (title: string, ids: Ids, kind = "show") => libraryCardMarkup({ title, ids, kind, chip: null });
+const libraryCard = (title: string, ids: Ids, kind = "show", year: number | null = null) => libraryCardMarkup({ title, ids, kind, year, chip: null });
 
 /**
  * Every act target a descriptor carries.
@@ -177,21 +177,32 @@ describe("a follow the library titles otherwise", () => {
   it("draws its seasons from the completeness held under the follow's own title", async () => {
     hold([row], [], [follow]);
     // WHERE THE SEASON BLOCK READS IT, and what a season's act invalidates.
-    client.setQueryData(completenessQuery(follow.title, "tvdb:7003").queryKey,
+    client.setQueryData(completenessQuery("tvdb:7003").queryKey,
       { seasons: [{ season: 1, total: 8, owned: 6, setAside: 2 }] } as never);
     const { panel } = await tap(libraryCard(row.title, row.ids));
     expect(panel?.blocs?.find((block) => block?.type === "saisons")).toMatchObject({ seasons: [[1, 8, 6]] });
   });
 
-  it.each([["the follow's", "Night Ferry"], ["the library's", "Night Ferry (2026)"]])(
-    "leads to the journey a decision names under %s title", async (_, title) => {
+  it.each([["the follow's", "Night Ferry"], ["the library's", "Night Ferry (2026)"], ["another", "La Traversée"]])( // french-ok: an invented title
+    "leads to the journey of the decision that chose its identity, under %s title", async (_, title) => {
       hold([row], [], [follow]);
       client.setQueryData(DECISIONS_QUERY.queryKey, {
-        pending: [], settled: [{ title, folder: title, journeyId: "tunnel-3", state: "resolved", at: 1 }],
+        pending: [], settled: [{ title, folder: title, kind: "show", choice: { provider: "tvdb", id: 7003 },
+          mediaId: null, journeyId: "tunnel-3", state: "resolved", at: 1 }],
       } as never);
       const { panel } = await tap(libraryCard(row.title, row.ids));
       expect(targets(panel).map((target) => target.journey)).toContain("tunnel-3");
     });
+
+  it("takes no journey from a decision of another medium that bears its title", async () => {
+    hold([row], [], [follow]);
+    client.setQueryData(DECISIONS_QUERY.queryKey, {
+      pending: [], settled: [{ title: "Night Ferry", folder: "/staging/Night Ferry", kind: "show",
+        choice: { provider: "tvdb", id: 9999 }, mediaId: null, journeyId: "tunnel-9", state: "resolved", at: 1 }],
+    } as never);
+    const { panel } = await tap(libraryCard(row.title, row.ids));
+    expect(targets(panel).map((target) => target.journey)).not.toContain("tunnel-9");
+  });
 });
 
 // THE HOST DRAWS THEM AGAIN when an event moves a read they need (`app/panel-stale-read.test.ts` plays it): a verdict
@@ -204,11 +215,14 @@ describe("a medium's panel left open", () => {
 });
 
 describe("a library row with neither a TVDB nor a TMDB id", () => {
-  it.each<[string, Ids]>([["an IMDb id alone", { imdb: "tt9000004" }], ["no ids", null]])("opens its folder's panel: %s", async (_, ids) => {
+  it.each<[string, Ids, string]>([
+    ["an IMDb id alone", { imdb: "tt9000004" }, "dossier:movie:imdb:tt9000004"],
+    ["no ids", null, "dossier:movie:1999:Paper Moon"],
+  ])("opens its folder's panel: %s", async (_, ids, expected) => {
     hold([{ title: "Paper Moon", kind: "movie", ids, year: 1999 }]);
-    const { address, panel } = await tap(libraryCard("Paper Moon", ids, "movie"));
+    const { address, panel } = await tap(libraryCard("Paper Moon", ids, "movie", 1999));
     // french-ok: a panel ADDRESS kind, a contract value
-    expect(address).toBe("dossier:Paper Moon");
+    expect(address).toBe(expected);
     expect(panel?.title).toBe("Paper Moon");
   });
 });

@@ -17,7 +17,7 @@ import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/
 import { store, useUiState } from "../../lib/store-access";
 import { drawnFor } from "../../lib/arrival-slots";
 import { todoCount } from "./todo-list";
-import { fillFollowedTitlesDoor, fillOthersFollowingDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
+import { fillFollowedMediaDoor, fillOthersFollowingDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
 import { unreadIn } from "../../lib/unread";
 import { sentIdentity } from "./sent-identity";
@@ -429,15 +429,14 @@ export function installFollowActions(queryClient: QueryClient): void {
   const held = () => queryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
   const write = (follows: Follow[]) => queryClient.setQueryData(followsQuery().queryKey, follows);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: FOLLOWS_KEY });
-  fillFollowedTitlesDoor(
+  fillFollowedMediaDoor(
     // UNREAD IS NOT NONE: the reader of this door says which it is.
-    () => queryClient.getQueryData<Follow[]>(followsQuery().queryKey)?.map((follow) => follow.title),
-    () => held().filter((follow) => follow.filedSinceAsked === true).map((follow) => follow.title),
+    () => queryClient.getQueryData<Follow[]>(followsQuery().queryKey),
     () => queryClient.ensureQueryData(followsQuery()).then(() => undefined, () => undefined),
   );
   // WHO ELSE FOLLOWS IT, for the same reader: a deletion stops no follow of theirs.
-  fillOthersFollowingDoor((title) => {
-    const found = held().find((follow) => follow.title === title);
+  fillOthersFollowingDoor((key) => {
+    const found = held().find((follow) => followKeyOf(follow) === key);
     if (found === undefined) return null;
     const theirs = followedByOthers(found, heldRights());
     const others = theirs ?? followedWith(found, heldRights());
@@ -452,13 +451,7 @@ export function installFollowActions(queryClient: QueryClient): void {
   // THE LIBRARY'S « SUPPRIMER ET ARRÊTER LE SUIVI » STOPS IT HERE (B-689), through
   // the same removal the follows offer — the cache first, then the layer — so the
   // sheet, the follow panel and Suivis all read it gone.
-  // THE LIBRARY'S DOOR NAMES THE MEDIUM BY ITS TITLE (its rows are by title until the library is by id):
-  // the follow's key is read off the follow that title names, and the removal is by that key.
-  fillStopFollowDoor((title) => {
-    const found = held().find((follow) => follow.title === title);
-    const key = found === undefined ? null : followKeyOf(found);
-    if (key !== null) void followActions?.remove(key);
-  });
+  fillStopFollowDoor((key) => void followActions?.remove(key));
   // AND THE FOLLOWS ARE ASKED FOR HERE, because two readers of that door have
   // no component to ask: an addressed follow panel resolving on a cold load,
   // and the Médiathèque's delete dialog.
@@ -569,12 +562,13 @@ export function installFollowActions(queryClient: QueryClient): void {
         .then((outcome) => {
           // KEPT BY THE DEVICE, nothing verifies it yet.
           if (outcome === HELD && drawn === fresh) {
-            write(held().map((one) => isSameMedium(one, follow) ? follow as Follow : one));
+            write(held().map((one) => one === drawn ? follow as Follow : one));
           }
           if (outcome !== HELD) {
             // THE FOLLOW AS THE SERVER HOLDS IT TAKES THE PLACE OF THE ONE DRAWN AT THE TAP, before the add is over: that
             // one says nobody asked for it, and its sheet offered two pauses to its only requester until the next read.
-            write(held().map((one) => isSameMedium(one, follow) ? { ...one, ...(outcome as Partial<Follow> | undefined) } : one));
+            write(held().map((one) => one === drawn || isSameMedium(one, follow)
+              ? { ...one, ...(outcome as Partial<Follow> | undefined) } : one));
             refresh();
           }
           return outcome === HELD ? { came: "held" as const } : { came: "added" as const, follow: outcome as Partial<Follow> };

@@ -63,7 +63,7 @@ function readsOf(client: QueryClient, address: ProviderAddress, init: RequestIni
   if (address.kind === "movie") return [sheet];
   const follow = client.getQueryData<Follow[]>(followsQuery().queryKey)?.find((one) => carriesIdentity(one, address));
   return [sheet, seasonsQuery(address.provider, address.id, address.kind, init),
-    ...(follow === undefined ? [] : [completenessQuery(follow.title, followKeyOf(follow))])];
+    ...(follow === undefined ? [] : [completenessQuery(followKeyOf(follow))])];
 }
 
 /**

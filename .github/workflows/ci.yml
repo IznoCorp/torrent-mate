@@ -410,6 +410,8 @@ jobs:
           packages: aspell aspell-en aspell-fr
       - run: python3 scripts/check-no-french.py
         if: needs.changes.outputs.relied != github.run_attempt
+      - run: python3 scripts/check-title-match.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-command-safety.py
         if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-i18n-placeholders.py

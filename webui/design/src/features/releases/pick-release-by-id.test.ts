@@ -14,10 +14,9 @@ const said: string[] = [];
 const followed: [string, string][] = [];
 let left = 0;
 const verbs = new Map<string, (value: string) => void>();
-let takeable: { title: string; acquisitionId: string | null }[] = [];
+let takeable: { title: string; acquisitionId: string | null; ids: Record<string, number>; kind: string }[] = [];
 // What the server answers the take with.
 let outcome: "taken" | "held" | "refused" = "taken";
-let identity: { ids: Record<string, number>; kind: string } | null = null;
 
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: ({ message }: { message: string }) => void said.push(message) },
@@ -37,7 +36,6 @@ vi.mock("../../lib/queue", () => ({
   },
 }));
 vi.mock("../../lib/pick-end", () => ({ watchPick: (uid: string, title: string) => void followed.push([uid, title]) }));
-vi.mock("../../lib/held-identity", () => ({ heldIdentity: () => identity }));
 vi.mock("../../lib/query-client", async (original) => ({
   ...(await original<typeof import("../../lib/query-client")>()),
   read: async () => [],
@@ -46,18 +44,26 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
 }));
 
-const { installReleasesLookup } = await import("./queries");
+const { installReleasesLookup, releasesKey } = await import("./queries");
 await import("./verbs");
 
 const client = createQueryClient();
 installReleasesLookup(client);
 
-/** Lets the door's crossing of the title to its key land. */
+/** Lets the take's answer land. */
 const settled = () => new Promise((done) => setTimeout(done, 0));
+
+/** A takeable card of the show the picker is open on, or of another medium of its title. */
+const card = (acquisitionId: string | null, tvdb = 42, title = "Silo") =>
+  ({ title, acquisitionId, ids: { tvdb }, kind: "show" });
+
+/** Puts the picker's address on screen, naming a medium by its key or naming none. */
+const openAt = (search: string) => vi.stubGlobal("window",
+  { location: { pathname: `/releases/${encodeURIComponent("Silo")}`, search } });
 
 const REFUSED = i18next.t("verbs.acquisition.refused");
 
-describe("a tap on the release picker, by the ids it crosses", () => {
+describe("a tap on the release picker, by the key its address carries", () => {
   beforeEach(() => {
     taken.length = 0;
     said.length = 0;
@@ -65,10 +71,9 @@ describe("a tap on the release picker, by the ids it crosses", () => {
     left = 0;
     outcome = "taken";
     takeable = [];
-    identity = { ids: { tvdb: 42 }, kind: "show" };
-    client.setQueryData(["/api/v1/acquisition/releases", "Silo"],
+    client.setQueryData(releasesKey("", "tvdb:42"),
       [{ id: "silo-1", name: "Silo 1", resolution: "1080p", source: "WEB-DL", language: "MULTi" }]);
-    vi.stubGlobal("window", { location: { pathname: `/releases/${encodeURIComponent("Silo")}` } });
+    openAt("?key=tvdb%3A42");
   });
 
   afterEach(() => {
@@ -77,7 +82,7 @@ describe("a tap on the release picker, by the ids it crosses", () => {
   });
 
   it("hands the take the follow's key and the one card's acquisition id", async () => {
-    takeable = [{ title: "Silo", acquisitionId: "wanted-silo" }, { title: "Other", acquisitionId: "wanted-other" }];
+    takeable = [card("wanted-silo"), card("wanted-other", 43, "Other")];
 
     verbs.get("pick-release")?.("0");
     await settled();
@@ -95,7 +100,7 @@ describe("a tap on the release picker, by the ids it crosses", () => {
 
   it("never says « retained » over a refusal, and leaves the picker standing", async () => {
     outcome = "refused";
-    takeable = [{ title: "Silo", acquisitionId: "wanted-silo" }];
+    takeable = [card("wanted-silo")];
 
     verbs.get("pick-release")?.("0");
     await settled();
@@ -106,7 +111,7 @@ describe("a tap on the release picker, by the ids it crosses", () => {
   });
 
   it("takes no card out of the queue for a direct add, which serves no acquisition id", async () => {
-    takeable = [{ title: "Silo", acquisitionId: null }];
+    takeable = [card(null)];
 
     verbs.get("pick-release")?.("0");
     await settled();
@@ -114,8 +119,17 @@ describe("a tap on the release picker, by the ids it crosses", () => {
     expect(taken).toEqual([[{ followKey: "tvdb:42", acquisitionId: null }, "silo-1"]]);
   });
 
-  it("refuses a title that two cards of different ids answer to, and takes neither", async () => {
-    takeable = [{ title: "Silo", acquisitionId: "wanted-1" }, { title: "Silo", acquisitionId: "wanted-2" }];
+  it("takes the card of the medium on screen, never that of another of its title", async () => {
+    takeable = [card("wanted-remake", 43), card("wanted-silo")];
+
+    verbs.get("pick-release")?.("0");
+    await settled();
+
+    expect(taken).toEqual([[{ followKey: "tvdb:42", acquisitionId: "wanted-silo" }, "silo-1"]]);
+  });
+
+  it("refuses where two cards of the medium answer, and takes neither", async () => {
+    takeable = [card("wanted-1"), card("wanted-2")];
 
     verbs.get("pick-release")?.("0");
     await settled();
@@ -124,15 +138,15 @@ describe("a tap on the release picker, by the ids it crosses", () => {
     expect(said).toEqual([REFUSED]);
   });
 
-  it("refuses a title no read identifies, and never says « taken »", async () => {
-    identity = null;
-    takeable = [{ title: "Silo", acquisitionId: "wanted-silo" }];
+  it("takes nothing from an address that names no medium, whatever bears its title", async () => {
+    openAt("");
+    takeable = [card("wanted-silo")];
 
     verbs.get("pick-release")?.("0");
     await settled();
 
     expect(taken).toEqual([]);
-    expect(said.at(-1)).toBe(REFUSED);
+    expect(said).toEqual([]);
     expect(left).toBe(0);
   });
 });

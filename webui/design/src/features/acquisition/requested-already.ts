@@ -20,7 +20,7 @@ import type { SearchResult } from "./types";
 export function requestedAlready(result: SearchResult): QueueCard | null {
   if (result.kind !== "movie" || result.owned) return null;
   const queue = sharedQueryClient?.getQueryData<AcquisitionQueue>(currentQueueQuery().queryKey);
-  return liveCardOf(queue, result.title, result.ids ?? undefined);
+  return liveCardOf(queue, result);
 }
 
 /**

@@ -18,6 +18,8 @@ import { QUARANTINE_KEY, QUEUE_KEY, STAGING_KEY } from "../../lib/query-keys";
 
 /** A new copy of a doomed medium. */
 export type OnItsWay = {
+  /** The key of the doomed medium it brings back. */
+  of: string;
   /** The medium being deleted. */
   title: string;
   /** Its staged folder; null while it still downloads. */
@@ -76,7 +78,7 @@ export async function readOnTheirWay(doomed: readonly Doomed[]): Promise<OnItsWa
   const found = doomed.flatMap((one) => cards.filter((card) => brings(card, one)).map((card): OnItsWay => {
     const filing = (card.ladder ?? []).find((rung) => rung.filing != null)?.filing;
     return {
-      title: one.title, mediaId: removalMedium(card), copying: filing != null && filing.state !== "waiting",
+      title: one.title, of: `${one.ref.provider}:${one.ref.providerId}`, mediaId: removalMedium(card), copying: filing != null && filing.state !== "waiting",
       videos: null, journeys: null,
     };
   }));

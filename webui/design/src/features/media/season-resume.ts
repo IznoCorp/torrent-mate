@@ -23,7 +23,7 @@ const MOVED = [FOLLOWS_KEY, QUEUE_KEY];
  * Takes back what was set aside in one season, then says it — or says it is held, refused, or failed.
  *
  * @param client The cache the panel reads.
- * @param title The followed show, for the words said of it and for its completeness read.
+ * @param title The followed show, for the words said of it.
  * @param season The season's number.
  * @param key The follow's key, null where the follow serves no identity: the act is then refused, and said.
  */
@@ -40,10 +40,10 @@ export async function resumeSeason(client: QueryClient, title: string, season: n
     }
     // NO ANSWER: the act may still have reached the server, so the reads are marked stale.
     console.warn("resuming a season failed without an answer", error);
-    await client.invalidateQueries({ queryKey: completenessQuery(title).queryKey, refetchType: "none" });
+    await client.invalidateQueries({ queryKey: completenessQuery(key).queryKey, refetchType: "none" });
     return void toast?.show({ message: say("failed") });
   }
-  await client.invalidateQueries({ queryKey: completenessQuery(title).queryKey });
+  await client.invalidateQueries({ queryKey: completenessQuery(key).queryKey });
   for (const queryKey of MOVED) await client.invalidateQueries({ queryKey });
   panel?.redraw();
   toast?.show({ message: say("done") });

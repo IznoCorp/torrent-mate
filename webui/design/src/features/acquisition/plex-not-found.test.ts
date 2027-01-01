@@ -68,7 +68,7 @@ vi.mock("./todo-pills", () => ({
   TODO_SEARCH_KEY: "todoSearch", TodoPills: () => null,
   todoFilterInForce: () => "all", todoSortInForce: () => "urgency",
 }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: FOLDER }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: FOLDER }), useSearch: () => ({ journey: "tunnel-1" }) }));
 
 /** The settled folder's card, blocked on a Plex check that found no item — as the server serves it. */
 const card = {
@@ -130,7 +130,7 @@ function cacheOf(shown: QueueCard) {
 
 /** The panel's facts as they are really read from the queue, never built by hand. */
 function panelFacts(shown: QueueCard): FollowFacts {
-  const facts = followFacts(FOLDER, cacheOf(shown));
+  const facts = followFacts({ title: FOLDER, own: () => true, card: shown }, cacheOf(shown));
   if (facts === null) throw new Error("the panel has no facts");
   return facts;
 }
@@ -191,7 +191,7 @@ describe("the card of a folder Plex shows no item for", () => {
   it("wears one chip on its card and in its panel: the same words in the same tone", async () => {
     await i18next.changeLanguage("fr");
     const [, tone, words] = /data-part="chip" data-tone="([^"]*)">([^<]*)</.exec(mediumCardMarkup(card)) ?? [];
-    const panel = producerFor("media")?.(FOLDER, cacheOf(card));
+    const panel = producerFor("journey")?.("tunnel-1", cacheOf(card));
     expect(panel?.puce).toEqual([tone, words]);
   });
 

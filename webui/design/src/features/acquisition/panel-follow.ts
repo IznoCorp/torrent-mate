@@ -20,7 +20,7 @@
 import i18next from "i18next";
 import { seasonAloneNote } from "../../lib/season-episodes";
 import { asMediaKind, heldMedium, providerAddress, type MediaKind } from "../../lib/held-identity";
-import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membership";
+import { membershipByRefQuery, unidentifiedMembershipQuery, refOfKey } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
@@ -41,7 +41,7 @@ import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
 import { joinAct, joinNote } from "./join-follow";
 import { followedByOthers } from "../../lib/co-followers";
-import { mediumAddress, mediumOfSubject } from "../../lib/medium-address";
+import { folderSubject, mediumAddress, mediumOfSubject } from "../../lib/medium-address";
 import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
@@ -189,7 +189,7 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   // UNDER THE FOLLOW'S OWN TITLE, where the facts and the season block read it.
   // NOT OF A FOLLOW TAKEN AWAY since the panel was resolved: the target still carries it, the server answers 404.
   if (follow !== undefined && followed.some((one) => followKeyOf(one) === followKeyOf(follow))) {
-    const completeness = completenessQuery(follow.title, followKeyOf(follow));
+    const completeness = completenessQuery(followKeyOf(follow));
     if (stillOwed(completeness.queryKey)) return completeness;
   }
   // AND THE SHEET, FOR A SERIES THOSE READS GAVE NO SEASON (row 786): its catalogue is what the media screen
@@ -236,7 +236,7 @@ function readsOf(target: MediumTarget, follow: Followed | undefined): PanelNeed[
   if (address === null || address.kind === "movie") return [];
   return [
     seasonsQuery(address.provider, address.id, address.kind),
-    ...(follow === undefined ? [] : [completenessQuery(follow.title, followKeyOf(follow))]),
+    ...(follow === undefined ? [] : [completenessQuery(followKeyOf(follow))]),
   ] as PanelNeed[];
 }
 
@@ -510,7 +510,7 @@ function followPanel(
           // « NE PLUS ATTENDRE CET ÉPISODE », the card's own foot (R43): a followed show's episode never filed.
           ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
+          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, facts.followKey, asMediaKind(facts.follow.kind)) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
         ],
       },
       // Only a film someone FOLLOWS leaves the list once acquired; one the
@@ -674,43 +674,52 @@ type LibraryListing = {
 };
 
 /**
- * The target of a library folder's `dossier:` panel, named by its title — the library serves a folder no id.
+ * The target of a library folder's `dossier:` panel, named by the folder's kind and identifier (`folderSubject`).
  *
- * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no TVDB nor
- * TMDB id: the card's own test) addresses `dossier:<title>`, because the contract serves no id for a library
- * folder; a staged card is never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
- * ID (row 704): the card addresses that id and this function is deleted.
- *
- * TWO FOLDERS OF ONE TITLE OPEN NO FOLDER'S PANEL: the title cannot say which one was tapped, and opening the
- * first would act on a folder the operator did not touch. The panel SAYS so instead (auditor, 2026-12-23),
- * never a silent nothing. Counted within each listing held — a listing holds a row once, and the same row
- * stands in every listing that matches it.
+ * A library card that names no sheet (no TVDB nor TMDB id: the card's own test) addresses it; a staged card is never
+ * resolved here, its `mediaId` resolves it first. TWO FOLDERS UNDER ONE IDENTIFIER OPEN NO FOLDER'S PANEL: nothing says
+ * which one was tapped, and opening the first would act on a folder the operator did not touch. The panel SAYS so
+ * instead. Counted within each listing held — a listing holds a row once, and the same row stands in every listing
+ * that matches it.
  *
  * Args:
- *     title: The folder's title, as its card addresses it.
+ *     subject: The folder's address.
  *
  * Returns:
- *     The target — the title, no card, no follow, its acts by the title withheld — « ambiguous » where a
- *     listing holds two folders of that title, or null where none holds one.
+ *     The target — its words, no card, no follow — « ambiguous » where a listing holds two folders of that
+ *     identifier, or null where none holds one.
  */
-function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
+function libraryFolderTarget(subject: string): MediumTarget | "ambiguous" | null {
   const listings = sharedQueryClient?.getQueryCache().findAll({ queryKey: [LIBRARY_LISTING] }) ?? [];
   const folders = listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
-      .filter((row) => row.title === title && providerAddress(row.ids, row.kind) === null));
+      .filter((row) => folderSubject(row) === subject && providerAddress(row.ids, row.kind) === null));
   const most = Math.max(0, ...folders.map((rows) => rows.length));
   if (most > 1) return "ambiguous";
   const row = folders.find((rows) => rows.length === 1)?.[0];
   if (row === undefined) return null;
+  const title = row.title;
   // NO CARD IS A LIBRARY FOLDER'S: none of a same-titled staged card's facts or acts are read for it. ITS WORDS
   // ARE ITS ROW'S: its kind and its year, never a same-titled follow's or incomplete show's.
   return { title, own: () => false, follow: null, libraryFolder: { kind: row.kind ?? null, year: row.year ?? null } };
 }
 
 /**
- * The panel two library folders of one title open: it says which question the title cannot answer, and offers
- * nothing — no act can be addressed by a title two folders share. TRANSIENT: no address, nothing to reopen.
+ * The title the listings held draw a folder's address under.
+ *
+ * @param subject The folder's address.
+ * @returns Its title; the address itself where no listing holds it.
+ */
+function libraryFolderTitle(subject: string): string {
+  const rows = (sharedQueryClient?.getQueryCache().findAll({ queryKey: [LIBRARY_LISTING] }) ?? []).flatMap((listing) =>
+    ((listing.state.data as LibraryListing | undefined)?.pages ?? []).flatMap((page) => page.items ?? []));
+  return rows.find((row) => folderSubject(row) === subject)?.title ?? subject;
+}
+
+/**
+ * The panel two library folders under one identifier open: it says which question the address cannot answer, and
+ * offers nothing — no act can be addressed by what two folders share. TRANSIENT: no address, nothing to reopen.
  *
  * Args:
  *     title: The title the two folders share.
@@ -734,7 +743,7 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
       if (target !== null) return followPanel(`${kind}:${id}`, target, cache);
       // A STAGED CARD ALWAYS RESOLVES BY ITS `mediaId`, above: the title is read only where none serves it.
       const folder = kind === "dossier" ? libraryFolderTarget(id) : null;
-      if (folder === "ambiguous") return ambiguousFolderPanel(id);
+      if (folder === "ambiguous") return ambiguousFolderPanel(libraryFolderTitle(id));
       return folder === null ? null : followPanel(`${kind}:${id}`, folder, cache);
     },
     alsoReads: (id, cache) => seasonReads(cardTarget(which(id), cache), cache),
@@ -751,25 +760,6 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
 }
 
 /**
- * The target a bare title names: a card that serves no id.
- *
- * A CARD NOBODY IDENTIFIED HAS NO IDENTITY: a medium that shares its title elsewhere is another one, and lends it
- * neither its sheet nor its acts.
- *
- * Args:
- *     title: The title.
- *     cache: What the query cache holds.
- *
- * Returns:
- *     The target.
- */
-function namedByTitle(title: string, cache: PanelCache): MediumTarget {
-  const target = titleTarget(title);
-  const card = heldCardWhere(cache.held, target.own);
-  return card !== undefined && card.ids == null ? { ...target, identity: { ids: null, kind: card.kind ?? "" } } : target;
-}
-
-/**
  * The target a medium's subject names, its follow with it.
  *
  * Args:
@@ -781,7 +771,7 @@ function namedByTitle(title: string, cache: PanelCache): MediumTarget {
  */
 function mediumTarget(subject: string, cache: PanelCache): MediumTarget | null {
   return mediumOfSubject(subject) === null
-    ? namedByTitle(subject, cache)
+    ? titleTarget(subject)
     : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
 }
 
@@ -815,7 +805,7 @@ registerProducer("media", {
     const named = mediumOfSubject(subject);
     const ref = named === null ? null : refOfKey(`${named.provider}:${named.id}`);
     return [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
-      ...(named === null || ref === null ? [membershipQuery(subject)] : [
+      ...(named === null || ref === null ? [unidentifiedMembershipQuery()] : [
         membershipByRefQuery(ref),
         ...(heldMedium(named) === null ? [mediaSheetQuery(named.provider, named.id, named.kind)] : []),
       ])];

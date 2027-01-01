@@ -26,7 +26,7 @@ vi.mock("./verb-outcome", () => ({ sendVerb: async () => ({ kind: "refused", fai
 async function refusedCorrection(match: unknown, failure: object): Promise<string[]> {
   world.match = match;
   world.failure = { title: "Conflict", detail: "wire words, never shown", ...failure };
-  await answerMatch("correct", FOLDER, { title: FOLDER, ids: { tvdb: 382389 } });
+  await answerMatch("correct", FOLDER, { title: FOLDER, ids: { tvdb: 382389 } }, "tunnel-1");
   return world.said;
 }
 
@@ -63,7 +63,7 @@ describe("a refused « Corriger »", () => {
 async function refusedConfirmation(match: unknown, failure: object): Promise<string[]> {
   world.match = match;
   world.failure = { title: "Conflict", detail: "wire words, never shown", ...failure };
-  await answerMatch("confirm", FOLDER);
+  await answerMatch("confirm", FOLDER, undefined, "tunnel-1");
   return world.said;
 }
 

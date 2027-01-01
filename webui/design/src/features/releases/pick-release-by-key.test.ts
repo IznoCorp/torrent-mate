@@ -77,7 +77,7 @@ describe("the release picker, addressed by the medium's key", () => {
       { title: "Dune", acquisitionId: "wanted-1984", ids: { tmdb: 841 }, kind: "movie" },
       { title: "Dune", acquisitionId: "wanted-2021", ids: { tmdb: 438631 }, kind: "movie" },
     ];
-    client.setQueryData(releasesKey("Dune", "", "tmdb:438631"),
+    client.setQueryData(releasesKey("", "tmdb:438631"),
       [{ id: "dune-1", name: "Dune 1", resolution: "1080p", source: "WEB-DL", language: "MULTi", season: null, episode: null }]);
   });
 
@@ -102,7 +102,7 @@ describe("the release picker, addressed by the medium's key", () => {
       { title: "Dune", acquisitionId: "wanted-e1", ids: { tvdb: 42 }, kind: "show", season: 1, episode: 1 },
       { title: "Dune", acquisitionId: "wanted-e2", ids: { tvdb: 42 }, kind: "show", season: 1, episode: 2 },
     ];
-    client.setQueryData(releasesKey("Dune", "", "tvdb:42"),
+    client.setQueryData(releasesKey("", "tvdb:42"),
       [{ id: "e2", name: "Dune S01E02", resolution: "1080p", source: "WEB-DL", language: "MULTi", season: 1, episode: 2 }]);
 
     verbs.get("pick-release")?.("0");

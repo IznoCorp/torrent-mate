@@ -169,12 +169,24 @@ describe("« Voir la fiche » of a settled decision's journey no card serves", (
  */
 async function journeysOffered(subject: string): Promise<string[]> {
   const held = new QueryClient();
-  for (const need of needsFor("media", subject)) {
+  const needs = needsFor("media", subject);
+  for (const need of needs) {
     try {
       held.setQueryData(need.queryKey as unknown[], await need.queryFn());
     } catch {
       // A READ THE MOCK LAYER REFUSES is a read the panel draws without.
     }
+  }
+  // AND ITS MEMBERSHIP, which the server answers for any identity and the mock layer for its own rows alone.
+  const membership = needs.find((need) => need.queryKey[0] === "/api/v1/library/membership");
+  if (membership !== undefined && held.getQueryData(membership.queryKey as unknown[]) === undefined) {
+    held.setQueryData(membership.queryKey as unknown[], { inLibrary: false, rows: 0 });
+  }
+  // THE SHEET OF A MEDIUM NAMED BY ITS IDS, which the library's own screens hold before its panel is tapped.
+  const named = /^(show|movie):(tvdb|tmdb):(.+)$/.exec(subject);
+  const sheet = needs.find((need) => need.queryKey[0] === "/api/v1/media");
+  if (named !== null && sheet !== undefined && !held.getQueryData(sheet.queryKey as unknown[])) {
+    held.setQueryData(sheet.queryKey as unknown[], { title: "An Invented Title", ids: { [named[2]]: named[3] } });
   }
   const panel = producerFor("media")?.(subject, { held: (key) => held.getQueryData(key as unknown[]) });
   const found: string[] = [];
@@ -191,22 +203,23 @@ async function journeysOffered(subject: string): Promise<string[]> {
 }
 
 // THE DECISION → JOURNEY RESOLUTION ITSELF (rows 101/141, review of torrent-mate#1416, finding 7): a medium
-// no card serves, opened by its title, leads to the journey its decision names — by the pending decision's
-// folder, or, none pending, the settled decision of that title. A retitled pending decision's title names no
-// medium the panel knows (no card, no follow, no library row): it draws no panel, so it has no case here.
+// no card serves, leads to the journey its decision names — by the pending decision's folder, or the settled
+// decision whose choice is the medium's identity. A title names no decision: two media may share it.
 describe("the medium panel of a decision's medium, no card serving it", () => {
   it.each([
     ["its pending decision's folder", BACKROOMS_FOLDER, (one: Decision) => one.folder],
-    ["its settled decision's title", TOP_CHEF_FOLDER, (one: Decision) => one.title],
-    ["its settled decision's choice", PAN_AM_FOLDER, (one: Decision) => one.choice!.title],
+    ["its settled decision's identity", TOP_CHEF_FOLDER, (one: Decision) => `${(one as Decision & { kind: string }).kind}:${one.choice!.provider}:${one.choice!.id}`],
+    ["its other settled decision's identity", PAN_AM_FOLDER, (one: Decision) => `${(one as Decision & { kind: string }).kind}:${one.choice!.provider}:${one.choice!.id}`],
   ])("leads to the decision's journey, opened by %s", async (_by, folder, subjectOf) => {
     const pending = mockState().pendingDecisions.find((one) => one.folder === folder);
     if (pending !== undefined) pending.title = "Backrooms (2026)";
     const decision = decisionOn(folder);
-    const subject = subjectOf(decision);
-    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
 
-    expect(await journeysOffered(subject)).toEqual([decision.journeyId]);
+    expect(await journeysOffered(subjectOf(decision))).toEqual([decision.journeyId]);
+  });
+
+  it("leads to none by a title alone, which another medium may bear", async () => {
+    expect(await journeysOffered(decisionOn(TOP_CHEF_FOLDER).title)).toEqual([]);
   });
 
   it("leads to no journey where no tunnel carries the decision's folder", async () => {

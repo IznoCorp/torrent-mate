@@ -9,6 +9,7 @@
 // ON A FOLLOW'S CARD THE FOLLOW GOES ON: the release is set aside and another
 // is searched (§14.1), and the confirmation says so. A one-off arrival's card
 // closes.
+import { isOneMedium } from "../../lib/same-medium";
 import i18next from "i18next";
 import { actIsTaken, whileTaken } from "../../lib/act-taken";
 import { registerVerb } from "../../lib/verbs";
@@ -113,6 +114,20 @@ async function quarantine(
 }
 
 /**
+ * Whether the medium of the folder or journey given up is still searched for, by one of its cards. By its identity,
+ * never its title: a search of another medium of that title promised its return.
+ *
+ * @param mediaId The staged medium given up.
+ * @param journeyId The journey the tapped card named, if any.
+ * @returns True when a card of that medium searches on.
+ */
+function stillSearched(mediaId: string, journeyId: string | null): boolean {
+  const cards = heldCards();
+  const tapped = cards.find((card) => (journeyId !== null && card.journeyId === journeyId) || card.mediaId === mediaId);
+  return tapped !== undefined && cards.some((card) => searchesOn(card) && (card === tapped || isOneMedium(tapped, card)));
+}
+
+/**
  * Opens the confirmation that lists what moves; nothing is sent before it is confirmed.
  *
  * A CARD NO STAGED FOLDER BACKS, or a folder whose read failed, has nothing that can be listed: each says its own
@@ -169,7 +184,7 @@ async function openAbandonConfirm(
           ...(left === undefined ? [] : [{ text: i18next.t("verbs.acquisition.abandon.bodyLeft", { left }) }]),
           ...(filing === null ? [] : [{ text: say(filing) }]),
           ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
-          ...(heldCards().some((card) => card.title === title && searchesOn(card)) ? [{ text: say("bodyFollow") }] : []),
+          ...(stillSearched(mediaId, journeyId) ? [{ text: say("bodyFollow") }] : []),
         ],
       },
       ...listed(folder.videos ?? []),

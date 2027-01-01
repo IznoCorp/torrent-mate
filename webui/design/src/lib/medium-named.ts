@@ -3,21 +3,10 @@
 // ONE SET OF WORDS for every sentence that puts two media side by side: what Plex recognised and what is held, what a
 // folder is called and what was chosen for it. « « Alone » identifié comme « Alone » » said nothing.
 import i18next from "i18next";
-import { baseTitle } from "./titles";
+import { baseTitle, readsAlike } from "./same-medium";
 
 /** A medium as a sentence may name it. */
 export type Named = { title: string; year?: number | null; provider?: string; id?: number | string };
-
-/**
- * Whether two media bear one title, their year and the case of their letters aside.
- *
- * @param one A title.
- * @param other Another.
- * @returns True when they do.
- */
-export function sameTitle(one: string, other: string): boolean {
-  return baseTitle(one).localeCompare(baseTitle(other), undefined, { sensitivity: "base" }) === 0;
-}
 
 /**
  * A medium's number at its provider, as a sentence says it.
@@ -39,7 +28,7 @@ export function numberSaid(provider: string, id: unknown): string {
  */
 export function mediumNamed(medium: Named, others: readonly Named[] = []): string {
   const { title, year, provider, id } = medium;
-  const alike = others.filter((other) => sameTitle(other.title, title));
+  const alike = others.filter((other) => readsAlike(other.title, title));
   if (alike.length === 0) return i18next.t("medium.titled", { title });
   if (year != null && alike.every((other) => other.year !== year))
     return i18next.t("medium.ofYear", { title: baseTitle(title), year });

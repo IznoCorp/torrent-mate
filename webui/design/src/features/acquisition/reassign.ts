@@ -80,13 +80,14 @@ function receivers(roster: Schemas["Roster"], requesters: readonly { id: string;
  * reads it.
  *
  * @param cache What the query cache holds.
- * @param title The acquisition.
+ * @param key The medium's key.
+ * @param kind The medium's kind, null where nothing says it.
  * @returns False only when the roster is read and lists no receiver.
  */
-export function reassignOffered(cache: PanelCache, title: string): boolean {
+export function reassignOffered(cache: PanelCache, key: string, kind: MediaKind | null = null): boolean {
   const roster = cache.held<Schemas["Roster"]>(accountsQuery.queryKey);
   if (roster === undefined) return true;
-  return receivers(roster, heldAcquisition(title).requesters ?? []).length > 0;
+  return receivers(roster, heldAcquisition(key, kind).requesters ?? []).length > 0;
 }
 
 /** An acquisition the chooser moves, as the answer that serves it carries it. */

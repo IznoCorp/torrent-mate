@@ -9,7 +9,8 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
+import { mediumNamed, numberSaid, } from "../../lib/medium-named";
+import { readsAlike } from "../../lib/same-medium";
 import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
@@ -704,7 +705,7 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
  * @returns The sentence.
  */
 function otherMediumSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): string {
-  if (!sameTitle(match.title, title))
+  if (!readsAlike(match.title, title))
     return i18next.t("surfaces.card.plexMatch", { title: match.title });
   if (match.year !== undefined && match.heldYear !== undefined && match.year !== match.heldYear)
     return i18next.t("surfaces.card.plexMatchYear", { medium: mediumNamed(match, [{ title, year: match.heldYear }]), held: match.heldYear });

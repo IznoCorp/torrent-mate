@@ -13,13 +13,14 @@
 // A FILE OF ITS OWN beside the block it serves, never a growth of
 // `panel-seasons.tsx`: a verb is behaviour, the block is drawing, and invariant
 // 6 asks for the cut before the ceiling rather than after it.
+import { followKeyOf } from "../../lib/follow-key";
 import type { QueryClient } from "@tanstack/react-query";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
 import { refusalCode, refusalWords } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
-import { followedTitles, panel, toast } from "../../lib/shell-doors";
+import { followedMedia, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
 import { followSearch } from "../../lib/search-outcome";
@@ -100,9 +101,9 @@ export async function askForSeason(
   // a legitimate act (NE-DOIT-PAS-3), and nothing on the screen moves for it.
   const asked = await fly(seasonAskKey(key, season), "", () => {
     // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
-    forgetUnknownSeason(client, title, season);
+    forgetUnknownSeason(client, key, season);
     return grabSeason(title, season, key, {
-      onUnknown: () => markSeasonUnknown(client, title, season),
+      onUnknown: () => markSeasonUnknown(client, key, season),
       // STILL IN FLIGHT UNTIL THE QUEUE IS READ: the row goes from « Demandée » by its tap to « Demandée » by its card.
       onTaken: () => client.invalidateQueries({ queryKey: QUEUE_KEY }),
     });
@@ -175,7 +176,8 @@ export async function grabSeason(
     // series nobody follows becomes a card of its own in « En cours », and the
     // follow's count sentence pointed nowhere. A door not yet filled, or follows never read, say
     // nothing about them, so the follow's sentence stands there.
-    const oneOff = followedTitles?.()?.includes(title) === false;
+    const followed = followedMedia?.();
+    const oneOff = followed !== undefined && !followed.some((one) => followKeyOf(one) === key);
     const messageKey = grab?.reused
       ? "seasonAlreadyAsked"
       : grab?.queued

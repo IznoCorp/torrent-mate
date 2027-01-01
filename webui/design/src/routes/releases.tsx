@@ -22,7 +22,7 @@ export const releasesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/releases/$title",
   // THE MEDIUM'S KEY (`?key=provider:id`), when the door that opened the screen knew it: the title is the
-  // heading, the key is the medium (rows 736, 643). An address without one is read by its title, as before.
+  // heading, the key is the medium (rows 736, 643). An address without one names no medium, and lists nothing.
   validateSearch: (search: Record<string, unknown>): { key?: string } =>
     typeof search.key === "string" && search.key !== "" ? { key: search.key } : {},
   component: gatedScreen(() => "acq", ReleasesScreen),

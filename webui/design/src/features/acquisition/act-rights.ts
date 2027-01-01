@@ -15,7 +15,8 @@ import { sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
 import { icons } from "../../lib/shell-doors";
 import { FOLLOW_KEY } from "../../lib/act-ids";
-import { followKeyOf } from "../../lib/follow-key";
+import { followKeyOf, isOfMedium } from "../../lib/follow-key";
+import type { MediaKind } from "../../lib/held-identity";
 import type { Action } from "../../ui/panel/contract";
 import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
@@ -160,22 +161,30 @@ export function offeredFeet(
   return Array.isArray(feet) ? kept : kept[0];
 }
 
+/** What of a held row says its medium. */
+type Held = {
+  ids?: Record<string, number | string> | null; kind?: string | null;
+  requesters?: { id: string; name: string; removed?: boolean }[];
+};
+
 /**
- * Who asked for an acquisition, as the lists already read say — for a panel
- * opened by its title alone.
+ * The acquisition of one medium as the lists held serve it — its requesters, which the acts' rights ask. By the
+ * medium's key: a title names none.
  *
- * @param title The acquisition's title.
+ * @param key The medium's key, null where it names no provider.
+ * @param kind The medium's kind, null where nothing says it.
  * @returns It, with its requesters, or with none when no list read names it.
  */
-export function heldAcquisition(title: string): { requesters?: readonly { id: string; name: string; removed?: boolean }[] } {
+export function heldAcquisition(key: string | null, kind: MediaKind | null = null):
+  { requesters?: readonly { id: string; name: string; removed?: boolean }[] } {
   const client = sharedQueryClient;
   if (client === undefined) return {};
   // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's requesters
   // are the same in each.
-  const follows = client.getQueriesData<{ title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>(
+  const follows = client.getQueriesData<Held[]>(
     { queryKey: FOLLOWS_KEY }).flatMap(([, answer]) => answer ?? []);
-  const queues = client.getQueriesData<Record<string, { title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>>(
+  const queues = client.getQueriesData<Record<string, Held[]>>(
     { queryKey: QUEUE_KEY }).map(([, answer]) => answer ?? {});
   const rows = [...follows, ...queues.flatMap((queue) => Object.values(queue).flat())];
-  return rows.find((row) => row.title === title) ?? {};
+  return (key === null ? undefined : rows.find((row) => isOfMedium(row, key, kind))) ?? {};
 }

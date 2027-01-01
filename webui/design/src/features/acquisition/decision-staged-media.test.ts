@@ -113,7 +113,7 @@ vi.mock("./decision-queries", () => ({
   DECISIONS_RIGHTS: ["acquisition.request"], useDecisionsAwaited: () => false,
   useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
 }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: "Furious.S01E01.MULTi.1080p.WEB-DL" }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: "Furious.S01E01.MULTi.1080p.WEB-DL" }), useSearch: () => ({}) }));
 
 const { installCorrectVerb } = await import("./correct-verb");
 await import("./not-media-verb");
@@ -212,7 +212,7 @@ async function correct(decision: ReturnType<typeof settledDecision>): Promise<vo
 
 /** The settled decision's block, drawn in French. */
 function drawnBlock(): string {
-  return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious" } }));
+  return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious", folder: FOLDER } }));
 }
 
 /** The block a medium's sheet draws, the medium addressed by its number. */
@@ -398,7 +398,7 @@ describe("« Corriger » on a medium no decision was ever recorded for", () => {
 
 describe("« Corriger » where it can do nothing", () => {
   const block = (owned?: boolean) =>
-    renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious", owned } }));
+    renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious", folder: FOLDER, owned } }));
 
   // A DELETED MEDIUM KEEPS ITS DECISION, and its sheet offered to correct a folder that is no more.
   it("is not offered on a medium the library no longer holds, whose decision is still told", () => {
