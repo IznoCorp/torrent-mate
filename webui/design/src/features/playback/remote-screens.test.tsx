@@ -107,6 +107,14 @@ describe("while a television is ready", () => {
     expect(sheet).toContain("Apple TV du salon");
   });
 
+  it.each([["playing", "En lecture"], ["paused", "En pause"]] as const)("wears « %s » on the card of the television", (playingState, said) => {
+    const devices: Devices = { devices: [{ ...LIVING, playingState }], everReady: true };
+    expect(drawn(createElement(PlayingTab), read(devices))).toContain(said);
+    // A television that plays nothing wears neither.
+    const idle = drawn(createElement(PlaybackPage), read({ devices: [{ ...LIVING, playing: undefined }], everReady: true }));
+    for (const word of ["En lecture", "En pause"]) expect(idle).not.toContain(`>${word}<`);
+  });
+
   it("names nobody on the remote, on the cards alone or for an account that only commands", () => {
     ui.rights = ["playback.command"];
     const page = drawn(createElement(PlaybackPage), read(ON));

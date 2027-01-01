@@ -40,7 +40,8 @@ function devices() {
     const state = isOutdated(one) ? "outdated" : isSilent(one) ? "seen" : "ready";
     return {
       device: one.device, seenAt: Date.now() / SECOND, state,
-      ...(state === "ready" && one.now?.played ? { playing: one.now.played } : {}),
+      ...(state === "ready" && one.now?.played
+        ? { playing: one.now.played, playingState: one.now.state === "paused" ? "paused" : "playing" } : {}),
       ...(state === "outdated" ? SEED.outdated : {}),
     };
   });
@@ -139,9 +140,10 @@ function chosen(body: Schemas["RemotePlayRequest"], show: Show): Schemas["Remote
   const all = Object.entries(show.episodes).flatMap(([season, episodes]) => episodes.map((episode) => ({
     season: Number(season), ...episode,
   })));
-  const wanted = all.filter((one) =>
-    (body.scope !== "season" || one.season === body.season)
-    && (body.scope !== "episode" || (one.season === body.season && one.number === body.episode)));
+  // ONE EPISODE STARTS, AND THOSE AIRED AFTER IT FOLLOW, as on the server.
+  const first = all.findIndex((one) => one.season === body.season && one.number === body.episode);
+  const wanted = body.scope === "episode" ? (first < 0 ? [] : all.slice(first))
+    : all.filter((one) => body.scope !== "season" || one.season === body.season);
   if (body.order === "random") wanted.reverse();
   return wanted.map((one) => ({
     item: `s${one.season}e${one.number}`, durationMs: one.duration * 60 * SECOND,

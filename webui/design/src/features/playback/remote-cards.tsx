@@ -2,6 +2,7 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import type { Schemas } from "../../lib/contract-schemas";
+import { Chip } from "../../ui/chip";
 import { sectionHeading } from "../../ui/variants";
 import { PlayedPicture } from "./remote-picture";
 import { televisionCard } from "./remote-variants";
@@ -48,6 +49,11 @@ export function TelevisionCards({ devices, chosen, onOpen }: {
             <span className="block text-5 font-semibold">{one.device.name}</span>
             <span className="block text-3 text-muted-foreground">{stateOf(one, t)}</span>
             {one.state === "outdated" ? <span className="block text-3 text-muted-foreground">{t(`${say}panel.outdatedMore`)}</span> : null}
+            {one.state === "ready" && one.playing && one.playingState ? (
+              <span className="mt-2 block">
+                <Chip tone={one.playingState === "paused" ? "warning" : "success"} label={t(`${say}cards.${one.playingState}`)} />
+              </span>
+            ) : null}
           </span>
         </button>
       ))}

@@ -59,4 +59,19 @@ describe("the mocked televisions", () => {
     expect(ask("playOnDevice", { ...body, replaces: "q5" }).status).toBe(200);
     expect(ask("readRemote").payload.played).toMatchObject({ season: 1, episode: 2 });
   });
+
+  it("start one episode and go on with those aired after it", () => {
+    const body = { medium: { provider: "tvdb", providerId: "990101" }, kind: "show", scope: "episode", season: 1, episode: 7, replaces: "q5" };
+    ask("playOnDevice", body);
+    const codes = ask("readRemote").payload.queue.items.map((one: any) => `${one.played.season}.${one.played.episode}`);
+    expect(codes.slice(0, 3)).toEqual(["1.7", "1.8", "2.1"]);
+    expect(codes).toHaveLength(10);
+  });
+
+  it("say whether each television plays or is paused", () => {
+    const listed = () => ask("readRemoteDevices").payload.devices.find((one: any) => one.device.id === 1);
+    expect(listed().playingState).toBe("playing");
+    ask("commandRemote", pause);
+    expect(listed().playingState).toBe("paused");
+  });
 });
