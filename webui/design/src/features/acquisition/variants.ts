@@ -296,12 +296,6 @@ export const deckColumnMore = cva(
 );
 
 /**
- * The sheet's trailer row alone: its component draws the sheet's banner over it, which the card has no use for, the
- * poster standing beside it; and its « no trailer » notes, which the card does not say.
- */
-export const deckTrailer = cva("[&_[data-part=hero]]:hidden [&_[data-part=no-info]]:hidden [&_.trailer]:mt-0");
-
-/**
  * The verb a swipe shows under the thumb, on the side the card is going. The two
  * directions do not mean the same thing: « Passer » decides nothing and does not
  * wear the colour of a refusal; « Pas intéressé » removes the card.

@@ -3,9 +3,8 @@
 // each other (invariant 7): the card is Acquisition's, the sheet is the media's.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { deckTrailer } from "../features/acquisition/variants";
 import { MediaCast } from "../features/media/media-cast";
-import { MediaHero } from "../features/media/media-hero";
+import { TrailerRow } from "../features/media/media-trailer";
 import { ProviderSilent } from "../features/media/provider-silent";
 import type { MediaSheetFields } from "../features/media/sheet-fields";
 import type { MediaSheet, Trailer } from "../features/media/types";
@@ -34,13 +33,7 @@ export function DeckSheet({ sheet, retry }: { sheet: MediaSheet; retry: () => vo
         </div>
       ) : null}
       <MediaCast sheet={read} isFilm={isFilm} inFlight={false} failed={false} knownOnly />
-      {trailer ? (
-        // THE ROW IS THE HERO'S: drawn with no picture, and the rest of the hero hidden (`deckTrailer`).
-        <div className={deckTrailer()}>
-          <MediaHero title={String(read.title ?? "")} sheet={read} isFilm={isFilm} backdrop={null} poster={null}
-            trailer={trailer} inFlight={false} failed={false} />
-        </div>
-      ) : null}
+      {trailer ? <TrailerRow trailer={trailer} /> : null}
     </>
   );
 }
