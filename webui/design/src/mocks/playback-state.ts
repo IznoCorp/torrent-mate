@@ -1,4 +1,4 @@
-// What a test turns to reach a state of the playback reads no verb produces: Plex no longer heard, nothing playing.
+// What a test turns to reach a state of the playback reads no verb produces: Plex no longer heard, nothing playing, the remote on.
 
 /** The states of « Lecture » a test or a capture asks for. */
 export const playbackDials: { away: boolean; idle: boolean } = { away: false, idle: false };

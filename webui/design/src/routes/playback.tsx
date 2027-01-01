@@ -13,5 +13,7 @@ export const playbackRoute = createRoute({
 export const playbackDeviceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playback/$deviceId",
-  component: gatedScreen(() => "play", DeviceScreen),
+  // A TELEVISION'S REMOTE NAMES NOBODY and opens to the remote's right; a playback's detail names who watches, and
+  // the screen reads it only for who may see it.
+  component: gatedScreen(() => "play", DeviceScreen, ["playback.view", "playback.command"]),
 });

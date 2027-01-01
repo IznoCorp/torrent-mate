@@ -58,7 +58,7 @@
       },
       "AccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.",
+        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.\n    remote_on: Whether this environment commands its players.",
         "properties": {
           "avatar": {
             "anyOf": [
@@ -92,6 +92,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "remoteOn": {
+            "default": false,
+            "title": "Remoteon",
+            "type": "boolean"
           },
           "role": {
             "$ref": "#/components/schemas/RoleModel"
@@ -13051,7 +13056,7 @@
       },
       "RemoteAnswer": {
         "additionalProperties": false,
-        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``silent`` otherwise.\n    playback: What the server says plays on it.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.",
+        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``silent`` otherwise.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.",
         "properties": {
           "audio": {
             "items": {
@@ -13090,10 +13095,10 @@
               }
             ]
           },
-          "playback": {
+          "played": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PlaybackModel"
+                "$ref": "#/components/schemas/MediumPlayedModel"
               },
               {
                 "type": "null"
@@ -13193,7 +13198,7 @@
       },
       "RemoteDeviceModel": {
         "additionalProperties": false,
-        "description": "One device of the remote's list.\n\nAttributes:\n    device: It.\n    state: ``ready`` when it can be commanded now, ``seen`` when only heard of.\n    profile: Who last watched on it.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.",
+        "description": "One device of the remote's list.\n\nAttributes:\n    device: It.\n    state: ``ready`` when it can be commanded now, ``seen`` when only heard of.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.",
         "properties": {
           "device": {
             "$ref": "#/components/schemas/PlaybackDeviceModel"
@@ -13202,16 +13207,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MediumPlayedModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PersonModel"
               },
               {
                 "type": "null"
@@ -13296,7 +13291,7 @@
       },
       "RemoteLastActModel": {
         "additionalProperties": false,
-        "description": "The last command the device took.\n\nAttributes:\n    verb: A command, or ``queue``.\n    by: The account's name.\n    at: When, epoch seconds.",
+        "description": "The last command the device took.\n\nAttributes:\n    verb: A command, or ``queue``.\n    by: The account's name; absent for a reader who may not see who watches.\n    at: When, epoch seconds.",
         "properties": {
           "at": {
             "title": "At",
@@ -14144,8 +14139,6 @@
           "configuration.write",
           "accounts.manage",
           "playback.view",
-          "playback.see.home",
-          "playback.see.all",
           "playback.command",
           "playback.stop"
         ],

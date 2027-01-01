@@ -372,26 +372,16 @@ def test_a_cut_link_moves_nothing(app_server: AppServer, signed_in_page: Page) -
     """« Hors ligne » lies over the page's foot: it pushed each page by its height, and back on the return."""
     from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
 
-    page, streams = signed_in_page, []
-    cut = [False]
-
-    def stream(socket: WebSocketRoute) -> None:
-        if cut[0]:
-            socket.close()
-            return
-        streams.append(socket)
-        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
-
-    page.context.route_web_socket("**/api/v1/events*", stream)
+    page = signed_in_page
     _answer(page, {"/acquisition/followed": []})
     page.goto(f"{app_server.origin}/acquisition?tab=follows")
     expect(page.locator("[data-part='shell/connection-mark'][data-connection=connected]")).to_be_attached()
     tops = "() => ['#port', '#view'].map((one) => document.querySelector(one).getBoundingClientRect().top)"
     before = page.evaluate(tops)
-    cut[0] = True
-    streams[-1].close()
+    # THE BROWSER SAYS IT HAS NO NETWORK: no socket stub whose handler closes one, which hung once the page closed.
+    page.context.set_offline(True)
     notice = page.locator("[data-part='shell/connection-notice']")
-    expect(notice).to_be_visible(timeout=60_000)
+    expect(notice).to_be_visible()
     assert page.evaluate(tops) == before
     # NOTHING TAPPED IS UNDER IT: the floating act stays above, the bars below, and the page's end scrolls clear of it.
     covered = page.evaluate(
@@ -407,6 +397,7 @@ def test_a_cut_link_moves_nothing(app_server: AppServer, signed_in_page: Page) -
         }"""
     )
     assert covered == [0, True]
+    page.context.set_offline(False)
 
 
 def test_the_panel_of_a_follow_opens_at_its_height(app_server: AppServer, signed_in_page: Page) -> None:
@@ -656,3 +647,30 @@ def test_the_rows_of_what_plays_hold_still(app_server: AppServer, signed_in_page
     page.get_by_role("tab", name="Historique").or_(page.get_by_role("tab", name="History")).click()
     page.locator("[data-playback-filter=person]").click()
     expect(page.get_by_role("radio")).to_have_count(3)
+
+
+def test_a_cut_link_freezes_the_bars_of_what_plays(app_server: AppServer, signed_in_page: Page) -> None:
+    """A bar that went on would claim a place nobody reports; one that went back would unsay what was read."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page = signed_in_page
+    _answer(page, {"/playback/now": {"plex": "heard", "heardAt": SINCE, "playbacks": [_playback(1)]}})
+    page.goto(f"{app_server.origin}/playback")
+    bar = page.locator("[data-play] progress")
+    expect(bar).to_have_count(1)
+    expect(page.locator("[data-part='shell/connection-mark'][data-connection=connected]")).to_be_attached()
+    place = "() => document.querySelector('[data-play] progress').value"
+    page.wait_for_timeout(3000)
+    played = page.evaluate(place)
+    assert played > 61_000, played
+    # THE BROWSER SAYS IT HAS NO NETWORK, and the app lets its stream go itself: no socket stub, no handler that
+    # closes one, which left a sync call waiting for ever on a page that had closed.
+    page.context.set_offline(True)
+    try:
+        expect(page.locator("[data-part='shell/connection-notice']")).to_be_visible()
+        frozen = page.evaluate(place)
+        assert frozen >= played, (played, frozen)
+        page.wait_for_timeout(3000)
+        assert page.evaluate(place) == frozen
+    finally:
+        page.context.set_offline(False)

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from personalscraper.api.plex_playback import PlexPlayback
-from personalscraper.app.playback.events import PlaybackChanged, ViewingRecorded
+from personalscraper.app.playback.events import PlaybackChanged, RemoteMoved, ViewingRecorded
 from personalscraper.app.playback.history import PlaybackHistory, PlexHome
 from personalscraper.app.playback.listener import PlaybackListener
 from personalscraper.app.playback.model import ViewingQuery
@@ -62,6 +62,7 @@ def _listener(store: AppStore, server: FakePlex, told: list[Event], **kwargs: An
     """The listener under test."""
     bus = EventBus()
     bus.subscribe(PlaybackChanged, told.append)
+    bus.subscribe(RemoteMoved, told.append)
     bus.subscribe(ViewingRecorded, told.append)
     client = PlexPlayback(server.url, "t")
     history = PlaybackHistory(store, client, home=lambda: PlexHome(1000, frozenset()))
@@ -96,7 +97,8 @@ def test_a_playback_is_recorded_from_its_start_to_its_end(store: AppStore, serve
     assert store.playback.now() == []
     [done] = _viewings(store)
     assert (done.ended_at, done.watched_s, done.last_position_s, done.finished) == (1020.0, 20, 20, False)
-    assert [type(one) for one in told] == [PlaybackChanged, PlaybackChanged, ViewingRecorded]
+    # Each move is said twice: to who sees what plays, and to who commands, who is not told of playbacks.
+    assert [type(one) for one in told] == [PlaybackChanged, RemoteMoved, PlaybackChanged, RemoteMoved, ViewingRecorded]
     assert float(store.settings.setting("playback.heard_at") or 0) == 1030.0
     # Each item's ids are asked once.
     assert len(server.asked("/library/metadata/901")) == 1

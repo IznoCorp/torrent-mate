@@ -10,7 +10,9 @@ const under = (key: readonly unknown[], keys: readonly (readonly unknown[])[]) =
 
 describe("the reads of « Lecture » follow the events", () => {
   it("has what plays read again on a playback that moved", () => {
-    expect(refreshedBy("PlaybackChanged")).toEqual([PLAYBACK_NOW_KEY, REMOTE_KEY]);
+    expect(refreshedBy("PlaybackChanged")).toEqual([PLAYBACK_NOW_KEY]);
+    // THE REMOTE'S READER IS NOT TOLD OF PLAYBACKS: the server says a move of its own.
+    expect(refreshedBy("RemoteMoved")).toEqual([REMOTE_KEY]);
     expect(under(playbacksQuery.queryKey, refreshedBy("PlaybackChanged"))).toBe(true);
   });
 

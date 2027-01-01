@@ -56,7 +56,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readOwedMedia",
         ),
         # PlexRemote: they say that something moved, and each reader reads again what they may see.
-        "PlaybackChanged": ("readPlaybacks", "readRemoteDevices", "readRemote"),
+        "PlaybackChanged": ("readPlaybacks",),
         "RemoteMoved": ("readRemoteDevices", "readRemote"),
         "ViewingRecorded": ("readViewings", "readViewingChoices", "readMediumViewings"),
         # The accounts, to whoever reads them; E8 below reaches the accounts it concerns.

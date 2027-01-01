@@ -11,9 +11,7 @@ from personalscraper.http_v1.contract import SQLITE_MAX_INTEGER, ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 from personalscraper.http_v1.models.playback import (
     MediumPlayedModel,
-    PersonModel,
     PlaybackDeviceModel,
-    PlaybackModel,
     PlayState,
 )
 
@@ -27,14 +25,12 @@ class RemoteDeviceModel(ContractModel):
     Attributes:
         device: It.
         state: ``ready`` when it can be commanded now, ``seen`` when only heard of.
-        profile: Who last watched on it.
         playing: What it plays.
         seen_at: When it was last heard of, epoch seconds.
     """
 
     device: PlaybackDeviceModel
     state: Literal["ready", "seen"]
-    profile: PersonModel | None = None
     playing: MediumPlayedModel | None = None
     seen_at: float
 
@@ -51,7 +47,6 @@ class RemoteDeviceModel(ContractModel):
         return cls(
             device=PlaybackDeviceModel.of(one.device),
             state=one.state,
-            profile=None if one.profile is None else PersonModel.of(one.profile),
             playing=None if one.playing is None else MediumPlayedModel.of(one.playing),
             seen_at=one.seen_at,
         )
@@ -132,7 +127,7 @@ class RemoteLastActModel(ContractModel):
 
     Attributes:
         verb: A command, or ``queue``.
-        by: The account's name.
+        by: The account's name; absent for a reader who may not see who watches.
         at: When, epoch seconds.
     """
 
@@ -147,7 +142,7 @@ class RemoteAnswer(ContractModel):
     Attributes:
         device: It.
         state: ``ready`` when listed and answering, ``silent`` otherwise.
-        playback: What the server says plays on it.
+        played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: The commands that may be offered, and no other.
         audio: The audio tracks.
@@ -159,7 +154,7 @@ class RemoteAnswer(ContractModel):
 
     device: PlaybackDeviceModel
     state: Literal["ready", "silent"]
-    playback: PlaybackModel | None = None
+    played: MediumPlayedModel | None = None
     now: RemoteNowModel | None = None
     controls: list[Verb]
     audio: list[RemoteTrackModel]
@@ -183,7 +178,7 @@ class RemoteAnswer(ContractModel):
             {
                 "device": PlaybackDeviceModel.of(remote.device),
                 "state": remote.state,
-                "playback": None if remote.playback is None else PlaybackModel.of(remote.playback),
+                "played": None if remote.played is None else MediumPlayedModel.of(remote.played),
                 "now": None
                 if now is None
                 else RemoteNowModel.model_validate(

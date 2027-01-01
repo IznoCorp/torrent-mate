@@ -24,9 +24,12 @@ from personalscraper.app.remote.service import RemoteService
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.http_v1.models.remote import RemoteAnswer, RemoteDeviceModel, RemoteDevicesAnswer
 from tests._doubles.plex_server import FakePlex, fake_plex
 
-_ALL = (Right.PLAYBACK_VIEW, Right.PLAYBACK_SEE_ALL, Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
+_ALL = (Right.PLAYBACK_VIEW, Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
+#: The household's: the remote, never who watches.
+_REMOTE_ONLY = (Right.PLAYBACK_COMMAND,)
 _NOW = 2_000_000.0
 _POLL = "/player/timeline/poll"
 _PLAYER = "/player/playback"
@@ -249,7 +252,7 @@ def test_the_remote_shows_what_the_television_takes_and_nothing_of_plex_s(server
     assert remote.queue is not None and remote.queue.version == 2
     assert [entry.item for entry in remote.queue.items][0] == remote.now.item
     assert "901" not in [entry.item for entry in remote.queue.items]
-    assert remote.playback is not None and remote.playback.person.name == "Alex"
+    assert remote.played is not None and remote.played.kind == "episode"
 
 
 def test_a_command_is_sent_once_the_screen_and_the_television_agree(server: FakePlex, store: AppStore) -> None:
@@ -328,7 +331,7 @@ def test_a_television_plex_does_not_list_is_seen_playing_and_not_commanded(serve
 
     assert (device.state, device.playing is not None) == ("seen", True)
     assert (remote.state, remote.controls, remote.now) == ("silent", (), None)
-    assert remote.playback is not None and not remote.playback.commandable
+    assert remote.played is not None
     assert (
         _refused(lambda: service.command(actor, _device(store), "pause", expects=(None, None)))
         is RefusalCode.REMOTE_DEVICE_GONE
@@ -366,22 +369,44 @@ def test_with_the_remote_off_nothing_acts(server: FakePlex, store: AppStore) -> 
     assert server.requests == []
 
 
-def test_each_act_needs_its_right_and_the_sight_of_what_plays(server: FakePlex, store: AppStore) -> None:
-    """Somebody else's television is not commanded by one who may not see it."""
-    service = _remote(server, store)
-    service._reads._link_of = lambda account: None  # noqa: SLF001 — the reader is nobody Plex knows
-    blind = _actor(Right.PLAYBACK_VIEW, Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
-    watcher = _actor(Right.PLAYBACK_VIEW, Right.PLAYBACK_SEE_ALL)
+def test_the_remote_alone_commands_and_says_nobody_s_name(server: FakePlex, store: AppStore) -> None:
+    """The household's right: what is on the television, never who watches it (the operator, 2027-01-01)."""
+    service, actor = _remote(server, store), _actor(*_REMOTE_ONLY)
     device = _device(store)
+    service.command(_actor(*_ALL), device, "pause", expects=(service.read_remote(actor, device).now.item, "playing"))
+
+    [listed] = service.read_devices(actor)
+    remote = service.read_remote(actor, device)
+    said = RemoteDevicesAnswer(devices=[RemoteDeviceModel.of(listed)]).model_dump_json(by_alias=True)
+    said += RemoteAnswer.of(remote).model_dump_json(by_alias=True)
+
+    assert listed.playing is not None and remote.played is not None and remote.now is not None
+    for name in ("Alex", "Sam", "person", "profile"):
+        assert name not in said
+    assert remote.last_act is not None and remote.last_act.by is None
+    service.command(actor, device, "play", expects=(remote.now.item, remote.now.state))
+    # Ending somebody's playback means nothing to one who may not see who plays.
+    stopper = _actor(Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
+    assert _refused(lambda: service.stop(stopper, "play-1", "bye")) is RefusalCode.PLAYBACK_ENDED
+
+
+def test_the_remote_alone_sees_no_device_it_cannot_command(server: FakePlex, store: AppStore) -> None:
+    """A device Plex no longer lists is somebody's screen, not a television to command."""
+    server.json("/clients", {"size": 0})
+    service, actor = _remote(server, store), _actor(*_REMOTE_ONLY)
+
+    assert service.read_devices(actor) == []
+    assert _refused(lambda: service.read_remote(actor, _device(store))) is RefusalCode.REMOTE_NOT_LISTED
+
+
+def test_the_module_s_right_alone_commands_nothing(server: FakePlex, store: AppStore) -> None:
+    """Seeing is not commanding."""
+    service, watcher = _remote(server, store), _actor(Right.PLAYBACK_VIEW)
 
     assert (
-        _refused(lambda: service.command(watcher, device, "pause", expects=(None, None))) is RefusalCode.RIGHT_MISSING
+        _refused(lambda: service.command(watcher, _device(store), "pause", expects=(None, None)))
+        is RefusalCode.RIGHT_MISSING
     )
-    assert _refused(lambda: service.stop(watcher, "play-1", "bye")) is RefusalCode.RIGHT_MISSING
-    assert _refused(lambda: service.command(blind, device, "pause", expects=(None, None))) is RefusalCode.RIGHT_MISSING
-    assert _refused(lambda: service.read_remote(blind, device)) is RefusalCode.RIGHT_MISSING
-    assert _refused(lambda: service.stop(blind, "play-1", "bye")) is RefusalCode.PLAYBACK_ENDED
-    assert service.read_devices(blind)[0].playing is None
     assert _sent(server) == []
 
 

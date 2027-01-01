@@ -8,11 +8,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../i18n";
 
-const account = vi.hoisted(() => ({ known: true, held: [] as string[] }));
+const account = vi.hoisted(() => ({ known: true, held: [] as string[], remoteOn: false, everReady: false }));
+vi.mock("../lib/remote-offered", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/remote-offered")>()),
+  remoteEverReady: () => account.everReady,
+}));
+
 vi.mock("../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/account")>()),
   useRights: () => ({
-    known: account.known, forbidden: [],
+    known: account.known, remoteOn: account.remoteOn, forbidden: [],
     holds: (right: string) => account.held.includes(right),
     holdsAny: (rights: readonly string[]) => rights.some((right) => account.held.includes(right)),
   }),
@@ -56,17 +61,49 @@ async function menu(held: string[], known = true) {
 }
 
 const MEMBER = ["library.read", "acquisition.request"];
-const EVERY = [...MEMBER, "acquisition.see.others", "trackers.view", "system.view", "configuration.view", "accounts.manage"];
+const EVERY = [...MEMBER, "acquisition.see.others", "trackers.view", "playback.view", "system.view", "configuration.view", "accounts.manage"];
 
 describe("the menu of an account", () => {
   beforeEach(async () => {
     await i18next.changeLanguage("fr");
+    account.remoteOn = false;
+    account.everReady = true;
+  });
+
+  it("draws no « Lecture » for the household while the remote is off, and Trackers stays last", async () => {
+    const { entries } = await menu([...MEMBER, "playback.command", "trackers.view"]);
+    expect(entries).toEqual(["acq", "lib", "discover", "trackers"]);
+  });
+
+  it("draws it once the remote is on", async () => {
+    account.remoteOn = true;
+    const { entries } = await menu([...MEMBER, "playback.command"]);
+    expect(entries).toEqual(["acq", "lib", "play", "discover"]);
+  });
+
+  it("draws none for the remote's right alone until a television was ready", async () => {
+    account.remoteOn = true;
+    account.everReady = false;
+    const { entries } = await menu([...MEMBER, "playback.command"]);
+    expect(entries).toEqual(["acq", "lib", "discover"]);
+  });
+
+  it("draws none for an account with neither right, the remote on", async () => {
+    account.remoteOn = true;
+    const { entries } = await menu([...MEMBER, "trackers.view"]);
+    expect(entries).toEqual(["acq", "lib", "discover", "trackers"]);
   });
 
   it("holds every page for who may open them all", async () => {
     const { entries, headings } = await menu(EVERY);
-    expect(entries).toEqual(["acq", "lib", "trackers", "discover", "sys", "maint", "cfg", "accounts"]);
+    // « LECTURE » TOOK TRACKERS' PLACE, and Trackers stands last (the operator, 2027-01-01).
+    expect(entries).toEqual(["acq", "lib", "play", "discover", "trackers", "sys", "maint", "cfg", "accounts"]);
     expect(headings).toEqual(["supervision", "system", "configuration"]);
+  });
+
+  it("puts « Lecture » in the bar and leaves Trackers to the menu", async () => {
+    const { NAVIGATION } = await import("./navigation");
+    expect(NAVIGATION.filter((row) => row.inBar).map((row) => row.id)).toEqual(["acq", "lib", "play", "discover"]);
   });
 
   it("holds a member's pages alone, with no heading over nothing and no word of the others", async () => {

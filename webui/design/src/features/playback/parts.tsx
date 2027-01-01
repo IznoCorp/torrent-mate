@@ -36,22 +36,23 @@ export function Artwork({ played }: { played: Schemas["MediumPlayed"] }): ReactE
 /**
  * The instant the bars are read at, once a second while the stream is heard.
  *
- * A BAR THAT MOVES WHILE NOTHING IS HEARD says what nobody knows: once the connection is lost it stands where the last
- * read put it.
+ * A BAR THAT MOVES WHILE NOTHING IS HEARD says what nobody knows: once the connection is lost it stands where it was.
  *
  * @param readAt When the playbacks were read, milliseconds.
  * @returns Epoch seconds.
  */
 export function useNow(readAt: number): number {
   const { condition } = useSyncExternalStore(subscribeToCondition, readCondition, readCondition);
-  const [now, setNow] = useState(() => Date.now());
   const lost = condition === "lost";
+  // A SCREEN OPENED WITH THE LINK ALREADY LOST has watched nothing go by: it says the place as read.
+  const [now, setNow] = useState(() => (lost ? 0 : Date.now()));
   useEffect(() => {
     if (lost) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [lost]);
-  return (lost ? readAt : Math.max(now, readAt)) / 1000;
+  // LOST, the clock stops where it was: the bars neither run on nor go back to the read.
+  return Math.max(now, readAt) / 1000;
 }
 
 /** A playback's place: the bar and « 21:14 / 50:02 », or the two times under it in a detail. */

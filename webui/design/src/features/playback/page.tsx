@@ -2,11 +2,11 @@
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useUiState } from "../../lib/store-access";
 import { useRights } from "../../lib/account";
+import { useUiState } from "../../lib/store-access";
 import { SplitView } from "../../ui/split-view";
 import { Tabs } from "../../ui/tabs";
-import { body } from "../../ui/variants";
+import { body, emptyNote } from "../../ui/variants";
 import { HistoryTab } from "./history-tab";
 import { PlayingTab } from "./now-tab";
 import { playbacksQuery } from "./queries";
@@ -28,11 +28,15 @@ export function PlaybackPage(): ReactElement {
 
 /** The remote alone. */
 function Televisions(): ReactElement {
+  const { t } = useTranslation();
   const { devices } = useTelevisions();
   const deviceId = useRemoteState().deviceId;
   const chosen = televisionOf(devices, deviceId);
   return (
     <div className={body()} data-part="playback">
+      {devices.length === 0 ? (
+        <div className={emptyNote()} data-part="playback/empty"><b>{t("screens.playback.noDevice")}</b></div>
+      ) : null}
       <SplitView
         chooseDefault={() => undefined}
         list={(beside) => (

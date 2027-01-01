@@ -2834,7 +2834,7 @@ export interface paths {
         };
         /**
          * The history of viewings, newest first
-         * @description A page of the viewings the reader may see: their own; everybody's with `playback.see.all`. A total counts only those. Refreshed on `ViewingRecorded`.
+         * @description A page of the viewings, everybody's. Refreshed on `ViewingRecorded`.
          */
         get: operations["readViewings"];
         put?: never;
@@ -2854,7 +2854,7 @@ export interface paths {
         };
         /**
          * What the history's filters may offer
-         * @description The people and devices this reader may filter the history by, and the first instant it holds. Somebody the reader may not see is not offered.
+         * @description The people and devices the history may be filtered by, and the first instant it holds.
          */
         get: operations["readViewingChoices"];
         put?: never;
@@ -2874,7 +2874,7 @@ export interface paths {
         };
         /**
          * Plex's picture of what a viewing is of
-         * @description The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing the reader may not see, as for one that does not exist.
+         * @description The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing that does not exist.
          */
         get: operations["readViewingPoster"];
         put?: never;
@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * Who saw a film or a show
-         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.
+         * @description The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.
          */
         get: operations["readMediumViewings"];
         put?: never;
@@ -3929,6 +3929,8 @@ export interface components {
             language: components["schemas"]["Language"];
             /** @description THE INSTANCE'S forbidden writes (ruling 23): every write right on today's read-only instance, `library.delete` alone on the future preprod, empty on production. Read from the server, never guessed from an address. */
             forbiddenWrites: components["schemas"]["Right"][];
+            /** @description Whether this environment commands its players. */
+            remoteOn?: boolean;
         };
         DecisionCandidate: {
             title: string;
@@ -5196,7 +5198,7 @@ export interface components {
          * @description ONE RIGHT OF THE ACL (§ 17, ruling 17: every access, a view or an act, is a right). Rights belong to ROLES, never to an account (ruling 20). The interface reads the set an account holds and offers exactly what it opens; it never compares a role's name.
          * @enum {string}
          */
-        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage" | "playback.view" | "playback.see.home" | "playback.see.all" | "playback.command" | "playback.stop";
+        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage" | "playback.view" | "playback.command" | "playback.stop";
         /** @description A ROLE and the rights it carries (ruling 20: one role per account). One is the system's and indelible (ruling 22): `admin` holds NO rights list — it bypasses the ACL, every right present and future. Every other role is `ordinary` configuration; three of them are where a newcomer starts (`defaultFor`, the operator 2026-10-03, O-K1-4). */
         Role: {
             /** @description the role's key */
@@ -13831,6 +13833,8 @@ export interface operations {
                         device: components["schemas"]["PlaybackDevice"];
                         lastAct?: components["schemas"]["RemoteLastAct"];
                         now?: components["schemas"]["RemoteNow"];
+                        /** @description What is on it, with nobody named. */
+                        played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
                         state: "ready" | "silent" | "outdated";
@@ -13961,7 +13965,8 @@ export interface operations {
                         device: components["schemas"]["PlaybackDevice"];
                         lastAct?: components["schemas"]["RemoteLastAct"];
                         now?: components["schemas"]["RemoteNow"];
-                        playback?: components["schemas"]["Playback"];
+                        /** @description What is on it, with nobody named. */
+                        played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
                         state: "ready" | "silent";

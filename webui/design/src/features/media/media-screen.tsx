@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
 import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
+import { useDesk } from "../../lib/desk";
 import { sheetBody, sheetColumn, sheetColumns, sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
@@ -123,6 +124,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const { t } = useTranslation();
   const { icons } = reference;
   const rights = useRights();
+  const desktop = useDesk();
 
   // FROM THE CACHE, BY ADDRESS (invariant 4, DOIT-11). The engine looked its
   // sheet up by TITLE out of a fixture keyed by title; the address is the
@@ -315,6 +317,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const poster = (sheet?.poster as string | null | undefined) ?? null;
   const trailer = (sheet?.trailerVideo as Trailer | null | undefined) ?? null;
 
+  const watched = seenBy?.(provider, id, isFilm === null ? kind ?? null : isFilm ? "movie" : "show", aired ?? null);
+
   return (
     <section
       className={screen({ open: true })}
@@ -456,6 +460,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             servedPending={followedTitle !== null && servedStates === undefined}
           />
 
+          {/* ON A DESKTOP, who watched it stands under what the library holds, and is laid out with it: drawn
+              before, the block pushed it down. */}
+          {desktop ? watched : null}
           </div>
           </div>
 
@@ -468,8 +475,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               settles it while the sheet is open, and above them it pushed what was being read or tapped by 245 px. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
-          {/* AFTER THE ACTS, who watched it. */}
-          {seenBy?.(provider, id, isFilm === null ? kind ?? null : isFilm ? "movie" : "show", aired ?? null)}
+          {/* ON A PHONE, AFTER THE ACTS, who watched it. */}
+          {desktop ? null : watched}
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

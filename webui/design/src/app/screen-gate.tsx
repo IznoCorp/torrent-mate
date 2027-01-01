@@ -76,7 +76,7 @@ export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: 
     const page = pageOf();
     const row = rowFor(page);
     if (!rights.known && row?.opens !== undefined) return null;
-    if (everReady === undefined && row?.opensAlso && !opensFor(row, rights)) return null;
+    if (everReady === undefined && row?.alsoOpens && !opensFor(row, rights)) return null;
     return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused />;
   };
 }

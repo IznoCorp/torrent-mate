@@ -251,8 +251,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readRestartEffects: "configuration.write",
   previewRanking: "configuration.write",
 
-  // PlexRemote's reads: one right opens the module; what each reader sees of
-  // others is cut by the server (`playback.see.home`, `playback.see.all`).
+  // Who watches what: one right sees all of it.
   readPlaybacks: "playback.view",
   readViewings: "playback.view",
   readViewingChoices: "playback.view",

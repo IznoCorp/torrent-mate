@@ -885,6 +885,8 @@
           "rest": "{{rest}} left"
         }
       },
+      "devicesSubject": "the devices",
+      "noDevice": "No device can be controlled right now.",
       "tabNow": "Now playing",
       "tabHistory": "History",
       "nowSubject": "what is playing",
@@ -6750,13 +6752,9 @@
   "access": {
     "rights": {
       "playback": {
-        "command": "command the televisions",
+        "command": "control playback",
         "stop": "stop anybody's playback",
-        "view": "see playbacks and one's own history",
-        "see": {
-          "home": "see what the home is watching",
-          "all": "see everybody's viewings"
-        }
+        "view": "see who watches what"
       },
       "library": {
         "read": "view the library",

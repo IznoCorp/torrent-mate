@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from personalscraper.api.plex_playback import PlexPlayback
-from personalscraper.app.playback.events import PlaybackChanged, ViewingRecorded
+from personalscraper.app.playback.events import PlaybackChanged, RemoteMoved, ViewingRecorded
 from personalscraper.app.playback.history import PlaybackHistory, medium_ref
 from personalscraper.app.playback.recorder import Live, Recorder
 from personalscraper.app.store.store import AppStore
@@ -174,7 +174,7 @@ class PlaybackListener:
             # Not over: unknown. Nothing is closed, and the pages say since when Plex is not heard.
             if self._store.settings.setting(PLEX_SETTING) != "away":
                 self._store.settings.set_setting(PLEX_SETTING, "away")
-                self._bus.emit(PlaybackChanged())
+                self._moved()
             return bool(self._recorder.live)
         back = self._store.settings.setting(PLEX_SETTING) == "away"
         tick = self._recorder.tick(now, sessions)
@@ -192,7 +192,7 @@ class PlaybackListener:
             self._store.settings.set_setting(HEARD_AT_SETTING, str(now))
             self._store.settings.set_setting(PLEX_SETTING, "heard")
         if tick.changed or back:
-            self._bus.emit(PlaybackChanged())
+            self._moved()
         if tick.closed:
             self._bus.emit(ViewingRecorded())
         return bool(self._recorder.live)
@@ -327,6 +327,12 @@ class PlaybackListener:
             reason=session.reason,
             play_id=secrets.token_urlsafe(12),
         )
+
+    def _moved(self) -> None:
+        """Say that what plays moved, to those who see it and to those who command."""
+        self._bus.emit(PlaybackChanged())
+        # The remote's reader is not told of playbacks: it reads its devices again.
+        self._bus.emit(RemoteMoved())
 
     def _close(self, live: Live) -> None:
         """Write the end of a viewing, and join to it the row of Plex's history read before it.

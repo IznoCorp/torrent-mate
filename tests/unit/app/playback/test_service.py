@@ -117,49 +117,37 @@ def test_without_the_module_s_right_nothing_is_read(store: AppStore, filled: dic
             read()
 
 
-@pytest.mark.parametrize(
-    ("rights", "now", "before"),
-    [
-        ((), {"home"}, {"home"}),
-        ((Right.PLAYBACK_SEE_HOME,), {"home", "owner"}, {"home"}),
-        ((Right.PLAYBACK_SEE_ALL,), {"home", "owner", "friend"}, {"home", "owner", "friend"}),
-    ],
-)
-def test_each_right_opens_its_circle(
-    store: AppStore, filled: dict[str, int], rights: tuple[Right, ...], now: set[str], before: set[str]
-) -> None:
-    """Oneself always; the home now; everybody, now and before."""
-    service, actor = _service(store), _actor(Right.PLAYBACK_VIEW, *rights)
+def test_the_module_s_right_sees_everybody_now_and_before(store: AppStore, filled: dict[str, int]) -> None:
+    """No finer grain: who may see, sees who watches what, the home and the others."""
+    everybody = {"home", "owner", "friend"}
+    service, actor = _service(store), _actor(Right.PLAYBACK_VIEW)
 
-    assert (_who_now(service, actor), _who_before(service, actor)) == (now, before)
+    assert (_who_now(service, actor), _who_before(service, actor)) == (everybody, everybody)
     total, _ = service.read_viewings(actor)
-    assert total == len(before) * 2
+    assert total == len(everybody) * 2
     people, devices, since = service.read_choices(actor)
-    assert {one.name for one in people} == before
-    assert {one.name for one in devices} == {f"{name}'s" for name in before}
+    assert {one.name for one in people} == everybody
+    assert {one.name for one in devices} == {f"{name}'s" for name in everybody}
     assert since is not None
-    assert {one.person.name for one in service.read_medium(actor, "tmdb", "42", "movie")} == before
+    assert {one.person.name for one in service.read_medium(actor, "tmdb", "42", "movie")} == everybody
 
 
-def test_an_account_without_a_plex_link_has_no_viewing_of_its_own(store: AppStore, filled: dict[str, int]) -> None:
-    """Nothing is guessed from a name."""
-    service, actor = _service(store, me=None), _actor(Right.PLAYBACK_VIEW)
+def test_the_remote_s_right_reads_no_viewing_and_nobody_s_playback(store: AppStore, filled: dict[str, int]) -> None:
+    """The household commands; it is not told who watches."""
+    service, actor = _service(store), _actor(Right.PLAYBACK_COMMAND)
 
-    assert (_who_now(service, actor), service.read_viewings(actor), service.read_choices(actor)) == (
-        set(),
-        (0, []),
-        ([], [], None),
-    )
-
-
-def test_asking_for_somebody_else_without_the_right_gives_nothing(store: AppStore, filled: dict[str, int]) -> None:
-    """The filter narrows what may be seen; it never widens it."""
-    service = _service(store)
-
-    assert service.read_viewings(_actor(Right.PLAYBACK_VIEW), person=filled["friend"]) == (0, [])
+    for read in (
+        lambda: service.read_now(actor),
+        lambda: service.read_viewings(actor),
+        lambda: service.read_choices(actor),
+        lambda: service.read_medium(actor, "tmdb", "42", "movie"),
+        lambda: service.read_poster(actor, 1),
+    ):
+        with pytest.raises(AppForbidden):
+            read()
 
 
-def test_a_poster_is_relayed_only_of_a_viewing_the_reader_may_see(store: AppStore, filled: dict[str, int]) -> None:
+def test_a_poster_is_relayed_of_a_viewing_that_exists(store: AppStore, filled: dict[str, int]) -> None:
     """A number guessed answers as one that does not exist."""
     asked: list[str] = []
 
@@ -168,14 +156,13 @@ def test_a_poster_is_relayed_only_of_a_viewing_the_reader_may_see(store: AppStor
         return b"img", "image/jpeg"
 
     service, actor = _service(store, picture=picture), _actor(Right.PLAYBACK_VIEW)
-    total, [mine, *_] = service.read_viewings(actor)
+    _, [one, *_] = service.read_viewings(actor)
 
-    assert mine.played.poster == f"/api/v1/playback/viewings/{mine.row.id}/poster"
-    assert service.read_poster(actor, mine.row.id) == (b"img", "image/jpeg")
-    friend = _service(store, me=800, picture=picture).read_viewings(actor)[1][0]
+    assert one.played.poster == f"/api/v1/playback/viewings/{one.row.id}/poster"
+    assert service.read_poster(actor, one.row.id) == (b"img", "image/jpeg")
     with pytest.raises(AppNotFound):
-        service.read_poster(actor, friend.row.id)
-    assert asked == ["50"] or asked == ["51"]
+        service.read_poster(actor, 999_999)
+    assert len(asked) == 1
 
 
 def test_plex_not_heard_for_long_is_said_away_and_shows_nothing_playing(
@@ -194,6 +181,6 @@ def test_the_library_s_title_and_poster_are_shown_for_what_it_holds(store: AppSt
     view = PlaybackView(store, book=lambda: book, link_of=lambda account: (700, False, "u"))
     service = PlaybackService(store, view, clock=lambda: _NOW)
 
-    [seen] = [one for one in service.read_viewings(_actor(Right.PLAYBACK_VIEW))[1] if one.played.provider]
+    seen = next(one for one in service.read_viewings(_actor(Right.PLAYBACK_VIEW))[1] if one.played.provider)
 
     assert (seen.played.title, seen.played.poster) == ("Held", "/api/v1/media/tmdb/42/poster")

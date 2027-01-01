@@ -14,6 +14,7 @@ import ACCOUNTS from "./seeds/accounts.json";
 import type { components } from "../contract/types";
 import { rightsOf, type Right, type Rights } from "../lib/rights";
 import { accountName } from "./account";
+import { remoteDials } from "./remote-state.ts";
 import { mockState } from "./state";
 
 type Schemas = components["schemas"];
@@ -292,6 +293,7 @@ export function signedIn(): Schemas["Account"] {
     signInKind: held.signInKind,
     language: languageOf(held.id) ?? held.language,
     forbiddenWrites: [...dials().forbiddenWrites],
+    remoteOn: !remoteDials.off,
   };
 }
 

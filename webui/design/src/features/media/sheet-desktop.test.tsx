@@ -42,7 +42,8 @@ async function sheet(wide: boolean): Promise<string> {
   desk.on = wide;
   const { MediaScreen } = await import("./media-screen");
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
-    createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null })));
+    createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null,
+      seenBy: () => createElement("div", { "data-part": "test/seen-by" }) })));
 }
 
 /** How many times a piece stands in the markup. */
@@ -70,6 +71,20 @@ describe("a medium's sheet on a desktop", () => {
 
     expect(order.map(at)).toEqual(order.map(at).sort((a, b) => a - b));
     expect(order.map(at)).not.toContain(-1);
+  });
+
+  it("puts who watched it in the first column, under the library's block; a phone after the acts", async () => {
+    const at = (html: string, pieces: string[]) => pieces.map((piece) => html.indexOf(piece));
+    const wide = await sheet(true);
+    const left = at(wide, ['data-part="test/library"', 'data-part="test/seen-by"', 'data-part="media/aside"']);
+    const phone = await sheet(false);
+    const under = at(phone, [INFORMATION, ACTS, 'data-part="test/seen-by"']);
+
+    for (const order of [left, under]) {
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(order).not.toContain(-1);
+    }
+    for (const html of [wide, phone]) expect(count(html, 'data-part="test/seen-by"')).toBe(1);
   });
 
   it("keeps the phone's order, with no poster box", async () => {

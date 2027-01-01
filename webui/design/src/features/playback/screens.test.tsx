@@ -8,22 +8,24 @@ import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
 import { PlayingTab } from "./now-tab";
 import { PlaybackDetail, ViewingDetail } from "./detail";
+import { PlaybackPage } from "./page";
 import { SeenBy } from "./seen-by";
 import { ViewingRow } from "./rows";
 import { latestQuery, playbacksQuery, viewersQuery, type Now } from "./queries";
+import { remoteDevicesQuery } from "./remote-queries";
 
-const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "" }));
+const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "", tab: "now", remoteOn: false }));
 
 vi.mock("../../lib/beside", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/beside")>()),
   useBeside: () => ui.beside,
 }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ playChosen: ui.chosen }), writeUiState: () => undefined,
+  useUiState: () => ({ playChosen: ui.chosen, playTab: ui.tab }), writeUiState: () => undefined,
 }));
 
 vi.mock("../../lib/account", () => ({
-  useRights: () => ({ known: true, holds: (right: string) => ui.rights.includes(right) }),
+  useRights: () => ({ known: true, remoteOn: ui.remoteOn, holds: (right: string) => ui.rights.includes(right) }),
 }));
 
 const THEO = { id: 5, name: "Théo", circle: "home" as const, me: false };
@@ -54,6 +56,8 @@ const now = (answer: Partial<Now>) => drawn(createElement(PlayingTab), [
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
   ui.rights = ["playback.view"];
+  ui.remoteOn = false;
+  ui.tab = "now";
   ui.beside = false;
   ui.chosen = "";
 });
@@ -149,8 +153,44 @@ describe("« Vu par »", () => {
     expect(block([])).toContain("Personne ne l&#x27;a encore regardé.");
   });
 
-  it("is not there at all for an account without « Lecture »", () => {
+  it("is not there at all for an account without the right", () => {
     ui.rights = [];
     expect(block([])).toBe("");
+  });
+});
+
+describe("the remote's right alone", () => {
+  const page = () => drawn(createElement(PlaybackPage), [
+    [remoteDevicesQuery.queryKey, { devices: [
+      { device: { id: 2, name: "Télé de la chambre", kind: "television" }, state: "ready", seenAt: 0,
+        playing: { kind: "movie", title: "Minuit à Port-Clair", year: 2024 } },
+      { device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", seenAt: 0 },
+    ] }],
+  ]);
+
+  beforeEach(() => {
+    ui.rights = ["playback.command"];
+    ui.remoteOn = true;
+    ui.tab = "history";
+  });
+
+  it("draws the devices and what is on them, and nobody", () => {
+    const html = page();
+    expect(html).toContain("Télé de la chambre");
+    expect(html).toContain("Minuit à Port-Clair");
+    expect(html).toContain("Prête, rien ne joue");
+    for (const not of ['role="tab"', "Historique", "En cours", "Théo", 'data-part="playback/face"', "réservé"]) {
+      expect(html).not.toContain(not);
+    }
+  });
+
+  it("has no « Vu par »", () => {
+    expect(drawn(createElement(SeenBy, { provider: "tvdb", id: "7", kind: "show" }))).toBe("");
+  });
+
+  it("has both tabs once the right to see is held", () => {
+    ui.rights = ["playback.view", "playback.command"];
+    expect(page()).toContain('role="tab"');
+    expect(page()).toContain("Historique");
   });
 });

@@ -23,6 +23,14 @@ describe("the mocked televisions", () => {
     expect(ask("readRemote", undefined, "2").payload.controls).toEqual(["play", "pause", "stop", "seek"]);
   });
 
+  it("name nobody, and list no phone or browser", () => {
+    const said = JSON.stringify(ask("readRemoteDevices").payload);
+    // A DEVICE MAY BE NAMED AFTER SOMEBODY (« iPhone de Nadia »): it is not listed, being no television.
+    for (const name of ["Camille", "Léa", "Lina", "Théo", "Nadia", "Hugo", "Tom", "profile", "person", "Firefox"]) {
+      expect(said).not.toContain(name);
+    }
+  });
+
   it("show a command come true, and who asked", () => {
     ask("commandRemote", pause);
     const read = ask("readRemote").payload;
