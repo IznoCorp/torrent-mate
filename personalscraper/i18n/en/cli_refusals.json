@@ -80,7 +80,8 @@
   },
   "ratio": {
     "off": "RWK is off: nothing was queued.",
-    "no_tracker": "No tracker is switched on for RWK: nothing was queued."
+    "no_tracker": "No tracker is switched on for RWK: nothing was queued.",
+    "candidate_not_found": "This version is no longer in the list: look again."
   },
   "rule": {
     "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",

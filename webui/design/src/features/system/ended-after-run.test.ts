@@ -60,8 +60,9 @@ function page(run: Schemas["RunDetail"]): string {
   return renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 }
 
+const LATE_TIME_SERVED = timeOfDay(Date.parse(PLEX_END) / 1000);
 // `page` reads every space as an ordinary one.
-const LATE_TIME = timeOfDay(Date.parse(PLEX_END) / 1000).replace(/\s+/g, " ");
+const LATE_TIME = LATE_TIME_SERVED.replace(/\s+/g, " ");
 const PLEX = say("screens.run.stepSubject.plex");
 
 describe("a Plex check that settled after its passage", () => {
@@ -85,7 +86,7 @@ describe("a passage that succeeded, then whose Plex check failed (row 904)", () 
 
   it("says both on its page's head, with the hour of that end", () => {
     const words = say("screens.run.outcome.lateFailureAt", { step: PLEX, time: LATE_TIME });
-    expect(passageOutcome(late)).toEqual({ word: "screens.run.outcome.lateFailureAt", tone: "warning", params: { step: PLEX, time: LATE_TIME } });
+    expect(passageOutcome(late)).toEqual({ word: "screens.run.outcome.lateFailureAt", tone: "warning", params: { step: PLEX, time: LATE_TIME_SERVED } });
     expect(page(late)).toContain(words);
   });
 
@@ -110,7 +111,7 @@ describe("a passage that succeeded, then whose Plex check got blocked (row 904, 
   const late = passage({ endedAfterRun: true, status: "blocked", counts: { blocked: 1 } });
 
   it("says both on its page's head, with the hour of that end, never « bloqué » alone", () => {
-    expect(passageOutcome(late)).toEqual({ word: "screens.run.outcome.lateBlockedAt", tone: "warning", params: { step: PLEX, time: LATE_TIME } });
+    expect(passageOutcome(late)).toEqual({ word: "screens.run.outcome.lateBlockedAt", tone: "warning", params: { step: PLEX, time: LATE_TIME_SERVED } });
     expect(page(late)).toContain(say("screens.run.outcome.lateBlockedAt", { step: PLEX, time: LATE_TIME }));
   });
 
