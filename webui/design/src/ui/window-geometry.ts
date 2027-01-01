@@ -76,7 +76,7 @@ export function useWindowGeometry(
       // gallery line too high. The shortest row is the pitch of a row whose
       // title holds on one line, and it moves only with the width or the mode.
       //
-      // AN ITEM THAT IS NOT UNDER A FINGER: a tile wears `scale: 0.97` while a
+      // AN ITEM THAT IS NOT UNDER A FINGER: a tile wears `scale: 0.97` while it is down or a
       // press arms, so measuring that one sizes every line 3% short.
       //
       // THE RECTANGLE, and not `offsetHeight`, which ROUNDS to an integer. The
@@ -85,7 +85,7 @@ export function useWindowGeometry(
       //
       // NOR A PLACE KEPT FOR A ROW STILL BEING READ: its height is a guess, and the pitch flipped with it.
       const rows = [...node.querySelectorAll(
-        ":scope > *:not([data-part='window/spacer']):not([data-pressing]):not([data-skeleton])")];
+        ":scope > *:not([data-part='window/spacer']):not([data-pressing]):not(:active):not([data-skeleton])")];
       let height = 0;
       for (const row of rows) {
         const drawn = row.getBoundingClientRect().height;

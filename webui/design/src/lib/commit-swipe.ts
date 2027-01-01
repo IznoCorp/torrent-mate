@@ -14,7 +14,7 @@
 // THE ONE CLASS IT WRITES IS `dragging`, the card's own contract
 // (`ui/variants/card.ts`): a row follows the finger without easing. And it says
 // which way the row travels in `data-travel`, so the back shows the word of that
-// side alone — the fading card would otherwise let the other side's show through.
+// side alone — the leaving card would otherwise let the other side's show through.
 
 /** How far a finger travels before the gesture commits to an axis. */
 const AXIS_DEAD_ZONE_PIXELS = 6;

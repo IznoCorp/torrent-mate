@@ -176,3 +176,53 @@ def test_a_poster_is_passed_from_its_panel(app_server: AppServer, signed_in_page
     assert abs(after[shown[0]] - before[shown[0]]) <= ROUNDING
     assert abs(after[shown[2]] - before[shown[1]]) <= ROUNDING
     assert after[shown[1]] > after[shown[2]]
+
+
+#: The opacity an element is painted with.
+OPACITY = "(element) => Number(getComputedStyle(element).opacity)"
+
+
+def test_a_row_under_the_finger_is_never_seen_through(app_server: AppServer, signed_in_page: Page) -> None:
+    """Hovered, pressed, then half swiped: a row and its card stay opaque (operator, 2027-01-01)."""
+    page = signed_in_page
+    _serve(page)
+    _open(app_server, page, "list")
+    row = page.locator("#sugitems > *").nth(8)
+    card = row.locator("[data-part=card]")
+    room = row.bounding_box()
+    assert room is not None
+    middle = room["y"] + room["height"] / 2
+    page.mouse.move(195, middle)
+    page.mouse.down()
+    page.wait_for_timeout(200)
+    assert (row.evaluate(OPACITY), card.evaluate(OPACITY)) == (1, 1)
+    page.mouse.move(270, middle, steps=4)
+    assert (row.evaluate(OPACITY), card.evaluate(OPACITY)) == (1, 1)
+
+
+@pytest.mark.parametrize("side", [-1, 1], ids=["passed", "rejected"])
+def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
+    app_server: AppServer, signed_in_page: Page, side: int
+) -> None:
+    """Whole on a phone's screen at the travel that decides, over a card that stays opaque."""
+    page = signed_in_page
+    _serve(page)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.wait_for_timeout(200)
+    assert card.evaluate(OPACITY) == 1
+    page.mouse.move(middle + side * 95, height, steps=6)
+    page.wait_for_timeout(300)
+    word = card.locator(".dhint.r" if side > 0 else ".dhint.l")
+    said = word.bounding_box()
+    assert said is not None
+    assert word.evaluate(OPACITY) == 1
+    assert said["x"] >= 0
+    assert said["x"] + said["width"] <= 390  # noqa: PLR2004 — the phone's own width
+    assert card.evaluate(OPACITY) == 1
