@@ -184,10 +184,10 @@ def _evaluate_movie(
 
     savings = None
     if target_max_size:
-        savings = round(f.size_gb - target_max_size, 1)
+        savings = f.size_gb - target_max_size
     elif target_codec and f.video.codec != target_codec:
         # Rough estimate: HEVC is ~50% smaller than H.264
-        savings = round(f.size_gb * 0.4, 1)
+        savings = f.size_gb * 0.4
 
     return Recommendation(
         path=item.path,
@@ -279,7 +279,7 @@ def _evaluate_tvshow(
     f = item.files[0]
     total_size = sum(fi.size_gb for fi in item.files)
     estimated_target_size = len(item.files) * vp.max_size_episode_gb
-    savings = round(total_size - estimated_target_size, 1) if total_size > estimated_target_size else None
+    savings = total_size - estimated_target_size if total_size > estimated_target_size else None
 
     try:
         target = TargetState(codec=vp.preferred_codec, resolution=None, max_size_gb=vp.max_size_episode_gb)
@@ -343,6 +343,6 @@ def generate_recommendations(
     return LibraryRecommendationResult(
         generated_at=datetime.now(tz=UTC).isoformat(),
         total_recommendations=len(recommendations),
-        estimated_total_savings_gb=round(total_savings, 1),
+        estimated_total_savings_gb=total_savings,
         items=recommendations,
     )
