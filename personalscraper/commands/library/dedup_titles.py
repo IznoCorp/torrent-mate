@@ -35,6 +35,7 @@ import time
 import unicodedata as _unicodedata
 import uuid
 from dataclasses import dataclass, field
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +46,12 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
 from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
+from personalscraper.core.same_medium import Medium, Sameness, compare
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import item_holds_live_files, journal_item_removal, tombstone_item
+from personalscraper.indexer.repos.item_repo import row_ids
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
@@ -243,7 +246,9 @@ def library_dedup_titles(
     conn.row_factory = _sqlite3.Row
     try:
         stats = DedupTitlesStats()
-        all_rows = conn.execute("SELECT id, title, kind, year, date_metadata_refreshed FROM media_item").fetchall()
+        all_rows = conn.execute(
+            "SELECT id, title, kind, year, date_metadata_refreshed, external_ids_json FROM media_item"
+        ).fetchall()
 
         groups: dict[tuple[str, str, int | None], list[dict[str, object]]] = {}
         for r in all_rows:
@@ -271,6 +276,13 @@ def library_dedup_titles(
                     paths=sorted(nfc_paths),
                     missing=[i for i, p in paths.items() if not p],
                 )
+                stats.skipped += 1
+                continue
+
+            # Two ids of one provider are two media, whatever the title, year and folder: neither row is a twin.
+            media = [Medium(str(m["kind"]), row_ids(m["external_ids_json"]), (), None) for m in members]  # type: ignore[arg-type]
+            if any(compare(one, other) is Sameness.OTHER for one, other in combinations(media, 2)):
+                log.warning("dedup_titles.ids_contradict", ids=list(paths))
                 stats.skipped += 1
                 continue
 

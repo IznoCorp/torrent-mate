@@ -620,15 +620,26 @@ def medium_of(row: MediaItemRow) -> Medium:
     Returns:
         The medium (:mod:`~personalscraper.core.same_medium`).
     """
-    ids = keys_of(
+    return Medium(row.kind, row_ids(row.external_ids_json), (_canonical_title(row.title), row.original_title), row.year)
+
+
+def row_ids(external_ids_json: str | None) -> frozenset[str]:
+    """Read the work's own provider ids of a stored row, as the identity rule takes them.
+
+    Args:
+        external_ids_json: The row's ``external_ids_json``.
+
+    Returns:
+        ``{"provider:id"}``, episode ids and placeholder values left out.
+    """
+    return keys_of(
         {
             key.partition(".")[0]: value
-            for key, value in _provider_ids(row.external_ids_json).items()
+            for key, value in _provider_ids(external_ids_json).items()
             if key.endswith(".series_id") or "." not in key
             if value.strip().lower() not in INVALID_UNIQUEID_VALUES
         }
     )
-    return Medium(row.kind, ids, (_canonical_title(row.title), row.original_title), row.year)
 
 
 def _same_work(owner: MediaItemRow, row: MediaItemRow) -> bool:
