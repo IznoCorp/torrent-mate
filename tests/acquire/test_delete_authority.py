@@ -53,6 +53,7 @@ from personalscraper.core.delete_permit import (
 )
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite._watched import WatchedConnection
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 from tests.fixtures.acquire_rows import file_journey
 
@@ -569,7 +570,7 @@ def test_mixed_obligations_one_unmet_vetoes_directory(store: ConcreteAcquireStor
 # ═══════════════════════════════════════════════════════════════════════════
 
 
-class _SpyConnection(sqlite3.Connection):
+class _SpyConnection(WatchedConnection):
     """A real connection that records whether it was closed.
 
     ``sqlite3.Connection.close`` cannot be patched on an instance (a C type), so
@@ -612,7 +613,7 @@ def _spy_connect(monkeypatch: pytest.MonkeyPatch) -> list[_SpyConnection]:
     monkeypatch.setattr(_SpyConnection, "opened", opened)
 
     def _connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
-        return real_connect(*args, factory=_SpyConnection, **kwargs)
+        return real_connect(*args, **{**kwargs, "factory": _SpyConnection})
 
     monkeypatch.setattr(sqlite3, "connect", _connect)
     return opened

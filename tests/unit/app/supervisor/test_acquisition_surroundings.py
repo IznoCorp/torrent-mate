@@ -289,7 +289,11 @@ class TestTheRow:
                 """
                 service = DetectService(
                     store=acquire,
-                    ownership=build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library))),  # type: ignore[arg-type]
+                    ownership=build_ownership_checker(
+                        SimpleNamespace(  # type: ignore[arg-type]
+                            indexer=SimpleNamespace(db_path=library), paths=SimpleNamespace(data_dir=tmp_path)
+                        )
+                    ),
                     registry=MagicMock(),
                     event_bus=EventBus(),
                     config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
