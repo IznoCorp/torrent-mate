@@ -122,6 +122,18 @@ def test_a_follow_ended_is_named_as_the_library_names_it() -> None:
     assert push.sent[0][1].params["titles"] == "show 1, not Show 1"
 
 
+def test_one_follow_alone_leads_to_its_sheet() -> None:
+    """Where « Suivre » keeps it, for who reads the runs and for who does not."""
+    push = _Push()
+    relay = PushRelay(_Accounts(), _Switches(), push, defer=lambda send: send(), asked_by=_asked_two)
+    relay.push_follows_ended("run-one", _FOLLOWS[:1])
+
+    assert {account: message.link for account, message in push.sent} == {
+        "asker": "/media/tvdb/1?kind=show",
+        "keeper": "/media/tvdb/1?kind=show",
+    }
+
+
 def test_an_account_that_switched_arrivals_off_is_not_told() -> None:
     """The notice follows the switch of its type."""
     assert [account for account, *_ in _told("keeper")] == ["asker"]

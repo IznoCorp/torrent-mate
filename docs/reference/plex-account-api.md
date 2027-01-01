@@ -2,9 +2,10 @@
 
 > plex.tv's account side — reference for `api/plex_account.py` (`PlexAccountClient`) and
 > `PlexClient.machine_identifier()` in `api/plex.py`.
-> Scope: the Plex sign-in — a PIN, the identity behind a token, and its access to THIS server.
+> Scope: the Plex sign-in (a PIN, the identity behind a token, its access to THIS server), the account's
+> watchlist, the owner's Plex Home, and how a person of the server is matched to an account.
 > The server side (library refresh, match guard) is [`plex-api.md`](plex-api.md).
-> Last updated: 2026-10-04
+> Last updated: 2027-01-02
 
 ---
 
@@ -18,6 +19,7 @@
 - [Errors — only a 401 refuses](#errors--only-a-401-refuses)
 - [The user's token](#the-users-token)
 - [The watchlist](#the-watchlist)
+- [People of the server and accounts](#people-of-the-server-and-accounts)
 - [The server's identifier](#the-servers-identifier)
 - [Captures](#captures)
 - [Manual probe](#manual-probe)
@@ -33,6 +35,8 @@ call, reads the identity behind the token the PIN yields, and tells whether that
 this server, belongs to its owner's Plex Home, is a user the server is shared with, or none of
 these. What the application does with the answer (create, link, refuse an account; keep the
 token; open a session) is not this client's: it is stateless.
+
+It also reads an account's watchlist and the owner's Plex Home (below), outside any sign-in.
 
 Design: `docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957`.
 
@@ -78,6 +82,8 @@ Host `https://plex.tv`. Timeouts `(3.0, 10.0)`, one attempt (a person waits at t
 | `check_pin(pin_id, code)` | `GET /api/v2/pins/{id}?code=…` | no token | 200 with `authToken` → the token; 200 with `authToken: null` → `None` (pending); 404/410 → `PlexPinExpired` |
 | `account(token)` | `GET /api/v2/user` | `X-Plex-Token` | 200 → `PlexAccount(plex_id, uuid, username, title, email, thumb, confirmed)`; 401 → `PlexTokenRefused` |
 | `server_access(token, machine_identifier)` | `GET /api/v2/resources?includeHttps=1` | `X-Plex-Token` (the USER's) | 200 list → `PlexServerAccess`; 401 → `PlexTokenRefused` |
+| `home_users(token)` | `GET /api/v2/home/users` | `X-Plex-Token` (the owner's) | 200 `users[]` → plex.tv id → administers the Home; nothing else kept (the answer also holds e-mails and PINs) |
+| `watchlist(token)` | `GET https://discover.provider.plex.tv/library/sections/watchlist/all` | `X-Plex-Token` (the account's) | every page → titles with their ids; a list not read to its end is « unreachable » |
 
 `check_pin` makes ONE call; the caller owns the cadence (at most once a second, Plex's own
 figure — NE-DOIT-PAS-8).
@@ -150,9 +156,36 @@ documentation of it: its applications and python-plexapi read it. Paged by `X-Pl
 preprod, 2026-12-31: every entry carried the three). The answer bears an `ETag` and no rate header; no limit is published.
 
 The hourly `plex-watchlist-refresh` job (`app/acquisition/plex_watchlist.py`) reads it for every account with a kept
-token into `app.db` (`plex_watchlist`, migration 054), and the account's suggestions offer it: a title the library holds or
-a follow asks for is said so. Nothing is written to Plex, followed nor downloaded. A 401 or a forgotten token empties the
-list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
+token into `app.db` (`plex_watchlist`, migration 054). It is a list of its own beside the suggestions, read by its account
+alone: none of its titles is a suggestion and the deck leaves them out; a title the library holds or a follow asks for is
+said so and served last. Nothing is written to Plex, followed nor downloaded. A 401, a cut account or a forgotten token
+empties the list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
+
+## People of the server and accounts
+
+The server names who watches by its own number: `accountID` in `GET /status/sessions/history/all`, `id` in
+`GET /accounts` (both with the operator's server token). `1` is the server's owner, `0` no account, and any other number
+is the person's plex.tv id. `app/playback/history.py` keeps them in `app.db` (`plex_person`: `server_account_id`,
+`plex_id`, `name`, `circle`), the owner's `plex_id` and the Home's members read from `home_users`.
+
+An application account is that person when `plex_link.plex_id` equals `plex_person.plex_id`, or when the link says
+`owner` and the person is the owner (`app/playback/service.py`). An account with no `plex_link` (password sign-in) is
+nobody of the server: no viewing is its own.
+
+The history (read on the real server, 2027-01-02, field names only):
+
+| Fact | Detail |
+| --- | --- |
+| `accountID=<n>` as a query parameter | narrows the history to that person; `totalSize` is theirs |
+| Fields of a row | `historyKey`, `ratingKey`, `key`, `type`, `title`, `grandparentTitle`, `grandparentKey`, `parentIndex`, `index`, `originallyAvailableAt`, `viewedAt`, `accountID`, `deviceID`, `librarySectionID`, thumbnails |
+| A row whose item left the library | no `ratingKey`, no `key`, no `grandparentKey`, no thumbnail: only titles and numbers are left, so no provider id can be read for it |
+| Provider ids | none in a row; they are read on the item (`includeGuids=1`), `plex_item_id` |
+| What a row says | a viewing past the server's « watched » threshold, or a mark by hand; nothing of a playback given up |
+
+plex.tv's developer page (`developer.plex.tv/pms/`) lists « List Playback History »; its parameters could not be read
+there.
+
+---
 
 Apart from the watchlist, the suggestions draw on what the account watched (`app/acquisition/viewed_titles.py`, from
 the viewings of its own Plex person): its own alone, none once it is cut or unlinked.
@@ -194,8 +227,8 @@ The probe goes through `PlexAccountClient`; a recording session keeps the raw an
 
 ## The Plex door on v1
 
-`personalscraper/app/accounts/plex_sign_in.py` (`PlexSignInService`) is this client's one caller in
-the application, behind `startPlexSignIn` (`POST /api/v1/auth/plex/start`) and `signInWithPlex`
+`personalscraper/app/accounts/plex_sign_in.py` (`PlexSignInService`) is this client's caller for the
+sign-in (the watchlist job calls `watchlist`, the playback listener `home_users`), behind `startPlexSignIn` (`POST /api/v1/auth/plex/start`) and `signInWithPlex`
 (`POST /api/v1/auth/plex`).
 
 | Step | What happens |

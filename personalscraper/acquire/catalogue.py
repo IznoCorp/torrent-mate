@@ -72,6 +72,10 @@ _READ_TIMEOUT_S = 5.0
 _CORRUPT_SIGNALS = ("malformed", "file is not a database", "not a database")
 
 
+#: How many days with no episode part two seasons (the operator, 2027-01-02): a show leaves the follows after them.
+SILENCE_DAYS = 30
+
+
 @dataclass(frozen=True)
 class CatalogueEpisode:
     """One announced episode of a catalogued show.

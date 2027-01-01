@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import i18next from "i18next";
 import FRENCH from "../../i18n/fr.json";
 import SUGGESTIONS from "../../mocks/seeds/suggestions.json";
+import { dateLabel, today } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 import { factsLine, reasonPieces, reasonSegments } from "./suggestion-words";
 
@@ -28,7 +29,7 @@ const emphasised = (why: Reason) =>
 
 describe("a suggestion's reason", () => {
   it("names the owned titles and emphasises the first", () => {
-    const why: Reason = { code: "similar_to_owned", titles: ["Supergirl", "Disclosure Day"], count: null };
+    const why: Reason = { code: "similar_to_owned", titles: ["Supergirl", "Disclosure Day"], count: null, season: null, airsOn: null };
     expect(whole(why)).toBe("Ressemble à Supergirl et Disclosure Day, dans la médiathèque."); // french-ok: the rendered words this test asserts
     expect(emphasised(why)).toEqual(["Supergirl"]);
   });
@@ -40,19 +41,19 @@ describe("a suggestion's reason", () => {
   });
 
   it("names the followed title", () => {
-    const why: Reason = { code: "similar_to_followed", titles: ["Silo"], count: null };
+    const why: Reason = { code: "similar_to_followed", titles: ["Silo"], count: null, season: null, airsOn: null };
     expect(whole(why)).toBe("Parce que vous suivez Silo.");
     expect(emphasised(why)).toEqual(["Silo"]);
   });
 
   it("emphasises the count, not a title, when the titles were counted", () => {
-    const why: Reason = { code: "similar_to_owned", titles: ["Ninja Turtles", "Supergirl"], count: 4 };
+    const why: Reason = { code: "similar_to_owned", titles: ["Ninja Turtles", "Supergirl"], count: 4, season: null, airsOn: null };
     expect(whole(why)).toBe("Recoupé par 4 titres de la médiathèque, dont Ninja Turtles et Supergirl."); // french-ok: the rendered words this test asserts
     expect(emphasised(why)).toEqual(["4"]);
   });
 
   it("counts without naming when no title is served", () => {
-    const why: Reason = { code: "similar_to_followed", titles: [], count: 1 };
+    const why: Reason = { code: "similar_to_followed", titles: [], count: 1, season: null, airsOn: null };
     expect(whole(why)).toBe("Recoupé par 1 titre que vous suivez."); // french-ok: the rendered words this test asserts
     expect(emphasised(why)).toEqual(["1"]);
   });
@@ -60,19 +61,26 @@ describe("a suggestion's reason", () => {
   it.each(["similar_to_viewed", "similar_to_owned", "similar_to_followed"] as const)(
     "says a whole sentence for %s when the server can name no title",
     (code) => {
-      const why: Reason = { code, titles: [], count: null };
+      const why: Reason = { code, titles: [], count: null, season: null, airsOn: null };
       expect(whole(why)).toMatch(/^(Proposé d'après|Proche de) .+\.$/); // french-ok: the rendered words this test asserts
       expect(emphasised(why)).toEqual([]);
     },
   );
 
+  it("says which season is new, and whether it is out or still to come", () => {
+    const why = (airsOn: string): Reason => ({ code: "new_season", titles: [], count: null, season: 4, airsOn });
+    expect(whole(why("2020-03-05"))).toBe(i18next.t("discover.reason.new_season.out", { season: 4, date: dateLabel("2020-03-05") }));
+    expect(whole(why("2999-03-05"))).toBe(i18next.t("discover.reason.new_season.ahead", { season: 4, date: dateLabel("2999-03-05") }));
+    expect(whole(why(today()))).toContain(i18next.t("discover.reason.new_season.out", { season: 4, date: dateLabel(today()) }));
+  });
+
   it("keeps a title that carries the sentence's own punctuation as one piece", () => {
-    const why: Reason = { code: "similar_to_owned", titles: ["Moi, et {{titles}}."], count: null };
+    const why: Reason = { code: "similar_to_owned", titles: ["Moi, et {{titles}}."], count: null, season: null, airsOn: null };
     expect(emphasised(why)).toEqual(["Moi, et {{titles}}."]);
   });
 
   it("hands the panel the same pieces under its own name for emphasis", () => {
-    const why: Reason = { code: "similar_to_followed", titles: ["Silo"], count: null };
+    const why: Reason = { code: "similar_to_followed", titles: ["Silo"], count: null, season: null, airsOn: null };
     expect(reasonSegments(why)).toContainEqual({ e: "Silo" });
   });
 

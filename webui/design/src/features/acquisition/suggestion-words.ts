@@ -4,6 +4,7 @@
 // reason a code with the values its words name. The words are fr.json's, and the three shapes a
 // suggestion is drawn in and its panel all read them here.
 import i18next from "i18next";
+import { dateLabel, today } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 
 type Suggestion = Schemas["Suggestion"];
@@ -66,6 +67,11 @@ function titlePieces(titles: readonly string[], firstEmphasised: boolean): Reaso
  * @returns The sentence's pieces, in order.
  */
 export function reasonPieces(why: Reason): ReasonPiece[] {
+  if (why.code === "new_season") {
+    // OUT OR STILL TO COME, its first day against the reader's own.
+    const tense = why.airsOn !== null && why.airsOn > today() ? "ahead" : "out";
+    return [i18next.t(`discover.reason.new_season.${tense}`, { season: why.season, date: dateLabel(why.airsOn) })];
+  }
   const counted = why.count !== null;
   const named = why.titles.length > 0;
   const shape = counted ? (named ? "countedNamed" : "counted") : named ? "named" : "unnamed";

@@ -11,6 +11,11 @@ retirée ». A show leaves when, all at once:
   film's follow waits for. A show no journey filed, or one filed by a journey that ended without that check, is
   looked up in Plex by its folders: every aired episode must be among the files Plex lists, under the show's own id.
 
+A show BETWEEN TWO SEASONS leaves on the same proofs (the operator, 2027-01-02: « À un mois après, on peut retirer une
+série du suivi si elle n'a pas de nouvel épisode annoncé »): a month after its last episode, nothing announced
+(:func:`~personalscraper.app.acquisition.states.aired_when_resting`). ONE THAT WAITS FOR ITS NEXT SEASON STAYS: followed
+after its last episode, when nothing of it was left to bring, it can only be that.
+
 ANYTHING UNKNOWN KEEPS THE FOLLOW: a catalogue not read lately, an index or a journey that cannot be read, a Plex that
 is not wired or does not answer. The next detection asks again.
 
@@ -22,15 +27,15 @@ obligation is touched.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, series_has_ended
 from personalscraper.acquire.events import SeriesUnfollowed
-from personalscraper.app.acquisition.states import aired_when_over
+from personalscraper.app.acquisition.states import aired_when_over, aired_when_resting
 from personalscraper.app.tunnels.model import OPEN_STATES, Rung, RungState, TunnelKind, TunnelState
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.identity import keys_of
@@ -97,8 +102,32 @@ def _ids(ref: MediaRef) -> dict[str, int | str]:
     return {provider: value for provider, value in ids.items() if value is not None}
 
 
+def _awaits_next(store: AcquireStore, follow: FollowedSeries, episodes: Iterable[tuple[int, int, date | None]]) -> bool:
+    """Whether somebody follows a show for its next season: since after its last episode, with nothing of it to bring.
+
+    EACH FOLLOWER'S OWN DATE COUNTS, beside the row's: a show followed again, or joined, keeps the row it had.
+
+    Args:
+        store: The open acquire store.
+        follow: The show's follow.
+        episodes: Its episodes, ``(season, episode, air date)``.
+
+    Returns:
+        Whether, since one of these dates, no episode aired and none was asked for.
+    """
+    if follow.id is None:
+        return False
+    last = max((day for _, _, day in episodes if day is not None), default=date.min)
+    asked = [row.enqueued_at for kind in _ASK_KINDS for row in store.wanted.list_for_followed(follow.id, kind=kind)]
+    followers = (one.since for one in store.requesters.list_for(follow.id) if one.via == "follow")
+    return any(
+        last < datetime.fromtimestamp(since).date() and all(one < since for one in asked)
+        for since in (follow.added_at, *followers)
+    )
+
+
 class EndedShows:
-    """Ends the follow of a show that is over, held whole and shown by Plex."""
+    """Ends the follow of a show that is over or between two seasons, held whole and shown by Plex."""
 
     def __init__(self, *, app_db: Path, index_db: Path, plex: Callable[[], ListsShows | None]) -> None:
         """Hold where the facts are read; nothing is opened yet.
@@ -217,6 +246,9 @@ class EndedShows:
                     answered = row.season in seasons if kind == "season" else (row.season, row.episode) in aired
                     if row.status in OPEN_WANTED_STATUSES and not answered:
                         return False
+            known = [(one.season, one.episode, one.air_date) for one in polled.episodes]
+            if not series_has_ended(polled.series_status) and _awaits_next(store, follow, known):
+                return False
             held = self._held(show.media_ref, aired)
             return held is not None and self._shown(show, held)
         except Exception:
@@ -225,19 +257,20 @@ class EndedShows:
 
     @staticmethod
     def _announced_over(polled: SeriesCatalog, today: date) -> frozenset[tuple[int, int]] | None:
-        """The aired episodes of a show its provider has just said over.
+        """The aired episodes of a show its provider has just said over, or between two seasons.
 
         Args:
             polled: What the provider answered.
             today: The reference date.
 
         Returns:
-            Them; ``None`` when it was read in part or does not say the show over.
+            Them; ``None`` when it was read in part or says neither.
         """
         if not polled.complete:
             return None
-        episodes = ((one.season, one.episode, one.air_date) for one in polled.episodes)
-        return aired_when_over(polled.series_status, episodes, polled.undated_seasons, today)
+        episodes = [(one.season, one.episode, one.air_date) for one in polled.episodes]
+        said = (polled.series_status, episodes, polled.undated_seasons, today)
+        return aired_when_over(*said) or aired_when_resting(*said)
 
     @staticmethod
     def _over(store: AcquireStore, followed_id: int, *, today: date, now: int) -> frozenset[tuple[int, int]] | None:
@@ -250,7 +283,7 @@ class EndedShows:
             now: The instant, epoch seconds.
 
         Returns:
-            Them; ``None`` when the show is not over, its catalogue is old or unknown, or an ask is open.
+            Them; ``None`` when the show is neither, its catalogue is old or unknown, or an ask is open.
         """
         follow = store.follow.get(followed_id)
         if follow is None or follow.removed_at is not None or follow.scope != "follow":
@@ -261,12 +294,12 @@ class EndedShows:
         asks = (row for kind in _ASK_KINDS for row in store.wanted.list_for_followed(followed_id, kind=kind))
         if any(row.status in OPEN_WANTED_STATUSES for row in asks):
             return None
-        return aired_when_over(
-            known.status,
-            ((one.season, one.episode, one.air_date) for one in known.episodes),
-            known.undated_seasons,
-            today,
-        )
+        episodes = [(one.season, one.episode, one.air_date) for one in known.episodes]
+        said = (known.status, episodes, known.undated_seasons, today)
+        over = aired_when_over(*said)
+        if over is not None:
+            return over
+        return None if _awaits_next(store, follow, episodes) else aired_when_resting(*said)
 
     def _held(self, ref: MediaRef, aired: frozenset[tuple[int, int]]) -> _Held | None:
         """The files of a show's aired episodes in the library.

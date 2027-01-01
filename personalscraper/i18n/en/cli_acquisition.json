@@ -340,7 +340,7 @@
       "col_action": "Action",
       "summary": "{{enqueued}} enqueued, {{skipped_owned}} skipped-owned, {{skipped_dup}} skipped-dup, {{skipped_covered}} skipped-covered, {{resurrected}} resurrected, {{closed_owned}} closed-owned",
       "cell_film_acquired": "acquired — removed from follows",
-      "cell_show_ended": "ended and complete — removed from follows",
+      "cell_show_ended": "complete, nothing announced — removed from follows",
       "cell_would_leave": "would leave the follows (dry-run)",
       "would_leave": "Would leave the follows, whole in the library and in Plex ({{total}}): {{names}}",
       "none_would_leave": "No follow would end.",

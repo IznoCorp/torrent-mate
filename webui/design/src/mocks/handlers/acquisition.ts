@@ -14,6 +14,7 @@ import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, own
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 import { closedLadderOf } from "./closures";
 import type { components } from "../../contract/types";
+import { today } from "../../lib/clock";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { asMediaKind } from "../../lib/held-identity";
 import { stagesOf } from "./acquisition-verbs";
@@ -107,7 +108,24 @@ const PLEX_LIST_SIZE = 5;
  */
 function plexListOf(rejected: ReadonlySet<string>): typeof SUGGESTIONS {
   return SUGGESTIONS.slice(-PLEX_LIST_SIZE).filter((one) => !rejected.has(one.id))
-    .map((one) => ({ ...one, why: { code: "on_plex_watchlist", titles: [], count: null } }));
+    .map((one) => ({ ...one, why: { code: "on_plex_watchlist", titles: [], count: null, season: null, airsOn: null } }));
+}
+
+// HOW MANY SERIES THE LAYER'S LIBRARY HAS A NEW SEASON OF, and how far from today each starts, in days.
+const NEW_SEASON_STARTS = [40, 5, -12, -90];
+
+/**
+ * The series of the library with a new season, as the server serves that list.
+ *
+ * @param rejected What the account rejected.
+ * @returns The cards, the latest season first.
+ */
+function newSeasonsOf(rejected: ReadonlySet<string>): typeof SUGGESTIONS {
+  const shows = SUGGESTIONS.filter((one) => one.kind === "show").slice(0, NEW_SEASON_STARTS.length);
+  return shows.map((one, at) => {
+    const airsOn = new Date(Date.parse(today()) + NEW_SEASON_STARTS[at] * 86_400_000).toISOString().slice(0, 10);
+    return { ...one, why: { code: "new_season", titles: [], count: null, season: at + 2, airsOn } };
+  }).filter((one) => !rejected.has(one.id)) as unknown as typeof SUGGESTIONS;
 }
 
 /**
@@ -116,13 +134,14 @@ function plexListOf(rejected: ReadonlySet<string>): typeof SUGGESTIONS {
  *
  * @param start Where the page starts in the deck.
  * @param kind The kind asked for alone, or null for both.
- * @param of `plex` for the titles put aside on Plex in place of the deck, or null.
+ * @param of `plex` for the titles put aside on Plex in place of the deck, `seasons` for the new seasons, or null.
  * @returns The page's cards, and the cursor that continues it, or null at the deck's end.
  */
 function deckPage(start: number, kind: string | null, of: string | null) {
   const rejected = new Set(ownRejections());
   const plexList = plexListOf(rejected);
-  const deck = of === "plex" ? plexList : inTurn().filter((one) => kind === null || one.kind === kind);
+  const seasons = newSeasonsOf(rejected);
+  const deck = of === "plex" ? plexList : of === "seasons" ? seasons : inTurn().filter((one) => kind === null || one.kind === kind);
   const cards: typeof SUGGESTIONS = [];
   let next = start;
   while (next < deck.length && cards.length < BATCH_SIZE) {
@@ -133,7 +152,7 @@ function deckPage(start: number, kind: string | null, of: string | null) {
   const left = SUGGESTIONS.filter((one) => !rejected.has(one.id));
   const movies = left.filter((one) => one.kind === "movie").length;
   const totals = start === 0
-    ? { totals: { movies, shows: left.length - movies, plex: plexList.length }, refresh: { cron: DECK_SCHEDULE } } : {};
+    ? { totals: { movies, shows: left.length - movies, plex: plexList.length, seasons: seasons.length }, refresh: { cron: DECK_SCHEDULE } } : {};
   // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
   const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
   if (next >= deck.length) return { suggestions: cards, nextCursor: null, source, ...totals };

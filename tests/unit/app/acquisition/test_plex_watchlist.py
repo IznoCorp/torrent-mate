@@ -121,7 +121,7 @@ def _service(tmp_path: Path, app_store: AppStore, library: _Library | None = Non
 
 
 def _cards(service: Suggestions, account: str = _MINE, after: str | None = None, limit: int = 20) -> list[tuple]:
-    page = service.read(_actor(account), after, limit=limit, plex=True)
+    page = service.read(_actor(account), after, limit=limit, apart="plex")
     return [(card.provider_id, card.reason, card.standing) for card in page.items]
 
 
@@ -169,7 +169,7 @@ def test_the_pages_of_the_list_follow_one_another(
     seen: list[str] = []
     after: str | None = None
     while True:
-        page = service.read(_actor(_MINE), after, limit=1, plex=True)
+        page = service.read(_actor(_MINE), after, limit=1, apart="plex")
         seen.extend(card.provider_id for card in page.items)
         after = page.after
         if after is None:

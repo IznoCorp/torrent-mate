@@ -440,7 +440,7 @@ class Follow:
 
         « Suivre » on a one-off request's card (§ 2.7) is this ask on the same subject: the
         request's season carries on, the row is a follow from now. A requester who had asked by
-        request follows from now, its floor, its pause and its date kept: its cards say « suivi par »,
+        request follows from now, its floor and its pause kept: its cards say « suivi par »,
         and no longer offer to abandon a request, which would end the follow. Another's request stays one.
 
         Args:
@@ -453,7 +453,8 @@ class Follow:
         """
         joined = self.with_requester(account, Via.FOLLOW, now, owner=owner)
         followers = tuple(
-            replace(one, via=Via.FOLLOW) if one.account_id == account else one for one in joined.requesters
+            replace(one, via=Via.FOLLOW, since=now) if one.account_id == account and one.via is Via.REQUEST else one
+            for one in joined.requesters
         )
         return replace(joined, requesters=followers, scope=Scope.FOLLOW)
 

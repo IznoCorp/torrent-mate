@@ -1638,6 +1638,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_titles import held_titles  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.new_seasons import NewSeasons  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.owned_copy import OwnedCopyReader, filing_authority  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
@@ -1865,6 +1866,7 @@ def _build_acquisition_services(
             held=lambda: held_titles(LibraryIndex(index_db)),
             watchlist=lambda actor: app_store.plex_watchlist.rows(actor.account_id),
             viewed=lambda actor, store: viewed_seeds(app_store, actor.account_id, store.catalogue, now=time.time()),
+            new_seasons=NewSeasons(open_index=LibraryIndex(index_db).reader, open_store=open_store).read,
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(
