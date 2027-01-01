@@ -307,6 +307,16 @@ def test_a_correction_opened_and_left_changes_nothing(
     _nothing_changed(app_server, page, filed, writes)
 
 
+def _open_found(page: Page) -> None:
+    """Open what the search found, once it is the search that is on screen: the arbitration names the same film.
+
+    Args:
+        page: The page, on its way from the arbitration to the search.
+    """
+    page.locator('[data-part="add/notice"]').wait_for()
+    page.get_by_text("Magnolia", exact=True).click()
+
+
 def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:
@@ -315,7 +325,7 @@ def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
     _correct_from_the_sheet(app_server, page, filed)
 
     page.locator("[data-manual]").click()
-    page.get_by_text("Magnolia", exact=True).click()
+    _open_found(page)
     with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()
 
@@ -337,7 +347,7 @@ def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
     )
 
     page.locator("[data-manual]").click()
-    page.get_by_text("Magnolia", exact=True).click()
+    _open_found(page)
     searched = page.url
     page.locator("[data-add]").click()
 
@@ -364,7 +374,7 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     page.locator("[data-resolution]").first.click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
     page.locator("[data-manual]").click()
-    page.get_by_text("Magnolia", exact=True).click()
+    _open_found(page)
     with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()
 

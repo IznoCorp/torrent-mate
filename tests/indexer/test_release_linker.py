@@ -740,3 +740,27 @@ def test_a_film_and_a_show_of_one_title_and_year(conn: sqlite3.Connection) -> No
 
     assert find_item_for_path(conn, "/Volumes/E/x/Amber Tide (2001)/Saison 01") == (show, "show", 1)
     assert find_item_for_path(conn, "/Volumes/E/x/Amber Tide (2001)") is None
+
+
+def test_a_folder_without_an_episode_is_never_a_show_s_by_its_title(conn: sqlite3.Connection) -> None:
+    """A film's files linked to the show of its title and year would leave with that show's deletion."""
+    _dated(conn, _seed_show(conn, title="Amber Tide", dispatch_path="/Volumes/D/series/b"), 2001)
+    _seed_disk_and_file(conn, mount_path="/Volumes/E", rel_path="films/Amber Tide (2001)", filename="Amber Tide.mkv")
+
+    assert find_item_for_path(conn, "/Volumes/E/films/Amber Tide (2001)") is None
+
+
+@pytest.mark.parametrize(
+    ("below", "filename"), [("/Saison 01", "a.mkv"), ("", "Amber Tide S01E01.mkv")], ids=["season", "flat"]
+)
+def test_a_folder_holding_an_episode_is_never_a_film_s_by_its_title(
+    conn: sqlite3.Connection, below: str, filename: str
+) -> None:
+    """The same the other way round; the show of that title and year is then the one named."""
+    folder = "/Volumes/E/x/Amber Tide (2001)"
+    _dated(conn, _seed_movie(conn, title="Amber Tide", dispatch_path="/Volumes/D/films/a"), 2001)
+    _seed_disk_and_file(conn, mount_path="/Volumes/E", rel_path=f"x/Amber Tide (2001){below}", filename=filename)
+    assert find_item_for_path(conn, folder) is None
+
+    show = _dated(conn, _seed_show(conn, title="Amber Tide", dispatch_path="/Volumes/D/series/b"), 2001)
+    assert find_item_for_path(conn, folder) == (show, "show", None)
