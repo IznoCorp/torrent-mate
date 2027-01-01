@@ -548,9 +548,7 @@ def test_one_episode_played_is_followed_by_those_aired_after_it(server: FakePlex
     server.forget("/player/timeline/poll")
     server.raw("/player/timeline/poll", b"<MediaContainer/>")
 
-    _remote(server, store).play(
-        _actor(*_ALL), _device(store), _SHOW, kind="show", scope="episode", season=1, episode=1
-    )
+    _remote(server, store).play(_actor(*_ALL), _device(store), _SHOW, kind="show", scope="episode", season=1, episode=1)
 
     [made] = [one for one in server.asked("/playQueues") if one.method == "POST"]
     assert unquote(made.query["uri"]).rsplit("/", 1)[1].split(",") == ["901", "902", "903"]
