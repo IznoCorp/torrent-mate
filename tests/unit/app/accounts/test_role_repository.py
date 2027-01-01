@@ -26,8 +26,10 @@ _OWN = frozenset(
         Right.ACQUISITION_TODO_VIEW,
         Right.ACQUISITION_PILOT_OWN,
         Right.ACQUISITION_PAUSE_OWN,
+        Right.PLAYBACK_VIEW,
     }
 )
+_HOME = _OWN | {Right.PLAYBACK_SEE_HOME, Right.PLAYBACK_COMMAND}
 
 
 @pytest.fixture
@@ -67,12 +69,12 @@ class TestRoles:
         """The seeds, in seed order, with their kinds, rights and starts; no seed has a name."""
         assert repo.roles() == [
             Role(id="admin", name=None, kind=RoleKind.ADMIN, rights=frozenset(), default_for=frozenset()),
-            Role(id="household", name=None, kind=RoleKind.ORDINARY, rights=_OWN, default_for=frozenset({"plexHome"})),
+            Role(id="household", name=None, kind=RoleKind.ORDINARY, rights=_HOME, default_for=frozenset({"plexHome"})),
             Role(
                 id="plex-guest",
                 name=None,
                 kind=RoleKind.ORDINARY,
-                rights=frozenset({Right.LIBRARY_READ}),
+                rights=frozenset({Right.LIBRARY_READ, Right.PLAYBACK_VIEW}),
                 default_for=frozenset({"plexGuest"}),
             ),
             Role(id="requester", name=None, kind=RoleKind.ORDINARY, rights=_OWN, default_for=frozenset()),
@@ -80,7 +82,7 @@ class TestRoles:
                 id="local-guest",
                 name=None,
                 kind=RoleKind.ORDINARY,
-                rights=frozenset({Right.LIBRARY_READ}),
+                rights=frozenset({Right.LIBRARY_READ, Right.PLAYBACK_VIEW}),
                 default_for=frozenset(),
             ),
         ]

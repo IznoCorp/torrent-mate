@@ -1,4 +1,11 @@
 {
+  "remote_devices": {
+    "help": "Liste les lecteurs que Plex permet de commander en ce moment, avec leurs identifiants (lecture seule).",
+    "unread": "Plex n'a pas été lu : pas de jeton, ou pas de réponse.",
+    "none": "Plex ne liste aucun lecteur qui accepte les commandes.",
+    "listed": "[commandé ici]",
+    "unlisted": "[non commandé ici]"
+  },
   "plex_guard": {
     "help": "Vérifie que Plex a associé chaque élément distribué aux identifiants du pipeline.\n\nL'exécution par défaut est en LECTURE SEULE : elle compare, pour chaque film/série distribué,\nles guids de fournisseur que Plex a résolus aux identifiants canoniques de l'indexeur\n(tmdb pour les films, tvdb pour les séries) et signale chaque désalignement — l'essai à blanc\nn'écrit rien, pas même dans le répertoire de données local. Avec ``--repair``, un\nélément désaligné est ré-associé via l'API Plex (``matches`` → ``match``) ;\nle système de fichiers local et la base de l'indexeur ne sont jamais modifiés.\n\nTolérant aux pannes : Plex hors service, jeton erroné ou dossier que Plex n'a pas encore\nanalysé se dégradent en une ligne de rapport par élément. La vérification ne fait jamais\néchouer l'exécution. Un essai à blanc n'écrit RIEN (rapport compris — c'est le mode réparation\nqui conserve ``library_plex_guard.json``) ; il émet en revanche des requêtes en lecture\nseule, dont une sonde de résolution par élément désaligné, pour que le rapport puisse\ndistinguer « l'identifiant ne résout rien » de « Plex était hors service ».\n\nExemples :\n    personalscraper plex-guard\n    personalscraper plex-guard --item-id 1600\n    personalscraper plex-guard --repair --item-id 1600",
     "repair_help": "Applique l'association via l'API Plex (par défaut : essai à blanc)",

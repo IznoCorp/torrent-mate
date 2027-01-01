@@ -139,6 +139,7 @@ Each repair prints what it would change and writes only with `--apply`.
 | `library-search QUERY` | Searches the indexed items with the flex-attribute query language (`--limit`). | read-only |
 | `library-show ITEM_ID` | Pretty-prints everything stored for one item. | read-only |
 | `plex-guard` | Checks that Plex matched every dispatched item to the pipeline's ids; read-only and fail-soft. `--repair` re-matches a misaligned item over the Plex API, `--item-id` restricts it. | network |
+| `remote-devices` | Prints the identifiers and names of the players Plex lets be commanded now, to fill `playback.remote_devices`; read only. | network |
 
 `scrape-resolve STAGING_PATH` resolves a pending scrape decision by provider id (`--provider`, `--id`, `--via`): it fetches
 the metadata, writes the NFO and the artwork into the staging folder and marks the decision resolved. It takes the

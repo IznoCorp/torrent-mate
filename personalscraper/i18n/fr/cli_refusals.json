@@ -1,4 +1,17 @@
 {
+  "playback": {
+    "ended": "Cette lecture est terminée.",
+    "plex_away": "Le serveur Plex ne répond pas."
+  },
+  "remote": {
+    "off": "La télécommande n'est pas en service.",
+    "device_gone": "L'appareil n'est plus là.",
+    "not_listed": "Cet appareil ne se commande pas d'ici.",
+    "moved": "La lecture a changé entre-temps.",
+    "not_accepted": "L'appareil n'a pas pris la commande.",
+    "no_answer": "L'appareil n'a pas répondu à temps.",
+    "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
+  },
   "request": {
     "invalid": "La requête est invalide.",
     "cross_origin": "La requête venait d'une autre origine et a été refusée.",

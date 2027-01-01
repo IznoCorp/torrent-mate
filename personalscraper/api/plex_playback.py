@@ -51,6 +51,7 @@ class PlexPlayer:
         platform: Its system.
         version: The application's version.
         capabilities: The families of commands it announces.
+        address: Where it is on the network; ``""`` when not said.
     """
 
     client_id: str
@@ -59,6 +60,7 @@ class PlexPlayer:
     platform: str
     version: str
     capabilities: frozenset[str]
+    address: str = ""
 
 
 @dataclass(frozen=True, slots=True)

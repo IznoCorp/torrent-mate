@@ -22,6 +22,7 @@ from personalscraper.app.playback.model import (
     Device,
     DeviceRow,
     MediumPerson,
+    NowRow,
     Person,
     PersonRow,
     Playback,
@@ -33,7 +34,7 @@ from personalscraper.app.playback.model import (
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.identity import MediaRef
 
-__all__ = ["PlaybackService"]
+__all__ = ["PlaybackService", "PlaybackView"]
 
 #: Past this silence the server is said away.
 _AWAY_S: Final = IDLE_S + 60.0
@@ -45,6 +46,8 @@ _AVATAR: Final = "https://plex.tv/users/{uuid}/avatar"
 type Link = tuple[int, bool, str]
 #: Whether the reader may command or end the playback on a device.
 type May = Callable[[Actor, DeviceRow], bool]
+#: Plex's picture of an item and its type.
+type Picture = Callable[[str], tuple[bytes, str] | None]
 
 
 def _never(actor: Actor, device: DeviceRow) -> bool:
@@ -60,8 +63,8 @@ def _never(actor: Actor, device: DeviceRow) -> bool:
     return False
 
 
-class PlaybackService:
-    """Reads what plays and what was watched."""
+class PlaybackView:
+    """Says who a reader may see, and what of a playback: the one cut, shared with the remote."""
 
     def __init__(
         self,
@@ -69,10 +72,9 @@ class PlaybackService:
         *,
         book: Callable[[], TitleBook],
         link_of: Callable[[str], Link | None],
-        picture: Callable[[str], tuple[bytes, str] | None] | None = None,
+        picture: Picture | None = None,
         commandable: May = _never,
         stoppable: May = _never,
-        clock: Callable[[], float] = time.time,
     ) -> None:
         """Keep what is read.
 
@@ -83,14 +85,105 @@ class PlaybackService:
             picture: Reads Plex's picture of an item; ``None`` without a Plex.
             commandable: Whether the reader may command a device.
             stoppable: Whether the reader may end what a device plays.
+        """
+        self._store = store
+        self.titles = book
+        self._link_of = link_of
+        self.picture = picture
+        self.commandable = commandable
+        self.stoppable = stoppable
+
+    def playbacks(self, actor: Actor, rows: list[NowRow]) -> list[Playback]:
+        """Say playbacks to a reader who may see them.
+
+        Args:
+            actor: Who reads.
+            rows: Playbacks of people the reader may see.
+
+        Returns:
+            Them, each with what the reader may do to it.
+        """
+        people = self.visible(actor, now=True)
+        devices = {one.id: one for one in self._store.playback.devices()}
+        book = self.titles()
+        found = []
+        for now in rows:
+            row = None if now.viewing.device_id is None else devices.get(now.viewing.device_id)
+            found.append(
+                Playback(
+                    now=now,
+                    person=people[now.viewing.person_id],
+                    device=None if row is None else _device(row),
+                    played=self.played(now.viewing, book),
+                    commandable=row is not None and now.viewing.at_home is not False and self.commandable(actor, row),
+                    stoppable=row is not None and bool(now.session_id) and self.stoppable(actor, row),
+                )
+            )
+        return found
+
+    def visible(self, actor: Actor, *, now: bool) -> dict[int, Person]:
+        """Say whose playbacks the reader may see.
+
+        Args:
+            actor: Who reads.
+            now: For what plays now, not for the history.
+
+        Returns:
+            TorrentMate's number → the person.
+        """
+        link = self._link_of(actor.account_id)
+        everybody = actor.holds(Right.PLAYBACK_SEE_ALL)
+        home = now and actor.holds(Right.PLAYBACK_SEE_HOME)
+        found: dict[int, Person] = {}
+        for row in self._store.playback.people():
+            me = link is not None and _is(row, link)
+            if me or everybody or (home and row.circle is not Circle.FRIEND):
+                avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
+                found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
+        return found
+
+    def played(self, row: ViewingRow, book: TitleBook) -> Played:
+        """Say what a viewing is of, with the library's title and poster when it holds the medium.
+
+        Args:
+            row: The viewing.
+            book: The library's titles.
+
+        Returns:
+            It.
+        """
+        ref = _ref(row.provider, row.provider_id)
+        kind: Literal["movie", "show"] = "show" if row.kind == "episode" else "movie"
+        held = book.held(ref, kind)
+        poster = book.poster(ref, kind)
+        if poster is None and self.picture is not None and (row.show_key if kind == "show" else row.rating_key):
+            poster = _POSTER_ROUTE.format(viewing=row.id)
+        return Played(
+            provider=row.provider,
+            provider_id=row.provider_id,
+            kind=row.kind,
+            title=(held or row.title) if kind == "movie" else row.title,
+            show_title=(held or row.show_title) if kind == "show" else None,
+            season=row.season,
+            episode=row.episode,
+            year=row.year,
+            poster=poster,
+        )
+
+
+class PlaybackService:
+    """Reads what plays and what was watched."""
+
+    def __init__(self, store: AppStore, view: PlaybackView, *, clock: Callable[[], float] = time.time) -> None:
+        """Keep what is read.
+
+        Args:
+            store: The environment's ``app.db``.
+            view: What says what a reader may see.
             clock: Epoch seconds.
         """
         self._store = store
-        self._book = book
-        self._link_of = link_of
-        self._picture = picture
-        self._commandable = commandable
-        self._stoppable = stoppable
+        self.view = view
         self._clock = clock
 
     # -- The reads ----------------------------------------------------------
@@ -110,26 +203,9 @@ class PlaybackService:
         heard_at = None if stored is None else float(stored)
         if heard_at is None or settings.setting(PLEX_SETTING) == "away" or self._clock() - heard_at > _AWAY_S:
             return heard_at, "away", []
-        people = self._visible(actor, now=True)
-        devices = {one.id: one for one in self._store.playback.devices()}
-        book = self._book()
-        found = []
-        for now in self._store.playback.now():
-            person = people.get(now.viewing.person_id)
-            if person is None:
-                continue
-            row = None if now.viewing.device_id is None else devices.get(now.viewing.device_id)
-            found.append(
-                Playback(
-                    now=now,
-                    person=person,
-                    device=None if row is None else _device(row),
-                    played=self._played(now.viewing, book),
-                    commandable=row is not None and self._commandable(actor, row),
-                    stoppable=row is not None and bool(now.session_id) and self._stoppable(actor, row),
-                )
-            )
-        return heard_at, "heard", found
+        people = self.view.visible(actor, now=True)
+        there = [one for one in self._store.playback.now() if one.viewing.person_id in people]
+        return heard_at, "heard", self.view.playbacks(actor, there)
 
     @requires("readViewings")
     def read_viewings(
@@ -161,7 +237,7 @@ class PlaybackService:
         Returns:
             How many match among what the reader may see, and the page's.
         """
-        people = self._visible(actor, now=False)
+        people = self.view.visible(actor, now=False)
         wanted = frozenset(people) if person is None else frozenset(people) & {person}
         total, rows = self._store.playback.page(
             ViewingQuery(
@@ -176,13 +252,13 @@ class PlaybackService:
             )
         )
         devices = {one.id: one for one in self._store.playback.devices()}
-        book = self._book()
+        book = self.view.titles()
         return total, [
             Viewing(
                 row=row,
                 person=people[row.person_id],
                 device=None if row.device_id is None else _device(devices[row.device_id]),
-                played=self._played(row, book),
+                played=self.view.played(row, book),
             )
             for row in rows
         ]
@@ -197,7 +273,7 @@ class PlaybackService:
         Returns:
             The people and devices it may filter by, and since when there are viewings.
         """
-        people = self._visible(actor, now=False)
+        people = self.view.visible(actor, now=False)
         seen, devices, since = self._store.playback.seen_by(frozenset(people))
         return (
             [person for number, person in people.items() if number in seen],
@@ -218,7 +294,7 @@ class PlaybackService:
         Returns:
             One entry per person the reader may see who watched it, the latest first.
         """
-        people = self._visible(actor, now=False)
+        people = self.view.visible(actor, now=False)
         watched = "episode" if kind == "show" else "movie"
         rows = self._store.playback.of_medium(provider, provider_id, watched, frozenset(people))
         playing = {now.viewing.id for now in self._store.playback.now()}
@@ -256,65 +332,14 @@ class PlaybackService:
         """
         row = self._store.playback.viewing(viewing_id)
         found = None
-        if row is not None and self._picture is not None:
+        if row is not None and self.view.picture is not None:
             playing = any(now.viewing.id == viewing_id for now in self._store.playback.now())
-            if row.person_id in self._visible(actor, now=playing):
+            if row.person_id in self.view.visible(actor, now=playing):
                 key = row.show_key if row.kind == "episode" else row.rating_key
-                found = None if not key else self._picture(key)
+                found = None if not key else self.view.picture(key)
         if found is None:
             raise AppNotFound("No picture is held of this viewing.", code=RefusalCode.MEDIA_NOT_FOUND)
         return found
-
-    # -- What the reader may see ---------------------------------------------
-
-    def _visible(self, actor: Actor, *, now: bool) -> dict[int, Person]:
-        """Say whose playbacks the reader may see.
-
-        Args:
-            actor: Who reads.
-            now: For what plays now, not for the history.
-
-        Returns:
-            TorrentMate's number → the person.
-        """
-        link = self._link_of(actor.account_id)
-        everybody = actor.holds(Right.PLAYBACK_SEE_ALL)
-        home = now and actor.holds(Right.PLAYBACK_SEE_HOME)
-        found: dict[int, Person] = {}
-        for row in self._store.playback.people():
-            me = link is not None and _is(row, link)
-            if me or everybody or (home and row.circle is not Circle.FRIEND):
-                avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
-                found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
-        return found
-
-    def _played(self, row: ViewingRow, book: TitleBook) -> Played:
-        """Say what a viewing is of, with the library's title and poster when it holds the medium.
-
-        Args:
-            row: The viewing.
-            book: The library's titles.
-
-        Returns:
-            It.
-        """
-        ref = _ref(row.provider, row.provider_id)
-        kind: Literal["movie", "show"] = "show" if row.kind == "episode" else "movie"
-        held = book.held(ref, kind)
-        poster = book.poster(ref, kind)
-        if poster is None and self._picture is not None and (row.show_key if kind == "show" else row.rating_key):
-            poster = _POSTER_ROUTE.format(viewing=row.id)
-        return Played(
-            provider=row.provider,
-            provider_id=row.provider_id,
-            kind=row.kind,
-            title=(held or row.title) if kind == "movie" else row.title,
-            show_title=(held or row.show_title) if kind == "show" else None,
-            season=row.season,
-            episode=row.episode,
-            year=row.year,
-            poster=poster,
-        )
 
 
 def _is(person: PersonRow, link: Link) -> bool:

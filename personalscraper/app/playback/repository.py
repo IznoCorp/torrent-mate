@@ -236,6 +236,22 @@ class PlaybackRepository:
             (act, account_id, now, device_id),
         )
 
+    @serialised
+    def last_person_on(self, device_id: int) -> int | None:
+        """Say who last watched on a device: the profile open on it, as far as is known.
+
+        Args:
+            device_id: The device.
+
+        Returns:
+            TorrentMate's number of the person; ``None`` when nobody was heard there.
+        """
+        row = self._conn.execute(
+            f"SELECT person_id FROM viewing WHERE device_id = ? ORDER BY {_WHEN} DESC, id DESC LIMIT 1",  # noqa: S608
+            (device_id,),
+        ).fetchone()
+        return None if row is None else int(row[0])
+
     # -- Viewings -----------------------------------------------------------
 
     @serialised

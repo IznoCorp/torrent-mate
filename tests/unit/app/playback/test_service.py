@@ -14,7 +14,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppForbidden, AppNotFound
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, TitleBook
 from personalscraper.app.playback.model import Circle
-from personalscraper.app.playback.service import PlaybackService
+from personalscraper.app.playback.service import PlaybackService, PlaybackView
 from personalscraper.app.store.store import AppStore
 
 _NOW = 2_000_000.0
@@ -84,13 +84,13 @@ def filled(store: AppStore) -> dict[str, int]:
 
 def _service(store: AppStore, *, me: int | None = 700, **kwargs: Any) -> PlaybackService:
     """The service, whose reader is linked to the plex.tv id given."""
-    return PlaybackService(
+    view = PlaybackView(
         store,
         book=lambda: NO_LIBRARY_TITLES,
         link_of=lambda account: None if me is None else (me, False, "uuid-1"),
-        clock=lambda: _NOW,
         **kwargs,
     )
+    return PlaybackService(store, view, clock=lambda: _NOW)
 
 
 def _who_now(service: PlaybackService, actor: Actor) -> set[str]:
@@ -191,7 +191,8 @@ def test_plex_not_heard_for_long_is_said_away_and_shows_nothing_playing(
 def test_the_library_s_title_and_poster_are_shown_for_what_it_holds(store: AppStore, filled: dict[str, int]) -> None:
     """One title on every screen."""
     book = TitleBook({("movie", "tmdb", "42"): "Held"}, {("movie", "tmdb", "42"): "/api/v1/media/tmdb/42/poster"})
-    service = PlaybackService(store, book=lambda: book, link_of=lambda account: (700, False, "u"), clock=lambda: _NOW)
+    view = PlaybackView(store, book=lambda: book, link_of=lambda account: (700, False, "u"))
+    service = PlaybackService(store, view, clock=lambda: _NOW)
 
     [seen] = [one for one in service.read_viewings(_actor(Right.PLAYBACK_VIEW))[1] if one.played.provider]
 

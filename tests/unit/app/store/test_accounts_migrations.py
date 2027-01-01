@@ -104,7 +104,7 @@ class TestFreshFile:
 
     def test_reaches_version_twenty_one(self, fresh: sqlite3.Connection) -> None:
         """Every migration applied."""
-        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 57
+        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 58
 
     def test_seeds_the_five_roles_with_their_kinds_and_no_name(self, fresh: sqlite3.Connection) -> None:
         """The maquette's five roles; a seeded role carries no name (its id is translated by the interface)."""
@@ -130,9 +130,9 @@ class TestFreshFile:
             "acquisition.pilot.own",
             "acquisition.pause.own",
         }
-        # PlexRemote (the operator, 2027-01-01): everyone their own history; the home also what plays at home.
+        # PlexRemote (the operator, 2027-01-01): own history for all; the home also what plays, and its televisions.
         assert rights == {
-            "household": own | {"playback.view", "playback.see.home"},
+            "household": own | {"playback.view", "playback.see.home", "playback.command"},
             "plex-guest": {"library.read", "playback.view"},
             "requester": own | {"playback.view"},
             "local-guest": {"library.read", "playback.view"},

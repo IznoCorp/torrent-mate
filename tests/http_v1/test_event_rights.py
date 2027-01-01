@@ -96,6 +96,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/accounts": ("readAccounts",),
     "/api/v1/acts": ("readQueuedActs",),
     "/api/v1/playback/now": ("readPlaybacks",),
+    "/api/v1/remote/devices": ("readRemoteDevices", "readRemote"),
     "/api/v1/playback/viewings": ("readViewings", "readViewingChoices"),
     "/api/v1/media/viewings": ("readMediumViewings",),
 }
