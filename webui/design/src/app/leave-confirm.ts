@@ -14,7 +14,7 @@
 // weights — and leaving it asks the same question (played on dev, 2026-12-26).
 import i18next from "../i18n";
 import { pendingEdits } from "../lib/pending-edits-door";
-import { draftsHeld, draftSteppedOff, type DraftsLeft } from "../lib/screen-draft";
+import { draftsHeld, draftSteppedOff, everyDraft, type DraftsLeft } from "../lib/screen-draft";
 import { bridge, dialog } from "../lib/shell-doors";
 import { store } from "../lib/store-access";
 import { rowFor } from "./navigation";
@@ -43,6 +43,23 @@ function askFirst(from: string, to: string): boolean {
 }
 
 /**
+ * What the pending edits hold, as the question asks about it.
+ *
+ * @param page The page the words name: the one that holds them.
+ * @returns What waits; null when nothing does.
+ */
+function editsLeft(page: string): DraftsLeft | null {
+  const edits = pendingEdits();
+  if (edits === undefined || edits.waiting() === 0) return null;
+  return {
+    nameKey: rowFor(page)?.labelKey ?? "navigation.pages.cfg",
+    waiting: edits.waiting(),
+    save: () => edits.save().then(() => edits.waiting() === 0),
+    drop: edits.drop,
+  };
+}
+
+/**
  * Opens the three-choice confirmation over the page being left.
  *
  * « Enregistrer » writes, then leaves — and a write that failed keeps its edits
@@ -62,17 +79,12 @@ function askFirst(from: string, to: string): boolean {
  * @param stay What « Rester » closes besides the confirmation, if anything.
  */
 function askToLeave(from: string, leave: () => void, stay?: () => void): void {
-  const edits = pendingEdits();
-  if (edits === undefined) {
+  const left = editsLeft(from);
+  if (left === null) {
     leave();
     return;
   }
-  askBeforeLeaving({
-    nameKey: rowFor(from)?.labelKey ?? "navigation.pages.cfg",
-    waiting: edits.waiting(),
-    save: () => edits.save().then(() => edits.waiting() === 0),
-    drop: edits.drop,
-  }, leave, stay);
+  askBeforeLeaving(left, leave, stay);
 }
 
 /**
@@ -161,6 +173,35 @@ export function heldLeave(to: string, leave: () => void, stay?: () => void): boo
   }
   if (!askFirst(from, to)) return false;
   askToLeave(from, leave, stay);
+  return true;
+}
+
+/**
+ * Asks before a sign-out is sent with a setting or a screen's change unsaved: the session's end loses both.
+ *
+ * ASKED WHATEVER PAGE IS DRAWN, unlike a page verb: every pending edit and every screen's draft goes with the
+ * session.
+ *
+ * @param leave The sign-out.
+ * @param stay What « Rester » closes besides the confirmation.
+ * @returns True when the confirmation holds the sign-out; false when nothing waits.
+ */
+export function heldSignOut(leave: () => void, stay?: () => void): boolean {
+  if (walk.driven) return false;
+  const edits = editsLeft(currentPage());
+  const drafts = everyDraft();
+  if (edits === null && drafts === null) return false;
+  const both = [drafts, edits].filter((one) => one !== null);
+  const saves = both.map((one) => one.save);
+  askBeforeLeaving({
+    nameKey: both[0].nameKey,
+    waiting: both.reduce((count, one) => count + one.waiting, 0),
+    save: saves.some((save) => save === undefined) ? undefined : async () => {
+      for (const save of saves) if (!(await save!())) return false;
+      return true;
+    },
+    drop: () => both.forEach((one) => one.drop()),
+  }, leave, stay);
   return true;
 }
 
