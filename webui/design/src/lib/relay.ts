@@ -46,6 +46,7 @@ import {
   backoffFor,
   isLost,
   openingDeadline,
+  returnDelay,
   silenceDeadline,
 } from "./relay-limits";
 
@@ -70,6 +71,10 @@ const CLEAN_CODE = 1000;
 
 let socket: WebSocket | null = null;
 let retryTimer: number | null = null;
+// When the first attempt of this absence failed: the schedule is read off it.
+let awaySince = 0;
+// A page nobody sees, or a device with no network, does not call: the call owed is made when it is back.
+let parked = false;
 // The deadline the current socket is being held to: the opening limit until it
 // speaks, the silence limit afterwards. ONE timer for both, because a socket is
 // never simultaneously opening and idle.
@@ -228,8 +233,35 @@ function retry(): void {
   disarmLiveness();
   const attempts = countAttempt();
   reportCondition({ condition: isLost(attempts) ? "lost" : "reconnecting" });
-  const delay = backoffFor(attempts);
-  retryTimer = globalThis.setTimeout(connect, delay);
+  if (attempts === 1) awaySince = Date.now();
+  if (!mayCall()) {
+    parked = true;
+    return;
+  }
+  retryTimer = globalThis.setTimeout(callAgain, backoffFor(attempts, Date.now() - awaySince));
+}
+
+/** Whether a call is worth making: somebody sees the page, and the device says it has a network. */
+function mayCall(): boolean {
+  return globalThis.document?.visibilityState !== "hidden" && globalThis.navigator?.onLine !== false;
+}
+
+/** The scheduled attempt, unless the page was put away or the network lost while it waited. */
+function callAgain(): void {
+  if (mayCall()) {
+    connect();
+    return;
+  }
+  retryTimer = null;
+  parked = true;
+}
+
+/** Makes the call a page that had stopped calling owes, once it may: the server is waited for as from the start. */
+function callWhenBack(): void {
+  if (!parked || !mayCall()) return;
+  parked = false;
+  awaySince = Date.now();
+  retryTimer = globalThis.setTimeout(callAgain, returnDelay());
 }
 
 /**
@@ -339,6 +371,8 @@ function connect(): void {
  *   returned one would be a promise this module does not keep.
  */
 export function installRelay(): void {
+  globalThis.document?.addEventListener("visibilitychange", callWhenBack);
+  globalThis.addEventListener?.("online", callWhenBack);
   connect();
 }
 
@@ -358,6 +392,7 @@ export function reconnectNow(): void {
     globalThis.clearTimeout(retryTimer);
     retryTimer = null;
   }
+  parked = false;
   letGo("replaced by a manual retry");
   reportCondition({ condition: "connecting", attempts: 0 });
   connect();

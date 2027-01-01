@@ -4,10 +4,20 @@
 // this holds the numbers that decision is made against, and the two reasons
 // each number is what it is. Nothing here touches a socket.
 
-// The backoff, in milliseconds, one entry per attempt, the last repeating. It
-// is a RECONNECTION SCHEDULE and not a poll: each delay happens once, after a
-// failure, and the sequence stops the moment a connection succeeds.
-const BACKOFF_MILLISECONDS = [250, 500, 1000, 2000, 4000, 8000] as const;
+// A RESTART IS WAITED OUT AT ONE CALL A SECOND: the server is back within seconds, and a ladder that had climbed to
+// 4 s and 8 s brought an open page back up to 4 s after it. The first call is sooner, a dropped link on a server
+// that answers comes back at once. A server still away after 20 s is not restarting: the calls then draw apart.
+// It is a RECONNECTION SCHEDULE and not a poll: it stops the moment a connection succeeds.
+const FIRST_MILLISECONDS = 250;
+const NEAR_MILLISECONDS = 1000;
+const NEAR_FOR_MILLISECONDS = 20_000;
+// Then how long each further delay is used, and the longest of all.
+const FAR_STEPS = [{ until: 30_000, delay: 2000 }, { until: 60_000, delay: 4000 }] as const;
+const FARTHEST_MILLISECONDS = 8000;
+
+// HOW MUCH OF A DELAY IS LEFT TO CHANCE. Every open page loses the server at the same instant, and without it they
+// all call in the same one, every time. Taken off the delay, never added: the delays above stay the longest.
+const CHANCE = 0.25;
 
 // How many attempts may fail before the interface stops saying « reconnecting »
 // and starts saying « this screen is not updating ». Past this point the sum of
@@ -43,13 +53,22 @@ const OPENING_LIMIT_MILLISECONDS = 10_000;
  * How long to wait before the next attempt.
  *
  * @param attempts How many have failed since the last success.
+ * @param awayFor How long ago the first of them was, in milliseconds.
  * @returns The delay, in milliseconds.
  */
-export function backoffFor(attempts: number): number {
-  return BACKOFF_MILLISECONDS[
-    Math.min(attempts - 1, BACKOFF_MILLISECONDS.length - 1)
-  ];
+export function backoffFor(attempts: number, awayFor: number): number {
+  const delay = attempts === 1 ? FIRST_MILLISECONDS
+    : awayFor < NEAR_FOR_MILLISECONDS ? NEAR_MILLISECONDS
+      : FAR_STEPS.find((step) => awayFor < step.until)?.delay ?? FARTHEST_MILLISECONDS;
+  return delay * (1 - CHANCE * Math.random());
 }
+
+/**
+ * How long a page that stopped calling waits once it may call again.
+ *
+ * @returns The delay, in milliseconds: every page of a device hears it come back at the same instant.
+ */
+export const returnDelay = (): number => FIRST_MILLISECONDS * Math.random();
 
 /**
  * Whether the interface should stop saying « reconnecting ».

@@ -2,7 +2,7 @@
 // a cause lifted, and the reach of every rule that names one of them.
 import type { QueryClient } from "@tanstack/react-query";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIGURES_EVERY_MS } from "../lib/live-rule";
+import { FIGURES_EVERY_MS, LIVE_EVERY_MS } from "../lib/live-rule";
 import { announce } from "../lib/relay-events";
 import { installLiveUpdates } from "./live-updates";
 
@@ -124,6 +124,33 @@ describe("a show's figures", () => {
     expect(reads).toHaveLength(6);
     const gaps = reads.slice(1).map(({ at }, index) => at - reads[index].at);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(FIGURES_EVERY_MS);
+  });
+
+  // A PERSON'S GESTURE comes alone: behind the filing's 2 s it reached the other open screens 2.8 to 3 s late.
+  it.each(["SeriesFollowed", "SeriesUnfollowed", "AcquisitionChanged", "WantedAbandoned"])(
+    "%s waits 1 s at most behind a read the filing has just made", async (type) => {
+      refreshedBy("TunnelClosed");
+      await vi.advanceTimersByTimeAsync(100);
+      refreshedBy(type);
+      await vi.advanceTimersByTimeAsync(LIVE_EVERY_MS - 100);
+
+      expect(asked).toEqual(expect.arrayContaining(FIGURES));
+    });
+
+  it("reads a gesture made on a quiet screen at once", () => {
+    expect(refreshedBy("SeriesUnfollowed")).toEqual(expect.arrayContaining(FIGURES));
+  });
+
+  it("reads the follows once a second at most through a burst of gestures", async () => {
+    let reads = 0;
+    for (let step = 0; step < 100; step += 1) {
+      reads += refreshedBy("SeriesFollowed").filter((key) => key === FIGURES[0]).length;
+      asked.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+      reads += asked.filter((key) => key === FIGURES[0]).length;
+    }
+
+    expect(reads).toBeLessThanOrEqual(11);
   });
 
   it("reads them once for the events of one moment, then once more after the last", async () => {
