@@ -13,7 +13,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -36,7 +36,10 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import Language, t, use_language
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+from personalscraper.indexer.mediainfo import MediaInfoUnavailableError
 from personalscraper.indexer.repair import repair_content_drift
+from personalscraper.indexer.schema import MediaStreamRow
+from personalscraper.indexer.unread_videos import ENRICH_DUE_SQL
 from tests._doubles.write_hold import free_hold
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
 
@@ -970,3 +973,118 @@ def test_the_missing_fact_is_said_in_the_persons_language(shelf: Shelf, seed: Ca
         said.append(group["detail"].rsplit(": ", 1)[1])
 
     assert said[0] != said[1], said
+
+
+# ---------------------------------------------------------------------------
+# Streams read before the file last changed: the command reads the headers itself
+# ---------------------------------------------------------------------------
+
+
+class _Headers:
+    """Stands in for the header reader: every video is French, UHD on disk 1, HD on disk 2 or named « Show. »."""
+
+    def __init__(self, shelf: Shelf, *, fails: bool = False) -> None:
+        """Answer for *shelf*'s disks, or fail every read.
+
+        Args:
+            shelf: The library.
+            fails: Read nothing.
+        """
+        self.first = shelf.roots[1]
+        self.fails = fails
+        self.read: list[Path] = []
+
+    def extract_streams(self, path: Path) -> list[MediaStreamRow]:
+        """Answer a video track and a French audio track."""
+        self.read.append(path)
+        if self.fails:
+            raise RuntimeError("could not be opened")
+        uhd = path.is_relative_to(self.first) and not path.name.startswith("Show.")
+        codec, width, height = _UHD if uhd else ("V_MPEG4/ISO/AVC", 1920, 1080)
+        video = MediaStreamRow(
+            id=0, file_id=0, idx=0, kind="video", codec=codec, lang=None, channels=None,
+            width=width, height=height, duration_ms=6_000_000, bitrate=None,
+        )  # fmt: skip
+        audio = replace(video, kind="audio", codec="A_TRUEHD", lang="fr-FR", width=None, height=None)
+        return [video, audio]
+
+
+def _changed_since_read(shelf: Shelf) -> None:
+    """Every video's change time is after its reading, as a rename or a copy between disks leaves it.
+
+    All of it in the past: written, then read, then changed.
+    """
+    now = int(time.time())
+    for root in shelf.roots.values():
+        for path in root.rglob("*.mkv"):
+            os.utime(path, (now - 300, now - 300))
+    shelf.conn.execute(
+        "UPDATE media_file SET mtime_ns = ?, enriched_at = ?, ctime_ns = ?",
+        ((now - 300) * 1_000_000_000, now - 200, (now - 100) * 1_000_000_000),
+    )
+
+
+def _headers(reader: _Headers) -> Any:
+    """Put *reader* in the place of the header reader."""
+    return patch("personalscraper.indexer.scanner._modes.MediaInfoWrapper", return_value=reader)
+
+
+def test_the_copies_compared_are_read_again_by_the_command(shelf: Shelf) -> None:
+    """No enrichment is asked first: the trial reads the copies' headers, and stamps them read."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    _changed_since_read(shelf)
+    reader = _Headers(shelf)
+
+    with _headers(reader):
+        dry = shelf.payload()
+        again = shelf.payload()
+
+    assert [(group["reason"], [one["verdict"] for one in group["copies"]]) for group in dry["groups"]] == [
+        (None, ["keep", "delete"])
+    ]
+    assert again["to_delete"] == 1
+    # One disk after the other, and once.
+    assert reader.read == [best, lesser]
+
+
+def test_a_video_the_command_compares_with_nothing_is_not_read(shelf: Shelf) -> None:
+    """An ordinary video with a newer change time is read neither by the command nor by an enrichment."""
+    shelf.file(shelf.movie(), 1, _FOLDER, "Film.mkv")
+    _changed_since_read(shelf)
+    reader = _Headers(shelf)
+
+    with _headers(reader):
+        assert shelf.payload()["groups"] == []
+        assert shelf.payload("--in-folder")["episodes"] == []
+
+    assert reader.read == []
+    due = f"SELECT count(*) FROM media_file mf WHERE {ENRICH_DUE_SQL}"  # noqa: S608
+    assert shelf.conn.execute(due).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("doubt", ["the read fails", "the file was written since the scan", "no reader"])
+def test_a_video_the_command_could_not_read_again_keeps_every_copy(shelf: Shelf, doubt: str) -> None:
+    """A doubt deletes nothing, and the index keeps the tracks it held."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    _changed_since_read(shelf)
+    if doubt == "the file was written since the scan":
+        later = best.stat().st_mtime + 60
+        for path in (best, lesser):
+            os.utime(path, (later, later))
+    reader = _Headers(shelf, fails=doubt == "the read fails")
+    missing = patch(
+        "personalscraper.indexer.scanner._modes.MediaInfoWrapper", side_effect=MediaInfoUnavailableError("none")
+    )
+
+    with missing if doubt == "no reader" else _headers(reader):
+        done = shelf.payload("--apply")
+
+    assert [group["reason"] for group in done["groups"]] == ["facts_missing"]
+    assert done["deleted"] == 0 and best.exists() and lesser.exists()
+    if doubt != "the read fails":
+        assert reader.read == []
+        assert shelf.conn.execute("SELECT count(*) FROM media_stream").fetchone() == (4,)

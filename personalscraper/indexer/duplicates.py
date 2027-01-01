@@ -159,7 +159,7 @@ class IndexFile:
         stale: Whether its streams were never read, or predate that time or its change time:
             they may describe a file since replaced. A copy carries its source's modification
             time over, so a replacing file can look older than the enrichment; never its
-            change time.
+            change time. ``library-keep-best-copy`` reads such a video again before judging it.
         unread: Whether a pass still has to read it: never read, or written since. A mere rename is not one.
     """
 

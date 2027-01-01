@@ -25,6 +25,9 @@ from tests.integration.test_keep_best_copy_cli import (
     _SEASON,
     _UHD,
     Shelf,
+    _changed_since_read,
+    _Headers,
+    _headers,
     _the_maintenance_requests_command,
     shelf,
 )
@@ -582,3 +585,19 @@ def test_a_show_named_by_a_name_two_shows_bear_deletes_nothing(shelf: Shelf) -> 
     assert shelf.run("library-keep-best-copy", "--in-folder", "--apply", "--show", "Show (2020)").exit_code == 1
     assert lesser.exists()
     assert _run(shelf, "--apply", "--show", "21")["deleted"] == 1
+
+
+def test_the_videos_of_a_doubled_episode_are_read_again_by_the_command(shelf: Shelf) -> None:
+    """The episode held twice is read; the episode held once is not."""
+    first, second = shelf.show(2)
+    best = _put(shelf, first, "S01E01 - A.mkv", "a")
+    lesser = _put(shelf, first, "Show.S01E01.mkv", "b", video=_HD)
+    _put(shelf, second, "S01E02 - B.mkv", "c")
+    _changed_since_read(shelf)
+    reader = _Headers(shelf)
+
+    with _headers(reader):
+        [entry] = _run(shelf)["episodes"]
+
+    assert entry["reason"] is None and set(_verdicts(entry).values()) == {"keep", "delete"}
+    assert sorted(reader.read) == sorted([best, lesser])

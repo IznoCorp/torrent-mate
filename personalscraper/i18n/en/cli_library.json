@@ -460,7 +460,7 @@
       "audio_language": "audio language not named",
       "duration": "duration",
       "episode": "episode number",
-      "outdated": "tracks read before the file last changed: scan and enrich the library, then try again"
+      "outdated": "tracks read before the file last changed, and the file could not be read again: scan the library, then try again"
     },
     "unnamed": "language not named",
     "why_deleted": "The copies to delete score lower than the one kept.",
