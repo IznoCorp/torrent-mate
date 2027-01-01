@@ -27,6 +27,7 @@ import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { withStops } from "./follow-stop";
 import { discoverKindInForce } from "./discover-kind";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
@@ -273,15 +274,18 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
  * The worlds the follows are read in: the real one, and the dense one the
  * store's `scen` can name.
  *
- * THE DESIGN HOST HAS THE REAL ONE ALONE. The real server ignores `?scenario=`, so
- * a read of the dense world there is the same call twice, one of them carrying a
- * mock's input (row 601, D-11).
+ * ONLY AN INTERFACE ON ITS MOCKS HAS THE DENSE ONE. The real server ignores `?scenario=`: read there, it is the same
+ * list twice, and the second, which nothing reads again, said of a show just followed that it was not (a play,
+ * 2027-01-01).
  *
  * @param designHost Whether this is the design host's build.
+ * @param mocksBuiltIn Whether the mock layer answers.
  * @returns The worlds, as `followsQuery` names them.
  */
-export function followWorlds(designHost: boolean = __DESIGN_HOST__): readonly string[] {
-  return designHost ? [""] : ["", "loaded"];
+export function followWorlds(
+  designHost: boolean = __DESIGN_HOST__, mocksBuiltIn: boolean = __MOCKS_BUILT_IN__,
+): readonly string[] {
+  return readsTheMocksSample(mocksBuiltIn, designHost) ? ["", "loaded"] : [""];
 }
 
 /** The world the store's `scen` names now — the key the queue is cached under carries it. */
