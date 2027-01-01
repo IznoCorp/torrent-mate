@@ -4412,7 +4412,8 @@
       "sort": {
         "newest": "Plus récents",
         "oldest": "Plus anciens",
-        "title": "A → Z"
+        "title": "A → Z",
+        "soonest": "Plus proches"
       },
       "aside": {
         "own": {
@@ -4422,6 +4423,9 @@
         "small": {
           "label": "Petits rôles et voix",
           "hint": "Apparitions, doublages"
+        },
+        "upcoming": {
+          "label": "À venir"
         }
       }
     }

@@ -11,12 +11,11 @@ import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants";
 import { followedKeys } from "./follow-keys";
 import { ExploreZone } from "./list-zone";
-import { nearestFirst } from "./order";
-import { useBothKinds } from "./pages";
-import { ExploreFrame, Head, Meter, Note } from "./parts";
+import { useAhead, useBothKinds } from "./pages";
+import { AheadRow, ExploreFrame, Head, Meter, Note } from "./parts";
 import { studioQuery, studioTitlesQuery, type Section, type StudioOf } from "./queries";
 import { kept, tallied, viewed } from "./shape";
-import { Ahead, NothingThere, ReadingPosters, TitleList } from "./title-list";
+import { NothingThere, ReadingPosters, TitleList } from "./title-list";
 import type { Kind, Studio } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -42,6 +41,8 @@ export type StudioProps = {
   of: StudioOf;
   view: ExploreView;
   onView: (view: ExploreView) => void;
+  /** Opens another list of the page over this one: « Retour » gives this one back. */
+  onOpen: (view: ExploreView) => void;
   follows: readonly Schemas["Follow"][] | undefined;
 };
 
@@ -51,7 +52,7 @@ export type StudioProps = {
  * @param props See `StudioProps`.
  * @returns The screen.
  */
-export function StudioScreen({ id, of, view, onView, follows }: StudioProps): ReactElement {
+export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioProps): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   const canAsk = rights.holds("acquisition.request");
@@ -60,26 +61,29 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
   const known = studio.data !== undefined;
   const kinds = kindsOf(of, studio.data);
   const titles = studio.data?.movies === undefined || studio.data.shows === undefined ? Infinity : studio.data.movies + studio.data.shows;
-  // ONE YEAR IS SHORT ENOUGH to be read whole, of the largest studio too.
-  const whole = titles <= READ_WHOLE || view.year !== undefined;
+  const isAhead = view.part === "upcoming";
+  // ONE YEAR IS SHORT ENOUGH to be read whole, of the largest studio too, and so is what is to come.
+  const whole = titles <= READ_WHOLE || view.year !== undefined || isAhead;
   // READ PAGE BY PAGE, a kind filtered out is not read on: it would hold the other one back.
-  const read = whole || view.kind === undefined || !kinds.includes(view.kind) ? kinds : [view.kind];
+  const drawnKinds = whole || view.kind === undefined || !kinds.includes(view.kind) ? kinds : [view.kind];
   const asked = (section: Section) => (kind: Kind) =>
     studioTitlesQuery({ id, of, kind, section, all: view.all === true, year: view.year ?? null });
-  const released = useBothKinds(asked("released"), read, known, whole);
-  const upcoming = useBothKinds(asked("upcoming"), kinds, canAsk && known);
-  const undated = useBothKinds(asked("undated"), kinds, canAsk && known);
+  const read = useBothKinds(asked("released"), drawnKinds, known && !isAhead, whole);
+  const ahead = useAhead(asked, kinds, { upcoming: known && canAsk, undated: known && canAsk });
+  // THE RELEASED LIST'S TOTAL HOLDS NOTHING TO COME: the server asks the catalogue for what is dated up to today.
+  const released = isAhead ? { ...ahead, total: 0, isReadingMore: false, readMore: () => undefined } : read;
   const all = canAsk ? released.titles : kept(released.titles, "held", followed);
   // WHAT ONLY A WHOLE LIST CAN ANSWER is left aside where it is not one: an address kept from a smaller reading.
   const asks: ExploreView = whole ? view : { ...view, sort: undefined, q: undefined };
   const keptBy = (one: ExploreView) => viewed(all, one, followed);
   const drawn = keptBy(asks);
-  const isReady = released.isComplete || (released.isRead && asks.sort === undefined && !asks.q);
-  const ahead = canAsk ? viewed([...nearestFirst(upcoming.titles), ...nearestFirst(undated.titles)], { kind: view.kind }, followed) : [];
+  // THE ROW OVER THE LIST IS KNOWN BEFORE THE LIST IS DRAWN, or it would push it down.
+  const isRowKnown = isAhead || !canAsk || ahead.isComplete || ahead.error !== null;
+  const isReady = isRowKnown && (released.isComplete || (released.isRead && asks.sort === undefined && !asks.q));
+  const toCome = viewed(ahead.titles, { kind: view.kind }, followed);
   const isCut = released.firsts.some((first) => !first.complete);
   // A COUNT IS SAID WHERE IT IS KNOWN: a list still read by pages has the server's, unless it is narrowed here.
   const count = released.isComplete ? drawn.length : !whole && released.isRead && canAsk && !view.only ? released.total : undefined;
-  const set = (change: Partial<ExploreView>) => onView(changed(view, change));
 
   if (studio.isError) {
     return (
@@ -90,7 +94,7 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
   }
   const data = studio.data;
   if (data === undefined) return <ExploreFrame screenKey="studio" head={null}><ReadingPosters /></ExploreFrame>;
-  const line = [t(`screens.explore.${of}`), data.country, data.parent?.name].filter(Boolean).join(" · ");
+  const line = isAhead ? t("screens.explore.aside.upcoming.label") : [t(`screens.explore.${of}`), data.country, data.parent?.name].filter(Boolean).join(" · ");
   const keptFrom = data.keptFrom ?? released.firsts.find((first) => first.keptFrom)?.keptFrom;
   return (
     <ExploreFrame screenKey="studio" head={(
@@ -100,7 +104,7 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
       </Head>
     )}>
       <ExploreZone count={count} page={{
-        view: asks, onView, whole, kinds, possession: canAsk, catalogue: canAsk,
+        view: asks, onView, whole, kinds, possession: canAsk, years: canAsk, width: canAsk && !isAhead, ahead: isAhead,
         count: whole && released.isComplete ? (one) => keptBy(one).length : undefined,
       }} />
       {keptFrom ? <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(keptFrom) ?? keptFrom })}</Note> : null}
@@ -108,7 +112,11 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
         <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note>
       ) : null}
       {isCut && view.only === "held" ? <Note part="explore/incomplete">{t("screens.explore.incomplete")}</Note> : null}
-      <Ahead titles={ahead} open={view.ahead === true} onToggle={() => set({ ahead: !view.ahead })} followed={followed} />
+      {/* WITH THE LIST, in one drawing: before it, the row would push the places being read. */}
+      {isAhead || !(isReady || released.error) ? null : (
+        <AheadRow count={toCome.length} nearest={toCome[0]}
+          onOpen={() => onOpen(changed({}, { part: "upcoming", kind: view.kind, year: view.year, mode: view.mode }))} />
+      )}
       {released.error ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={released.error} onRetry={released.retry} />
       ) : !isReady ? <ReadingPosters />
@@ -116,7 +124,7 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
           : (
             <>
               <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}
-                question={`studio:${of}:${id}:${JSON.stringify({ ...asks, ahead: undefined })}`} />
+                question={`studio:${of}:${id}:${JSON.stringify(asks)}`} />
               {!whole && !released.isComplete ? (
                 <button type="button" className={`${actionButton({ kind: "cardFoot", size: "footer" })} min-h-[44px]`} data-part="explore/more"
                   disabled={released.isReadingMore} onClick={released.readMore}>

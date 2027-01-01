@@ -2,11 +2,11 @@
 import { useEffect } from "react";
 import { useInfiniteQuery, type UseInfiniteQueryOptions, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 
-import { knownTo, together } from "./order";
+import { knownTo, nearestFirst, together } from "./order";
 import type { ExploreTitle, Kind } from "./types";
 
 /** What one page of any list holds. */
-type Paged = { page: number; pageCount: number; total: number; items: ExploreTitle[] };
+type Paged = { kind: Kind; page: number; pageCount: number; total: number; items: ExploreTitle[] };
 
 /**
  * One kind's list; every page of it, one after the other, where it is wanted whole.
@@ -64,5 +64,32 @@ export function useBothKinds<Page extends Paged, Key extends QueryKey>(
     readMore: () => answers.forEach((one, place) => {
       if (one.hasNextPage && ends[place] === furthest) void one.fetchNextPage();
     }),
+  };
+}
+
+/**
+ * What is to come: the dated titles the nearest first, then those with no date.
+ *
+ * @param asked The query of one section and one kind.
+ * @param kinds The kinds wanted.
+ * @param wanted Which of the two sections are: one known to be empty is not asked.
+ * @returns The titles once all are read, each kind's first pages, and how the reading stands.
+ */
+export function useAhead<Page extends Paged, Key extends QueryKey>(
+  asked: (section: "upcoming" | "undated") => (kind: Kind) => UseInfiniteQueryOptions<Page, Error, InfiniteData<Page, number>, Key, number>,
+  kinds: readonly Kind[], wanted: { upcoming: boolean; undated: boolean },
+) {
+  const upcoming = useBothKinds(asked("upcoming"), kinds, wanted.upcoming);
+  const undated = useBothKinds(asked("undated"), kinds, wanted.undated);
+  // A SECTION NOT WANTED may still be held from another list: it is left out.
+  const read = [...(wanted.upcoming ? [upcoming] : []), ...(wanted.undated ? [undated] : [])];
+  const isComplete = read.every((one) => one.isComplete);
+  return {
+    titles: isComplete ? read.flatMap((one) => nearestFirst(one.titles)) : [],
+    firsts: read.flatMap((one) => one.firsts),
+    isComplete,
+    isRead: isComplete,
+    error: read.find((one) => one.error !== null)?.error ?? null,
+    retry: () => read.forEach((one) => one.retry()),
   };
 }

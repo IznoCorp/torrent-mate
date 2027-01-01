@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ListZone } from "../../ui/list-zone";
 import { PillSelect } from "../../ui/pill-select";
 import { publishList, type ListPage } from "./list-page";
+import { sortWord } from "./order";
 import { changed, type ExploreView } from "./view";
 
 /**
@@ -37,7 +38,8 @@ export function filterWords(view: ExploreView): string {
 export function ExploreZone({ page, count }: { page: ListPage; count: number | undefined }): ReactElement {
   const { t } = useTranslation();
   const { view, onView } = page;
-  const label = filterWords(view);
+  // A LIST SET ASIDE IS OF ITS JOB: nothing there asks another.
+  const label = filterWords(page.jobs ? view : { ...view, job: undefined });
   // AFTER EVERY DRAWING: the panel a pill raises reads the list as it is now.
   useEffect(() => publishList(page));
   return (
@@ -58,7 +60,7 @@ export function ExploreZone({ page, count }: { page: ListPage; count: number | u
         attributes={{ "data-explore-filter-pill": "" }} />
       {/* A CATALOGUE READ PAGE BY PAGE HAS THE ORDER IT IS SERVED IN: another would need the whole of it. */}
       {page.whole ? (
-        <PillSelect label={t(`screens.explore.sort.${view.sort ?? "newest"}`)} pressed={view.sort !== undefined}
+        <PillSelect label={t(`screens.explore.${sortWord(view.sort, page.ahead)}`)} pressed={view.sort !== undefined}
           attributes={{ "data-explore-sort-pill": "" }} />
       ) : null}
     </ListZone>

@@ -50,7 +50,7 @@ const PARTS: Record<string, Part> = {
   "a poster": {
     draws: /<PosterArtwork\b/, use: "the list's tile or card (`ui/tile.ts`, `ui/card-markup.ts`)",
     holders: [
-      "acquisition/resolution-cards.tsx", "explore/parts.tsx", "explore/title-list.tsx", "follow-rules/match-card.tsx",
+      "acquisition/resolution-cards.tsx", "explore/parts.tsx", "follow-rules/match-card.tsx",
       "media/media-hero.tsx", "playback/parts.tsx",
     ],
   },

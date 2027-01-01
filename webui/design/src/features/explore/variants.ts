@@ -39,13 +39,8 @@ export const asideRow = cva(
   "flex w-full items-center gap-4 rounded-3 border border-border bg-card px-6 min-h-[52px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]",
 );
 
-/** A row of « À venir ». */
-export const aheadRow = cva(
-  "grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-5 rounded-3 border border-border bg-card p-4",
-);
-
-/** « À venir » folded: one line, whatever its nearest title is called. */
-export const aheadHead = cva("flex w-full items-center gap-4 [border:0] bg-transparent p-0 min-h-[44px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]");
+/** The row of « À venir »: one line, whatever its nearest title is called. */
+export const aheadRow = cva("flex w-full items-center gap-4 [border:0] bg-transparent p-0 min-h-[44px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]");
 
 /** The meter's track and its two parts. */
 export const meterTrack = cva("flex h-[4px] @min-[900px]/port:h-[6px] gap-[2px] overflow-hidden rounded-full bg-muted");

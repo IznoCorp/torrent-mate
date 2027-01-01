@@ -10,7 +10,7 @@ import { registerVerb } from "../../lib/verbs";
 import { CHOICES_STAND, registerProducer, type Choice, type PanelDescriptor } from "../../ui/panel/contract";
 import { choiceGroupsDescriptor, choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import { listOnScreen, type ListPage } from "./list-page";
-import { SORTS, type Sort } from "./order";
+import { SORTS, sortWord, type Sort } from "./order";
 import type { Only } from "./shape";
 import type { Job, Kind } from "./types";
 import { changed, type ExploreView } from "./view";
@@ -61,7 +61,7 @@ export function filterPanel(): PanelDescriptor | null {
     },
     {
       label: word("ask.year"),
-      choices: !page.catalogue ? [] : [
+      choices: !page.years ? [] : [
         answer(page, word("allYears"), { year: undefined }, "year:", view.year === undefined),
         ...(view.year === undefined ? [] : [answer(page, String(view.year), {}, `year:${view.year}`, true)]),
         { text: word("pickYear"), checked: false, target: { "explore-years": "" } },
@@ -69,7 +69,7 @@ export function filterPanel(): PanelDescriptor | null {
     },
     {
       label: word("ask.all"),
-      choices: !page.catalogue ? [] : [false, true].map((all) =>
+      choices: !page.width ? [] : [false, true].map((all) =>
         answer(page, word(`width.${all ? "all" : "known"}`), { all }, `all:${all ? "1" : ""}`, (view.all === true) === all)),
     },
   ]);
@@ -91,8 +91,8 @@ function yearsPanel(): PanelDescriptor | null {
 function sortPanel(): PanelDescriptor | null {
   const page = listOnScreen();
   if (page === null) return null;
-  return choicesDescriptor(word("sortTitle"), word("sortMeta"), SORTS.map((sort) => ({
-    text: word(`sort.${sort}`), checked: (page.view.sort ?? "newest") === sort, target: { "explore-sort": sort },
+  return choicesDescriptor(word("sortTitle"), word("sortMeta"), SORTS.filter((sort) => !page.ahead || sort !== "oldest").map((sort) => ({
+    text: word(sortWord(sort, page.ahead)), checked: (page.view.sort ?? "newest") === sort, target: { "explore-sort": sort },
   })));
 }
 

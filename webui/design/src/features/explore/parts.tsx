@@ -2,14 +2,16 @@
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { dateLabel } from "../../lib/clock";
 import { bridge } from "../../lib/shell-doors";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
 import { PosterArtwork } from "../../ui/poster";
 import { initials } from "../../lib/titles";
-import { backAction, screen, screenBar } from "../../ui/variants";
-import { exploreFace, exploreName, explorePage, explorePort, asideRow, meterTrack } from "./variants";
+import { backAction, screen, screenBar, sectionHeading } from "../../ui/variants";
+import { aheadRow, exploreFace, exploreName, explorePage, explorePort, asideRow, meterTrack } from "./variants";
 import type { Tally } from "./shape";
+import type { ExploreTitle } from "./types";
 
 /**
  * The screen: its bar with « Retour », and its port.
@@ -97,6 +99,33 @@ export function Meter({ tally }: { tally: Tally }): ReactElement | null {
         {" · "}{t("screens.explore.tally.missing", { count: tally.missing })}
       </p>
     </div>
+  );
+}
+
+/**
+ * « À venir », the one line over a list that opens the titles to come, as a list of their own.
+ *
+ * @param props.count How many that list holds.
+ * @param props.nearest The first of them, once read.
+ * @param props.onOpen Opens it.
+ * @returns The row, or nothing where nothing is to come.
+ */
+export function AheadRow({ count, nearest, onOpen }: {
+  count: number;
+  nearest: ExploreTitle | undefined;
+  onOpen: () => void;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  if (count === 0) return null;
+  return (
+    <button type="button" className={aheadRow()} data-part="explore/aside/upcoming" onClick={onOpen}>
+      <span className={`${sectionHeading()} flex-none`}>{t("screens.explore.ahead", { count })}</span>
+      <span className="flex-1 min-w-0 text-2 text-upcoming-text truncate">
+        {nearest ? `${nearest.title}, ${dateLabel(nearest.releaseDate) ?? t("screens.explore.undated")}` : ""}
+      </span>
+      <Icon paths={icons.right} />
+    </button>
   );
 }
 
