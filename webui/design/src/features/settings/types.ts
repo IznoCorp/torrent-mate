@@ -28,7 +28,6 @@ export type Setting = Schemas["Setting"] & { topic?: Record<string, unknown> };
 // operator saved, was told « Enregistré », and saw no banner at all.
 export type SettingsState = {
   modifs: Map<string, unknown>;
-  topic: string | null;
   q: string;
   conflict: boolean;
   /** The files the last save found moved under the editor. */

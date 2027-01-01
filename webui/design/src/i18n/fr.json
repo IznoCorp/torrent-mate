@@ -2898,6 +2898,7 @@
     "maintenance": {
       "errorSubject": "les commandes de maintenance",
       "allCommands": "Toutes les commandes",
+      "overview": "Journal et quarantaine",
       "mayBeLong": " · peut être long",
       "deletesOne": " · {{count}} qui supprime",
       "deletesMany": " · {{count}} qui suppriment",

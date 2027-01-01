@@ -19,7 +19,6 @@
 import { useTranslation } from "react-i18next";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import type { ReactElement } from "react";
-import { useUiState } from "../../lib/store-access";
 import { useDeletionJournal, useMaintenanceActions } from "./queries";
 import { backAction, factList, section, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
@@ -33,6 +32,8 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 // rubric's command group is its id. Each rubric's name and the sentence under
 // it are the interface's words (`screens.maintenance.topics`).
 const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"];
+// The rubric that is no rubric of commands: the owed, the quarantine and the journal, a row where they stand beside.
+const OVERVIEW = "overview";
 // The risk vocabulary is the FEATURE's, since its panel lives here: the
 // page and the panel read one derivation of « what does this command risk »
 // rather than a copy each (§13).
@@ -45,6 +46,9 @@ import { useRights } from "../../lib/account";
 import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
 import { OFF_CATALOGUE, OffCatalogue, OffCatalogueRow } from "./off-catalogue";
 import { bridge } from "../../lib/shell-doors";
+import { showBeside } from "../../lib/beside";
+import { store, useUiState } from "../../lib/store-access";
+import { SplitView } from "../../ui/split-view";
 
 export function MaintenancePage(): ReactElement | null {
   const state = useUiState();
@@ -88,24 +92,25 @@ export function MaintenancePage(): ReactElement | null {
       {t("screens.maintenance.allCommands")}
     </button>
   );
-  if (state.maintTopic === OFF_CATALOGUE && answering) {
-    return (
-      <>
-        {wayOut}
-        <h2 className={sectionHeading()} data-part="heading">{sayOffCatalogue("title")}</h2>
-        <div className={guidance()} data-part="guidance">{sayOffCatalogue("guidance")}</div>
-        <OffCatalogue />
-      </>
-    );
-  }
-
-  // One rubric open: its commands, and the way back to all of them.
+  const offCatalogue = state.maintTopic === OFF_CATALOGUE && answering;
   const topic = MAINTENANCE_TOPICS.find((entry) => entry === state.maintTopic);
-  if (topic) {
+  // One rubric open: its commands, under the way back to all of them where they do not stand beside it.
+  const rubric = (beside: boolean) => {
+    if (offCatalogue) {
+      return (
+        <>
+          {beside ? null : wayOut}
+          <h2 className={sectionHeading()} data-part="heading">{sayOffCatalogue("title")}</h2>
+          <div className={guidance()} data-part="guidance">{sayOffCatalogue("guidance")}</div>
+          <OffCatalogue />
+        </>
+      );
+    }
+    if (!topic) return null;
     const actions = MAINT_ACTIONS.filter((action) => action.group === topic);
     return (
       <>
-        {wayOut}
+        {beside ? null : wayOut}
         <h2 className={sectionHeading()} data-part="heading">{t(`screens.maintenance.topics.${topic}.title`)}</h2>
         <div className={guidance()} data-part="guidance">{t(`screens.maintenance.topics.${topic}.explanation`)}</div>
         {facts(
@@ -121,14 +126,33 @@ export function MaintenancePage(): ReactElement | null {
         )}
       </>
     );
-  }
+  };
+
+  // WHAT STANDS UNDER THE RUBRICS: their detail by default where the two stand side by side.
+  const overview = (
+    <>
+      <OwedSection />
+      <QuarantineSection />
+
+      <h2 className={sectionHeading()} data-part="heading">{t("screens.maintenance.journal")}</h2>
+      {journalRefused ? (
+        <SurfaceError subject={t("screens.maintenance.errorSubject")} failure={journal.error ?? undefined} />
+      ) : (
+        <JournalList journal={journal} />
+      )}
+    </>
+  );
 
   const countIn = (id: string) =>
     MAINT_ACTIONS.filter((action) => action.group === id).length;
 
-  return (
+  const rubrics = (beside: boolean) => (
     <>
-      {answering ? <OffCatalogueRow /> : null}
+      {beside ? (
+        <TopicRow pane current={state.maintTopic === OVERVIEW} title={t("screens.maintenance.overview")}
+          value={t("screens.maintenance.arrow")} target={{ "data-maintopic": OVERVIEW }} />
+      ) : null}
+      {answering ? <OffCatalogueRow pane={beside} current={offCatalogue} /> : null}
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
         const destructive = inside.filter(
@@ -137,6 +161,8 @@ export function MaintenancePage(): ReactElement | null {
         return (
           <TopicRow
             key={entry}
+            pane={beside}
+            current={entry === topic}
             title={t(`screens.maintenance.topics.${entry}.title`)}
             subtitle={t(`screens.maintenance.topics.${entry}.explanation`)}
             value={<>
@@ -155,16 +181,22 @@ export function MaintenancePage(): ReactElement | null {
           />
         );
       })}
-
-      <OwedSection />
-      <QuarantineSection />
-
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.maintenance.journal")}</h2>
-      {journalRefused ? (
-        <SurfaceError subject={t("screens.maintenance.errorSubject")} failure={journal.error ?? undefined} />
-      ) : (
-        <JournalList journal={journal} />
-      )}
     </>
+  );
+
+  return (
+    <SplitView
+      chooseDefault={() => {
+        store.write({ maintTopic: OVERVIEW });
+        showBeside();
+      }}
+      list={(beside) => beside ? rubrics(true) : (
+        <>
+          {rubrics(false)}
+          {overview}
+        </>
+      )}
+      detail={(beside) => rubric(beside) ?? (beside && state.maintTopic === OVERVIEW ? overview : null)}
+    />
   );
 }
