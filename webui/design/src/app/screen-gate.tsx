@@ -8,7 +8,7 @@
 // A SCREEN MAY ASK FOR MORE THAN ITS PAGE: Acquisition opens to whoever sees the others' requests, and adding a title
 // is asking for a medium.
 import { useRemoteEverReady } from "../lib/remote-offered";
-import type { ComponentType, ReactElement } from "react";
+import { useState, type ComponentType, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../lib/account";
 import { useDay } from "../lib/day-turn";
@@ -66,10 +66,15 @@ export function screenOpens(page: string, rights: ReturnType<typeof useRights>, 
  *     another by its address).
  * @param Screen The screen.
  * @param asks The rights the screen itself asks, any of them, when they are not its page's.
+ * @param Withdrawn What says so where the right is taken away while the screen is open; without it, the screen
+ *     then answers as for any account that does not open it.
  * @returns The component a route draws.
  */
-export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: Right[]): () => ReactElement | null {
+export function gatedScreen(
+  pageOf: () => string, Screen: ComponentType, asks?: Right[], Withdrawn?: ComponentType,
+): () => ReactElement | null {
   return function GatedScreen(): ReactElement | null {
+    const [wasOpen, setWasOpen] = useState(false);
     const rights = useRights();
     const everReady = useRemoteEverReady();
     useDay();
@@ -77,6 +82,9 @@ export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: 
     const row = rowFor(page);
     if (!rights.known && row?.opens !== undefined) return null;
     if (everReady === undefined && row?.alsoOpens && !opensFor(row, rights)) return null;
-    return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused />;
+    const opens = screenOpens(page, rights, asks);
+    if (opens && rights.known && !wasOpen) setWasOpen(true);
+    if (opens) return <Screen />;
+    return wasOpen && Withdrawn ? <Withdrawn /> : <ScreenRefused />;
   };
 }

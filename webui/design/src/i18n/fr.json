@@ -6885,7 +6885,8 @@
       "moved": "La lecture a changé entre-temps : rien n'a été envoyé.",
       "not_accepted": "L'appareil n'a pas pris la commande.",
       "no_answer": "L'appareil n'a pas répondu à temps.",
-      "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
+      "episode_needed": "On ne sait pas qui regarde : choisissez un épisode.",
+      "outdated": "L'application Plex de la télé est trop ancienne : rien n'a été envoyé."
     },
     "ratio": {
       "off": "RWK est éteint : rien n'a été mis en file.",

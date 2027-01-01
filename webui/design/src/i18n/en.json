@@ -6884,7 +6884,8 @@
       "moved": "The playback changed meanwhile: nothing was sent.",
       "not_accepted": "The device did not take the command.",
       "no_answer": "The device did not answer in time.",
-      "episode_needed": "Who is watching is not known: choose an episode."
+      "episode_needed": "Who is watching is not known: choose an episode.",
+      "outdated": "The television's Plex application is too old: nothing was sent."
     },
     "ratio": {
       "off": "RWK is off: nothing was queued.",
