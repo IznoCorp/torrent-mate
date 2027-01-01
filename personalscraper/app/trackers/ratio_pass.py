@@ -266,23 +266,53 @@ class RatioDeps:
 _LISTING_ERRORS: Final = (ApiError, CircuitOpenError, TrackerError, OSError)
 
 
+@dataclass(frozen=True)
+class Held:
+    """What a release is refused for when it is part of it.
+
+    Attributes:
+        library: What the library holds.
+        followed: What a follow wants or holds.
+        hashes: The client's info-hashes.
+        names: Their names' keys.
+    """
+
+    library: Titles
+    followed: Titles
+    hashes: frozenset[str]
+    names: frozenset[str]
+
+
+def _refusal_of(tracker: RwkTracker, result: TrackerResult, held: Held) -> str | None:
+    """Say why RWK never takes a release, given what is held.
+
+    Args:
+        tracker: The tracker.
+        result: The release.
+        held: What is held.
+
+    Returns:
+        The contract's ``RwkRefusal`` code, ``None`` when it may be taken.
+    """
+    return refusal(
+        result,
+        tracker,
+        library=held.library,
+        followed=held.followed,
+        client_hashes=held.hashes,
+        client_names=held.names,
+    )
+
+
 def _judge(
-    tracker: RwkTracker,
-    results: list[TrackerResult],
-    library: Titles,
-    followed: Titles,
-    client_hashes: frozenset[str],
-    client_names: frozenset[str],
+    tracker: RwkTracker, results: list[TrackerResult], held: Held
 ) -> tuple[list[TrackerResult], int, list[dict[str, Any]]]:
     """Judge one tracker's listing.
 
     Args:
         tracker: The tracker.
         results: What it listed.
-        library: What the library holds.
-        followed: What a follow wants or holds.
-        client_hashes: The client's info-hashes.
-        client_names: Their names' keys.
+        held: What is held.
 
     Returns:
         The releases it may take, first to take first and no more than a pass lists; how many it states free;
@@ -291,14 +321,7 @@ def _judge(
     refused: dict[str, int] = {}
     kept: list[TrackerResult] = []
     for result in results:
-        why = refusal(
-            result,
-            tracker,
-            library=library,
-            followed=followed,
-            client_hashes=client_hashes,
-            client_names=client_names,
-        )
+        why = _refusal_of(tracker, result, held)
         if why is None:
             kept.append(result)
         else:
@@ -377,23 +400,9 @@ class RatioRunner:
             names: The trackers to list.
             listed: Filled with each candidate's release, by candidate id.
         """
-        whole = self._torrents()
-        if whole is None:
-            said.stopped_reason = "client_unavailable"
+        said.stopped_reason, held = self._held()
+        if held is None:
             return
-        try:
-            library = self._deps.library()
-        except Exception as exc:  # noqa: BLE001 — whatever the index raises, nothing is taken on a guess
-            log.warning("ratio_library_unreadable", error=type(exc).__name__)
-            said.stopped_reason = "library_unreadable"
-            return
-        followed = Titles.of(
-            (follow.media_ref.tmdb_id, title, follow.year)
-            for follow in self._deps.store.follow.list_all()
-            for title in (follow.title, follow.original_title)
-        )
-        hashes = frozenset(item.hash.lower() for item in whole)
-        torrent_names = frozenset(text_key(item.name) for item in whole)
         ordered: list[list[Candidate]] = []
         for name in names:
             if not self._deps.config().rwk.tracker(name).enabled or self._deps.config().rwk.mode == "off":
@@ -410,7 +419,7 @@ class RatioRunner:
                 said.trackers.append(PassTracker(name=name.value, outcome="failed"))
                 continue
             said.trackers.append(judged := PassTracker(name=name.value, outcome="searched", seen=len(results)))
-            kept, judged.free, judged.refused = _judge(name, results, library, followed, hashes, torrent_names)
+            kept, judged.free, judged.refused = _judge(name, results, held)
             rows = [_candidate(name, result) for result in kept]
             listed.update({row.id: result for row, result in zip(rows, kept, strict=True)})
             ordered.append(rows)
@@ -418,6 +427,45 @@ class RatioRunner:
         if not said.candidates and said.stopped_reason is None:
             said.stopped_reason = "no_free_release"
         self._keep(said)
+
+    def _held(self) -> tuple[str | None, Held | None]:
+        """Read what a release is refused for: what the client, the library and the follows hold.
+
+        Returns:
+            ``(None, what is held)``, or ``(why it cannot be read, None)``.
+        """
+        whole = self._torrents()
+        if whole is None:
+            return "client_unavailable", None
+        try:
+            library = self._deps.library()
+        except Exception as exc:  # noqa: BLE001 — whatever the index raises, nothing is taken on a guess
+            log.warning("ratio_library_unreadable", error=type(exc).__name__)
+            return "library_unreadable", None
+        followed = Titles.of(
+            (follow.media_ref.tmdb_id, title, follow.year)
+            for follow in self._deps.store.follow.list_all()
+            for title in (follow.title, follow.original_title)
+        )
+        return None, Held(
+            library=library,
+            followed=followed,
+            hashes=frozenset(item.hash.lower() for item in whole),
+            names=frozenset(text_key(item.name) for item in whole),
+        )
+
+    def _refused_now(self, tracker: RwkTracker, result: TrackerResult) -> str | None:
+        """Judge a release again as a pass does: the last pass may be hours old.
+
+        Args:
+            tracker: Its tracker.
+            result: The release, just listed again.
+
+        Returns:
+            Why it is not taken, ``None`` when it may be.
+        """
+        why, held = self._held()
+        return why if held is None else _refusal_of(tracker, result, held)
 
     def _take_in_turn(self, said: RatioPass, listed: Mapping[str, TrackerResult]) -> None:
         """Take the candidates in order, or say why each is not taken.
@@ -456,7 +504,7 @@ class RatioRunner:
         tracker = RwkTracker(candidate.tracker)
         why, result = self._listed_now(tracker, candidate_id)
         if result is not None:
-            why = self._take(result, tracker, by_hand=True, fresh=True)
+            why = self._refused_now(tracker, result) or self._take(result, tracker, by_hand=True, fresh=True)
         candidate.taken = why is None
         candidate.not_taken = why
         self._keep(said)

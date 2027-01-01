@@ -60,7 +60,8 @@ function page(run: Schemas["RunDetail"]): string {
   return renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 }
 
-const LATE_TIME = timeOfDay(Date.parse(PLEX_END) / 1000);
+// `page` reads every space as an ordinary one.
+const LATE_TIME = timeOfDay(Date.parse(PLEX_END) / 1000).replace(/\s+/g, " ");
 const PLEX = say("screens.run.stepSubject.plex");
 
 describe("a Plex check that settled after its passage", () => {

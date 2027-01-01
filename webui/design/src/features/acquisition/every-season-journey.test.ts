@@ -226,7 +226,7 @@ describe("a season's own journey", () => {
     const fine = (queue: Parameters<typeof cacheOf>[0]) =>
       notesOf("ladder", "wanted-5-all", cacheOf(queue)).filter((note) => note.startsWith("Tout va bien"));
     const [said] = fine({ arrivals: [checked()] });
-    expect(said.match(/\d+ h \d+/g)).toHaveLength(2);
+    expect(said.match(/\d+\sh\s\d+/g)).toHaveLength(2);
     expect(fine({ inFlight: [card(5)] })).toEqual([]);
     expect(fine({ arrivals: [checked({ plexMatch: { title: "Another", found: true },
       ladder: standingOn("verified", { state: "waiting", reason: "plex_match", resumes: "hand" }) })] })).toEqual([]);

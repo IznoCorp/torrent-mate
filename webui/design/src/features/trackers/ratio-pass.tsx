@@ -23,7 +23,7 @@ const YIELD_DECIMALS = 2;
 
 // THE REASONS NO TAP OVERCOMES: the tracker now counts it, or the client already holds it. Every other one may have
 // changed since the pass (room, the day's batch, a tracker that did not answer), so the take stays offered.
-const FINAL: ReadonlySet<string> = new Set<Schemas["RwkNotTaken"]>(["freeleech_gone", "in_client"]);
+const FINAL: ReadonlySet<string> = new Set<Schemas["RwkNotTaken"]>(["freeleech_gone", "in_client", "in_library", "followed"]);
 
 /** What the last pass needs. */
 type Props = { keeper: RatioKeeper; state: RatioPassState; pilot: boolean };

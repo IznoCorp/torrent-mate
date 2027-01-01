@@ -224,13 +224,6 @@ export function MediaDetails({
       </div>
 
       <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-        {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season. */}
-        {journeys === null ? null : (
-          <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
-            <Icon paths={journeys.icone ?? icons.list} />
-            {journeys.text}
-          </button>
-        )}
         {join}
         {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
@@ -367,6 +360,14 @@ export function MediaDetails({
           {profileDoor}
         </>)}
         {identified && !owns && !settling ? pauseButtons : null}
+        {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season.
+            LAST: it comes and goes with a season's asking, and above the others it pushed them from under the finger. */}
+        {journeys === null ? null : (
+          <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
+            <Icon paths={journeys.icone ?? icons.list} />
+            {journeys.text}
+          </button>
+        )}
       </div>
     </>
   );
