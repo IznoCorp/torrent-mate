@@ -53,6 +53,7 @@ const KEPT_WHEN_CLOSED = "#drawer, #sheet, #dlg";
 
 // The tab bar, by the part its markup names.
 const TAB_BAR = '[data-part="shell/tab-bar"]';
+const HEADER = '[data-part="shell/header"]';
 
 // A layer's own named entry point, asked for FIRST and on its own.
 //
@@ -161,6 +162,12 @@ function setBackgroundInert(layer: Element | null): void {
       // under it (B-609, C1's reader, 2026-09-30). Under the drawer, the sheet
       // and the confirmation — all ranked above it — it stays background.
       if (layer?.matches(SCREEN) && node.matches(TAB_BAR)) {
+        node.removeAttribute("inert");
+        continue;
+      }
+      // NOR IS THE TOP BAR, ON A DESKTOP: a screen stands under it (choice 1A), so the account stays reachable.
+      // What the bar says of the page underneath is invisible, and an invisible control takes no key.
+      if (isDesktop() && layer?.matches(SCREEN) && node.matches(HEADER)) {
         node.removeAttribute("inert");
         continue;
       }

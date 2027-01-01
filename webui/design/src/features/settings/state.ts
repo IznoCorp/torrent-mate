@@ -1,9 +1,8 @@
 // The settings screen's own working state, and the three small answers read
 // off it.
 //
-// It is INTERFACE state, never server state: which rubric is open, what the
-// search says, the edits not yet saved, and the two banners the screen raises
-// itself. The page and the panels READ it and the verbs WRITE it in place; the
+// It is INTERFACE state, never server state: what the search says, the edits
+// not yet saved, and the two banners the screen raises itself. The page and the panels READ it and the verbs WRITE it in place; the
 // store's version bump is what makes a component read it again.
 import { writeRefusalWords } from "../../lib/refusal";
 import { scheduleFault, settingInWords, validDuration } from "../../lib/setting-words";
@@ -13,7 +12,6 @@ import type { Setting, SettingsState } from "./types";
 /** The one settings working state. Mutated in place; never replaced. */
 export const SETTINGS_STATE: SettingsState = {
   modifs: new Map(),
-  topic: null,
   q: "",
   conflict: false,
   conflictFiles: [],
