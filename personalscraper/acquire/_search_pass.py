@@ -41,7 +41,7 @@ from personalscraper.acquire.events import (
     WantedEnqueued,
 )
 from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_OUTCOMES
-from personalscraper.acquire.reconcile import season_ownership
+from personalscraper.acquire.reconcile import missing_of_season, season_ownership
 from personalscraper.acquire.refusals import TAKEN_CAUSES
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
@@ -279,7 +279,39 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     at_once=at_once,
                     moves=moves + 1,
                 )
-        return outcome
+        return self._goes_by_episodes(current, verdict, now) or outcome
+
+    def _goes_by_episodes(self, item: WantedItem, verdict: SearchVerdict, now: int) -> _SearchItemOutcome | None:
+        """Split a season its search found no pack for into its episodes, at once (operator, 2027-01-01).
+
+        Nobody waits for a pack that may never come: the episodes are queued and searched in the same pass. A
+        search that did not conclude (an outage, a refused key) found out nothing and splits nothing; releases
+        found with nobody sharing them are no season to take. A season whose releases wait for a person's pick
+        keeps its row, and so does one whose missing episodes the library cannot name: queued whole, it would
+        download again what is held.
+
+        Args:
+            item: The claimed season, its verdict and status written.
+            verdict: What its search concluded.
+            now: Unix epoch seconds, stamped on the episodes' rows.
+
+        Returns:
+            ``"abandoned"`` when the season became its episodes, else ``None``.
+        """
+        if item.id is None or item.kind != "season" or item.season is None:
+            return None
+        if verdict.disposition != "not_found" and verdict.outcome != "no_seeders":
+            return None
+        refusals = refusals_of(verdict)
+        if refusals is not None and refusals.leaves_a_pick:
+            return None
+        written = self._store.wanted.get(item.id)
+        if written is None or written.status != "pending":
+            # Another writer closed or took the row while the trackers answered.
+            return None
+        if not missing_of_season(self._store, self._ownership, item):
+            return None
+        return "abandoned" if self._fallback_season(item, now) == "abandoned" else None
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
         """Answer the ONE rule — may this episode escalate to its season?

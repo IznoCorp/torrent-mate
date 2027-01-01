@@ -1,11 +1,8 @@
-"""A season's search that takes no pack says which of its episodes it would take one by one.
+"""A season's search that takes no pack goes by the season's episodes at once (operator, 2027-01-01).
 
 The case seen on development on 2027-01-01: « Récupérer la saison » of a season with no French pack anywhere, its
-episodes E01 to E08 offered one by one, free, French, within the profile, E09 and E10 subtitled only. The card said
-« hors profil » and offered the quality profile.
-
-The trackers answer a season's query with its episodes too: they are chosen from those answers, by the chain an
-episode's own search runs, and no tracker is asked again.
+episodes E01 to E08 offered one by one, free, French, within the profile, E09 and E10 subtitled only. It waited
+thirty days, or for a gesture.
 """
 
 from __future__ import annotations
@@ -20,10 +17,9 @@ from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.desired import SourceCriteria, source_criteria_to_json
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator
-from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.api._contracts import MediaType
+from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
@@ -178,35 +174,83 @@ def _pass(
     return trackers
 
 
-def _alone(store: ConcreteAcquireStore, season_id: int):
-    """What the season's row says may be had one by one."""
+def _episodes(store: ConcreteAcquireStore, season_id: int) -> dict[int | None, str]:
+    """The season went by its episodes: each one's status after the pass, by its number."""
     row = store.wanted.get(season_id)
-    assert row is not None and row.status == "pending" and row.last_search_refusals is not None
-    return row.last_search_refusals.alone
+    assert row is not None and row.status == "fallback_episodes"
+    return {one.episode: one.status for one in store.wanted.list_for_followed(1, kind="episode")}
 
 
-def test_the_episodes_offered_one_by_one_are_counted_from_the_seasons_own_search(store: ConcreteAcquireStore) -> None:
-    """Eight to be had, two missing for their language; each tracker was asked the season's query alone."""
+def test_a_season_with_no_pack_goes_by_its_episodes_in_the_same_pass(store: ConcreteAcquireStore) -> None:
+    """Eight are found at once, the two with no French release are searched on their own; nobody taps nor waits."""
     season = _season(store)
 
     trackers = _pass(store, _SEEN)
 
-    alone = _alone(store, season)
-    assert alone.found == (1, 2, 3, 4, 5, 6, 7, 8)
-    assert alone.missing == (9, 10)
-    assert alone.causes == {RefusalCause.LANGUAGE: 2}
-    assert alone.until == _NOW - 60 + 30 * _DAY
-    assert {query for one in trackers for query in one.asked} == {"Test Show S02"}
-    assert store.wanted.list_for_followed(1, kind="episode") == []
+    assert _episodes(store, season) == {
+        **dict.fromkeys(range(1, 9), "available"),
+        **dict.fromkeys((9, 10), "pending"),
+    }
+    assert {one.trigger for one in store.wanted.list_for_followed(1, kind="episode")} == {"manual"}
+    assert "Test Show S02E09" in {query for one in trackers for query in one.asked}
 
 
-def test_no_episode_to_be_had_says_nothing_new(store: ConcreteAcquireStore) -> None:
-    """Subtitled packs and episodes only: the search is told as before."""
+def test_a_season_nothing_is_found_of_goes_by_its_episodes_too(store: ConcreteAcquireStore) -> None:
+    """Subtitled packs and episodes only: each episode is awaited by itself."""
     season = _season(store)
 
     _pass(store, [*_PACKS, _subbed(1), _subbed(2)])
 
-    assert _alone(store, season) is None
+    assert _episodes(store, season) == dict.fromkeys(range(1, 11), "pending")
+
+
+def test_a_pack_nobody_shares_is_no_season_to_wait_for(store: ConcreteAcquireStore) -> None:
+    """A French pack with no seeder: its episodes are taken."""
+    season = _season(store)
+
+    _pass(store, [_release("Test.Show.S02.FRENCH.1080p.WEB.H264-DEAD", size=20, seeders=0), _french(1)])
+
+    assert _episodes(store, season)[1] == "available"
+
+
+class _Silent(_Tracker):
+    """A tracker that does not answer."""
+
+    def search(self, query: str, media_type: MediaType, year: int | None = None) -> list[TrackerResult]:
+        """Fail as an outage does."""
+        raise ApiError(provider=self.provider_name, http_status=503, message="down")
+
+
+def test_a_search_that_did_not_conclude_splits_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An outage is no answer: the season is asked again, whole."""
+    season = _season(store)
+    monkeypatch.setitem(globals(), "_Tracker", _Silent)
+
+    _pass(store, _SEEN)
+
+    row = store.wanted.get(season)
+    assert row is not None and row.status == "pending"
+    assert store.wanted.list_for_followed(1, kind="episode") == []
+
+
+class _Unread(_Library):
+    """A library that cannot answer."""
+
+    def why_unknown(self) -> str:
+        """Say why."""
+        return "locked"
+
+
+def test_a_library_that_does_not_answer_splits_nothing(store: ConcreteAcquireStore) -> None:
+    """Split blind, a season would download again the episodes already held."""
+    season = _season(store)
+
+    _pass(store, _SEEN, library=_Unread())
+
+    row = store.wanted.get(season)
+    assert row is not None and row.status == "pending"
 
 
 def test_a_pack_to_be_taken_is_taken_and_no_episode_is_offered(store: ConcreteAcquireStore) -> None:
@@ -220,7 +264,7 @@ def test_a_pack_to_be_taken_is_taken_and_no_episode_is_offered(store: ConcreteAc
 
 
 def test_the_ceiling_the_freeleech_rule_and_the_seeders_are_the_episodes_own(store: ConcreteAcquireStore) -> None:
-    """An episode over the episode ceiling, a counted one of a freeleech-only tracker and a dead one are missing."""
+    """An episode over the episode ceiling, a counted one of a freeleech-only tracker and a dead one are not taken."""
     season = _season(store)
     rows = [
         *_PACKS,
@@ -237,20 +281,16 @@ def test_the_ceiling_the_freeleech_rule_and_the_seeders_are_the_episodes_own(sto
         limits=CostLimits(max_episode_gb=3, max_season_gb=50, freeleech_only=frozenset({"c411"})),
     )
 
-    alone = _alone(store, season)
-    assert alone.found == (1, 5)
-    assert {2, 3, 4} <= set(alone.missing)
-    assert alone.causes[RefusalCause.OVER_SIZE] == 1
-    assert alone.causes[RefusalCause.NOT_FREELEECH] == 1
+    assert {number for number, status in _episodes(store, season).items() if status == "available"} == {1, 5}
 
 
-def test_a_held_episode_is_never_offered(store: ConcreteAcquireStore) -> None:
+def test_a_held_episode_is_never_asked_again(store: ConcreteAcquireStore) -> None:
     """What the library holds is no episode to take."""
     season = _season(store)
 
     _pass(store, _SEEN, library=_Library(held={1, 2}))
 
-    assert _alone(store, season).found == (3, 4, 5, 6, 7, 8)
+    assert set(_episodes(store, season)) == set(range(3, 11))
 
 
 def test_a_season_whose_episodes_were_taken_is_never_asked_whole_again(store: ConcreteAcquireStore) -> None:
