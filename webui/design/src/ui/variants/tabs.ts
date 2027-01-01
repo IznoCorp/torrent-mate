@@ -12,12 +12,14 @@ import { tabBarBadge } from "./badge";
  * stays reachable while the list under it scrolls.
  */
 export const viewTabs = cva(
-  "viewtabs flex gap-4 items-center pt-5 px-7 pb-4 sticky top-0 z-30 bg-background",
+  "viewtabs flex gap-4 items-center pt-5 px-7 pb-4 sticky top-0 z-30 bg-background " +
+    // IN THE TOP BAR on a desktop (`ui/in-top-bar.tsx`): no band of its own.
+    "desk:static desk:p-0 desk:gap-3",
 );
 
 /** The segmented control itself. */
 export const segment = cva(
-  "seg flex-auto flex gap-2 p-2 bg-muted rounded-3 min-w-0",
+  "seg flex-auto flex gap-2 p-2 bg-muted rounded-3 min-w-0 desk:flex-none desk:p-1",
 );
 
 /**
@@ -36,7 +38,9 @@ export const segmentTab = cva(
     "bg-transparent text-muted-foreground [overflow-wrap:anywhere] " +
     "transition-[background-color,color] duration-200 ease-standard " +
     "aria-selected:bg-background aria-selected:text-foreground " +
-    "aria-selected:[box-shadow:var(--mq-shadow-seg)]",
+    "aria-selected:[box-shadow:var(--mq-shadow-seg)] " +
+    // AS WIDE AS ITS WORDS in the top bar, on one line.
+    "desk:flex-none desk:min-h-[36px] desk:py-2 desk:px-5 desk:whitespace-nowrap",
 );
 
 /** The count a tab carries: the bar's badge, placed inline. */

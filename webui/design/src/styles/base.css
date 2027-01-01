@@ -277,14 +277,17 @@
    UNDER the loading skeletons. Its display lives here; its hidden case is the
    rule above, whose `!important` is what reaches an inline declaration.
 
-   The list format stacks; the poster format takes the shared gallery grid,
+   The list format stacks on a phone and takes the cards' columns on a desktop
+   (`cardColumns`); the poster format takes the shared gallery grid,
    which is a CLASS. An id rule would beat it by specificity alone, and one of
    the two would then have to be written twice — the one written twice is the
    one that drifts. */
-#sugitems:not(.gallery) {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-7);
+@media (width < 64rem) {
+  #sugitems:not(.gallery) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-7);
+  }
 }
 
 /* ── SELECTORS TAILWIND CANNOT EXPRESS FROM THE ELEMENT'S SIDE ─────────
@@ -418,6 +421,12 @@ input[type="search"]::-webkit-search-decoration {
    (a page without an action, a message on screen), so those pages gain nothing. */
 :root:has(#fab:not([hidden])) {
   --tm-fab-clearance: calc(var(--mq-fab-size) + var(--mq-fab-offset) + var(--spacing-4));
+}
+/* A desktop's « + » is in the top bar: it floats over nothing. */
+@media (min-width: 64rem) {
+  :root:has(#fab:not([hidden])) {
+    --tm-fab-clearance: 0px;
+  }
 }
 
 /* A ROW SWIPED OPEN OWNS THE BOTTOM CORNER (row 836, L6): the « + » floats over the right drawer of the last row

@@ -28,6 +28,12 @@ describe("nextItem", () => {
     expect(nextItem(grid, 5, -1)).toBe(2);
   });
 
+  it("goes to the first card from a door alone on its line, wherever the door stands", () => {
+    // A desktop: the rules' door at the right of its line, the cards in two columns under it.
+    const page = [box(600, 0, 100, 40), box(0, 60, 350, 120), box(360, 60, 350, 120)];
+    expect(nextItem(page, 0, 1)).toBe(1);
+  });
+
   it("lands on the nearest tile of a shorter last row", () => {
     const grid = [box(0, 0), box(110, 0), box(220, 0), box(0, 160)];
     expect(nextItem(grid, 2, 1)).toBe(3);

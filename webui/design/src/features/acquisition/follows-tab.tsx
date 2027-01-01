@@ -6,7 +6,7 @@ import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
 import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows } from "./follow-order";
-import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction } from "../../ui/variants";
+import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction, cardColumns } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
@@ -16,6 +16,7 @@ import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
 import { tileBadgeOf } from "./tile-badge";
 import { cadence, followRows } from "./variants";
+import { useDesktop } from "../../lib/desktop";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
@@ -62,7 +63,7 @@ const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contrac
 // `lead` is drawn over the list: the door to the follow rules, which the page hands in.
 export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   const state = useUiState();
-  const { t } = useTranslation();
+  const { t } = useTranslation(), desktop = useDesktop();
   const reference = useEngineDrawing();
   const { icons } = reference;
   // The schedule, as the scheduler returns it — undefined until the read lands,
@@ -301,7 +302,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   } else if (state.phase === "loading" || followsRead === undefined) {
     // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « Aucun suivi. ».
     content = (
-      <div className={sectionClass()} data-part="section"><Skeletons count={5} shape="card" /></div>
+      <div className={`${sectionClass()} ${cardColumns()}`} data-part="section"><Skeletons count={5} shape="card" /></div>
     );
   } else if (term === "" && follows.length > 0 && follows.every((follow) => follow.status === "disabled")) {
     // EVERY FOLLOW IS PAUSED: the list is empty, the fold below is not — never
@@ -341,7 +342,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         : follows.length > 0
           ? t("screens.acquisition.emptyPillBody", { all: t(followFilterWord(FOLLOW_FILTERS[0])) })
           // `strong`, never `b`: the note draws every `b` as a block, and the « + » is a word of the sentence.
-          : `${t("screens.acquisition.emptyNoFollowsBodyBefore")}<strong>${t("screens.acquisition.emptyNoFollowsBodyPlus")}</strong>${t("screens.acquisition.emptyNoFollowsBodyAfter")}`,
+          : `${t(desktop ? "screens.acquisition.emptyNoFollowsBodyBeforeWide" : "screens.acquisition.emptyNoFollowsBodyBefore")}<strong>${t(desktop ? "navigation.actionButtonWord" : "screens.acquisition.emptyNoFollowsBodyPlus")}</strong>${t(desktop ? "screens.acquisition.emptyNoFollowsBodyAfterWide" : "screens.acquisition.emptyNoFollowsBodyAfter")}`,
         )}
       />
     );
@@ -369,7 +370,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
           return (
             <Markup tag="section"
               key={group.label}
-              className={`${sectionClass()} ${followRows()}`} data-part="section"
+              className={`${sectionClass()} ${followRows()} ${cardColumns()}`} data-part="section"
               html={sectionInnerMarkup(group.tone, group.label, String(items.length),
                 items.map((item) => rowOf(item, showStatus)).join(""))}
             />
@@ -381,7 +382,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     content = (
       <IndexedRows index={marks} total={visible.length}>
         <Markup
-          className={`${sectionClass()} ${followRows()}`} data-part="section"
+          className={`${sectionClass()} ${followRows()} ${cardColumns()}`} data-part="section"
           html={visible.map((follow) => rowOf(follow, true)).join("")}
         />
       </IndexedRows>
@@ -402,7 +403,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
               {state.followMode === "grid" ? (
                 <Markup className={posterGrid()} data-part="grid" html={paused.map(tileOf).join("")} />
               ) : (
-                <Markup className={foldedCards()} data-part="folded-cards" html={paused.map((follow) => rowOf(follow, true)).join("")} />
+                <Markup className={`${foldedCards()} ${cardColumns()}`} data-part="folded-cards" html={paused.map((follow) => rowOf(follow, true)).join("")} />
               )}
             </Disclosure>
           </section>

@@ -32,7 +32,9 @@ import { rowFor } from "./navigation";
 import { useRights } from "../lib/account";
 import { Icon } from "../ui/icon";
 import { useUiState } from "../lib/store-access";
-import { addAction, addActionDrawing } from "../ui/variants";
+import { addAction, addActionDrawing, addActionWord } from "../ui/variants";
+import { InTopBar } from "../ui/in-top-bar";
+import { useDesktop } from "../lib/desktop";
 import { screens } from "../lib/shell-doors";
 
 // The message's exit duration. It is the one number this component owns, and
@@ -49,6 +51,8 @@ export function ActionButton(): ReactElement {
   const wanted = rowFor(state.page as string | undefined)?.actionButton === true
     && rights.holds("acquisition.request");
   const messageShown = useMessagePresent();
+  // IN THE TOP BAR no message lies over it, so a desktop keeps it: it left the bar for five seconds otherwise.
+  const desktop = useDesktop();
 
   // Held back only on the message's FALLING edge. `wasShown` is a ref rather
   // than state because it decides whether an effect arms a timer, and a second
@@ -75,21 +79,24 @@ export function ActionButton(): ReactElement {
   }, [messageShown]);
 
   return (
-    <button
-      id="fab"
-      data-part="shell/add-action"
-      aria-label={t("navigation.actionButtonLabel")}
-      className={addAction()}
-      hidden={!wanted || messageShown || heldBack}
-      // The « ＋ » ALWAYS opens a FRESH search: no query handed back from a
-      // previous visit, and « follow », never a mode stuck from a resolution.
-      onClick={() => screens.add("", "follow")}
-    >
-      <Icon
-        paths={icons.plus}
-        strokeWidth={2.4}
-        className={addActionDrawing()}
-      />
-    </button>
+    <InTopBar slot="action">
+      <button
+        id="fab"
+        data-part="shell/add-action"
+        aria-label={t("navigation.actionButtonLabel")}
+        className={addAction()}
+        hidden={!wanted || (!desktop && (messageShown || heldBack))}
+        // The « ＋ » ALWAYS opens a FRESH search: no query handed back from a
+        // previous visit, and « follow », never a mode stuck from a resolution.
+        onClick={() => screens.add("", "follow")}
+      >
+        <Icon
+          paths={icons.plus}
+          strokeWidth={2.4}
+          className={addActionDrawing()}
+        />
+        <span className={addActionWord()}>{t("navigation.actionButtonWord")}</span>
+      </button>
+    </InTopBar>
   );
 }

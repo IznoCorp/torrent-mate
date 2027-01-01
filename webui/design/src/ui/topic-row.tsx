@@ -17,9 +17,12 @@ import { topicRow } from "./variants";
  * @param props.subtitle What it holds, in a sentence.
  * @param props.value What sits at its end — a count, an arrow.
  * @param props.target The `data-*` attributes a tap carries.
+ * @param props.fit On a desktop, as wide as its words rather than the page.
  * @returns The row.
  */
-export function TopicRow({ title, subtitle, value, target }: {
+export function TopicRow({ title, subtitle, value, target, fit }: {
+  /** On a desktop, as wide as its words rather than the page. */
+  fit?: boolean;
   /** What the topic is. */
   title: string;
   /** What it holds. */
@@ -30,7 +33,7 @@ export function TopicRow({ title, subtitle, value, target }: {
   target: Record<`data-${string}`, string>;
 }): ReactElement {
   return (
-    <button className={topicRow()} data-part="topic" {...target}>
+    <button className={topicRow({ fit })} data-part="topic" {...target}>
       <span className="min-w-0 flex-1">
         <span className="rt" data-part="topic/title">{title}</span>
         {subtitle ? <span className="rs" data-part="topic/subtitle">{subtitle}</span> : null}

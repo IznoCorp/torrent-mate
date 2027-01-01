@@ -90,7 +90,7 @@
 
 /* THE DESKTOP — ONE THRESHOLD, THE SHELL'S (the desktop milestone, DECIDED 1–7, 2026-10-01).
    `desk:` is the one width at which the shell re-arranges for a desktop: the menu pinned beside the
-   content, the reading column, the side sheet, the bounded dialog. It is a MEDIA query because it is the
+   content, the top bar holding the page's head, the side sheet, the bounded dialog. It is a MEDIA query because it is the
    shell's (invariant 12); a component inside asks the width it has, through its container.
 
    `--tm-desk` in `styles/base.css` spells the same condition for a script, so a script never

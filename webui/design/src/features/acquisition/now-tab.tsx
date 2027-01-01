@@ -15,7 +15,7 @@ import { useFollows, useTriggerOff } from "./queries";
 import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
-import { body, emptyNote, section as sectionClass } from "../../ui/variants";
+import { body, emptyNote, section as sectionClass, cardColumns } from "../../ui/variants";
 import { IndexedRows } from "../../ui/indexed-rows";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { NOW_SEARCH_KEY, NowFilters, nowFilterInForce, nowSortInForce } from "./now-filters";
@@ -62,7 +62,7 @@ export function NowTab(): ReactElement {
           {state.phase === "error" || queueRefused ? (
             <SurfaceError subject={t("screens.acquisition.errorNow")} failure={queueError ?? undefined} />
           ) : (
-            <div className={sectionClass()} data-part="section">
+            <div className={`${sectionClass()} ${cardColumns()}`} data-part="section">
               <Skeletons count={4} shape="card" />
             </div>
           )}
@@ -125,7 +125,7 @@ export function NowTab(): ReactElement {
           <IndexedRows index={nowMarks(flying, nowSortInForce(state), String(state[NOW_SEARCH_KEY] ?? ""))} total={flying.length} head={1}>
             <Markup
               tag="section"
-              className={sectionClass()}
+              className={`${sectionClass()} ${cardColumns()}`}
               data-part="section"
               html={sectionInnerMarkup("info", t("screens.acquisition.inflight"), String(flying.length),
                 flying.map((card) => cardOf(card)).join(""))}
@@ -136,7 +136,7 @@ export function NowTab(): ReactElement {
         {waiting.length > 0 && off !== null ? (
           <Markup
             tag="section"
-            className={sectionClass()}
+            className={`${sectionClass()} ${cardColumns()}`}
             data-part="section/trigger-waiting"
             html={sectionInnerMarkup("waiting", t("screens.acquisition.triggerWaiting"), String(waiting.length),
               waiting.map((card) => cardOf(card, t(`screens.acquisition.triggerWaitingReason.${off}`))).join(""))}
@@ -145,7 +145,7 @@ export function NowTab(): ReactElement {
         {upcoming.length > 0 ? (
           <Markup
             tag="section"
-            className={sectionClass()}
+            className={`${sectionClass()} ${cardColumns()}`}
             data-part="section/upcoming"
             html={sectionInnerMarkup("upcoming", t("screens.acquisition.notReleasedYet"), String(upcoming.length),
               upcoming.map((card) => cardOf(card)).join(""))}

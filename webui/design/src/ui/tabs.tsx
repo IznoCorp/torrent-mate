@@ -10,6 +10,7 @@
 // the page's own verb, exactly as before. What a tab bar IS — a tab list, tabs,
 // the selected one, the size — is this file's.
 import type { ReactElement, ReactNode } from "react";
+import { InTopBar } from "./in-top-bar";
 import { segment, segmentCount, segmentTab, viewTabs } from "./variants";
 
 /** One tab: what it says, and the number it carries when there is one. */
@@ -20,7 +21,7 @@ export type Tab = {
 };
 
 /**
- * A tab bar, sticky at the top of its scrollport.
+ * A tab bar, sticky at the top of its scrollport; in the top bar on a desktop.
  *
  * @param props.tabs The tabs, in the order the page reads them.
  * @param props.selected The id of the tab drawn selected.
@@ -39,22 +40,24 @@ export function Tabs({ tabs, selected, attribute, trailing }: {
   trailing?: ReactNode;
 }): ReactElement {
   return (
-    <div className={viewTabs()} data-part="view/tabs">
-      <div className={segment()} data-part="segment" role="tablist">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            className={segmentTab()}
-            role="tab"
-            aria-selected={selected === tab.id}
-            {...{ [attribute]: tab.id }}
-          >
-            {tab.label}
-            {tab.count ? <span className={segmentCount()} data-part="segment/count">{tab.count}</span> : null}
-          </button>
-        ))}
+    <InTopBar slot="tabs">
+      <div className={viewTabs()} data-part="view/tabs">
+        <div className={segment()} data-part="segment" role="tablist">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              className={segmentTab()}
+              role="tab"
+              aria-selected={selected === tab.id}
+              {...{ [attribute]: tab.id }}
+            >
+              {tab.label}
+              {tab.count ? <span className={segmentCount()} data-part="segment/count">{tab.count}</span> : null}
+            </button>
+          ))}
+        </div>
+        {trailing}
       </div>
-      {trailing}
-    </div>
+    </InTopBar>
   );
 }

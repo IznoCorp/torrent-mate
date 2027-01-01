@@ -34,7 +34,8 @@ export function TrackersPage(): ReactElement {
       <Tabs tabs={tabs} selected={String(state.trackersTab)} attribute="data-trackers-tab" />
       {/* THE SELECTOR IS THE LIST'S HEAD, in the filter zone every list draws above itself. */}
       {state.trackersTab === "trackers" || state.trackersTab === "rwk" ? null : <TrackerSelector />}
-      <div className={body()} data-part="trackers">
+      {/* THE TORRENTS ARE CARDS in columns; the trackers and RWK read in a column on a desktop. */}
+      <div className={body({ bounded: state.trackersTab === "trackers" || state.trackersTab === "rwk" })} data-part="trackers">
         {state.trackersTab === "trackers" ? <TrackersTab /> : state.trackersTab === "rwk" ? <RatioTab /> : <TorrentsTab />}
       </div>
     </>

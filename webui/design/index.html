@@ -177,6 +177,13 @@
         </svg>
         <span class="wm" data-part="brand/wordmark">Torrent<em>Mate</em></span>
       </a>
+      <!-- THE PAGE'S HEAD on a desktop (choice 1A): React stands the title, the tabs and « Ajouter » here
+           (`ui/in-top-bar.tsx`). A screen over the page takes the bar's words with it, never the connection. -->
+      <div class="hidden desk:flex flex-1 min-w-0 items-center gap-6 desk:[:root:has(.screen.open)_&]:invisible">
+        <div id="pagehead-title" class="contents"></div>
+        <div id="pagehead-tabs" class="contents"></div>
+        <div id="pagehead-action" class="ml-auto"></div>
+      </div>
       <div class="sp ml-auto flex items-center gap-6">
         <!-- THE CONNECTION, AND IT USED TO BE A CLAIM RATHER THAN A READING.
              This span said « Connecté » and carried `title="Temps réel
@@ -253,14 +260,8 @@
                  [.ptr.loading_&]:[animation:spin_var(--duration-loop-1)_linear_infinite]"
         ></div>
       </div>
-      <!-- THE READING COLUMN on a desktop (DECIDED 1 = C): the page is centred and capped, and a
-           page drawing a gallery (`.gallery`, the tile grids) or the deck (`.deck`) keeps the
-           port's whole width — the galleries' columns read the port, never this box. -->
-      <div
-        id="view"
-        class="desk:mx-auto desk:max-w-[var(--tm-column-w)]
-               desk:has-[.gallery]:max-w-none desk:has-[[data-wide]]:max-w-none desk:has-[.deck]:max-w-none"
-      ></div>
+      <!-- THE PAGE TAKES THE PORT'S WIDTH; what keeps a reading width on a desktop says so itself. -->
+      <div id="view"></div>
     </main>
 
     <!-- Install proposal. Two paths, because the two platforms do not offer the

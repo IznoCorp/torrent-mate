@@ -102,7 +102,7 @@ d'audit en cours.
 - Le grand écran reste mobile d'abord, avec une phase finale « bureau » au plan.
 - « × » veut dire « vu » partout ; la sortie est « Annuler », visible et distincte.
 - Son mot (« B, le même menu latéral, épinglé ouvert par défaut, avec possibilité de le "fermé" version réduite (barre verticale avec icones seulement) ») : dès ≈ 1 024 px le même menu latéral est épinglé ouvert, repliable en barre verticale d'icônes (le même composant, une variante), le choix retenu par appareil (localStorage).
-- Pas de deux volets ; les écrans restent des routes plein écran, dans la colonne ; § 16 inchangé.
+- Les écrans restent des routes plein écran ; § 16 inchangé. Sur bureau : la liste et le détail de la ligne choisie côte à côte (Acquisition, Torrents), le sommaire à côté de sa rubrique (Système, Maintenance, Réglages) — choix 2B et 5A du 2027-01-01 (`rulings/desktop-design-2027-01-01.md`), qui remplacent « pas de deux volets ».
 - Un petit jeu de touches déclaré (`/` vers la recherche de la page, ↑/↓ dans une liste, Entrée ouvre, Échap ferme) et un fond au survol des lignes, cartes et vignettes ; aucune action seulement au survol ou seulement au clavier.
 
 ### Acquisition
@@ -272,10 +272,10 @@ d'audit en cours.
 - Le chevron des saisons est la seule flèche de pliage de l'application.
 - Défauts signalés (« Sur iphone on voit pas l'icone "hamburger" qui ouvre le menu sidebar ni en clair ni en dark mode. De plus sur tout les téléphones, le menu dans la sidebar "Apparence" Système/clair/sombre ne change plus d'état de manière réactive, le theme change mais pas le selecteur. ») : le hamburger est visible sur iPhone (WebKit) en clair et en sombre ; le sélecteur « Apparence » montre l'état choisi dès le toucher.
 - Un ton « à venir » est ajouté au point coloré et à la puce du design système, avec la couleur existante (`--color-upcoming`) ; les endroits qui le dessinaient à part y sont rebranchés.
-- Sur bureau une colonne de lecture ≈ 760 px (dialogues ≈ 480 px) ; les galeries et le deck en pleine largeur.
+- Sur bureau la page prend toute la largeur, les cartes des listes en colonnes ; le texte, les formulaires et les sommaires gardent une largeur bornée (≈ 760 px), les dialogues ≈ 480 px (choix 1A du 2027-01-01, qui remplace la colonne de lecture pour la page ; `rulings/desktop-design-2027-01-01.md`).
 - Sa précision (« latérale droit du coup le panneau sur desktop (pas gauche côté menu) ») : sur bureau le panneau s'ouvre en feuille latérale à DROITE, à l'opposé du menu, ≈ 440 px, pleine hauteur ; on la ferme en la tirant à l'horizontale ; Échap et le voile inchangés.
 - Les colonnes d'une galerie suivent la largeur de la vignette (7 vers 1 100 px, 8 vers 1 300) ; la carte du deck garde une affiche 2:3, centrée.
-- Le « + » et la barre de sélection sont bornés à la colonne.
+- Sur bureau le « + » est un bouton « Ajouter » écrit en toutes lettres dans le bandeau du haut (choix 1A du 2027-01-01) ; la barre de sélection reste bornée à la largeur d'une colonne.
 - « sur ordinateur, un clic droit sur un élément qui a un panneau (carte, affiche, tuile) ouvre ce panneau, le même que l'appui long (qui reste) ; le menu natif reste refusé là, les champs de texte gardent le leur ».
 
 ### Documents et carte d'intention
