@@ -929,7 +929,7 @@ class SeasonAsk:
                 self._ask_prime(actor, follow_id, request.job.wanted_ids)
                 return
 
-    def _ask_prime(self, actor: Actor, follow_id: FollowId, rows: tuple[int, ...]) -> str | None:
+    def _ask_prime(self, actor: Actor, follow_id: FollowId, rows: tuple[int, ...] | None = None) -> str | None:
         """Ask the supervisor for a prime held to the season tapped; a refusal or a failure is logged.
 
         THE SEASON TAPPED ALONE: the others keep their own turn. An empty prime would be the whole show's.
@@ -937,15 +937,15 @@ class SeasonAsk:
         Args:
             actor: Who asked the season.
             follow_id: The subject.
-            rows: The season's rows to search.
+            rows: The season's rows to search; ``None`` for the whole show's prime.
 
         Returns:
             The request's uid, ``None`` when nothing is to search or the ask failed.
         """
-        if not rows:
+        if rows is not None and not rows:
             return None
         try:
-            asked = self._runs.ask_acquisition(actor, prime(follow_id, rows))
+            asked = self._runs.ask_acquisition(actor, prime(follow_id, rows or ()))
         except Exception:  # the season stands whatever the ask does
             log.warning("app.seasons.prime_ask_failed", followed_id=follow_id, exc_info=True)
             return None
