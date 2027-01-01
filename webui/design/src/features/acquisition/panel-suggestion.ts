@@ -98,6 +98,12 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
         type: "actions",
         secondary: true,
         actions: [
+          // BOTH ANSWERS OF A SWIPE, in every view: the gallery has no swipe, and this panel is its only way to either.
+          {
+            text: translate("discover.skip"),
+            icone: icons.right,
+            target: { passsug: suggestion.id },
+          },
           {
             text: translate("panels.suggestion.notInterested"),
             icone: icons.x,

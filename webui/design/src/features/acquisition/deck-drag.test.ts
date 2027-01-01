@@ -12,7 +12,7 @@ const heard = vi.hoisted(() => {
   return { Element_, listeners, add };
 });
 vi.mock("./discover-feed", () => ({
-  dismissSug: vi.fn(), fillSug: vi.fn(), forgetDrawnFeed: vi.fn(), passerSug: vi.fn(), redrawFeed: vi.fn(),
+  dismissSug: vi.fn(), fillSug: vi.fn(), passSug: vi.fn(), redrawFeed: vi.fn(),
   sugFoot: vi.fn(), throwDeckCard: thrown,
 }));
 

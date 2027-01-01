@@ -76,7 +76,7 @@ export const commitRowBack = cva(
     "text-muted-foreground text-3 font-bold [&_span]:flex [&_span]:items-center [&_span]:gap-3 " +
     "[&_svg]:w-[16px] [&_svg]:h-[16px] " +
     // THE SIDE THE ROW TRAVELS AWAY FROM IS NOT READ: the gesture writes which
-    // way it goes, and the word under the fading card is hidden.
+    // way it goes, and the word under the leaving card is hidden.
     "[[data-travel=left]>&>[data-side=left]]:invisible [[data-travel=right]>&>[data-side=right]]:invisible",
 );
 

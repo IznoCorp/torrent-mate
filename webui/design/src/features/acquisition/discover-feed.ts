@@ -32,6 +32,7 @@ import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
+import { drawKeyedRows, LEAVING } from "../../lib/keyed-rows";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { heldRecommendationSources, sourcesFailedAlone } from "../../lib/recommendation-sources";
 
@@ -47,6 +48,9 @@ const FLIGHT_TURN_MARGIN = 0.35;
 /** The flight's margin past the window's edge, so its curve's tail still ends outside. */
 const FLIGHT_MARGIN = 1.25;
 
+/** The key of the empty mark, which no suggestion bears. */
+const NOTHING_LEFT = "";
+
 /** How far a dismissed row travels before it is removed, in milliseconds. */
 const COLLAPSE = 320;
 
@@ -55,21 +59,9 @@ const COLLAPSE = 320;
 // observers on one footer ask twice for the same batch.
 let sentinel: IntersectionObserver | null = null;
 
-// WHAT WAS LAST WRITTEN INTO EACH CONTAINER — B-247's producer half, and it was
-// found by the hold written for it rather than reasoned about.
-//
-// `discover-tab.tsx`'s effect runs on EVERY commit and asks for the feed to be
-// filled; the deck branch already refused to rewrite a pile that was there
-// (« rewriting it destroys the gesture in flight »), and the list and poster
-// branches rewrote unconditionally. Measured: on `discover-posters`, all
-// SIXTY tiles were new nodes after any store write — so a tap landing between
-// `pointerdown` and `click` was lost, silently, on the one surface built to be
-// browsed with a thumb.
-//
-// The repair is `ui/markup.tsx`'s, one layer down: write only when the string
-// CHANGES. The DOM ends identical either way; what differs is whether the nodes
-// are the same ones.
-let lastList = "";
+// WHAT WAS LAST WRITTEN INTO THE FOOT. `discover-tab.tsx`'s effect runs on EVERY commit and asks for the feed to be
+// filled: a foot rewritten with the same words would replace its nodes, and a tap landing between `pointerdown` and
+// `click` would be lost. The rows have the same care, row by row (`lib/keyed-rows.ts`).
 let lastFooter = "";
 
 // WHY THE NEXT PAGE DID NOT COME, until it is asked again; null while none was refused.
@@ -341,15 +333,8 @@ export function throwDeckCard(position: number, direction: number): void {
   advanceDeck(position, direction);
 }
 
-/**
- * Forgets what was last written, so the next fill really writes.
- *
- * The memo above is what keeps the tiles' identity across a store write. A
- * dismissal, a mode change and a reset all mean to rewrite, and they say so
- * here rather than by defeating the memo with a flag nobody can find.
- */
+/** Forgets what the foot was last written with, so the next one is really written. */
 export function forgetDrawnFeed(): void {
-  lastList = "";
   lastFooter = "";
 }
 
@@ -404,27 +389,24 @@ export function fillSug(): void {
     return;
   }
   const draw = state.sugMode === "poster" ? suggestionTile : suggestionRow;
-  box.className = state.sugMode === "poster" ? posterGrid() : cardColumns();
+  const shape = state.sugMode === "poster" ? posterGrid() : cardColumns();
+  if (box.className !== shape) box.className = shape;
   // THE ONE ORDER THE DECK READS TOO, what is dismissed already out of it: a
   // suggestion passed comes round again after every one not yet passed.
-  const markup = deckOrder()
+  const rows = deckOrder()
     .filter((position) => position < (state.sugCount as number))
-    .map((position) => draw(reserve()[position], position))
-    .join("");
+    .map((position) => ({ key: reserve()[position].id, markup: draw(reserve()[position], position) }));
   // AN EMPTY LIST SAYS SO. Dismissing every drawn suggestion left this
   // container holding nothing at all — no rows and no word — which reads as a
   // surface that has broken rather than one that has run out. It gets the
   // pile's end mark, with the list's own sentence.
   // AND ONE WITH A PAGE TO COME SAYS NOTHING YET: the foot under it is reading that page, or says why it cannot.
-  const drawn = markup === "" && !hasMoreSuggestions() ? nothingLeftHTML() : markup;
-  // ONLY WHEN IT CHANGES. See `lastList` above: rewriting identical markup
-  // replaces every node, and a tap between press and click is then lost. The
-  // MARK is compared too, or it went on offering a load after « Réserve épuisée ».
-  // AN EMPTY DRAWING CLEARS WHAT IS STILL THERE (row 916): an empty mark withdrawn once the sources' outcome landed
-  // draws "", the same as a forgotten feed, and the guard kept the stale mark standing under the refusal note.
-  if (drawn === lastList && (box.innerHTML !== "") === (drawn !== "")) return;
-  lastList = drawn;
-  box.innerHTML = drawn;
+  // AND A SOURCE THAT FAILED IS SAID ABOVE: the mark has no words then, and nothing is drawn.
+  const mark = rows.length === 0 && !hasMoreSuggestions() ? nothingLeftHTML() : "";
+  if (mark !== "") rows.push({ key: NOTHING_LEFT, markup: mark });
+  // ROW BY ROW, NEVER THE WHOLE: this runs at every answer of the server, a sheet read ahead included, and the whole
+  // list was replaced under the finger that scrolled it.
+  drawKeyedRows(box, rows, document.querySelector("#port"));
 }
 
 /**
@@ -470,12 +452,44 @@ export function dismissSug(position: number): void {
     refreshDeck();
     return;
   }
-  const row = document.querySelector<HTMLElement>(`[data-dismissable="${position}"]`);
+  const row = document.querySelector<HTMLElement>(`[data-dismissable="${position}"]:not(.${LEAVING})`);
   if (!row) return;
   void rejectSuggestion(position, redrawFeed);
-  forgetDrawnFeed();
+  sendRowAway(row);
+}
+
+/**
+ * « Passer », from the list, the gallery or a panel: the suggestion goes to the back of the one order, no notification,
+ * it comes round again.
+ *
+ * @param position The suggestion's index into the reserve; nothing is done of one that is gone.
+ */
+export function passSug(position: number): void {
+  if (position < 0) return;
+  if (uiState().sugMode === "deck") {
+    passerSug(position);
+    refreshDeck();
+    return;
+  }
+  const row = document.querySelector<HTMLElement>(`[data-dismissable="${position}"]:not(.${LEAVING})`);
+  if (row) sendRowAway(row);
+  passerSug(position);
+  fillSug();
+  sugFoot();
+}
+
+/**
+ * Takes a row out of the list: it closes where it stands, and nothing above it moves.
+ *
+ * @param row The row.
+ */
+function sendRowAway(row: HTMLElement): void {
+  // A POSTER HAS A PLACE IN A GRID, which closes at once: only a row of the list collapses.
+  if (!row.matches('[data-part="suggestion/wrap"]')) return row.remove();
   row.style.height = row.getBoundingClientRect().height + "px";
-  requestAnimationFrame(() => row.classList.add("gone"));
+  // ITS HEIGHT IS SAID BEFORE IT CLOSES, in the same task: a drawing that lands now leaves it alone.
+  void row.offsetHeight;
+  row.classList.add(LEAVING);
   window.setTimeout(() => row.remove(), COLLAPSE);
 }
 
@@ -580,7 +594,6 @@ export function retryMoreSug(): void {
 export function remountSuggestionLoader(): void {
   sentinel?.disconnect();
   sentinel = null;
-  forgetDrawnFeed();
   if (document.querySelector("#sugitems")) {
     fillSug();
     sugFoot();

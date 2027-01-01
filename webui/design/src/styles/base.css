@@ -1055,11 +1055,8 @@ input[type="search"]::-webkit-search-decoration {
    validates on video rather than a constant with a proof. */
 @media (prefers-reduced-motion: no-preference) {
   [data-pressing] {
-    transition:
-      scale var(--duration-4) var(--ease-standard),
-      filter var(--duration-4) var(--ease-standard);
+    transition: scale var(--duration-4) var(--ease-standard);
     scale: 0.97;
-    filter: brightness(0.88);
   }
 }
 
@@ -1095,9 +1092,25 @@ input[type="search"]::-webkit-search-decoration {
    ONLY A PRESS THAT WILL ACT IS WORN. A tap the guard refuses
    (`lib/tap-guard.ts`, which marks the root for its whole length) and a control
    that takes no tap — disabled, held, or busy with the last one — are not dimmed:
-   the sign said « taken » and nothing had been. */
-:where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
-  opacity: 0.7;
+   the sign said « taken » and nothing had been.
+
+   IT SHRINKS, IT NEVER FADES (operator, 2027-01-01: « l'effet de transparence est vraiment complètement inutile »): a
+   poster or a card seen through reads as unavailable, and on the pile it showed the card under it. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
+    scale: 0.97;
+  }
+  /* A PRESS INSIDE A PILE'S CARD shrinks what is pressed, not the card around it: it is being read and scrolled. */
+  [data-deck]:active {
+    scale: none;
+  }
+}
+
+/* REDUCED MOTION: said all the same, by a shade instead of a move. */
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
+    filter: brightness(0.88);
+  }
 }
 
 /* HOVER IS BEHIND `@media (hover: hover)` — D9 adopts this, and the sticky-hover
@@ -1108,7 +1121,7 @@ input[type="search"]::-webkit-search-decoration {
    ONLY A CONTROL THAT TAKES A TAP ANSWERS THE POINTER: this rule is unlayered,
    so on a disabled one it won over its fading and lit it up. */
 @media (hover: hover) {
-  :where(button, a, [role="button"], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):hover {
+  :where(button, a, [role="button"], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held], [data-panel], [data-mediasheet])):hover {
     opacity: 0.85;
   }
 }
@@ -1122,7 +1135,7 @@ input[type="search"]::-webkit-search-decoration {
    REDUCED MOTION IS A DESIGNED STATE HERE, not a fallback and not a branch in
    the module (invariant 14). Under `reduce` the acknowledgement is still MADE —
    the mark still lands and the surface still answers — it simply does not
-   move: the opacity step remains, the scale does not. A gesture that went
+   move: a shade remains, the scale does not. A gesture that went
    unacknowledged under a motion preference would be a different interface, not
    a calmer one. */
 @media (prefers-reduced-motion: no-preference) {
@@ -1133,7 +1146,7 @@ input[type="search"]::-webkit-search-decoration {
 
 @media (prefers-reduced-motion: reduce) {
   [data-feedback]:not([data-gesture-held]) {
-    opacity: 0.82;
+    filter: brightness(0.88);
   }
 }
 
@@ -1146,7 +1159,6 @@ input[type="search"]::-webkit-search-decoration {
    exactly as before and a surface that is moved keeps its place. */
 @keyframes feedback-pulse {
   50% {
-    opacity: 0.82;
     scale: 0.985;
   }
 }
