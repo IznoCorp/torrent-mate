@@ -132,7 +132,7 @@ export const heroText = cva(
  * place reads too, to start beside it.
  */
 export const heroPoster = cva(
-  "herocover relative z-[3] [grid-area:1/1] self-end justify-self-start ml-9 -mb-[40px] w-[var(--sheet-poster)] " +
+  "herocover relative [grid-area:1/1] self-end justify-self-start ml-9 -mb-[40px] w-[var(--sheet-poster)] " +
     "aspect-[2/3] overflow-hidden rounded-3 bg-muted shadow-[var(--mq-shadow-card)] " +
     "[&>img]:w-full [&>img]:h-full [&>img]:object-cover [&>.pfall]:absolute [&>.pfall]:inset-0",
 );
