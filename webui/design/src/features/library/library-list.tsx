@@ -5,6 +5,8 @@
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { studyDirection, studyWide } from "../../lib/study";
+import { StudyLibraryTable } from "./study-table";
 import type { ReactElement } from "react";
 import { VirtualRows, type RowJump } from "../../ui/virtual-rows";
 import { ScrollIndexed } from "../../ui/scroll-index";
@@ -217,6 +219,8 @@ export function LibraryList(): ReactElement {
         <EmptyLibrary />
       </div>
     );
+  } else if (!grid && studyWide() && studyDirection() === "table") {
+    items = <StudyLibraryTable rows={rows} categories={{}} />;
   } else {
     // KEYED BY THE DRAW — see `drawKey` above for what a draw IS. `fillLib`
     // rewrote this container on every `render()`; a key that moved with the

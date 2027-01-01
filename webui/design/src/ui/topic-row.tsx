@@ -19,7 +19,9 @@ import { topicRow } from "./variants";
  * @param props.target The `data-*` attributes a tap carries.
  * @returns The row.
  */
-export function TopicRow({ title, subtitle, value, target }: {
+export function TopicRow({ title, subtitle, value, target, current }: {
+  /** The study: the section shown beside the index. */
+  current?: boolean;
   /** What the topic is. */
   title: string;
   /** What it holds. */
@@ -30,7 +32,7 @@ export function TopicRow({ title, subtitle, value, target }: {
   target: Record<`data-${string}`, string>;
 }): ReactElement {
   return (
-    <button className={topicRow()} data-part="topic" {...target}>
+    <button className={topicRow()} data-part="topic" data-current={current || undefined} {...target}>
       <span className="min-w-0 flex-1">
         <span className="rt" data-part="topic/title">{title}</span>
         {subtitle ? <span className="rs" data-part="topic/subtitle">{subtitle}</span> : null}

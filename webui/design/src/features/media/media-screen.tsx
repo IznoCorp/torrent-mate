@@ -365,6 +365,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               « Informations » stood in view, then left it as the sheet landed (a shift of 0.45 at 390 px, 2026-12-30): a
               finger going to « Suivre » met something else. Each part is laid out once what stands above it has its
               size: the synopsis and the cast with the sheet, the library's block and the acts with the seasons too. */}
+          {/* THE STUDY: two columns on a desktop; on a phone the wrappers generate no box. */}
+          {poster === null ? null : <img className="study-poster" src={poster} alt="" />}
+          <div className="study-main">
           {inFlight ? <SheetWaits /> : null}
           <div className={sheetPart({ waits: inFlight })} data-part="media/told">
           <div>
@@ -440,11 +443,16 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
+          </div>
+          </div>
+          <div className="study-side">
+          <div className={sheetPart({ waits: inFlight || heldInFlight })}>
           <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}
           {crossSeed(provider, id, kind)}
+          </div>
           </div>
 
         </div>

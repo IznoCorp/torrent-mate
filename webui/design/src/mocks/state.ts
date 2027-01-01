@@ -38,6 +38,7 @@ import SECRETS from "./seeds/secrets.json" with { type: "json" };
  */
 const CHANGED_ON_DISK = "notify";
 import { scenario } from "./scenario.ts";
+import { studyFill } from "../lib/study.ts";
 import { liveCrossSeedSettings } from "./cross-seed-state.ts";
 import type { components } from "../contract/types";
 import type { HeldCard, HeldPendingDecision, HeldSettledDecision } from "./held-card";
@@ -302,13 +303,34 @@ function copyOf<Value>(value: unknown): Value {
 // with every declared object closed to unknown properties. A cast whose proof
 // runs in a gate is a different thing from a cast that asks to be believed.
 
+/** THE STUDY'S FILLS: thirty follows made of the seeds' own library, or the one follow of a new household. */
+function studyFollows(): Schemas["Follow"][] {
+  const held = copyOf<Schemas["Follow"][]>(FOLLOWS);
+  if (studyFill() === "near") return held.filter((one) => one.title === "L'Odyssée");
+  if (studyFill() !== "full") return held;
+  const states = ["up_to_date", "pending", "up_to_date", "to_grab", "up_to_date", "acquiring", "announced", "up_to_date"];
+  const shows = copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS)
+    .filter((item) => item.poster != null && item.kind === "show" && !held.some((one) => one.title === item.title));
+  const added = shows.slice(0, 16).map((item, index) => {
+    const aired = 8 + ((index * 7) % 40);
+    const status = states[index % states.length];
+    return { ...held.find((one) => one.title === "Silo"), title: item.title, ids: item.ids, poster: item.poster, year: item.year, kind: "show",
+      status, showStatus: index % 3 === 0 ? "Ended" : "Continuing", aired, owned: status === "up_to_date" ? aired : aired - 1 - (index % 3),
+      searches: index * 3, addedAt: 1781000000 + index * 86400 * 4, nextAirDate: index % 2 === 0 ? "2026-09-1" + (index % 9) : null, fresh: false };
+  });
+  return [...held, ...added] as unknown as Schemas["Follow"][];
+}
+
+/** Empties a list in the near-empty fill. */
+const unlessNear = <Value>(list: Value[], keep = 0): Value[] => (studyFill() === "near" ? list.slice(0, keep) : list);
+
 const seeded = (): MockState => ({
-  follows: copyOf<Schemas["Follow"][]>(FOLLOWS),
+  follows: studyFollows(),
   removedFollows: [],
-  pendingDecisions: copyOf<HeldPendingDecision[]>(PENDING_DECISIONS),
+  pendingDecisions: unlessNear(copyOf<HeldPendingDecision[]>(PENDING_DECISIONS)),
   settledDecisions: copyOf<HeldSettledDecision[]>(SETTLED_DECISIONS),
   pipeline: copyOf<Schemas["Pipeline"]>(PIPELINE),
-  library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
+  library: unlessNear(copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS), 6),
   deletedTitles: [],
   sameIdMedia: [],
   offCatalogue: { shows: [], accepted: [], corrected: [], unplaced: [] },
@@ -317,16 +339,16 @@ const seeded = (): MockState => ({
   rejectedSuggestions: {},
   followRules: copyOf<MockState["followRules"]>(FOLLOW_RULES),
   pushDevices: [],
-  stuck: copyOf<HeldCard[]>(STUCK),
+  stuck: unlessNear(copyOf<HeldCard[]>(STUCK)),
   stuckLoaded: copyOf<HeldCard[]>(STUCK_LOADED),
-  moving: copyOf<HeldCard[]>(MOVING),
+  moving: unlessNear(copyOf<HeldCard[]>(MOVING)),
   movingReel: [],
   settled: copyOf<HeldCard[]>(SETTLED),
   settledLoaded: copyOf<HeldCard[]>(SETTLED_LOADED),
   closed: [],
-  takeable: copyOf<HeldCard[]>(TAKEABLE),
-  blocked: copyOf<HeldCard[]>(BLOCKED),
-  inFlight: copyOf<HeldCard[]>(IN_FLIGHT),
+  takeable: unlessNear(copyOf<HeldCard[]>(TAKEABLE)),
+  blocked: unlessNear(copyOf<HeldCard[]>(BLOCKED), 1),
+  inFlight: unlessNear(copyOf<HeldCard[]>(IN_FLIGHT)),
   inFlightReel: [],
   // THE CROSS-SEED SWITCHES ON: the default scenario shows the live states (L17, round 9 Q9).
   settings: liveCrossSeedSettings(copyOf<Schemas["SettingsTopic"][]>(SETTINGS)),

@@ -25,6 +25,7 @@
 // nobody named moved there with the naming: it is part of naming a subject,
 // not a diagnostic beside it.
 import { useEngineDrawing } from "../../lib/engine-drawing";
+import { studyWide } from "../../lib/study";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -316,13 +317,14 @@ function SettingsUnread({ failed, failure, onRetry }: { failed: boolean; failure
     : <Reading count={6} />;
 }
 
-export function SettingsPage(): ReactElement | null {
+function SettingsContent({ forced, indexOnly }: { forced?: string; indexOnly?: boolean }): ReactElement | null {
   // `SETTINGS_STATE` is mutated IN PLACE by the delegation, which bumps the store's
   // version through `render()` — subscribing to it is what makes this component
   // re-read the object it never owns.
   useStoreContent((content) => content.version);
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
+  const shownTopic = indexOnly ? null : SETTINGS_STATE.topic || forced || null;
   // FROM THE CACHE (invariant 4). The panel says a value from what the
   // setting HOLDS — B-090 — so the read has to carry it.
   const settingsRead = useSettings();
@@ -340,7 +342,7 @@ export function SettingsPage(): ReactElement | null {
   const lacks = useMissingKeys();
   const refused = useRefusedSources();
   const stopped = useStoppedJobs();
-  if (SETTINGS_STATE.topic === "secrets") {
+  if (shownTopic === "secrets") {
     return (
       <>
         <SettingsBanners />
@@ -370,7 +372,7 @@ export function SettingsPage(): ReactElement | null {
   }
 
   // A TOPIC NOT READ YET is not a topic that does not exist.
-  if (SETTINGS_STATE.topic && unread !== null) {
+  if (shownTopic && unread !== null) {
     return (
       <>
         <SettingsBanners />
@@ -383,8 +385,8 @@ export function SettingsPage(): ReactElement | null {
     );
   }
 
-  if (SETTINGS_STATE.topic) {
-    const topic = SETTINGS.find((entry) => entry.id === SETTINGS_STATE.topic);
+  if (shownTopic) {
+    const topic = SETTINGS.find((entry) => entry.id === shownTopic);
     if (!topic) {
       return (
         <>
@@ -461,10 +463,10 @@ export function SettingsPage(): ReactElement | null {
   return (
     <>
       <SearchField />
-      <SettingsBanners />
+      {indexOnly ? null : <SettingsBanners />}
       {unread}
       {SETTINGS.map((topic) => (
-        <TopicRow key={topic.id} title={t(`settings.topics.${topic.id}.title`)} subtitle={t(`settings.topics.${topic.id}.line`)}
+        <TopicRow key={topic.id} current={indexOnly === true && (SETTINGS_STATE.topic || "rangement") === topic.id} title={t(`settings.topics.${topic.id}.title`)} subtitle={t(`settings.topics.${topic.id}.line`)}
           value={String(topic.settings.length)} target={{ "data-topic": topic.id }} />
       ))}
       <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}
@@ -475,5 +477,21 @@ export function SettingsPage(): ReactElement | null {
       <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
         value={t("screens.settings.arrow")} target={{ "data-ranking-editor": "" }} />
     </>
+  );
+}
+
+/**
+ * Réglages: its index, or the topic opened. THE STUDY draws the two side by side on a desktop.
+ *
+ * @returns The page.
+ */
+export function SettingsPage(): ReactElement | null {
+  useStoreContent((content) => content.version);
+  if (!studyWide() || saysSomething(SETTINGS_STATE.q)) return <SettingsContent />;
+  return (
+    <div className="study-split">
+      <aside><SettingsContent indexOnly /></aside>
+      <div className="study-detail"><SettingsContent forced="rangement" /></div>
+    </div>
   );
 }

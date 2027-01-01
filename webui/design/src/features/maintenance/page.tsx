@@ -45,6 +45,7 @@ import { useRights } from "../../lib/account";
 import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
 import { OFF_CATALOGUE, OffCatalogue, OffCatalogueRow } from "./off-catalogue";
 import { bridge } from "../../lib/shell-doors";
+import { studyWide } from "../../lib/study";
 
 export function MaintenancePage(): ReactElement | null {
   const state = useUiState();
@@ -88,8 +89,45 @@ export function MaintenancePage(): ReactElement | null {
       {t("screens.maintenance.allCommands")}
     </button>
   );
+  const countIn = (id: string) =>
+    MAINT_ACTIONS.filter((action) => action.group === id).length;
+  const rubrics = (
+    <>
+      {answering ? <OffCatalogueRow /> : null}
+      {MAINTENANCE_TOPICS.map((entry) => {
+        const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
+        const destructive = inside.filter(
+          (action) => action.risk === "destructive",
+        ).length;
+        return (
+          <TopicRow
+            key={entry}
+            current={state.maintTopic === entry}
+            title={t(`screens.maintenance.topics.${entry}.title`)}
+            subtitle={t(`screens.maintenance.topics.${entry}.explanation`)}
+            value={<>
+              {countIn(entry)}
+              {destructive
+                ? t(
+                    destructive > 1
+                      ? "screens.maintenance.deletesMany"
+                      : "screens.maintenance.deletesOne",
+                    { count: destructive },
+                  )
+                : ""}
+              {t("screens.maintenance.arrow")}
+            </>}
+            target={{ "data-maintopic": entry }}
+          />
+        );
+      })}
+    </>
+  );
+  const beside = studyWide();
+  const withIndex = (detail: ReactElement) => beside
+    ? <div className="study-split"><aside>{rubrics}</aside><div className="study-detail">{detail}</div></div> : detail;
   if (state.maintTopic === OFF_CATALOGUE && answering) {
-    return (
+    return withIndex(
       <>
         {wayOut}
         <h2 className={sectionHeading()} data-part="heading">{sayOffCatalogue("title")}</h2>
@@ -103,7 +141,7 @@ export function MaintenancePage(): ReactElement | null {
   const topic = MAINTENANCE_TOPICS.find((entry) => entry === state.maintTopic);
   if (topic) {
     const actions = MAINT_ACTIONS.filter((action) => action.group === topic);
-    return (
+    return withIndex(
       <>
         {wayOut}
         <h2 className={sectionHeading()} data-part="heading">{t(`screens.maintenance.topics.${topic}.title`)}</h2>
@@ -123,38 +161,9 @@ export function MaintenancePage(): ReactElement | null {
     );
   }
 
-  const countIn = (id: string) =>
-    MAINT_ACTIONS.filter((action) => action.group === id).length;
-
-  return (
+  return withIndex(
     <>
-      {answering ? <OffCatalogueRow /> : null}
-      {MAINTENANCE_TOPICS.map((entry) => {
-        const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
-        const destructive = inside.filter(
-          (action) => action.risk === "destructive",
-        ).length;
-        return (
-          <TopicRow
-            key={entry}
-            title={t(`screens.maintenance.topics.${entry}.title`)}
-            subtitle={t(`screens.maintenance.topics.${entry}.explanation`)}
-            value={<>
-              {countIn(entry)}
-              {destructive
-                ? t(
-                    destructive > 1
-                      ? "screens.maintenance.deletesMany"
-                      : "screens.maintenance.deletesOne",
-                    { count: destructive },
-                  )
-                : ""}
-              {t("screens.maintenance.arrow")}
-            </>}
-            target={{ "data-maintopic": entry }}
-          />
-        );
-      })}
+      {beside ? null : rubrics}
 
       <OwedSection />
       <QuarantineSection />

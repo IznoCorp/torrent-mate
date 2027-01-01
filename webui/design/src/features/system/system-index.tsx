@@ -76,7 +76,7 @@ function LineEnd({ count }: { count: number }): ReactElement {
  *
  * @returns One line a section, then Maintenance's and Réglages'.
  */
-export function SystemIndex(): ReactElement {
+export function SystemIndex({ shown }: { shown?: string } = {}): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   useSystemBadgeReads();
@@ -87,7 +87,7 @@ export function SystemIndex(): ReactElement {
   return (
     <div className="mt-7" data-part="system/index">
       {SYSTEM_SECTIONS.filter((section) => section !== "acts" || saysActs).map((section) => (
-        <TopicRow key={section} title={t(TITLES[section])} value={<LineEnd count={countIn(section)} />}
+        <TopicRow key={section} current={shown === section} title={t(TITLES[section])} value={<LineEnd count={countIn(section)} />}
           target={{ "data-system-section": section }} />
       ))}
       {rights.holds("system.view") ? (

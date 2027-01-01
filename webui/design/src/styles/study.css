@@ -1,0 +1,214 @@
+/* THE DESKTOP STUDY'S COMPOSITIONS — this branch only. Every rule is under the desktop threshold AND the study's
+   switch, so a phone and the interface as it is read none of them. */
+.study-poster, .study-only { display: none; }
+.study-cols, .study-main, .study-side { display: contents; }
+
+@media (min-width: 64rem) {
+  :root[data-study] {
+    --study-gutter: 24px;
+    --study-dock: clamp(400px, 34vw, 560px);
+
+    /* ── THE FRAME: one width for every tab and page, the title and the tabs in the empty bar ── */
+    #view { max-width: none; }
+    header.topbar { position: absolute; inset: 0 0 auto 0; z-index: 47; border: 0; background: transparent; pointer-events: none; }
+    header.topbar .sp { pointer-events: auto; }
+    #port { padding-bottom: 24px; }
+    #view > h1[data-part="page/heading"] {
+      position: sticky; top: 0; z-index: 29; width: auto; height: var(--tm-head-h); margin: 0 0 -1px; padding: 0 var(--study-gutter);
+      overflow: visible; clip-path: none; display: flex; align-items: center; font-size: var(--text-7); font-weight: 600;
+      letter-spacing: -0.015em; background: var(--color-background); border-bottom: 1px solid var(--color-border);
+    }
+    .viewtabs {
+      top: 0; height: var(--tm-head-h); margin-top: calc(-1 * var(--tm-head-h)); margin-left: 172px; margin-right: 330px;
+      padding: 0; background: transparent;
+    }
+    .viewtabs > .seg { flex: 0 1 auto; padding: 3px; }
+    .viewtabs > .seg > button { flex: 0 1 auto; min-height: 34px; padding: 0 16px; white-space: nowrap; }
+    .viewtabs > button { width: 40px; height: 40px; min-height: 0; }
+
+    /* The « + » in the bar, with its word: one place on every page that has it. */
+    #fab:not([hidden]) {
+      top: 14px; bottom: auto; right: 176px; z-index: 48; width: auto; height: 36px; border-radius: var(--radius-3); padding: 0 14px 0 10px;
+      display: flex; align-items: center; gap: 6px; box-shadow: none; font-size: var(--text-4); font-weight: 600;
+    }
+    #fab > svg { width: 16px; height: 16px; }
+    #fab::after { content: "Ajouter"; }
+    &:has(.screen) #fab, &:has(.screen) .viewtabs { visibility: hidden; }
+
+    /* One line of tools: the search at its own width, the pills, the count, the display switch. */
+    .filters { display: flex; align-items: center; gap: 14px; margin: 0; padding: 12px var(--study-gutter); position: sticky; top: var(--tm-head-h); z-index: 28; }
+    .filters > .search { flex: 0 1 320px; min-width: 150px; height: 38px; }
+    .filters > .pillbar { flex: 1 0 auto; margin: 0; flex-wrap: nowrap; }
+    .cadence { padding: 14px var(--study-gutter) 0; min-height: 44px; }
+    .countline { padding: 14px var(--study-gutter) 0; }
+    .body { padding: 14px var(--study-gutter) 32px; }
+
+    /* The rules' door: a button on the cadence's line, never a card as wide as the window. */
+    .topic[data-rules] { width: max-content; margin: -64px 0 0 auto; padding: 7px 14px; gap: 10px; font-size: var(--text-4); }
+    .topic[data-rules] .rs, .topic[data-rules] .rt { display: inline; font-size: var(--text-4); }
+    .topic[data-rules] .rs { margin-left: 8px; color: var(--color-muted-foreground); font-size: var(--text-3); }
+
+    /* An empty list says so where the list starts, at a width one reads. */
+    [data-part="empty-state"] { max-width: 560px; }
+
+    /* THE GALLERIES: a tile keeps its size at every width, the window only adds columns. */
+    .gallery { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 16px; }
+
+    /* ── THE CARD: the height its words ask ── */
+    .card { min-height: 126px; }
+    .sec .card:has([data-part="card/foot"]) { min-height: 126px; }
+    .card .cfoot, .card [data-part="card/foot"] { min-height: 36px; padding-block: 6px; }
+
+    /* ── A SCREEN KEEPS THE BAR ── */
+    .screen > .screenbar { height: var(--tm-head-h); padding: 0 var(--study-gutter); border-bottom: 1px solid var(--color-border); justify-content: flex-start; gap: 16px; }
+    .screen > .screenbar > :last-child:not(:first-child) { margin-left: 0; font-size: var(--text-6); font-weight: 600; color: var(--color-foreground); max-width: calc(100% - 400px); }
+
+    /* Index beside its section: Système, Maintenance, Réglages. */
+    .study-split { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 28px; align-items: start; }
+    .study-split > aside { position: sticky; top: calc(var(--tm-head-h) + 14px); max-height: calc(100vh - var(--tm-head-h) - 28px); overflow-y: auto; }
+    .study-split > aside .topic { border-color: transparent; background: transparent; margin: 0; padding: 9px 12px; gap: 10px; }
+    .study-split > aside .topic .rs { font-size: var(--text-2); }
+    .study-split > aside .topic:hover { background: var(--color-muted); }
+    .study-split > aside .topic[data-current] { background: color-mix(in oklab, var(--color-primary) 14%, transparent); color: var(--color-primary-text); }
+    .study-split > .study-detail { max-width: 980px; display: flex; flex-direction: column; gap: 14px; }
+    .study-split > .study-detail > [data-part="screen/back"] { display: none; }
+    .body:has(> .study-split) { padding-top: 18px; }
+  }
+
+  /* Découvrir's card: the poster at the left half, its words at the right half. */
+  :root[data-study] {
+    .deck { aspect-ratio: 4 / 3; }
+    .dcard > .p { display: grid; grid-template-columns: 1fr 1fr; }
+    .dcard > .p > .cap { position: static; background: none; align-self: center; padding: 32px; }
+    .dcard > .p > .cap > .t { font-size: 30px; }
+    .dcard > .p > .cap > .m { font-size: var(--text-5); margin-top: 8px; }
+    .dcard > .p > .cap > .why { font-size: var(--text-4); margin-top: 18px; }
+  }
+
+  /* The trackers, side by side. */
+  :root[data-study] [data-part="trackers/roster"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+
+  /* ════ A — THE SAME CARDS, IN AS MANY COLUMNS AS THE WINDOW HOLDS ════ */
+  :root[data-study="cards"] {
+    #view .sec:has(> .card, > * > .card), #view *:has(> [data-part="suggestion/wrap"]), #libitems.sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 12px; align-items: stretch; }
+    .sec > .sechead { grid-column: 1 / -1; }
+    .sec > * > .card, [data-part="suggestion/wrap"] > .card { height: 100%; }
+    .sec:has(.card) [data-part="window/spacer"] { grid-column: 1 / -1; }
+  }
+
+  /* ════ B — THE LIST, AND WHAT IS CHOSEN BESIDE IT ════ */
+  :root[data-study="split"] {
+    #sheet {
+      top: var(--tm-head-h); width: var(--study-dock); border-radius: 0; background: var(--color-background); z-index: 40; box-shadow: none;
+      transition: none;
+    }
+    #sheet .sheetgrab { display: none; }
+    #sheet .sheetin { padding: 20px 24px 32px; }
+    &:has(#sheet[data-open]):not(:has(.screen)) #scrim { display: none; }
+    &:has(#sheet[data-open]) #port { margin-right: var(--study-dock); }
+    &:has(#sheet[data-open]) .viewtabs { margin-right: 0; width: max-content; }
+    &:has(#sheet[data-open]) #view > h1[data-part="page/heading"] { margin-right: calc(-1 * var(--study-dock)); }
+    #sheet[data-open] ~ *, #fab { pointer-events: auto; }
+    .topic[data-rules] .rs { display: none; }
+
+    .sec { gap: 0; }
+    .sec > .sechead { padding: 12px 10px 8px; }
+    .swipe { border-radius: 0; }
+    .card { border-width: 0 0 1px; border-radius: 0; background: transparent; min-height: 0; padding: 9px 10px; gap: 12px; align-items: center; }
+    .swipe > .card { background: var(--color-background); }
+    .sec .card:has([data-part="card/foot"]) { min-height: 0; }
+    .card > .poster, .card > .folder { width: 46px; height: 69px; aspect-ratio: auto; margin: 0; border-radius: var(--radius-2); overflow: hidden; align-self: center; }
+    .card > .ccol { padding: 0; }
+    .card [data-part="card/caption"] { display: none; }
+    .card .cov { display: none; }
+    .card[data-study-chosen], .swipe > .card[data-study-chosen] { background: color-mix(in oklab, var(--color-primary) 11%, var(--color-background)); box-shadow: inset 3px 0 0 var(--color-primary); }
+
+    /* WIDE ENOUGH, THE LINE BECOMES COLUMNS: who, where it stands, why, the act. The port's width says it, so the
+       detail beside it is counted. */
+    .card > .ccol > :last-child:not(:first-child):not(.striprow) { margin-top: 6px; min-height: 0; }
+    .card > .ccol > div:not(.ctop):not(.striprow):not(:has(button)) { display: none; }
+    @container port (min-width: 760px) {
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; align-items: center; }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol > .ctop { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody { display: grid; grid-template-columns: minmax(180px, 5fr) minmax(130px, 3fr) minmax(0, 7fr); column-gap: 16px; align-items: center; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody > .ctitle { grid-column: 1; grid-row: 1; align-self: end; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody > .csub { grid-column: 1; grid-row: 2; align-self: start; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody > .cmeta { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody > .creason { grid-column: 3; grid-row: 1 / 3; margin: 0; }
+      .card:not(:has(.cmeta ~ .cmeta)) .cbody > .cannotations { display: none; }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol > :last-child:not(:first-child):not(.striprow) { grid-column: -2; grid-row: 1; margin: 0; width: auto; min-height: 0; }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol:has(> .striprow) { grid-template-columns: minmax(0, 1fr) minmax(240px, 32%) 104px; }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol > .striprow { grid-column: 2; grid-row: 1; margin: 0; border-top: 0; padding-top: 0; }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol:has(> .striprow) .cbody { grid-template-columns: minmax(150px, 5fr) minmax(130px, 4fr); }
+      .card:not(:has(.cmeta ~ .cmeta)) > .ccol:has(> .striprow) .cbody > .creason { grid-column: 1 / -1; grid-row: 3; margin-top: 3px; }
+    }
+    .card [data-part="card/requester"] { display: none; }
+    .card > .ccol > .striprow { border-top: 0; padding-top: 2px; }
+    .card > .ccol > .ctop:has(+ .striprow) { margin-bottom: 4px; }
+  }
+
+  /* ════ C — THE TABLE ════ */
+  :root[data-study="table"] {
+    .study-table { width: 100%; border-collapse: collapse; font-size: var(--text-4); }
+    .study-table th { position: sticky; top: calc(var(--tm-head-h) + 62px); z-index: 5; background: var(--color-background); text-align: left; font-size: var(--text-3); font-weight: 600; color: var(--color-muted-foreground); padding: 0; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+    .study-table th > button { display: inline-flex; align-items: center; gap: 5px; padding: 10px 12px; border: 0; background: transparent; font-weight: 600; }
+    .study-table th[aria-sort] > button { color: var(--color-foreground); }
+    .study-table td { padding: 5px 12px; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+    .study-table tbody tr:hover { background: var(--color-muted); }
+    .study-table tbody tr[data-ticked] { background: color-mix(in oklab, var(--color-primary) 10%, transparent); }
+    .study-table .who { display: flex; align-items: center; gap: 12px; font-weight: 600; text-align: left; background: none; border: 0; padding: 0; }
+    .study-table .who > span:first-child { position: relative; display: grid; width: 30px; height: 45px; flex: none; border-radius: 4px; overflow: hidden; background: var(--color-muted); }
+    .study-table .who img { width: 100%; height: 100%; object-fit: cover; }
+    .study-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .study-table .soft { color: var(--color-muted-foreground); font-size: var(--text-3); }
+    .study-table .tick { width: 40px; }
+    .study-table input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--color-primary); }
+    .study-bulk { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-3); background: var(--color-card); font-size: var(--text-4); font-weight: 600; }
+    .study-bulk button { border: 1px solid var(--color-border); background: transparent; border-radius: var(--radius-2); padding: 6px 12px; font-size: var(--text-4); font-weight: 600; }
+    .study-bulk button:last-child { color: var(--color-danger-text); margin-left: auto; }
+    @container port (max-width: 1150px) { .study-table .far { display: none; } }
+  }
+
+  /* ════ A MEDIUM'S SHEET, 1 — the picture across, the poster and the acts on it, two columns under ════ */
+  :root[data-study-sheet] .screen[data-key^="mediaSheet"] > .port > .body { max-width: none; }
+  :root[data-study-sheet] .study-main, :root[data-study-sheet] .study-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  :root[data-study-sheet] .study-side > div { display: flex; flex-direction: column; gap: 14px; }
+  :root[data-study-sheet] .study-side .sheetacts { order: -1; margin: 0; padding: 0; border: 0; }
+  :root[data-study-sheet] .castlist, :root[data-study-sheet] .cast { gap: 14px; }
+
+  :root[data-study-sheet="banner"] .screen[data-key^="mediaSheet"] > .port > .body {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 420px); gap: 22px 36px; padding: 0 36px 40px; align-content: start;
+    & > * { grid-column: 1 / -1; }
+    & > .herowrap { margin: 0 -36px; }
+    & .herobg { height: clamp(300px, 42vh, 460px); min-height: 0; }
+    & .herobg > img, & .herobg > div { left: auto; right: 0; width: min(100%, 1180px); }
+    & .herobg::after {
+      background: linear-gradient(to right, var(--color-background) max(0px, calc(100% - 1180px)), color-mix(in oklab, var(--color-background) 72%, transparent) max(38%, calc(100% - 900px)), transparent 86%),
+        linear-gradient(to bottom, transparent 45%, color-mix(in oklab, var(--color-background) 70%, transparent) 80%, var(--color-background) 100%);
+    }
+    & .hero { position: absolute; left: 262px; right: 36px; bottom: 14px; margin: 0; padding: 0; max-width: 760px; }
+    & .ht { margin: 0; padding: 0; font-size: 40px; }
+    & .ht::before { display: none; }
+    & > .study-poster { display: block; position: absolute; grid-column: auto; left: 36px; top: calc(clamp(300px, 42vh, 460px) - 254px); width: 196px; height: 294px; object-fit: cover; border-radius: var(--radius-3); box-shadow: var(--mq-shadow-card); z-index: 3; }
+    & > .trailer { grid-column: 1; margin-left: 226px; width: auto; max-width: 460px; }
+    & > .study-main { grid-column: 1; }
+    & > .study-side { grid-column: 2; grid-row: 2 / span 3; order: 2; }
+    & > .study-side > .sheetacts { order: -1; margin: 0; padding: 0; border: 0; }
+  }
+
+  /* ════ A MEDIUM'S SHEET, 2 — the poster and the acts stay at the left, the story scrolls beside them ════ */
+  :root[data-study-sheet="poster"] .screen[data-key^="mediaSheet"] > .port > .body {
+    position: relative; display: grid; grid-template-columns: clamp(250px, 20vw, 320px) minmax(0, 1fr); gap: 18px 40px; padding: 28px 36px 40px; max-width: 1560px; margin: 0; align-content: start; grid-auto-rows: min-content;
+    & > * { grid-column: 2; }
+    & > .herowrap { margin: 0; padding: 0; overflow: visible; }
+    & .herobg { display: none; }
+    & .hero { margin: 0; padding: 0; }
+    & .ht { margin: 0; padding: 0; font-size: 36px; text-shadow: none; }
+    & .ht::before { display: none; }
+    & > .trailer { max-width: 460px; }
+    & > .study-poster { display: block; grid-column: 1; grid-row: 1 / span 3; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-4); align-self: start; }
+    & > .study-side { grid-column: 1; grid-row: 4 / span 6; }
+    & > .study-side > .sheetacts { order: -1; margin: 0; padding: 0; border: 0; }
+    & > .study-main { grid-row: 3 / span 8; grid-column: 2; }
+  }
+}

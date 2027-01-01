@@ -19,6 +19,8 @@
 // in the emitted stylesheet.
 import "../styles/theme.css";
 import "../styles/base.css";
+import "../styles/study.css";
+import "../lib/study";
 // The i18n bootstrap is the first import that RUNS, for its side effect
 // (initialising `i18next`) — every migrated screen calls `useTranslation()`,
 // and the first of them can render before any other import here settles. The

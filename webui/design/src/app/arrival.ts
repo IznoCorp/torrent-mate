@@ -13,6 +13,7 @@ import { bridge, redraw, resetLandingDial } from "../lib/shell-doors";
 import { reopenAddressedPanel } from "./addressed-panels";
 import { entry, loadingDone } from "./entry";
 import { onEngineBack } from "./layers";
+import { studyFill } from "../lib/study";
 import { takenOverReload } from "./kept-over-reload";
 import { walk } from "./page-switch";
 import { NAVIGATION } from "./navigation";
@@ -25,7 +26,7 @@ const INITIAL_STATE = {
   /* The real world, in every build. tm-design used to open dense (B-572), a mock
      world over the real server that nothing there can switch off again (row 601,
      D-11). */
-  scen: "real",
+  scen: studyFill() === "full" ? "loaded" : "real",
   /* The pipeline's state, as the pilot's bar shows it — idle, running, or a run
      asked for while one is running, which DOIT-4 requires be QUEUED visibly
      rather than refused. */

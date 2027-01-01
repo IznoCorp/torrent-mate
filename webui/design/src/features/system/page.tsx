@@ -43,6 +43,7 @@ import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow,
 import { AttentionBlock } from "./attention";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
 import { backAction } from "../../ui/variants";
+import { studyWide } from "../../lib/study";
 import { Icon } from "../../ui/icon";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 
@@ -157,7 +158,8 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     );
   }
 
-  const opened = String(state.sysSection ?? "");
+  const beside = studyWide();
+  const opened = String(state.sysSection ?? "") || (beside ? "services" : "");
   if (opened === "") {
     return (
       <>
@@ -167,7 +169,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     );
   }
 
-  return (
+  const sectionDrawn = (
     <>
       <button className={backAction()} data-part="screen/back" data-system-index="">
         <Icon paths={icons.left} />
@@ -240,4 +242,10 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
       ) : null}
     </>
   );
+  return beside ? (
+    <div className="study-split">
+      <aside><SystemIndex shown={opened} /></aside>
+      <div className="study-detail"><AttentionBlock />{sectionDrawn}</div>
+    </div>
+  ) : sectionDrawn;
 });

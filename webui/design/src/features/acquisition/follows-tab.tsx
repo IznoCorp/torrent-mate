@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { studyDirection, studyWide } from "../../lib/study";
+import { StudyTable } from "./study-table";
 import type { ReactElement, ReactNode } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
@@ -345,6 +347,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         )}
       />
     );
+  } else if (studyWide() && studyDirection() === "table" && state.followMode === "list") {
+    content = <StudyTable follows={[...visible]} nextSearchAt={nextSearchAt} />;
   } else if (state.followMode === "grid") {
     content = (
       <IndexedRows index={marks} total={visible.length}>
