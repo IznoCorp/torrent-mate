@@ -11178,6 +11178,7 @@
           "role.escalation",
           "role.name_required",
           "role.name_taken",
+          "role.changed",
           "role.in_use",
           "role.default",
           "right.unknown",
@@ -16583,7 +16584,7 @@
       },
       "UpdateRoleBody": {
         "additionalProperties": false,
-        "description": "``updateRole``'s body; an absent field is left as it is.\n\nAttributes:\n    name: The new name.\n    rights: The new rights, replacing the list whole.",
+        "description": "``updateRole``'s body; an absent field is left as it is.\n\nAttributes:\n    name: The new name.\n    rights: The new rights, replacing the list whole.\n    seen_name: The name the person renaming had under their eyes (``seenName``).",
         "properties": {
           "name": {
             "anyOf": [
@@ -16609,6 +16610,17 @@
               }
             ],
             "title": "Rights"
+          },
+          "seenName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenname"
           }
         },
         "title": "UpdateRoleBody",

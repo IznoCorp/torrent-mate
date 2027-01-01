@@ -1033,6 +1033,19 @@ class TestUpdateRole:
         assert isinstance(refusal, AppForbidden)
         assert refusal.code is RefusalCode.ROLE_ESCALATION
 
+    def test_a_rename_made_over_a_name_since_changed_is_refused(
+        self, store: AppStore, roles: RoleService, admin: Actor
+    ) -> None:
+        """409 ``role.changed``: two people renaming one role, the second is told and the first's name stands."""
+        roles.update_role(admin, "local-guest", name="Cousins", seen_name="Invité")
+
+        refusal = _refusal(lambda: roles.update_role(admin, "local-guest", name="Neighbours", seen_name="Guest"))
+
+        assert refusal.code is RefusalCode.ROLE_CHANGED
+        role = store.roles.role("local-guest")
+        assert role is not None and role.name == "Cousins"
+        assert roles.update_role(admin, "local-guest", name="Neighbours", seen_name="Cousins").name == "Neighbours"
+
     def test_a_rename_onto_another_roles_name_is_taken(self, store: AppStore, roles: RoleService, admin: Actor) -> None:
         """409 ``role.name_taken``, whatever the case; the role keeps its name."""
         refusal = _refusal(lambda: roles.update_role(admin, "plex-guest", name=" manager "))

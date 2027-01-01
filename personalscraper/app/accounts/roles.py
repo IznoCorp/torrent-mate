@@ -86,6 +86,22 @@ def _refuse_name_taken(store: AppStore, name: str, *, except_id: RoleId | None) 
             raise AppConflict("Another role already carries this name.", code=RefusalCode.ROLE_NAME_TAKEN)
 
 
+def _refuse_renamed_since(role: Role, new_name: str, seen_name: str | None) -> None:
+    """Refuse a rename made over a name the role no longer bears: the last would win, and neither be told.
+
+    Args:
+        role: The role, as it stands.
+        new_name: The name asked for.
+        seen_name: The name the person had under their eyes; ``None`` asks no check.
+
+    Raises:
+        AppConflict: ``role.changed``.
+    """
+    shown = _shown_names(role)
+    if seen_name is not None and shown and seen_name.strip() not in shown and new_name != role.name:
+        raise AppConflict("The role was renamed meanwhile.", code=RefusalCode.ROLE_CHANGED)
+
+
 def _grantor(store: AppStore, actor: Actor) -> Grantor:
     """The caller as the one who gives rights, read in the transaction.
 
@@ -160,7 +176,13 @@ class RoleService:
 
     @requires("updateRole")
     def update_role(
-        self, actor: Actor, role_id: str, *, name: str | None = None, rights: Sequence[str] | None = None
+        self,
+        actor: Actor,
+        role_id: str,
+        *,
+        name: str | None = None,
+        rights: Sequence[str] | None = None,
+        seen_name: str | None = None,
     ) -> RoleView:
         """Rename a role or set its rights; E8 names its accounts once the change commits.
 
@@ -175,6 +197,8 @@ class RoleService:
             role_id: The role.
             name: Its new name; ``None`` keeps it.
             rights: Its new rights, replacing the list whole; ``None`` keeps them.
+            seen_name: The name the person renaming it had under their eyes; a rename made over another
+                is refused. ``None`` asks no check.
 
         Returns:
             The role as it now stands.
@@ -183,7 +207,8 @@ class RoleService:
             AppBadRequest: ``right.unknown``.
             AppNotFound: ``role.unknown``.
             AppConflict: ``role.system_immutable`` — the Admin role; ``role.name_taken`` —
-                another role carries the new name, compared trimmed and regardless of case.
+                another role carries the new name, compared trimmed and regardless of case;
+                ``role.changed`` — renamed since *seen_name* was read.
             AppForbidden: ``role.own_role``, ``role.escalation``.
         """
         held = rights_named(rights) if rights is not None else None
@@ -201,6 +226,7 @@ class RoleService:
             if name is not None:
                 grantor.check_may_rename(role)
             if new_name is not None:
+                _refuse_renamed_since(role, new_name, seen_name)
                 _refuse_name_taken(store, new_name, except_id=role.id)
             rights_moved = held is not None and held != role.rights
             renamed = new_name is not None and new_name != role.name

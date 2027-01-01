@@ -6101,6 +6101,7 @@
       "escalation": "Refused: this change goes beyond your rights.",
       "name_required": "A role carries a name: it is required.",
       "name_taken": "Another role already carries this name.",
+      "changed": "This role was renamed meanwhile: your name was not saved.",
       "in_use": "An account holds this role: it cannot be deleted.",
       "default": "New accounts start on this role: it cannot be deleted."
     },

@@ -66,6 +66,7 @@ class RefusalCode(StrEnum):
     ROLE_ESCALATION = "role.escalation"
     ROLE_NAME_REQUIRED = "role.name_required"
     ROLE_NAME_TAKEN = "role.name_taken"
+    ROLE_CHANGED = "role.changed"
     ROLE_IN_USE = "role.in_use"
     ROLE_DEFAULT = "role.default"
     RIGHT_UNKNOWN = "right.unknown"

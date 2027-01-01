@@ -9499,6 +9499,10 @@
                     "type": "string",
                     "description": "refused on a system role; a name another role already carries — compared trimmed and regardless of case, the role's own excepted — refused 409 `role.name_taken`, as at creation"
                   },
+                  "seenName": {
+                    "type": "string",
+                    "description": "the name the person had under their eyes when they typed the new one: a role renamed since is refused 409 `role.changed`, and keeps the name it was given. Absent, nothing is checked"
+                  },
                   "rights": {
                     "type": "array",
                     "items": {
@@ -20069,6 +20073,7 @@
           "role.escalation",
           "role.name_required",
           "role.name_taken",
+          "role.changed",
           "role.in_use",
           "role.default",
           "right.unknown",
