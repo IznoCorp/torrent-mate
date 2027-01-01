@@ -86,10 +86,12 @@ describe("what the deck asks for", () => {
 });
 
 describe("the card's markup", () => {
-  it("holds a place for the column that a phone never shows, and hides the caption from a desktop", () => {
+  it("scrolls the poster and the column's place as one, with no caption of its own", () => {
     const markup = deckCard(deck[0], 0, 0);
-    expect(markup).toMatch(/<div class="[^"]*\bhidden desk:flex\b[^"]*"[^>]*data-deck-facts="movie:tmdb:1"[^>]*data-verb-fence/);
-    expect(markup).toMatch(/class="cap [^"]*desk:hidden/);
+    expect(markup).toMatch(/data-part="deck\/scroll">\s*<button class="p /);
+    expect(markup).toMatch(/<div class="[^"]*"[^>]*data-deck-facts="movie:tmdb:1"[^>]*data-verb-fence/);
+    expect(markup).not.toContain('class="cap ');
+    expect(markup).not.toContain("Recoupé");
   });
 });
 
@@ -114,7 +116,7 @@ function column(over: Record<string, unknown> = {}): string {
 
 describe("the card's column", () => {
   it("says title, facts, genres, the sheet's parts, why, then the acts", () => {
-    const markup = column();
+    const markup = column().replace(/<span[^>]*>|<\/span>/g, "");
     const order = ["Title 1", "2020 · Film · 77 min · 7,1 sur TMDB", "Animation", "ABOUT", "Recoupé par",
       'data-follow="Title 1"', 'data-deck-pass="movie:tmdb:1"', 'data-deck-drop="movie:tmdb:1"'];
     const places = order.map((words) => markup.indexOf(words));
@@ -122,6 +124,17 @@ describe("the card's column", () => {
     expect(places).toEqual([...places].sort((left, right) => left - right));
     expect(markup).toContain('data-mediasheet="Title 1"');
     expect(markup).toContain('data-provider="tmdb" data-provider-id="1" data-kind="movie"');
+  });
+
+  it("puts what is known at once above what the sheet brings, on a phone", () => {
+    const markup = column();
+    expect(markup).toMatch(/class="[^"]*order-3[^"]*"[^>]*>Recoupé/);
+    expect(markup).toMatch(/class="[^"]*order-4[^"]*"[^>]*data-part="deck\/column-sheet-line"/);
+    expect(markup).toMatch(/class="[^"]*order-5[^"]*"[^>]*data-part="deck\/column-read"/);
+  });
+
+  it("keeps the buttons to a desktop: a phone swipes", () => {
+    expect(column()).toMatch(/class="[^"]*\bhidden desk:flex\b[^"]*"><button[^>]*data-follow/);
   });
 
   it("draws nothing of what is not known", () => {

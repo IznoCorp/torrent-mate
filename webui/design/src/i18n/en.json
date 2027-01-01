@@ -6333,6 +6333,7 @@
     "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
     "notInterested": "Not interested",
     "skip": "Skip",
+    "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
     "noSeedRest": "A suggestion resembles a title of your library or a followed one: the library is empty and nothing is followed.",
