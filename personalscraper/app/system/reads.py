@@ -30,7 +30,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable, open_reader
@@ -71,6 +70,7 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
 from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.run_reaper import pid_alive as process_runs
 from personalscraper.scheduler import next_fire
 
