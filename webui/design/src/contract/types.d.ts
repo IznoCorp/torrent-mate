@@ -13474,6 +13474,9 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
+                /** @description One film or show alone, with `providerId` and `kind` (`episode` for a show). Matched on the ids a viewing or its Plex item carries, never on a title. */
+                provider?: "tvdb" | "tmdb" | "imdb";
+                providerId?: string;
             };
             header?: never;
             path?: never;
@@ -13584,6 +13587,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         people: components["schemas"]["MediumPerson"][];
+                        /** @description How many episodes of the show have aired; absent for a film, or where it is not known. */
+                        episodes?: number;
                     };
                 };
             };

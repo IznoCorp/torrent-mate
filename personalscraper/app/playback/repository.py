@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import fields
 from typing import Any, Final
 
@@ -52,6 +52,27 @@ def _marks(count: int) -> str:
         ``?, ?, …``.
     """
     return ", ".join("?" * count)
+
+
+def _of_medium(provider: str, provider_id: str) -> tuple[str, list[str]]:
+    """Write the condition « this viewing is of that film or show »: by an id, never by a title.
+
+    The viewing's own id says it, or one its Plex item carries (the show's item for an episode) where the viewing
+    names no other id of that same provider. The caller's ``kind`` tells a film from a show.
+
+    Args:
+        provider: The provider.
+        provider_id: The id there.
+
+    Returns:
+        The condition, of fixed words and placeholders alone, and the values.
+    """
+    return (
+        "((viewing.provider = ? AND viewing.provider_id = ?) OR (COALESCE(viewing.provider, '') <> ?"
+        " AND (CASE viewing.kind WHEN 'episode' THEN viewing.show_key ELSE viewing.rating_key END)"
+        " IN (SELECT item_key FROM plex_item_id WHERE provider = ? AND provider_id = ?)))",
+        [provider, provider_id, provider, provider, provider_id],
+    )
 
 
 class PlaybackRepository:
@@ -429,6 +450,32 @@ class PlaybackRepository:
             )
 
     @serialised
+    def put_item_ids(self, item_key: str, ids: Iterable[tuple[str, str]]) -> None:
+        """Keep the ids a Plex item carries.
+
+        Args:
+            item_key: The film's or the show's item.
+            ids: ``(provider, id)``, each provider once.
+        """
+        self._conn.executemany(
+            "INSERT OR REPLACE INTO plex_item_id (item_key, provider, provider_id) VALUES (?, ?, ?)",
+            [(item_key, provider, provider_id) for provider, provider_id in ids],
+        )
+
+    @serialised
+    def item_ids(self, item_key: str) -> dict[str, str]:
+        """Read the ids kept of a Plex item.
+
+        Args:
+            item_key: The item.
+
+        Returns:
+            Provider → id; empty when none is kept.
+        """
+        rows = self._conn.execute("SELECT provider, provider_id FROM plex_item_id WHERE item_key = ?", (item_key,))
+        return dict(rows.fetchall())
+
+    @serialised
     def delete_before(self, instant: float) -> int:
         """Forget the viewings ended before an instant.
 
@@ -489,6 +536,10 @@ class PlaybackRepository:
                 lambda title, show: best_rank((title, show), typed) is not None,
             )
             clauses.append("tm_title_found(viewing.title, viewing.show_title)")
+        if query.medium is not None:
+            clause, medium = _of_medium(*query.medium)
+            clauses.append(clause)
+            values.extend(medium)
         return " AND ".join(clauses), values
 
     @serialised
@@ -506,10 +557,11 @@ class PlaybackRepository:
         """
         if not people:
             return []
+        clause, values = _of_medium(provider, provider_id)
         rows = self._conn.execute(
-            f"{_SELECT} WHERE provider = ? AND provider_id = ? AND kind = ?"
+            f"{_SELECT} WHERE {clause} AND kind = ?"
             f" AND person_id IN ({_marks(len(people))}) ORDER BY {_WHEN} DESC, viewing.id DESC",
-            (provider, provider_id, kind, *sorted(people)),
+            (*values, kind, *sorted(people)),
         )
         return [_viewing(row) for row in rows]
 

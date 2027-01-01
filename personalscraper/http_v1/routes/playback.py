@@ -7,8 +7,10 @@ from typing import Annotated, Any, Final, Literal
 from fastapi import APIRouter, Depends, Path, Query, Response
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.errors import AppBadRequest, AppRefusal, RefusalCode
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.services import AppServices
+from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES, SQLITE_MAX_INTEGER
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.playback import (
@@ -23,8 +25,10 @@ from personalscraper.http_v1.models.playback import (
     ViewingModel,
     ViewingsAnswer,
 )
+from personalscraper.logger import get_logger
 
 router = APIRouter()
+log = get_logger("http_v1.playback")
 
 _WITH_404: Final[dict[int | str, dict[str, Any]]] = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 _IMAGE: Final[dict[str, Any]] = {"schema": {"type": "string", "format": "binary"}}
@@ -73,6 +77,8 @@ def read_viewings(
     until: Annotated[float | None, Query(alias="to", ge=0, description="epoch seconds")] = None,
     device: _Id = None,
     typed: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+    provider: Annotated[Provider | None, Query()] = None,
+    provider_id: Annotated[str | None, Query(alias="providerId", min_length=1, max_length=32)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=SQLITE_MAX_INTEGER)] = 0,
 ) -> ViewingsAnswer:
@@ -87,12 +93,28 @@ def read_viewings(
         until: Ended before.
         device: One device alone.
         typed: Words of a title.
+        provider: One film or show alone: its provider, with ``providerId`` and ``kind``.
+        provider_id: Its id there.
         limit: How many.
         offset: How many to skip.
 
     Returns:
         The page, and how many match.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` for a medium named in part: a provider, an id and a kind go together.
     """
+    medium = None
+    if provider is not None or provider_id is not None:
+        if provider is None or provider_id is None or kind is None:
+            named = (("provider", provider), ("providerId", provider_id), ("kind", kind))
+            missing = [name for name, value in named if not value]
+            raise AppBadRequest(
+                "A medium is asked by provider, id and kind.",
+                code=RefusalCode.REQUEST_INVALID,
+                params={"fields": missing},
+            )
+        medium = (provider.value, provider_id)
     total, viewings = app_services.playback.read_viewings(
         signed_in,
         person=person,
@@ -101,6 +123,7 @@ def read_viewings(
         until=until,
         device=device,
         typed=typed,
+        medium=medium,
         limit=limit,
         offset=offset,
     )
@@ -194,4 +217,22 @@ def read_medium_viewings(
         One entry per person.
     """
     people = app_services.playback.read_medium(signed_in, provider.value, provider_id, kind)
-    return MediumViewingsAnswer(people=[MediumPersonModel.of(one) for one in people])
+    episodes = None
+    if kind == "show" and people:
+        # THE SHOW'S OWN FIGURE, the seasons read's: one total on the sheet, never a second count of it.
+        ref = (
+            MediaRef(imdb_id=provider_id)
+            if provider is Provider.IMDB
+            else MediaRef(tvdb_id=int(provider_id))
+            if provider is Provider.TVDB and provider_id.isdigit()
+            else MediaRef(tmdb_id=int(provider_id))
+            if provider_id.isdigit()
+            else None
+        )
+        try:
+            tally = None if ref is None else app_services.library.read_seasons(signed_in, ref, "show").tally
+            episodes = None if tally is None else tally.aired
+        except AppRefusal:
+            # Not said rather than guessed: a reader without the library, a show it cannot read.
+            log.info("http_v1.playback.episodes_unsaid", provider=provider.value)
+    return MediumViewingsAnswer(people=[MediumPersonModel.of(one) for one in people], episodes=episodes)

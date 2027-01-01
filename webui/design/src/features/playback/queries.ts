@@ -79,10 +79,18 @@ export const latestQuery = queryOptions({
   queryFn: () => read<Page>(VIEWINGS_KEY[0], new URLSearchParams({ limit: String(LATEST) })),
 });
 
-/** One person's other viewings of a title, found by its words. */
-export const sameTitleQuery = (person: number, title: string) => queryOptions({
-  queryKey: [...VIEWINGS_KEY, "same", person, title] as const,
-  queryFn: () => read<Page>(VIEWINGS_KEY[0], new URLSearchParams({ person: String(person), q: title, limit: String(PAGE_SIZE) })),
+/**
+ * What one person watched of one film or show, asked by its ids. A medium no longer known asks nothing: a title is
+ * never asked in its place.
+ */
+export const sameMediumQuery = (person: number, medium: Schemas["MediaRef"] | null | undefined,
+  kind: Schemas["Viewing"]["played"]["kind"]) => queryOptions({
+  queryKey: [...VIEWINGS_KEY, "same", person, kind, medium?.provider, medium?.providerId] as const,
+  queryFn: () => read<Page>(VIEWINGS_KEY[0], new URLSearchParams({
+    person: String(person), kind, provider: medium?.provider ?? "", providerId: medium?.providerId ?? "",
+    limit: String(PAGE_SIZE),
+  })),
+  enabled: Boolean(medium),
 });
 
 /** What the filters may offer. */
@@ -94,6 +102,6 @@ export const choicesQuery = queryOptions({
 /** Who saw a medium. */
 export const viewersQuery = (provider: string, id: string, kind: "movie" | "show") => queryOptions({
   queryKey: [...MEDIUM_VIEWINGS_KEY, provider, id, kind] as const,
-  queryFn: () => read<{ people: Schemas["MediumPerson"][] }>(
+  queryFn: () => read<{ people: Schemas["MediumPerson"][]; episodes?: number | null }>(
     `/api/v1/media/${provider}/${encodeURIComponent(id)}/viewings`, new URLSearchParams({ kind })),
 });

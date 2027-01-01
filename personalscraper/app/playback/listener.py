@@ -15,7 +15,7 @@ from typing import Any, Final
 
 from personalscraper.api.plex_playback import PlexPlayback
 from personalscraper.app.playback.events import PlaybackChanged, RemoteMoved, ViewingRecorded
-from personalscraper.app.playback.history import PlaybackHistory, medium_ref
+from personalscraper.app.playback.history import PlaybackHistory, item_ids, medium_ref
 from personalscraper.app.playback.recorder import Live, Recorder
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.event_bus import EventBus
@@ -216,6 +216,9 @@ class PlaybackListener:
             of_show = self._client.medium(session.show_key)
         named = of_show if session.kind == "episode" else item
         ref = None if named is None else medium_ref(session.kind, named.guids)
+        key = session.show_key if session.kind == "episode" else session.rating_key
+        if named is not None and key:
+            self._store.playback.put_item_ids(key, item_ids(named.guids))
         found = (ref, None if item is None else item.resolution)
         if item is not None:
             self._items[session.rating_key] = found

@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icon";
 import { actionButton, factList, guidance, sectionHeading, sheetActions } from "../../ui/variants";
 import { instantOf } from "./grouping";
 import { Artwork, Face, Place } from "./parts";
-import { sameTitleQuery } from "./queries";
+import { sameMediumQuery } from "./queries";
 import { detailHead, detailPoster, detailTitle, who } from "./variants";
 import { dateOf, deviceOf, lengthOf, nameOf, rateOf, sendingOf, subOf, titleOf } from "./words";
 
@@ -84,15 +84,14 @@ export function PlaybackDetail({ playback, now }: { playback: Schemas["Playback"
   );
 }
 
-/** The other viewings of one title by one person, under the facts of one. */
+/** The other viewings of one film or episode by one person, under the facts of one; none of a medium not known. */
 function SameTitle({ viewing }: { viewing: Schemas["Viewing"] }): ReactElement | null {
   const { t } = useTranslation();
-  const title = titleOf(viewing.played);
-  const read = useQuery(sameTitleQuery(viewing.person.id, title));
-  const id = viewing.played.medium?.providerId;
-  const others = (read.data?.viewings ?? []).filter((one) => one.id !== viewing.id && one.played.kind === viewing.played.kind
-    && (id ? one.played.medium?.providerId === id : titleOf(one.played) === title)
-    && one.played.season === viewing.played.season && one.played.episode === viewing.played.episode);
+  const { medium, kind, season, episode } = viewing.played;
+  const read = useQuery(sameMediumQuery(viewing.person.id, medium, kind));
+  // THE SERVER ANSWERS THE MEDIUM BY ITS IDS; of a show, the episode is picked here.
+  const others = (read.data?.viewings ?? []).filter((one) => one.id !== viewing.id
+    && one.played.season === season && one.played.episode === episode);
   if (others.length === 0) return null;
   return (
     <div className="flex flex-col gap-4" data-part="playback/same-title">

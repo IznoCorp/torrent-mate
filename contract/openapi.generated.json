@@ -8168,8 +8168,19 @@
       },
       "MediumViewingsAnswer": {
         "additionalProperties": false,
-        "description": "Who saw a film or a show.\n\nAttributes:\n    people: Those the reader may see, the latest first.",
+        "description": "Who saw a film or a show.\n\nAttributes:\n    people: Those the reader may see, the latest first.\n    episodes: How many episodes of the show have aired; absent for a film, or where it is not known.",
         "properties": {
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/MediumPersonModel"
@@ -35340,7 +35351,7 @@
     },
     "/playback/viewings": {
       "get": {
-        "description": "The viewings the reader may see, newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    person: One person alone.\n    kind: Films or episodes alone.\n    since: Ended after.\n    until: Ended before.\n    device: One device alone.\n    typed: Words of a title.\n    limit: How many.\n    offset: How many to skip.\n\nReturns:\n    The page, and how many match.",
+        "description": "The viewings the reader may see, newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    person: One person alone.\n    kind: Films or episodes alone.\n    since: Ended after.\n    until: Ended before.\n    device: One device alone.\n    typed: Words of a title.\n    provider: One film or show alone: its provider, with ``providerId`` and ``kind``.\n    provider_id: Its id there.\n    limit: How many.\n    offset: How many to skip.\n\nReturns:\n    The page, and how many match.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a medium named in part: a provider, an id and a kind go together.",
         "operationId": "readViewings",
         "parameters": [
           {
@@ -35452,6 +35463,40 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "providerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Providerid"
             }
           },
           {

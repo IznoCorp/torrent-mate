@@ -54,7 +54,9 @@ def server(plex: FakePlex) -> FakePlex:
         plex.json(
             f"/library/metadata/{key}", {"Metadata": [{"ratingKey": key, "Media": [{"videoResolution": "1080"}]}]}
         )
-    plex.json("/library/metadata/900", {"Metadata": [{"ratingKey": "900", "Guid": [{"id": "tvdb://77"}]}]})
+    plex.json(
+        "/library/metadata/900", {"Metadata": [{"ratingKey": "900", "Guid": [{"id": "tvdb://77"}, {"id": "tmdb://5"}]}]}
+    )
     return plex
 
 
@@ -85,6 +87,8 @@ def test_a_playback_is_recorded_from_its_start_to_its_end(store: AppStore, serve
     assert listener.read(1000.0) is True
     [row] = store.playback.now()
     assert (row.viewing.provider, row.viewing.provider_id, row.viewing.resolution_from) == ("tvdb", "77", "1080")
+    # Every id of the item is kept, so that a medium asked by any of them finds the viewing.
+    assert store.playback.item_ids(row.viewing.show_key or row.viewing.rating_key) == {"tvdb": "77", "tmdb": "5"}
     assert (row.session_id, row.state, row.viewing.ended_at, row.viewing.at_home) == ("abc", "playing", None, True)
     server.json("/status/sessions", {"Metadata": [_playing(at=20_000)]})
     listener.read(1020.0)

@@ -184,3 +184,32 @@ def test_the_library_s_title_and_poster_are_shown_for_what_it_holds(store: AppSt
     seen = next(one for one in service.read_viewings(_actor(Right.PLAYBACK_VIEW))[1] if one.played.provider)
 
     assert (seen.played.title, seen.played.poster) == ("Held", "/api/v1/media/tmdb/42/poster")
+
+
+def test_a_medium_s_viewings_are_found_by_its_ids_never_by_a_title(store: AppStore) -> None:
+    """By the id the viewing carries or one its Plex item carries; a show's are its episodes'."""
+    person = store.playback.put_person(1, plex_id=100, name="owner", circle=Circle.OWNER, now=_NOW)
+    row = {"person_id": person, "source": "plex", "ended_at": _NOW, "finished": True, "title": "Same title"}
+    film = {**row, "kind": "movie"}
+    episode = {**row, "kind": "episode", "season": 1, "episode": 1, "show_key": "900", "rating_key": "901"}
+    own = store.playback.add_viewing({**film, "provider": "tmdb", "provider_id": "42", "rating_key": "50"})
+    by_item = store.playback.add_viewing({**film, "provider": "imdb", "provider_id": "tt1", "rating_key": "51"})
+    shows = store.playback.add_viewing({**episode, "provider": "tvdb", "provider_id": "77"})
+    store.playback.add_viewing({**film, "rating_key": "52"})  # unknown medium
+    store.playback.add_viewing({**film, "provider": "tmdb", "provider_id": "43", "rating_key": "53"})
+    store.playback.put_item_ids("51", [("tmdb", "42"), ("imdb", "tt1")])
+    store.playback.put_item_ids("900", [("tvdb", "77"), ("tmdb", "42")])
+    # An item matched since to another film: what the viewing says of that provider stands.
+    store.playback.put_item_ids("53", [("tmdb", "42")])
+    service, actor = _service(store), _actor(Right.PLAYBACK_VIEW)
+
+    def ids(kind: str, provider: str, provider_id: str) -> set[int]:
+        total, found = service.read_viewings(actor, kind=kind, medium=(provider, provider_id))
+        assert total == len(found)
+        return {one.row.id for one in found}
+
+    assert ids("movie", "tmdb", "42") == {own, by_item}
+    assert ids("episode", "tmdb", "42") == {shows}
+    assert ids("movie", "tvdb", "999") == set()
+    [seen] = service.read_medium(actor, "tmdb", "42", "show")
+    assert seen.episodes == 1
