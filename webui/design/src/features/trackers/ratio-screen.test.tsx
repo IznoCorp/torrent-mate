@@ -255,7 +255,7 @@ describe("the last search", () => {
       world.pass = state;
       return drawn().includes('data-rwk-take="c411-amber-lantern"');
     };
-    for (const reason of ["freeleech_gone", "in_client"] as const) expect(offered(reason), reason).toBe(false);
+    for (const reason of ["freeleech_gone", "in_client", "in_library", "followed"] as const) expect(offered(reason), reason).toBe(false);
     for (const reason of ["ceiling_reached", "floor_reached", "batch_reached", "held_off", "freeleech_unconfirmed", "trial"] as const) {
       expect(offered(reason), reason).toBe(true);
     }

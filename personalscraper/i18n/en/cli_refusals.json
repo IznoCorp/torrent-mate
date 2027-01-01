@@ -78,6 +78,11 @@
     "quality_unknown": "The quality of the film in place is not known: nothing can be told to be higher. Nothing was asked for.",
     "ownership_unknown": "The library could not say whether it holds this film: nothing was asked."
   },
+  "ratio": {
+    "off": "RWK is off: nothing was queued.",
+    "no_tracker": "No tracker is switched on for RWK: nothing was queued.",
+    "candidate_not_found": "This version is no longer in the list: look again."
+  },
   "rule": {
     "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
     "already_exists": "You already have the rule {{label}} on this: change that one instead.",

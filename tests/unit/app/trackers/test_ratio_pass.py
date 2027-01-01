@@ -5,12 +5,13 @@ from __future__ import annotations
 import fcntl
 import os
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from personalscraper.acquire import grab_obligation
-from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.domain import FollowedSeries, SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError, ProviderName
 from personalscraper.api.torrent import TorrentUnreachableError
@@ -30,6 +31,7 @@ from personalscraper.conf.models.api_config import (
 )
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.rwk import RwkConfig, RwkTracker, RwkTrackerConfig
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests.fixtures.torrent_scope import PRODUCTION
 
@@ -502,6 +504,43 @@ def test_taking_one_by_hand_applies_every_check_even_in_trial(world: World) -> N
     said = last_pass(world.store)
     assert said is not None
     assert [(c.taken, c.not_taken) for c in said.candidates] == [(True, None), (False, "off")]
+
+
+@pytest.mark.parametrize(
+    ("moved", "why"),
+    [
+        ("library", "in_library"),
+        ("follow", "followed"),
+        ("seeders", "no_seeder"),
+        ("name", "in_client"),
+        ("unread", "library_unreadable"),
+    ],
+)
+def test_what_a_pass_refuses_is_refused_by_hand_too(world: World, moved: str, why: str) -> None:
+    """The last pass may be hours old: what changed since refuses the take, and nothing is added nor owed."""
+    world.set(mode="trial")
+    title = "Invented Lantern 2020 1080p"
+    world.trackers["v3x"] = Listing([release(1, title=title)])
+    runner = world.runner()
+    runner.run("r1", by_hand=True)
+    held = Titles.of([(None, "Invented Lantern", 2020)])
+    if moved == "library":
+        world.library = held
+    elif moved == "follow":
+        world.store.follow.add(
+            FollowedSeries(
+                media_ref=MediaRef(tmdb_id=424242), title="Invented Lantern", added_at=1, kind="movie", year=2020
+            )
+        )
+    elif moved == "seeders":
+        world.trackers["v3x"] = Listing([release(1, title=title, seeders=0)])
+    elif moved == "name":
+        world.client.hold("f" * 40, GIB, [], name=title)
+    else:
+        runner = RatioRunner(replace(runner._deps, library=lambda: 1 / 0))
+
+    assert runner.take("r2", "v3x:1") == why
+    assert world.client.added == [] and owed(world, 1) == 0
 
 
 def test_only_the_last_passes_are_kept(world: World) -> None:

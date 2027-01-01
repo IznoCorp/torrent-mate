@@ -78,6 +78,11 @@
     "quality_unknown": "La qualité du film en place n'est pas connue : on ne peut pas dire laquelle serait supérieure. Rien n'a été demandé.",
     "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé."
   },
+  "ratio": {
+    "off": "RWK est éteint : rien n'a été mis en file.",
+    "no_tracker": "Aucun tracker n'est activé pour RWK : rien n'a été mis en file.",
+    "candidate_not_found": "Cette version n'est plus dans la liste : relancez une recherche."
+  },
   "rule": {
     "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
     "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt.",

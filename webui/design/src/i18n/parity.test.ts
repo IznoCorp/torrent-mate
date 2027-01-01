@@ -69,7 +69,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   // A count then the word of its outcome: the template is only two placeholders.
   "screens.acquisition.askCount",
   // RWK's name, and a count of torrents with their size.
-  "settings.subjects.rwk", "screens.rwk.errorSubject", "screens.trackers.tabRwk", "screens.rwk.held_one", "screens.rwk.held_other",
+  "settings.subjects.rwk", "settings.subjects.trackers", "screens.rwk.errorSubject", "screens.trackers.tabRwk", "screens.rwk.held_one", "screens.rwk.held_other",
   // The name C411 gives its points, on its own site.
   "screens.trackers.points.names.zen",
   // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).

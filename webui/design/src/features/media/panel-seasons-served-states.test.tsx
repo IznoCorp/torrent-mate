@@ -13,6 +13,7 @@ import "../../i18n";
 import { completenessQuery, seasonsQuery, type FollowCompleteness } from "../../lib/season-rows";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { queueKey } from "../../lib/queue";
+import { FOLLOWS_KEY } from "../../lib/query-keys";
 import { rendererFor } from "../../ui/panel/contract";
 
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
@@ -191,5 +192,30 @@ describe("the row of a season filed since the panel was last drawn", () => {
     })));
     expect(html).toContain("3/3");
     expect(html).not.toContain('data-part="season/missing"');
+  });
+});
+
+// ITS LAST SEASON FILED, A FINISHED SHOW LEAVES THE FOLLOWS under the panel somebody left open.
+describe("the open panel of a show that has just left the follows", () => {
+  it.each([
+    ["still followed", true, ["unverified", "unverified", "unverified"]],
+    ["left", false, ["in_library", "in_library", "in_library"]],
+  ])("draws its seasons from the read that still moves: %s", async (_case, followed, expected) => {
+    await import("./panel-seasons");
+    const client = new QueryClient();
+    const follow = { title: TITLE, kind: "show", status: "acquiring", ids: { tvdb: 77041 } };
+    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    client.setQueryData([...FOLLOWS_KEY, ""], followed ? [follow] : []);
+    const episodes = [1, 2, 3].map((number) => ({ number, title: null, airDate: "2002-01-01" }));
+    client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: true, status: "ended", episodes: { "2": episodes } } as never);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
+    client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, {
+      seasons: [], owned: { "2": [1, 2, 3] }, aired: { "2": 3 }, tally: null, heldAired: { "2": 3 }, missing: {},
+    } as never);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons", follow, seasons: [[2, 3, 0]],
+    })));
+    const cells = [...html.matchAll(/data-part="episode"[^>]*data-state="([^"]*)"/g)].map((match) => match[1]);
+    expect(cells).toEqual(expected);
   });
 });

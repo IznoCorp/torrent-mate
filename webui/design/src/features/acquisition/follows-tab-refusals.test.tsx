@@ -118,7 +118,7 @@ describe("a follow's card whose last search kept nothing", () => {
   });
 
   it("acq-refused-show-row: on a show, names the row searched and its hour", async () => {
-    const moment = momentOf(REFUSED_SHOW_SEARCHED_AT);
+    const moment = momentOf(REFUSED_SHOW_SEARCHED_AT).replace(/\s+/g, " ");
     // french-ok: the ruled prefix and sentence, lastRefusedSearch and refused.language.vf_other
     expect(await textOf("showRow")).toContain(`Dernière recherche, S02E03, ${moment} : 4 trouvées, aucune en français`);
   });

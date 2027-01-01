@@ -371,11 +371,16 @@ function SeasonsAt({
   // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
   const client = useQueryClient();
   const completenessKey = completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey;
-  const completeness = client.getQueryData<FollowCompleteness>(completenessKey);
+  const followLists = client.getQueryCache().findAll({ queryKey: FOLLOWS_KEY })
+    .filter((query) => query.queryKey.length === FOLLOWS_KEY.length + 1);
+  // A FINISHED SHOW LEAVES THE FOLLOWS, and nothing reads its completeness again: what the cache keeps is of before its
+  // last season was filed, and a panel left open said « 0/6, 6 en cours » of a season held whole (a play, 2027-01-01). // french-ok: operator's screen
+  const left = followLists.some((query) => Array.isArray(query.state.data)
+    && !(query.state.data as Follow[]).some((one) => followKeyOf(one) === followKeyOf(block.follow)));
+  const completeness = left ? undefined : client.getQueryData<FollowCompleteness>(completenessKey);
   // A READ THAT FAILED keeps its answer of before, which is then waited for no longer.
   const completenessFailed = client.getQueryState(completenessKey)?.status === "error";
-  const followsFailed = client.getQueryCache().findAll({ queryKey: FOLLOWS_KEY })
-    .some((query) => query.queryKey.length === FOLLOWS_KEY.length + 1 && query.state.status === "error");
+  const followsFailed = followLists.some((query) => query.state.status === "error");
   const served: Served = {
     states: servedEpisodeStates(completeness),
     onlyListed: sheetRead.isSuccess && !owns && block.follow.requesters === undefined,
