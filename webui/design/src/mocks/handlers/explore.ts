@@ -1,13 +1,17 @@
-// The exploration pages: a person's titles, a studio's or a network's, each saying where it stands.
+// The exploration pages: a person's titles, a studio's or a network's, a saga's, each saying where it stands.
 //
 // EVERY PERSON, STUDIO AND TITLE IS INVENTED (`seeds/explore.json`): no provider is asked. The identifiers are the
 // states a screen draws: 900001 a long filmography, 900002 a short one, 900003 none, 900004 the provider down with a
 // list kept, 900005 down with none; 9001 a studio of thousands, 9002 a small one, 9003 down with a list kept, 9004
 // empty, 9005 down with none; 9101 a network. An account that may not ask for a title is served the held ones alone.
+// A saga's films are the suggestions' own, with their posters and identities: one stable slice of them by its id.
+import SUGGESTIONS from "../seeds/suggestions.json" with { type: "json" };
 import SEED from "../seeds/explore.json" with { type: "json" };
 import type { components } from "../../contract/types";
-import { signedInRights } from "../identity.ts";
+import { signedInId, signedInRights } from "../identity.ts";
 import { refused, type MockRequest, type MockRoute, type Refusal } from "../router.ts";
+import { mockState } from "../state.ts";
+import { today } from "../../lib/clock.ts";
 import { linkedAs } from "./sheet-links.ts";
 import { GET, route } from "./shared.ts";
 
@@ -42,6 +46,12 @@ const EPISODES_PER_SEASON = 8;
 const SEASON_CYCLE = 4;
 const ID_STRIDE = 10000;
 const FIRST_YEAR = 2025;
+// A saga's films: one in this many of the suggestions, one in this many still to come, and what each weighs.
+const SAGA_SLICES = 3;
+const SAGA_AHEAD_EVERY = 6;
+const SAGA_FILM_BYTES = 9_300_000_000;
+// The order the films of one date are served in.
+const SAGA_ORDER: readonly Title["state"][] = ["none", "followed", "held"];
 
 const unknownOne = () => refused(NOT_FOUND, "nothing under this id", "media.not_found", { provider: "tmdb" });
 const silent = () => refused(UNAVAILABLE, "the provider does not answer", "provider.unavailable", { provider: "tmdb" });
@@ -129,6 +139,29 @@ const whole = (one: Company) => {
   return count > 0 && count <= WHOLE_TITLES;
 };
 
+/** The films of a saga, each where it stands for the signed-in account. */
+function sagaFilms(sagaId: number): Title[] {
+  const state = mockState();
+  const rejected = state.rejectedSuggestions[signedInId()] ?? [];
+  const day = today();
+  return SUGGESTIONS.flatMap((one, index): Title[] => {
+    const tmdbId = (one.ids as { tmdb?: number }).tmdb;
+    if (one.kind !== "movie" || tmdbId === undefined || index % SAGA_SLICES !== sagaId % SAGA_SLICES) return [];
+    const known = (each: { ids?: object | null }) => (each.ids as { tmdb?: number } | null)?.tmdb === tmdbId;
+    const followed = state.follows.some(known);
+    const stands = followed ? "followed" : state.library.some(known) ? "held" : "none";
+    const releaseDate = index % SAGA_AHEAD_EVERY === SAGA_AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14`
+      : one.year === null ? null : `${one.year}-05-02`;
+    const refusedHere = stands === "none" && rejected.includes(one.id);
+    return [{
+      kind: "movie", tmdbId, ids: one.ids as Title["ids"], title: one.title, year: one.year, releaseDate, poster: one.poster,
+      roles: [], group: "main", upcoming: releaseDate !== null && releaseDate > day, state: stands, followed, refused: refusedHere,
+      ...(stands === "none" && !refusedHere ? { estimatedBytes: SAGA_FILM_BYTES } : {}),
+    }];
+  }).sort((one, other) => Number(one.refused) - Number(other.refused) || SAGA_ORDER.indexOf(one.state) - SAGA_ORDER.indexOf(other.state))
+    .sort((one, other) => (other.releaseDate ?? "").localeCompare(one.releaseDate ?? ""));
+}
+
 /** Every route this subject answers. */
 export function exploreRoutes(): MockRoute[] {
   return [
@@ -207,5 +240,7 @@ export function exploreRoutes(): MockRoute[] {
         possessionUnknown: false, ...kept(found.held.kept),
       };
     }),
+    route("readSagaTitles", GET, "/sagas/{sagaId}/titles", (request) =>
+      ({ items: sagaFilms(Number(request.parameters.sagaId)), possessionUnknown: false })),
   ];
 }

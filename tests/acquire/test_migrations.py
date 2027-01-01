@@ -30,7 +30,7 @@ from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 # Latest applied migration of the full chain (bump alongside every new script).
-_LATEST_VERSION = 70
+_LATEST_VERSION = 71
 
 _EXPECTED_TABLES = {
     "followed_series",
@@ -69,9 +69,6 @@ _EXPECTED_TABLES = {
     "torrent_upload",
     "torrent_upload_day",
     "library_synopsis",
-    "follow_rule",
-    "follow_rule_match",
-    "follow_rule_request",
     "explore_kept",
     "loose_filing",
     "schema_version",
@@ -221,6 +218,7 @@ class TestAcquireMigrations:
                 68,
                 69,
                 70,
+                71,
             )
         ]
         assert rows == expected

@@ -112,27 +112,9 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   askReplacement: {
     method: "POST", template: "/acquisition/replacements", holding: "never", gesture: "verbs.replacement.replace",
   },
-  // A RULE'S ACTS LEAVE NOW OR NOT AT ALL: an ask, or a rule allowed to ask by itself, replayed days later would
-  // download what nobody waits for any more.
   // THE READER'S DECK MOVES UNDER THEIR OWN GESTURE OR NOT AT ALL: replayed later, it would reorder what they read.
   showOtherSuggestions: {
     method: "POST", template: "/acquisition/suggestions/others", holding: "never", gesture: "discover.others",
-  },
-  createFollowRule: { method: "POST", template: "/acquisition/rules", holding: "never", gesture: "screens.rules.create.go" },
-  updateFollowRule: {
-    method: "PATCH", template: "/acquisition/rules/{ruleId}", holding: "never", gesture: "screens.rules.settings",
-  },
-  deleteFollowRule: { method: "DELETE", template: "/acquisition/rules/{ruleId}", holding: "never", gesture: "screens.rules.delete" },
-  requestRuleMatches: {
-    method: "POST", template: "/acquisition/rules/{ruleId}/requests", holding: "never", gesture: "screens.rules.request",
-  },
-  refuseRuleMatch: {
-    method: "POST", template: "/acquisition/rules/{ruleId}/matches/{matchId}/refusal", holding: "never",
-    gesture: "screens.rules.refuse",
-  },
-  undoRuleMatchRefusal: {
-    method: "DELETE", template: "/acquisition/rules/{ruleId}/matches/{matchId}/refusal", holding: "never",
-    gesture: "screens.rules.proposeAgain",
   },
   deleteStagedMedia: {
     method: "DELETE", template: "/staging/media/{mediaId}", holding: "never", gesture: "panels.follow.deleteStaged",

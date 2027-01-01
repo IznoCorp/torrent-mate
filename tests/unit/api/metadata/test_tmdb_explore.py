@@ -171,3 +171,19 @@ def test_the_popular_page_asks_for_known_series_and_films(media_type: MediaType,
     _path, params = transport.asked[0]
     assert (params["sort_by"], params["page"], params["include_adult"]) == ("popularity.desc", 2, "false")
     assert params["vote_count.gte"] == 200 and kept_out in params
+
+
+def test_a_saga_s_films_are_read_in_one_call() -> None:
+    """Announced ones included; an adult title and one with no name are left out."""
+    parts = [{"id": 1, "title": "One", "release_date": "2001-01-01"}, {"id": 2, "title": "Two", "release_date": ""}]
+    left_out = [{"id": 3, "title": "Three", "adult": True}, {"id": 4, "title": ""}]
+    reads, transport = _reads({"/collection/9": {"parts": [*parts, *left_out]}})
+    assert [(one.tmdb_id, one.release_date) for one in reads.saga_films(9)] == [(1, "2001-01-01"), (2, None)]
+    assert transport.asked == [("/collection/9", {"language": "fr-FR"})]
+
+
+def test_an_answer_that_is_no_saga_is_a_failure() -> None:
+    """Never an empty saga."""
+    reads, _ = _reads({"/collection/9": {"id": 9}})
+    with pytest.raises(ApiError):
+        reads.saga_films(9)

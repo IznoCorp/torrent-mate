@@ -66,8 +66,6 @@ _PERSONAL: Final = {
     "readNotices": "its own notices, and which it read",
     "readNotificationPreferences": "its own switches",
     "readSuggestions": "without the titles it rejected",
-    "readFollowRules": "its own rules",
-    "readFollowRuleMatches": "its own rule's proposals",
 }
 
 #: The keys an item of a list is told apart by, the first it has.

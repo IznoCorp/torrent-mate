@@ -11,6 +11,8 @@ export type Studio = Schemas["ExploreStudio"];
 export type PersonTitles = Schemas["PersonTitles"];
 /** One page of a studio's titles. */
 export type StudioTitles = Schemas["StudioTitles"];
+/** A saga's films. */
+export type SagaTitles = Schemas["SagaTitles"];
 /** Films or shows. */
 export type Kind = ExploreTitle["kind"];
 /** A person's job. */

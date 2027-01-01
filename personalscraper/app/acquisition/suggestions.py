@@ -754,7 +754,7 @@ class Suggestions:
             *own,
             *(row for row in self._own_taste(actor, store, ownership, rows) if row_tokens(row).isdisjoint(theirs)),
         ]
-        # UNDER EVERY ID: a title refused from a follow rule is known by its TMDB id, its card by a slug.
+        # UNDER EVERY ID: a title refused on an exploration page is known by its TMDB id, its card by a slug.
         rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
         return [
             row

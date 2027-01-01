@@ -311,27 +311,6 @@ def poll_catalog(
     return catalogs
 
 
-def seasons_out(ref: MediaRef, title: str, registry: ProviderRegistry, *, today: date) -> int | None:
-    """Count the seasons a follow of a show would ask for at once: those with an episode already aired.
-
-    Read by the follow's own poll, hence in the numbering its episodes are asked in.
-
-    Args:
-        ref: The show's ids.
-        title: Its title, for the log.
-        registry: The live ``ProviderRegistry``.
-        today: Reference date.
-
-    Returns:
-        How many, ``0`` when nothing has aired; ``None`` when the show, or one of its seasons, could not be read.
-    """
-    series = FollowedSeries(media_ref=ref, title=title, added_at=0, kind="show")
-    catalogs = poll_catalog([series], registry, today=today)
-    if not catalogs or catalogs[0].unread_seasons:
-        return None
-    return len({one.season for one in catalogs[0].episodes if one.aired(today)})
-
-
 def _fetch_tmdb_season(tmdb: TmdbTvPoller, tmdb_id: str, season: int) -> list[EpisodeInfo]:
     """Fetch one season of a TMDB-only show from TMDB, with its TMDB id.
 
@@ -416,4 +395,4 @@ def _fetch_season_with_fallback(
     return []
 
 
-__all__ = ["AiredEpisode", "_parse_date", "poll_known", "seasons_out"]
+__all__ = ["AiredEpisode", "_parse_date", "poll_known"]

@@ -212,19 +212,3 @@ def test_what_else_is_recorded_of_a_carried_torrent_and_medium_goes_along(world:
     ):
         world.sql(world.prod, store, f"DELETE FROM {table}")
         assert any(table in line for line in world.verify()), table
-
-
-def test_the_dry_run_says_the_follow_rules_that_stay(world: World) -> None:
-    """A rule asks by itself: it is not carried, and it is said."""
-    world.sql(
-        world.preprod,
-        "acquire",
-        "INSERT INTO follow_rule (account_id, criterion, value, label, kinds, created_at)"
-        " VALUES ('account-owner', 'title', 'x', 'x', 'movie', ?)",
-        AFTER,
-    )
-    world.index()
-
-    world.preview()
-
-    assert any("follow rules that stay: 1" in line for line in world.lines)

@@ -409,9 +409,8 @@ included) or an ISO date.
   Accounts are matched by Plex id, else by e-mail: one not signed in to production, or two different answers, **holds** the
   follow, named. It is carried by a later run, once that person has signed in, running or paused as its owner left it; the media do
   not wait for it.
-- The preprod's history (runs, journeys, closed obligations of removed media) stays. So do the **follow rules**, which ask
-  by themselves: the dry run counts them, and their owner makes them again. What becomes of each table of `acquire.db` and
-  `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
+- The preprod's history (runs, journeys, closed obligations of removed media) stays. What becomes of each
+  table of `acquire.db` and `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
 
 **What it does.**
 

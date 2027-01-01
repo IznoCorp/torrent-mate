@@ -1177,8 +1177,6 @@ def preview_handover(
         for follow in follows:
             why = f", {'; '.join(follow.doubts)}" if follow.doubts else ""
             say(f"  {follow.row['title']} ({len(follow.wanted)} still wanted{why})")
-    sql = "SELECT COUNT(*) AS n FROM follow_rule WHERE deleted_at IS NULL"
-    say(f"follow rules that stay: {rows(preprod.stores.acquire_db, sql)[0]['n']}")
     say(f"follows that stay: {len(selection.left_follows)}")
     for title_name, why in selection.left_follows:
         say(f"  {title_name}: {why}")

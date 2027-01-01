@@ -35,7 +35,7 @@ describe("a suggestion's reason", () => {
   });
 
   it("names the title watched", () => {
-    const why: Reason = { code: "similar_to_viewed", titles: ["Silo"], count: null };
+    const why: Reason = { code: "similar_to_viewed", titles: ["Silo"], count: null, season: null, airsOn: null };
     expect(whole(why)).toBe("Parce que vous avez vu Silo.");
     expect(emphasised(why)).toEqual(["Silo"]);
   });

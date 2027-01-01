@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18next from "../../i18n";
 import { studioQuery, studioTitlesQuery, type StudioOf } from "./queries";
-import { sagaTitles } from "./saga-screen";
+import { sagaLists } from "./saga-screen";
 import { StudioScreen } from "./studio-screen";
 import { aTitle } from "./title-sample";
 import type { ExploreView } from "./view";
@@ -114,13 +114,11 @@ describe("a studio and a network", () => {
 });
 
 describe("a saga's list", () => {
-  const match = (tmdb: number, releaseDate: string | null, state = "available") => ({
-    kind: "movie", ids: { tmdb }, title: `T${tmdb}`, year: null, releaseDate, poster: null, state, estimatedBytes: null,
-  });
+  const film = (tmdbId: number, releaseDate: string | null, upcoming = false) => ({ tmdbId, releaseDate, upcoming });
 
   it("reads newest first, what is to come apart and nearest first, the undated last", () => {
-    const list = sagaTitles([match(1, "2001-01-01"), match(2, "2019-01-01"), match(3, null), match(4, "2031-01-01"),
-      match(5, "2028-01-01")] as never, "2027-01-01");
+    const list = sagaLists([film(1, "2001-01-01"), film(2, "2019-01-01"), film(3, null), film(4, "2031-01-01", true),
+      film(5, "2028-01-01", true)] as never);
     expect(list.released.map((title) => title.tmdbId)).toEqual([2, 1]);
     expect(list.ahead.map((title) => title.tmdbId)).toEqual([5, 4, 3]);
   });

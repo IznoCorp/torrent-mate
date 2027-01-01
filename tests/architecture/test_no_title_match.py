@@ -120,10 +120,7 @@ _ALLOWED: dict[str, tuple[str, ...]] = {
         "text_utils.py::names_one_title",
     ),
     _TYPED: (
-        "acquire/follow_rules.py::_holds_words",
-        "acquire/follow_rules.py::find_matches",
-        "app/acquisition/follow_rules.py::_checked",
-        "app/acquisition/follow_rules.py::_slugs",
+        "app/acquisition/refused_titles.py::_slugs",
         "app/decisions/search.py::_shown",
         "app/decisions/search.py::_shown.named",
         "indexer/scanner/_modes/backfill_ids.py::_fetch_candidate_rows",

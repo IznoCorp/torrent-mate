@@ -159,7 +159,7 @@ class TestOneTitle:
         titles = OneTitle(_Index(_held("show", "Invented Mice", year=1997, tvdb=990072)), kept_s=0)
         follows = _service(world, titles=titles)
 
-        follows.create(actor(ALICE), key, title="Invented Mice", kind="show", year=1998, prime=False)
+        follows.create(actor(ALICE), key, title="Invented Mice", kind="show", year=1998)
 
         assert _only(follows.read_follows(actor(ALICE))).year == 1997
         assert world.store.follow.get(_followed_id(world, key, "show")).year == 1998

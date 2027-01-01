@@ -61,8 +61,6 @@ import "../features/acquisition/discover-kind-verbs";
 import "../features/acquisition/discover-others";
 import "../features/acquisition/add-verbs";
 import "../features/acquisition/replace-film";
-// And the follow rules': their doors, the answers to what they propose, and their deletion.
-import "../features/follow-rules/rule-acts";
 // And the library's verbs: the lens, the category, the layout, the sort, the
 // search's clear cross, the selection and the removals.
 import "../features/library/verbs";

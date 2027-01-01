@@ -4,11 +4,9 @@
 // no event of the provider's.
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import type { Schemas } from "../../lib/contract-schemas";
-import { PEOPLE_KEY, STUDIOS_KEY } from "../../lib/query-keys";
-import { RULES_ADDRESS } from "../../lib/follow-rules";
+import { PEOPLE_KEY, SAGAS_KEY, STUDIOS_KEY } from "../../lib/query-keys";
 import { read } from "../../lib/query-client";
-import type { Job, Kind, Person, PersonTitles, Studio, StudioTitles } from "./types";
+import type { Job, Kind, Person, PersonTitles, SagaTitles, Studio, StudioTitles } from "./types";
 
 /** A person's sections: the dated past, what is to come, what has no date, and the two folded at the bottom. */
 export type Section = "released" | "upcoming" | "undated" | "self" | "minor";
@@ -90,14 +88,13 @@ export const studioTitlesQuery = ({ id, of, kind, section, all, year }: StudioAs
 });
 
 /**
- * A saga's titles: the rules' own preview of a collection, which holds them and where each stands.
+ * A saga's films, every one of them in one answer.
  *
- * @param value The collection.
+ * @param id The saga.
  * @returns The query.
  */
-export const sagaQuery = (value: string) => queryOptions({
-  queryKey: [`${RULES_ADDRESS}/preview`, "collection", value, "movie", null] as const,
-  queryFn: () => read<Schemas["RulePreview"]>(`${RULES_ADDRESS}/preview`,
-    new URLSearchParams({ criterion: "collection", value, kinds: "movie" })),
+export const sagaTitlesQuery = (id: string) => queryOptions({
+  queryKey: [...SAGAS_KEY, id, "titles"] as const,
+  queryFn: () => read<SagaTitles>(`${SAGAS_KEY[0]}/${id}/titles`),
   refetchOnMount: "always",
 });

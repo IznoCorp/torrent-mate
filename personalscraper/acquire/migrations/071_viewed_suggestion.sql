@@ -1,4 +1,4 @@
--- 070: suggestions drawn from what was watched (2027-01-02).
+-- 071: suggestions drawn from what was watched (2027-01-02).
 --
 -- The cards a watched title brings are kept apart from the deck, under that title: a reader is served them only when
 -- their own viewing holds it, computed at the read, so that no row here says who watched anything. `viewed_seed` is
@@ -27,8 +27,8 @@ CREATE TABLE viewed_suggestion (
     UNIQUE (seed_key, provider, provider_id, kind)
 );
 
-INSERT OR IGNORE INTO schema_version(version) VALUES (70);
+INSERT OR IGNORE INTO schema_version(version) VALUES (71);
 
-PRAGMA user_version = 70;
+PRAGMA user_version = 71;
 
 COMMIT;

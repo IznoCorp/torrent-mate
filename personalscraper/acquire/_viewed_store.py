@@ -1,4 +1,4 @@
-"""``viewed_suggestion`` sub-store: the cards the titles watched bring (migration 070).
+"""``viewed_suggestion`` sub-store: the cards the titles watched bring (migration 071).
 
 Kept apart from the deck: a card stands under the title that brought it, and nothing here says who watched that title.
 """
