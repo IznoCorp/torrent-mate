@@ -63,24 +63,25 @@ type Identifiers = Readonly<Record<string, number | string | null | undefined>> 
 
 /**
  * Whether two records are known to be of two media: a provider numbers them apart, or one is a film and the other
- * a show. Two records that share no provider say nothing of it.
+ * a show. Two records that share no provider are told apart by their years, one apart or none said telling nothing:
+ * two catalogues may date one premiere on either side of a new year.
  *
  * Args:
- *     left: One record's identifiers and kind.
+ *     left: One record's identifiers, kind and year.
  *     right: The other's.
  *
  * Returns:
  *     True when they cannot be one medium.
  */
 export function differentMedia(
-  left: { ids?: Identifiers; kind?: unknown }, right: { ids?: Identifiers; kind?: unknown },
+  left: { ids?: Identifiers; kind?: unknown; year?: unknown }, right: { ids?: Identifiers; kind?: unknown; year?: unknown },
 ): boolean {
   const [one, other] = [asMediaKind(left.kind), asMediaKind(right.kind)];
   if (one !== null && other !== null && one !== other) return true;
-  return Object.entries(left.ids ?? {}).some(([provider, id]) => {
-    const theirs = right.ids?.[provider];
-    return id != null && theirs != null && String(id) !== String(theirs);
-  });
+  const shared = Object.keys(left.ids ?? {}).filter((provider) => left.ids?.[provider] != null && right.ids?.[provider] != null);
+  if (shared.length > 0) return shared.some((provider) => String(left.ids?.[provider]) !== String(right.ids?.[provider]));
+  const [since, theirs] = [Number(left.year), Number(right.year)];
+  return since > 0 && theirs > 0 && Math.abs(since - theirs) > 1;
 }
 
 /**

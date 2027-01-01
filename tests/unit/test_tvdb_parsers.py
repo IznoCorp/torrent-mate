@@ -114,6 +114,12 @@ class TestParseSearchResult:
         assert r.year == 2008
         assert r.poster_url.startswith("https://artworks.thetvdb.com/")
 
+    def test_the_grey_image_served_for_want_of_a_poster_is_no_poster(self) -> None:
+        """A show without a poster says none: the screens draw their own, never TVDB's grey image."""
+        raw = next(one for one in unwrap(_load("search_series.json")) if "/missing/" in one.get("image_url", ""))
+
+        assert parse_search_result(raw, "tvdb").poster_url == ""
+
     def test_movie_search(self) -> None:
         """TVDB movie search → SearchResult."""
         data = _load("search_movie.json")

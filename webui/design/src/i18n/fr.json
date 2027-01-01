@@ -6342,6 +6342,7 @@
     "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
     "notInterested": "Pas intéressé",
     "skip": "Passer",
+    "more": "Lire la suite",
     "onTmdb": " sur TMDB",
     "emptyReserve": "Aucune suggestion pour le moment.",
     "noSeedRest": "Une suggestion ressemble à un titre de votre médiathèque ou à un titre suivi : la médiathèque est vide et rien n'est suivi.",

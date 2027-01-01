@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
 import { owedWords } from "../../lib/owed-words";
-import { MediaHero } from "../media/media-hero";
+import { MediaTrailer } from "../media/media-trailer";
 import { OwedSection } from "./owed";
 
 vi.mock("../../lib/shell-doors", () => ({ icons: {}, redraw: () => undefined, bridge: { back: () => undefined } }));
@@ -95,8 +95,8 @@ describe("the maintenance section", () => {
 });
 
 describe("the medium's sheet", () => {
-  const drawn = (over: object, played: { key: string; name: string } | null = null) => text(renderToStaticMarkup(createElement(MediaHero, {
-    title: "Demo", sheet: over as never, isFilm: true, backdrop: null, poster: null, trailer: played as never, inFlight: false, failed: false,
+  const drawn = (over: object, played: { key: string; name: string } | null = null) => text(renderToStaticMarkup(createElement(MediaTrailer, {
+    sheet: over as never, trailer: played as never, inFlight: false, failed: false,
   })));
   const NONE = "Aucune bande-annonce fournie par le fournisseur."; // french-ok: idem
 
