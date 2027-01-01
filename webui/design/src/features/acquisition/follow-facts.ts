@@ -28,6 +28,7 @@ import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followsQuery, incompleteShowsQuery } from "./queries";
+import { withStops } from "./follow-stop";
 
 // THE FEATURE'S OWN RECORD, not a looser copy of it. A slice declared here
 // would be a second shape of one thing, and the vocabulary the panel hands on —
@@ -582,7 +583,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const carried = (acquisition ?? arrival ?? journeys.cards[0] ?? subject.card)?.kind ?? membership.kind ?? null;
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
   // another medium's of the same title (served-state P2); a bare title looks it up by title.
-  const served = followOf(subject, followed);
+  const read = followOf(subject, followed);
+  const served = read === undefined ? undefined : withStops([read], answer)[0];
   const known = carried !== null || served !== undefined || incompleteShow !== undefined;
   const follow: FollowSubject =
     served ??

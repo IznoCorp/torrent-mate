@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
+import { TO_HANDLE } from "./follow-stop";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
 import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows } from "./follow-order";
@@ -359,7 +360,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       <>
         {followGroups().map((group) => {
           const items = visible.filter((follow) =>
-            group.statuses.includes(follow.status),
+            // ONE THAT WAITS FOR A PERSON asks something, whatever its status says is coming.
+            group.statuses.includes(follow.stop === TO_HANDLE ? "pending" : follow.status),
           );
           if (items.length === 0) return null;
           // A heterogeneous group KEEPS the chip on its cards: its header

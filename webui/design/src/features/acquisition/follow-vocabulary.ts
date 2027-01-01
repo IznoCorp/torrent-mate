@@ -12,6 +12,7 @@ import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcom
 import { heldOverTotal } from "../../lib/season-rows";
 import { onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 import { rungStanding } from "../../lib/download-standing";
+import { TO_HANDLE } from "./follow-stop";
 import type { Follow, FollowSubject } from "./types";
 
 // The status of a follow its requesters paused, as the contract names it.
@@ -26,6 +27,7 @@ const VERIFYING_STATUS = "verifying";
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
   disabled: "neutral",
+  to_handle: "warning",
   verifying: "info",
   announced: "upcoming",
   to_grab: "warning",
@@ -88,7 +90,8 @@ export function followGroups(): FollowGroup[] {
  * @param follow The follow.
  * @returns The status token its chip, its tone and its tile say.
  */
-export function shownStatus(follow: Pick<FollowSubject, "status" | "askCounts">): string {
+export function shownStatus(follow: Pick<FollowSubject, "status" | "askCounts" | "stop">): string {
+  if (follow.stop === TO_HANDLE) return TO_HANDLE;
   const asks = follow.askCounts;
   return follow.status === "unverified" && asks != null && asks.notSearched > 0 && asks.inconclusive === 0
     ? "pending" : follow.status;
@@ -103,6 +106,9 @@ export function shownStatus(follow: Pick<FollowSubject, "status" | "askCounts">)
  * @returns The status word.
  */
 export function followStatusLabel(subject: FollowSubject): string {
+  // STOPPED, IT SAYS SO, in the words « À traiter » and the card of « En cours » say it with.
+  if (subject.stop === TO_HANDLE) return i18next.t("screens.acquisition.tabTodo");
+  if (subject.stop !== undefined) return i18next.t(`surfaces.ladder.causeShort.${subject.stop}`);
   const follow = { ...subject, status: shownStatus(subject) };
   // ANOTHER FILM CAME FOR IT: nothing seeks it, and « Non vérifié » said a search was owed.
   if (follow.answeredBy !== undefined && follow.status !== "disabled") return i18next.t("screens.acquisition.movieStatus.answered");
@@ -227,7 +233,8 @@ export function fractionMeta(fraction: string | null): string {
  */
 export function gridBadge(subject: FollowSubject): { txt: string; tone: string } | null {
   const follow = { ...subject, status: shownStatus(subject) };
-  if (follow.status === "to_grab" || follow.status === "acquiring" || follow.status === "pending") {
+  if (follow.status === "to_grab" || follow.status === "acquiring" || follow.status === "pending"
+    || follow.status === TO_HANDLE) {
     if (follow.kind === "movie") return { txt: "•", tone: follow.status };
     const counts = follow.askCounts;
     const asks = counts ? counts.foundNothing + counts.allFiltered + counts.inconclusive + counts.notSearched : 0;
@@ -330,11 +337,15 @@ export function askLine(counts: NonNullable<Follow["askCounts"]>, refusals?: Fol
   // THE SERVER COUNTS THE ASKS THAT MET OTHER RELEASES AMONG THOSE THAT FOUND NOTHING OF THEIRS: said apart here.
   const others = counts.foundOthers ?? 0;
   const said = { ...counts, foundNothing: counts.foundNothing - others, foundOthers: others };
-  const present = ASK_OUTCOMES.map(([name, key]) => ({
+  const worded = ASK_OUTCOMES.map(([name, key]) => ({
     count: said[name],
     word: name === "allFiltered" && said.allFiltered === 1 ? filteredWord(refusals, i18next.t) : i18next.t(key, { count: said[name] }),
   }))
     .filter((outcome) => outcome.count > 0);
+  // ONE REASON IS SAID ONCE, with its total: a refused ask may be worded as one that met other releases.
+  const present = [...new Set(worded.map((outcome) => outcome.word))].map((word) => ({
+    word, count: worded.reduce((sum, outcome) => sum + (outcome.word === word ? outcome.count : 0), 0),
+  }));
   if (present.length === 0) return null;
   const total = present.reduce((sum, outcome) => sum + outcome.count, 0);
   const detail = present.length === 1

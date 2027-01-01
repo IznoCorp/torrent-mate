@@ -892,6 +892,26 @@ class TestSearchRefusals:
 
         assert view.search_refusals == RefusedSearch(refusals=latest, season=2, episode=None, searched_at=NOW - 3_600)
 
+    def test_a_refused_season_speaks_before_a_later_search_that_found_nothing(self, world: FollowWorld) -> None:
+        """The refusal the card counts is the one it words: a later « nothing » of another season lost the size."""
+        row = _create(world, ALICE)
+        refused_row = world.searched_row(row, 1, last_search_at=NOW - 7_200, outcome="all_filtered")
+        other = world.searched_row(row, 2, last_search_at=NOW - 3_600, outcome="no_matching_season")
+        refused = SearchRefusals(
+            raw=2,
+            causes={RefusalCause.OVER_SIZE: 2},
+            accepted_audio=("VF",),
+            max_release_size_gb=50.0,
+            max_release_size_for="season",
+        )
+        world.store.wanted.record_search_outcome(refused_row, "all_filtered", 0, refusals=refused)
+        met_others = SearchRefusals(raw=4, causes={RefusalCause.TITLE: 4}, accepted_audio=("VF",))
+        world.store.wanted.record_search_outcome(other, "no_matching_season", 0, refusals=met_others)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_refusals == RefusedSearch(refusals=refused, season=1, episode=None, searched_at=NOW - 7_200)
+
     def test_a_row_no_longer_waiting_does_not_speak(self, world: FollowWorld) -> None:
         """A grabbed row keeps its old refusal, but the follow waits on its download: no cause served."""
         row = _create(world, ALICE)

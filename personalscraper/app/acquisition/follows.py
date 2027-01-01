@@ -2912,7 +2912,9 @@ class FollowService:
         (it concluded, or met a dead swarm): the refusal is cleared by every pass that reads none, so a stored one
         describes the row's last search. The releases kept for a person's pick outlive a search that concludes
         nothing, and why they wait is served with them, beside :attr:`FollowView.search_inconclusive`.
-        Of several, the one searched last speaks: the card says one sentence.
+        Of several, one whose releases the profile refused speaks before one that found none of its own: the card
+        words its refused ask with this answer, and a later search of another season lost the cost limit it met. The
+        one searched last among those: the card says one sentence.
 
         Args:
             store: The open acquire store.
@@ -2929,7 +2931,11 @@ class FollowService:
             and item.last_search_refusals is not None
             and (item.last_search_outcome in REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
         ]
-        latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
+        latest = max(
+            stored,
+            key=lambda item: (item.last_search_outcome == ALL_FILTERED, item.last_search_at or 0, item.id or 0),
+            default=None,
+        )
         if latest is None or latest.last_search_refusals is None:
             return None
         return RefusedSearch(

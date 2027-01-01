@@ -451,3 +451,17 @@ def test_a_film_whose_torrent_was_removed_is_no_longer_acquiring(world: FollowWo
     _torrent(world, film, "a" * 40, removed=True)
 
     assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["pending"]
+
+
+def test_a_season_only_asked_never_reads_acquiring_through_a_pointer_to_a_gone_row(world: FollowWorld) -> None:
+    """Nothing taken is nothing acquiring: an episode absorbed by a season row that went waits, as its season does."""
+    row = _followed(world)
+    asked = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="all_filtered")
+    episodes = [world.episode(row, 1, number, "pending") for number in (1, 2, 3)]
+    world.store.wanted.absorb_episodes(asked, tuple(episodes))
+    world.searched_row(row, 1, last_search_at=NOW - 30, outcome="all_filtered")
+    world.store.wanted._conn.execute("DELETE FROM wanted WHERE id = ?", (asked,))
+
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
+
+    assert {(one.state, one.only_asked) for one in first.episodes} == {("pending", True)}
