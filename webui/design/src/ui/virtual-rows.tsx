@@ -395,15 +395,7 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
   // moved the port 368 px on top of the restore. Drawn first, the scroll is the
   // last word of the commit.
   //
-  // AND THE PORT'S `overflow-anchor` IS LEFT ALONE, which was not the first
-  // answer. Holding anchoring off for the frame the swap takes was written
-  // beside this, on the reasoning that the next draw replaces the rows above
-  // the reader and anchoring would compensate for a move they asked for. Built
-  // both ways and measured over the eight walks — the two mode changes, the
-  // gallery switch, the end of the list, a page landing mid-selection, a sort,
-  // a search and a bulk delete — the reader's row and the port's offset are
-  // identical to the pixel. Machinery that changes nothing measurable is
-  // machinery nobody can later justify deleting, so it is not kept.
+  // THE PORT'S OWN ANCHORING IS OFF (`styles/base.css`): between two drawings the place read is `lib/hold-still.ts`'s.
   useLayoutEffect(() => {
     const held = place.take();
     if (held === null || journey.current !== null) return;

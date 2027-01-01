@@ -32,7 +32,7 @@ import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
-import { drawKeyedRows, LEAVING } from "../../lib/keyed-rows";
+import { adopt, drawKeyedRows, type KeyedRow, LEAVING } from "../../lib/keyed-rows";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { heldRecommendationSources, sourcesFailedAlone } from "../../lib/recommendation-sources";
 
@@ -241,17 +241,11 @@ export function nothingLeftHTML(): string {
         ${offer}</div>`;
 }
 
-export function deckHTML(): string {
-  const remaining = deckOrder().map((position) => [reserve()[position], position] as const);
-  if (!remaining.length) {
-    return nothingLeftHTML();
-  }
-  const pile = remaining
-    .slice(0, 3)
-    .map(([suggestion, position], depth) => deckCard(suggestion, position, depth))
-    .reverse()
-    .join("");
-  return `<div class="${deckPile()}" data-part="deck">${pile}</div>`;
+/** The pile's cards, from the one at the back to the one in hand, which is drawn over the others. */
+function pileCards(): KeyedRow[] {
+  return deckOrder().slice(0, 3)
+    .map((position, depth) => ({ key: reserve()[position].id, markup: deckCard(reserve()[position], position, depth) }))
+    .reverse();
 }
 
 /**
@@ -312,6 +306,14 @@ export function advanceDeck(position: number, direction: number): void {
     );
   }
 
+  // WHAT WAS MOVED BY HAND IS SAID, for an answer that lands next to keep it (`refreshDeck`), the one in flight aside.
+  outgoing.classList.add(LEAVING);
+  const pile = new Map(pileCards().map((row) => [row.key, row]));
+  for (const card of deck.querySelectorAll<HTMLElement>(`.dcard:not(.${LEAVING})`)) {
+    const row = pile.get(reserve()[Number(card.dataset.deck)]?.id);
+    if (row) adopt(card, row);
+  }
+
   window.setTimeout(() => {
     outgoing.remove();
     if (!deck.querySelector(".dcard")) refreshDeck();
@@ -345,13 +347,22 @@ export function restartFeed(): void {
   forgetDrawnFeed();
 }
 
-/** Rebuilds a spent pile, which is the one case rebuilding is right. */
+/**
+ * Draws the pile, card by card: this runs at every answer of the server, and written whole it took the card out of the
+ * hand that held it, and its text back to the top.
+ */
 export function refreshDeck(): void {
   // THE PILE'S OWN BODY, never the loading face or the error, which are React's: rewritten here, they threw at React's
   // next draw and took the whole application down.
   const body = document.querySelector("#deckpile");
   if (!body) return;
-  body.innerHTML = deckHTML();
+  const rows = pileCards();
+  if (rows.length === 0) {
+    body.innerHTML = nothingLeftHTML();
+    return;
+  }
+  if (!body.querySelector(".deck")) body.innerHTML = `<div class="${deckPile()}" data-part="deck"></div>`;
+  drawKeyedRows(body.querySelector(".deck") as Element, rows);
   mountDeck();
 }
 
@@ -382,12 +393,7 @@ export function fillSug(): void {
   const box = document.querySelector<HTMLElement>("#sugitems");
   if (!box) return;
   const state = uiState();
-  if (state.sugMode === "deck") {
-    box.innerHTML = deckHTML();
-    box.className = "";
-    mountDeck();
-    return;
-  }
+  if (state.sugMode === "deck") return refreshDeck();
   const draw = state.sugMode === "poster" ? suggestionTile : suggestionRow;
   const shape = state.sugMode === "poster" ? posterGrid() : cardColumns();
   if (box.className !== shape) box.className = shape;

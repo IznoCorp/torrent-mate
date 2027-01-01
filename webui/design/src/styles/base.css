@@ -418,6 +418,14 @@ input[type="search"]::-webkit-search-decoration {
   opacity: 0.5;
 }
 
+/* ONE HAND HOLDS THE PLACE READ, and it is `lib/hold-still.ts`, in every engine: with the browser's own beside it,
+ * WebKit gave a row that left during a scroll back twice.
+ */
+#port,
+[data-part="viewport"] {
+  overflow-anchor: none;
+}
+
 /* The tab bar sits above a screen (z-50), so a screen must reserve its
    height, or its last action is stuck underneath. R4 — anchor to what you
    belong to. Contextual for the same reason: the scrollport cannot know it is
@@ -1113,6 +1121,9 @@ input[type="search"]::-webkit-search-decoration {
   :where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
     filter: brightness(0.88);
   }
+  [data-deck]:active {
+    filter: none;
+  }
 }
 
 /* HOVER IS BEHIND `@media (hover: hover)` — D9 adopts this, and the sticky-hover
@@ -1541,5 +1552,18 @@ input[type="search"]::-webkit-search-decoration {
  * `focus-visible:` utilities.
  */
 :root[data-input="pointer"] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
+/*
+ * AND THE KEYBOARD READER SEES IT ON A FIELD TOO. The fields take the browser's own outline away, and their ring with
+ * it: reached by Tab, nothing showed where the typing went. A search field wears it on its box, which holds its icon.
+ * After a finger nothing is drawn, the caret says it.
+ */
+:root[data-input="keyboard"] :is(.search:has(> input:focus-visible), :is(input, textarea, select):focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+:root[data-input="keyboard"] .search > input:focus-visible {
   outline: none;
 }

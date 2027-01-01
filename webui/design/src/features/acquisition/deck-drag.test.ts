@@ -20,7 +20,7 @@ const { installDiscoverSwipe } = await import("./card-gestures");
 installDiscoverSwipe({ addEventListener: heard.add } as unknown as HTMLElement);
 
 const card = Object.assign(new heard.Element_(), {
-  dataset: { deck: "0" },
+  dataset: { deck: "0" }, isConnected: true,
   style: {} as Record<string, string>,
   classList: { add: () => undefined, remove: () => undefined },
   querySelector: () => null,

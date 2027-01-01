@@ -35,7 +35,7 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
 - A LIST STAYS STILL. Nothing moves what the reader looks at: not an answer of the server, not a next page, not a row that
   leaves or comes above. `lib/hold-still.ts` does it for every scrolling view, lists and sheets, whatever draws them: a
-  list holds no place of its own. A row that is the same is the same element: React draws with keys, and markup goes
+  list holds no place of its own, and the browser's anchoring is off in `styles/base.css`. A row that is the same is the same element: React draws with keys, and markup goes
   through `lib/keyed-rows.ts`. Held by `tests/app_e2e/test_lists_hold_still.py`.
 
 ## What every medium does

@@ -11,7 +11,7 @@ ONE FILE PER SURFACE, and the lane grows with the server: an operation v1 starts
 gets its surface's file here, against the same fixtures.
 
 The lane runs under the ``app_e2e`` marker only (``pytest -m app_e2e tests/app_e2e``),
-because it needs the built client and a Playwright Chromium; continuous integration
+because it needs the built client and Playwright's browsers; continuous integration
 builds both in its own job.
 """
 
@@ -46,7 +46,7 @@ from tests._hang_guard import BROWSER_TEST_S, ended_when_stuck
 from tests.unit.app.library.world import FakeClient, FixtureIndex
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page
+    from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 
 _REPOSITORY: Final = Path(__file__).resolve().parents[2]
 
@@ -364,22 +364,35 @@ def app_server(test_config: Config, published_client: Path) -> Iterator[AppServe
 
 
 @pytest.fixture(scope="session")
-def browser() -> Iterator[Browser]:
-    """One headless Chromium for the whole lane — one browser at a time on this machine.
+def playwright_driver() -> Iterator[Playwright]:
+    """Playwright itself, started once: a file that plays another engine launches it from here.
 
     Yields:
-        The browser.
+        The driver.
     """
     # Imported here: the default suite collects this directory and deselects it, on
     # runners that have no Playwright.
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        launched = playwright.chromium.launch()
-        try:
-            yield launched
-        finally:
-            launched.close()
+        yield playwright
+
+
+@pytest.fixture(scope="session")
+def browser(playwright_driver: Playwright) -> Iterator[Browser]:
+    """One headless Chromium for the whole lane — one browser at a time on this machine.
+
+    Args:
+        playwright_driver: Playwright.
+
+    Yields:
+        The browser.
+    """
+    launched = playwright_driver.chromium.launch()
+    try:
+        yield launched
+    finally:
+        launched.close()
 
 
 @pytest.fixture

@@ -15,7 +15,7 @@ import pytest
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page, Route
+    from playwright.sync_api import Browser, BrowserContext, Page, Route, WebSocketRoute
 
 pytestmark = pytest.mark.app_e2e
 
@@ -230,6 +230,52 @@ def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
     assert card.evaluate(OPACITY) == 1
 
 
+@pytest.mark.parametrize("thrown", [0, 1], ids=["as it opens", "once a card was passed"])
+def test_a_card_in_hand_stays_there_when_the_server_answers(
+    app_server: AppServer, signed_in_page: Page, thrown: int
+) -> None:
+    """The pile was written whole at every answer: the card went back to its place, and its swipe decided nothing."""
+    page = signed_in_page
+    deck = _serve(page)
+    streams: list[WebSocketRoute] = []
+
+    def stream(socket: WebSocketRoute) -> None:
+        """Open the page's stream."""
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    page.wait_for_timeout(600)
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    for _ in range(thrown):
+        page.mouse.move(middle, height)
+        page.mouse.down()
+        page.mouse.move(middle - 150, height, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(700)
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + 60, height, steps=6)
+    held = card.element_handle()
+    assert held is not None
+    # ONE TITLE LEFT MEANWHILE, the last of the three that are drawn: what is under the card in hand changes.
+    deck[:] = [one for one in deck if one["id"] != f"s{3 + thrown}"]
+    with page.expect_response("**/api/v1/acquisition/suggestions"):
+        streams[-1].send(json.dumps({"id": "1-0", "type": "SuggestionsChanged", "data": {}}))
+    page.wait_for_timeout(500)
+    assert held.evaluate("(card) => [card.isConnected, card.dataset.depth]") == [True, "0"]
+    assert held.evaluate("(card) => new DOMMatrix(getComputedStyle(card).transform).e") == pytest.approx(
+        60, abs=ROUNDING
+    )
+    under = '[...document.querySelectorAll(\'[data-part="deck/card"]\')].map((one) => one.textContent).join(" ")'
+    assert f"Kestrel {3 + thrown} " not in page.evaluate(under).replace("\n", " ")
+
+
 def test_an_answer_landing_under_a_held_card_leaves_it_in_the_hand(app_server: AppServer, signed_in_page: Page) -> None:
     """The sources' outcome rebuilt the whole pile: the card dragged was another one, back at rest."""
     page = signed_in_page
@@ -372,6 +418,118 @@ def test_a_suggestion_that_leaves_above_moves_nothing_read(app_server: AppServer
     del deck[3]
     _read_again(page, "**/api/v1/acquisition/suggestions*")
     assert _moves(before, page.evaluate(ROWS)) == {}
+
+
+def test_the_gallery_keeps_its_line_when_a_whole_one_leaves_above(app_server: AppServer, signed_in_page: Page) -> None:
+    """Each poster bears its place in the list, which changes: it is the same poster all the same."""
+    page = signed_in_page
+    deck = _serve(page)
+    page.clock.install()
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=poster]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.evaluate("document.querySelector('#port').scrollTop = 600")
+    page.wait_for_timeout(400)
+    tops = """() => Object.fromEntries([...document.querySelectorAll('#sugitems [data-panel]')]
+      .map((one) => [one.dataset.panel, one.getBoundingClientRect().top])
+      .filter(([, top]) => top > 150 && top < 700))"""
+    lines = page.evaluate(
+        "() => new Set([...document.querySelectorAll('#sugitems > *')].slice(0, 8)"
+        ".map((one) => one.getBoundingClientRect().left)).size"
+    )
+    before = page.evaluate(tops)
+    assert len(before) > 1
+
+    del deck[:lines]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    assert _moves(before, page.evaluate(tops)) == {}
+
+
+def test_a_card_that_leaves_the_pile_in_the_hand_decides_for_no_other(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """Released to the right, it rejected the next card, which nobody had seen."""
+    page = signed_in_page
+    deck = _serve(page)
+    told: list[str] = []
+    page.on("request", lambda request: told.append(request.url) if request.method != "GET" else None)
+    page.clock.install()
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + 60, height, steps=4)
+
+    del deck[0]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    page.mouse.move(middle + 120, height, steps=4)
+    page.mouse.up()
+    page.clock.fast_forward("00:02")
+    page.wait_for_timeout(500)
+    assert [url for url in told if "/suggestions/" in url] == []
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_row_that_leaves_the_list_in_the_hand_decides_for_no_other(
+    app_server: AppServer, signed_in_page: Page, side: int
+) -> None:
+    """Released to a side, it decided for the next row, which had taken its place."""
+    page = signed_in_page
+    rows = _serve(page)
+    told: list[str] = []
+    page.on("request", lambda request: told.append(request.url) if request.method != "GET" else None)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=list]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.wait_for_timeout(400)
+    drawn = "() => [...document.querySelectorAll('#sugitems [data-panel]')].map((one) => one.dataset.panel)"
+    before = page.evaluate(drawn)
+    room = page.locator("#sugitems [data-panel]").nth(1).bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] / 2
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + side * 60, height, steps=4)
+
+    del rows[1]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    page.mouse.move(middle + side * 130, height, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(800)
+    assert [url for url in told if "/suggestions/" in url] == []
+    assert page.evaluate(drawn)[:9] == [before[0], *before[2:10]]
+
+
+def test_a_fold_half_under_the_head_opens_where_it_is(app_server: AppServer, signed_in_page: Page) -> None:
+    """What the reader opens pushes down what is under it, and its heading stays under the finger."""
+    page = signed_in_page
+    _serve(page)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=list]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.evaluate("""() => {
+      const folds = document.createElement('div');
+      folds.id = 'folds';
+      folds.innerHTML = [...Array(40).keys()]
+        .map((at) => `<details><summary>Kestrel ${at}</summary><p>A season.</p></details>`).join('');
+      // ONE BY ONE: the page's own rules refuse a style written in its markup.
+      for (const one of folds.querySelectorAll('summary')) one.style.height = '48px';
+      for (const one of folds.querySelectorAll('p')) one.style.height = '200px';
+      document.querySelector('#sugitems').before(folds);
+    }""")
+    tenth = page.locator("#folds summary").nth(10)
+    head = page.evaluate("document.querySelector('#port').getBoundingClientRect().top")
+    page.evaluate("(by) => document.querySelector('#port').scrollBy(0, by)", tenth.bounding_box()["y"] - head + 20)  # type: ignore[index]
+    page.wait_for_timeout(400)
+    top = tenth.bounding_box()["y"]  # type: ignore[index]
+    page.mouse.click(195, top + 38)
+    page.wait_for_timeout(400)
+    assert page.evaluate("document.querySelectorAll('#folds details[open]').length") == 1
+    assert tenth.bounding_box()["y"] == pytest.approx(top, abs=1)  # type: ignore[index]
 
 
 def _read_again(page: Page, asked: str) -> None:

@@ -22,7 +22,7 @@ import { Markup } from "../../ui/markup";
 // THE FEED IS THIS FEATURE'S — imported directly rather than read off
 // the engine's reference, which is what a surface does once its content has
 // stopped being the engine's.
-import { deckHTML, fillSug, mountDeck, sugFoot } from "./discover-feed";
+import { fillSug, refreshDeck, sugFoot } from "./discover-feed";
 import { deckBody, deckSourceRow, discoverOthers } from "./variants";
 import { discoverCounts, headerSentence } from "./panel-discover-header";
 import { discoverKindInForce, discoverKindWord } from "./discover-kind";
@@ -88,10 +88,7 @@ export function DiscoverTab(): ReactElement {
       // the very nodes `advanceDeck` is animating — and a replaced node cannot
       // animate, which is the whole reason this machinery stayed imperative.
       // Rebuilding a spent pile is `refreshDeck`'s business, and it does it.
-      if (!deckBody.querySelector(".deck")) {
-        deckBody.innerHTML = deckHTML();
-        mountDeck();
-      }
+      if (!deckBody.querySelector(".deck")) refreshDeck();
       return;
     }
     // AND WHAT THE LEGACY CLEARED BY REWRITING. The deck at rest is written
@@ -101,7 +98,7 @@ export function DiscoverTab(): ReactElement {
     // this for free by rewriting `#view` wholesale; here it is said out loud.
     //
     // A SPENT PILE IS NOT A PILE, AND THE FIRST VERSION OF THIS SWEEP ONLY
-    // KNEW ABOUT PILES. `deckHTML` returns one of two shapes — the pile, or
+    // KNEW ABOUT PILES. `refreshDeck` draws one of two shapes — the pile, or
     // the end mark offering to load more — and only the first wears `.deck`.
     // So a deck spent before the mode changed left its end mark standing, and
     // React appended its own children after the node it did not know about:
