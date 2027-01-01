@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper._fs_utils import name_key, name_variants
+from personalscraper.core.identity import keys_of
 from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.same_medium import Medium
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from personalscraper.logger import get_logger
@@ -235,17 +237,14 @@ def find_by_external_id(
 ) -> tuple[MediaItemRow, str, str] | None:
     """Find a media item by an external provider series id + dispatch attrs.
 
-    Mirrors :func:`find_by_normalized_name` (identical return shape and
-    ``item_attribute`` JOIN for the dispatch disk/path) but matches on a
-    provider id stored in ``external_ids_json`` rather than the normalized
-    title. The dispatch lookup uses this to recognise a show/movie already on
+    Returns the row with its ``item_attribute`` dispatch disk/path, matched on a
+    provider id stored in ``external_ids_json``. The dispatch lookup uses this to recognise a show/movie already on
     disk under a *different* folder name (localized title, wrong year) as the
     same item, keying on the canonical provider id instead of the spelling —
     closing the "same TVDB id, two folders" split.
 
     The match is filtered by ``kind`` (a movie and a show never share an
-    identity) and, on ties, returns the most-recently-modified row (consistent
-    with :func:`find_by_normalized_name`).
+    identity) and, on ties, returns the most-recently-modified row.
 
     Args:
         conn: Open SQLite connection.
@@ -286,7 +285,7 @@ def find_by_external_id(
     if not rows:
         return None
     if len(rows) > 1:
-        # Newest-modified wins (consistent with find_by_normalized_name), but
+        # Newest-modified wins, but
         # log the ambiguity so the operator can reconcile the duplicate folders.
         log.warning(
             "indexer.dispatch.external_id_ambiguous",
@@ -610,6 +609,26 @@ def _provider_ids(raw: str | None) -> dict[str, str]:
         elif value not in (None, ""):
             flat[str(family)] = str(value)
     return flat
+
+
+def medium_of(row: MediaItemRow) -> Medium:
+    """Say what a stored or incoming row says of its medium, for the identity rule.
+
+    Args:
+        row: The row.
+
+    Returns:
+        The medium (:mod:`~personalscraper.core.same_medium`).
+    """
+    ids = keys_of(
+        {
+            key.partition(".")[0]: value
+            for key, value in _provider_ids(row.external_ids_json).items()
+            if key.endswith(".series_id") or "." not in key
+            if value.strip().lower() not in INVALID_UNIQUEID_VALUES
+        }
+    )
+    return Medium(row.kind, ids, (_canonical_title(row.title), row.original_title), row.year)
 
 
 def _same_work(owner: MediaItemRow, row: MediaItemRow) -> bool:
@@ -1241,62 +1260,6 @@ def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> in
         The owning ``media_item.id``, or ``None`` when no item carries the path.
     """
     return min(ids_by_dispatch_path(conn, dispatch_path), default=None)
-
-
-def find_by_normalized_name(
-    conn: sqlite3.Connection,
-    normalized_name: str,
-    kind: str,
-) -> tuple[MediaItemRow, str, str] | None:
-    """Find a media item by its NFC-normalized title and retrieve dispatch attrs.
-
-    Queries ``media_item`` joined with ``item_attribute`` rows keyed by
-    :data:`_ATTR_DISPATCH_NORM_TITLE` (lookup key), :data:`_ATTR_DISPATCH_DISK`,
-    and :data:`_ATTR_DISPATCH_PATH`.  The ``normalized_name`` must already be
-    NFC-lowercased (the caller is responsible for normalization via
-    ``_normalize_key``).
-
-    Using a stored normalized-title attribute (rather than ``lower(m.title)``)
-    is intentional: SQLite's ``lower()`` is ASCII-only and cannot perform
-    Unicode NFC normalization, so matching NFD-encoded titles stored by
-    macFUSE-NTFS disks against NFC queries from APFS would silently fail.
-
-    Args:
-        conn: Open SQLite connection.
-        normalized_name: NFC-normalized, lowercased title (output of
-            ``_normalize_key`` in ``dispatch/media_index.py``).
-        kind: ``'movie'`` or ``'show'``.
-
-    Returns:
-        A ``(MediaItemRow, dispatch_disk, dispatch_path)`` triple when found,
-        or ``None`` when no matching item exists.
-    """
-    spellings = sorted(name_variants(normalized_name))
-    placeholders = ", ".join("?" * len(spellings))
-    _set_row_factory(conn)
-    row = conn.execute(
-        "SELECT m.id, m.kind, m.title, m.title_sort, m.original_title, m.year, m.category_id, "
-        "m.external_ids_json, m.ratings_json, m.canonical_provider, m.nfo_status, m.artwork_json, "
-        "m.date_created, m.date_modified, m.date_metadata_refreshed, m.is_locked, m.preferred_lang, "
-        "m.overview, m.poster_url, m.date_provider_read, "
-        "a1.value AS dispatch_disk, a2.value AS dispatch_path "
-        "FROM media_item m "
-        # Keys stored before the U+F025 fold keep the private-use spelling: match both.
-        "INNER JOIN item_attribute anorm ON anorm.item_id = m.id AND anorm.key = ? "
-        f"AND anorm.value IN ({placeholders}) "
-        "LEFT JOIN item_attribute a1 ON a1.item_id = m.id AND a1.key = ? "
-        "LEFT JOIN item_attribute a2 ON a2.item_id = m.id AND a2.key = ? "
-        "WHERE m.kind = ? "
-        "ORDER BY m.date_modified DESC "
-        "LIMIT 1",
-        (_ATTR_DISPATCH_NORM_TITLE, *spellings, _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH, kind),
-    ).fetchone()
-    if row is None:
-        return None
-    item = _row_to_item(row)
-    dispatch_disk: str = row["dispatch_disk"] or ""
-    dispatch_path: str = row["dispatch_path"] or ""
-    return (item, dispatch_disk, dispatch_path)
 
 
 def find_items_needing_rescrape(conn: sqlite3.Connection) -> list[tuple[MediaItemRow, str, str]]:

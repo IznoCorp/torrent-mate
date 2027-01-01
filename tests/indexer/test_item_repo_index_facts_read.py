@@ -107,9 +107,6 @@ def test_every_item_read_carries_the_facts(conn: sqlite3.Connection) -> None:
     assert _facts(canonical) == _FACTS
     _on_a_disk_with_dispatch_attributes(conn, item_id)
 
-    named = item_repo.find_by_normalized_name(conn, "sherlock holmes", "movie")
-    assert named is not None
-    assert _facts(named[0]) == _FACTS
     rescrape = item_repo.find_items_needing_rescrape(conn)
     assert [_facts(item) for item, _, _ in rescrape] == [_FACTS]
     dispatched = item_repo.list_all_dispatch_items(conn)
