@@ -10,13 +10,14 @@ deck, its seeds nor its sources' outcomes.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import FollowKind
 from personalscraper.acquire.suggestions_refresh import (
     CardReader,
+    HeldTitle,
     Recommender,
     SheetTitleReader,
     _ask,
@@ -53,6 +54,8 @@ __all__ = [
     "viewed_keys",
 ]
 
+#: A source's « no such id ».
+_NOT_FOUND: Final = 404
 #: The watched titles asked in one run, every account together.
 VIEWED_PER_RUN: Final = 20
 #: The most cards one watched title brings.
@@ -123,6 +126,27 @@ class ViewedReport:
     calls_left: int = 0
 
 
+def _joined(seed: ViewedSeed, known: Mapping[tuple[str, ...], MediaRef]) -> ViewedSeed:
+    """Give a watched title the ids the library knows it by, beside its own.
+
+    Args:
+        seed: The watched title.
+        known: The library's ids by each token.
+
+    Returns:
+        It, with the ids it lacked.
+    """
+    other = next((known[token] for token in seed.tokens if token in known), None)
+    if other is None:
+        return seed
+    ref = MediaRef(
+        tvdb_id=seed.ref.tvdb_id or other.tvdb_id,
+        tmdb_id=seed.ref.tmdb_id or other.tmdb_id,
+        imdb_id=seed.ref.imdb_id or other.imdb_id,
+    )
+    return replace(seed, ref=ref)
+
+
 class _Viewed:
     """The watched titles' cards, as the deck's completion reads cards."""
 
@@ -187,6 +211,7 @@ def refresh_viewed(
     cards: CardReader | None = None,
     show_titles: SheetTitleReader | None = None,
     max_seeds: int = VIEWED_PER_RUN,
+    held: Iterable[HeldTitle] = (),
 ) -> ViewedReport:
     """Give the watched titles their turn, and drop what no account's viewing holds any more.
 
@@ -199,6 +224,7 @@ def refresh_viewed(
         cards: Reads a card's title and poster from TMDB.
         show_titles: Reads a show's title as its sheet does.
         max_seeds: The most titles asked.
+        held: The titles the library holds: a watched one Plex named by one id takes the others from there.
 
     Returns:
         The run's report.
@@ -207,10 +233,20 @@ def refresh_viewed(
         Exception: A defect met while completing a card, as the deck's completion raises it.
     """
     budget = _Budget(calls)
-    held = {key for seeds in accounts for seed in seeds for key in viewed_keys(seed.ref, seed.kind)}
+    wanted = {key for seeds in accounts for seed in seeds for key in viewed_keys(seed.ref, seed.kind)}
     asked_at = store.viewed.asked_at()
-    store.viewed.forget([key for key in asked_at if key not in held])
-    picked, remaining = _due(accounts, asked_at, now, max_seeds) if providers else ([], 0)
+    store.viewed.forget([key for key in asked_at if key not in wanted])
+    # A TITLE NO SOURCE CAN BE ASKED BY would stay due for ever, ahead of the others: it takes no place.
+    known = {token: ref for ref, kind in held for token in _identity(ref, kind)}
+    askable = [
+        [
+            full
+            for seed in seeds
+            if any(_native_id(one, (full := _joined(seed, known)).ref) is not None for one in providers)
+        ]
+        for seeds in accounts
+    ]
+    picked, remaining = _due(askable, asked_at, now, max_seeds)
     previous = {_identity_of(row): row for row in [*store.viewed.rows(), *_deck(store)]}
     asked = failed = stored = 0
     refused: set[str] = set()
@@ -224,6 +260,8 @@ def refresh_viewed(
             if media_id is None or provider.provider_name in refused:
                 continue
             recommendations = _ask(provider, media_id, media_type, seed_of)
+            if isinstance(recommendations, ApiError) and recommendations.http_status == _NOT_FOUND:
+                recommendations = []  # the source knows no such title: an answer
             if isinstance(recommendations, Exception):
                 failed += 1
                 broke = True
@@ -235,8 +273,8 @@ def refresh_viewed(
             rows = [row for one in recommendations if (row := _row_of(one, seed_of, now)) is not None]
             rows = rows[:CARDS_PER_SEED]
             found = _complete_ids(provider, rows, budget)
-            if len(found) < len(rows) and not budget.left:
-                found, broke = [], True  # the bound cut it: the title comes back whole
+            if len(found) < len(rows) and (not budget.left or not found):
+                found, broke = [], True  # the bound cut it, or no card's ids could be read: the title comes back
             if found:
                 break
         # A FAILED ASK SAYS NOTHING OF WHAT THE TITLE BRINGS: its cards stand, and it stays due.

@@ -119,6 +119,7 @@ def run(
                 cards=card_reader(app_context.provider_registry),
                 show_titles=show_titles(app_context.provider_registry),
                 max_seeds=min(max_seeds, VIEWED_PER_RUN),
+                held=held_titles(index),
             )
             synopses_stored, synopses_remaining = complete_synopses(
                 store,

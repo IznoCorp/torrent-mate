@@ -6,12 +6,9 @@
     "kind": "movie",
     "rating": 7.1,
     "why": {
-      "code": "similar_to_owned",
-      "titles": [
-        "Ninja Turtles",
-        "Supergirl"
-      ],
-      "count": 4
+      "code": "similar_to_viewed",
+      "titles": ["Supergirl"],
+      "count": null
     },
     "ids": {
       "tmdb": 618354,

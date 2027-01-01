@@ -14,7 +14,7 @@ import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.viewed_suggestions import REASK_S, ViewedReport, refresh_viewed
-from personalscraper.api._contracts import MediaType
+from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.app.accounts.model import PlexLink
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
 from personalscraper.app.acquisition.suggestions import SuggestionPage, Suggestions
@@ -24,6 +24,7 @@ from personalscraper.app.playback.model import Circle
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from tests.commands.test_suggestions_refresh import _Provider, _rec
 from tests.unit.app.acquisition.test_suggestions import _actor, _Library, _NoTitles, _row
 
@@ -340,3 +341,52 @@ def test_a_viewing_is_named_by_the_ids_its_plex_item_carries_never_by_its_title(
     assert (seed.ref.tmdb_id, seed.ref.imdb_id) == (100, "tt0000100")
     assert seed.weight == 0  # the same film twice: watched again
     assert viewed_seeds(app_store, _PLAIN, acquire.catalogue, now=_NOW) == []
+
+
+def test_a_title_no_source_can_be_asked_by_or_knows_takes_no_place_for_long(
+    app_store: AppStore, acquire: ConcreteAcquireStore
+) -> None:
+    """A show named by TVDB alone, and a film TMDB no longer knows, block nobody's turn."""
+    for number in range(1, 4):
+        _watch(app_store, _MINE, 13, kind="show", episode=number, provider="tvdb", at=_NOW - (100 - number) * _DAY)
+    _watch(app_store, _MINE, 100)
+    _watch(app_store, _MINE, 101, at=_NOW - 200 * _DAY)
+
+    class _Gone(_Provider):
+        def get_recommendations(self, media_id: str, media_type: MediaType = MediaType.MOVIE) -> list:
+            self.calls.append((media_id, media_type))
+            if media_id == "100":
+                raise ApiError(provider="tmdb", http_status=404, message="not found")
+            return []
+
+    gone = _Gone("tmdb")
+    report = _run(app_store, acquire, gone, max_seeds=1)
+    _run(app_store, acquire, gone, now=_NOW + _DAY, max_seeds=1)
+
+    assert (report.failed, [seed for seed, _ in gone.calls]) == (0, ["100", "101"])
+
+
+def test_a_show_named_by_tvdb_alone_is_asked_by_the_ids_the_library_knows_it_by(
+    tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore
+) -> None:
+    """The library joins the ids; the card still stands under the viewing's own."""
+    for number in range(1, 4):
+        _watch(app_store, _MINE, 13, kind="show", episode=number, provider="tvdb", at=_NOW - (100 - number) * _DAY)
+    provider = _Provider("tmdb", {"77": [_rec("701", "Card 701", MediaType.TV, provider="tmdb")]})
+    watched = watched_by_accounts(app_store, acquire.catalogue, now=_NOW)
+
+    refresh_viewed(
+        acquire,
+        watched,
+        [provider],
+        now=_NOW,
+        calls=10,
+        held=[(MediaRef(tvdb_id=13, tmdb_id=77), "show")],
+    )
+
+    # A show's card and the deck's film take turns; the show is the reader's own.
+    cards = _read(_service(tmp_path, app_store), _MINE).items
+    assert sorted((card.provider_id, card.reason) for card in cards) == [
+        ("701", "similar_to_viewed"),
+        ("900", "similar_to_owned"),
+    ]
