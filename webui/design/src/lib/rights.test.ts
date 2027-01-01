@@ -46,10 +46,12 @@ describe("the rights of an account are its role's", () => {
       ["local-guest", "ordinary", []],
     ]);
     const rightsOfRole = (id: string) => ACCOUNTS.roles.find((role) => role.id === id)!.rights;
-    // Demandeur carries Membre du foyer's rights, Invité Invité Plex's: the library alone.
-    expect(rightsOfRole("requester")).toEqual(rightsOfRole("household"));
-    expect(rightsOfRole("plex-guest")).toEqual(["library.read"]);
-    expect(rightsOfRole("local-guest")).toEqual(["library.read"]);
+    // Demandeur carries Membre du foyer's rights, Invité Invité Plex's: the library alone. Everyone sees their
+    // own viewings, the home what plays now at home too (the operator, 2027-01-01).
+    expect(rightsOfRole("household")).toContain("playback.see.home");
+    expect(rightsOfRole("requester")).toEqual(rightsOfRole("household").filter((right) => right !== "playback.see.home"));
+    expect(rightsOfRole("plex-guest")).toEqual(["library.read", "playback.view"]);
+    expect(rightsOfRole("local-guest")).toEqual(["library.read", "playback.view"]);
     expect(rightsOfRole("household")).not.toContain("acquisition.quality.own");
   });
 

@@ -16,7 +16,9 @@
         "acquisition.follow",
         "acquisition.todo.view",
         "acquisition.pilot.own",
-        "acquisition.pause.own"
+        "acquisition.pause.own",
+        "playback.view",
+        "playback.see.home"
       ],
       "defaultFor": [
         "plexHome"
@@ -26,7 +28,8 @@
       "id": "plex-guest",
       "kind": "ordinary",
       "rights": [
-        "library.read"
+        "library.read",
+        "playback.view"
       ],
       "defaultFor": [
         "plexGuest"
@@ -41,14 +44,16 @@
         "acquisition.follow",
         "acquisition.todo.view",
         "acquisition.pilot.own",
-        "acquisition.pause.own"
+        "acquisition.pause.own",
+        "playback.view"
       ]
     },
     {
       "id": "local-guest",
       "kind": "ordinary",
       "rights": [
-        "library.read"
+        "library.read",
+        "playback.view"
       ]
     }
   ],

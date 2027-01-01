@@ -4,9 +4,9 @@ Every request here is a ``GET`` that changes nothing on the server. What acts on
 :mod:`personalscraper.api.plex_remote`'s, and nothing else's.
 
 As in :mod:`personalscraper.api.plex`, whose request helper and three rules on the token it shares, nothing
-raises: a read answers ``None`` when Plex did not answer, told apart from an empty answer. No session with
-something playing was captured when this was written: the fields of ``/status/sessions`` are those
-python-plexapi reads, and every one but the two a playback is told by may be absent.
+raises: a read answers ``None`` when Plex did not answer, told apart from an empty answer. One direct play on
+an Apple TV was captured on 2027-01-01 (field names); a converted one is read as python-plexapi names it. Every
+field but the two a playback is told by may be absent.
 """
 
 from __future__ import annotations
