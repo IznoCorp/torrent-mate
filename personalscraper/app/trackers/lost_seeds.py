@@ -46,7 +46,11 @@ class AcquireLostSeeds:
                 if (stage := marks.stage_of(row)) in (Loss.BROKEN, Loss.BACK) and row.breached_at is not None
             ]
             wanted = wanted_by_hash(store, [row.info_hash for row, _, _ in rows])
-            held = {} if self._corrected is None else self._corrected.held(store, wanted)
+            held = (
+                {}
+                if self._corrected is None
+                else self._corrected.held(store, wanted, [row.info_hash for row, _, _ in rows])
+            )
             return [
                 LostSeed(
                     info_hash=row.info_hash.lower(),

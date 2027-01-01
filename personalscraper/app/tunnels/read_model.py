@@ -1265,6 +1265,22 @@ def _stands_on(tunnel: Tunnel) -> Rung | None:
     return next(iter(_ENGINE_ORDER[_ENGINE_ORDER.index(tunnel.rung) + 1 :]), tunnel.rung)
 
 
+def _behind_the_filing(tunnel: Tunnel, finished: frozenset[Rung]) -> bool:
+    """Whether a ladder element is behind a tunnel's filed medium, passed whoever's execution ran it.
+
+    Args:
+        tunnel: The tunnel.
+        finished: The rungs whose passing makes the element done.
+
+    Returns:
+        Whether it is: the filing's own rungs of any filed medium, and « identifié » too once the tunnel is at its Plex
+        check, where a journey another's filing took may arrive without ever having scraped.
+    """
+    if tunnel.filed_path is None:
+        return False
+    return finished <= _FILING or (tunnel.rung is Rung.PLEX and finished <= _IDENTIFIED)
+
+
 def _laid(
     token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung], *, done_on: frozenset[Rung] | None = None
 ) -> Stage:
@@ -1291,7 +1307,7 @@ def _laid(
     lifted = tuple(block for block in tunnel.blocks if block.rung in rungs)
     if tunnel.state is TunnelState.DONE:
         left = _left(tunnel, finished)
-        if tunnel.filed_path is not None and finished <= _FILING:
+        if _behind_the_filing(tunnel, finished):
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
         # Ended standing on a rung of this element, its stay not left done: the element is not passed,
         # whichever of its other rungs passed before (« identifié » stands on sort, clean, scrape).
@@ -1318,7 +1334,7 @@ def _laid(
         return Stage(token, StageState.PENDING, blocks=lifted)
     passed = _left(tunnel, finished)
     # A correction scrapes its medium where it is filed: from its first rung, the filing it never climbs is behind it.
-    behind = tunnel.filed_path is not None and finished <= _FILING
+    behind = _behind_the_filing(tunnel, finished)
     if passed is not None or behind:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)

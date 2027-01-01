@@ -105,7 +105,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.app.tunnels.levers import PipelineLevers
-    from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.model import FiledRelease, LibraryCorrection, Tunnel, TunnelId
     from personalscraper.app.tunnels.on_its_way import OnItsWay
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
@@ -1388,6 +1388,17 @@ class _AppTunnels:
             The tunnel, or ``None``.
         """
         return self._app_store.tunnels.by_hash(info_hash)
+
+    def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Return the records in place that carry a tunnel.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its records.
+        """
+        return self._app_store.tunnels.filed_by(tunnel_id)
 
     def library_corrections(self) -> list[LibraryCorrection]:
         """Return the corrections of library folders.

@@ -97,6 +97,7 @@ from personalscraper.app.tunnels.model import (
 from personalscraper.app.tunnels.renames import JourneysOnFolder, follow_rename
 from personalscraper.app.tunnels.staged_contents import still_holds
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.dispatch.filing_signal import (
     FilingStopped,
     listening_for_complete_filing,
@@ -298,7 +299,7 @@ class TunnelStore(Protocol):
 class FiledRecords(Protocol):
     """Where what a tunnel's release has filed is read (``TunnelRepository``)."""
 
-    def filed_by(self, tunnel_id: TunnelId) -> Sequence[object]:
+    def filed_by(self, tunnel_id: TunnelId) -> Sequence[FiledRelease]:
         """Read the records in place that carry a tunnel, whoever's dispatch placed them.
 
         Args:
@@ -309,7 +310,7 @@ class FiledRecords(Protocol):
         """
         ...
 
-    def replaced_by(self, tunnel_id: TunnelId) -> Sequence[object]:
+    def replaced_by(self, tunnel_id: TunnelId) -> Sequence[FiledRelease]:
         """Read the records a later filing replaced that carried a tunnel.
 
         Args:
@@ -796,9 +797,9 @@ def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
 
     Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN § 2.3):
     whichever reaches the dispatch files the whole folder, and records each episode with the tunnel
-    whose release brought it (§ 2.8). The tunnel that did not file has nothing left to run on: its
-    folder is gone, and the rungs after the sort would fail on it. Its medium is in place, as a medium
-    the library owns (§ 2.6) is, so it ends ``done``; the filing tunnel's Plex check reads the folder.
+    whose release brought it (§ 2.8). The tunnel that did not file has nothing left to run on in the
+    staging: its folder is gone, and the rungs after the sort would fail on it. It takes what was
+    recorded for it (:func:`_end_filed_by_sibling`).
 
     Args:
         tunnel: The tunnel, queued or running.
@@ -814,6 +815,83 @@ def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
         return False
     log.info("tunnel.filed_by_sibling", tunnel_id=tunnel.id, rung=tunnel.rung)
     return True
+
+
+def _take_the_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> tuple[bool, str | None]:
+    """Give a journey whose release another's dispatch filed its own medium and the folder it went into.
+
+    The medium and the episodes are the ones recorded for its release, the folder the one the filing journey saved. Its
+    own files are looked for there: an episode the folder does not hold, or a film's video, is not said filed.
+
+    Args:
+        tunnel: The tunnel, filed by another (:func:`_filed_by_sibling`).
+        ctx: The run's context.
+
+    Returns:
+        Whether the filing's folder is known yet (``False`` only while the journey that files it still runs), and what
+        of its own the folder does not hold, in words; ``None`` when nothing is found missing.
+    """
+    assert isinstance(ctx.tunnels, FiledRecords)  # what said it was filed
+    filed = ctx.tunnels.filed_by(tunnel.id) or ctx.tunnels.replaced_by(tunnel.id)
+    key = filed[0].unit.media_key
+    on_folder = [] if tunnel.staging_path is None else ctx.tunnels.on_staging_path(tunnel.staging_path)
+    others = [other for other in on_folder if other.id != tunnel.id and other.media_key == key]
+    filing = next((other for other in others if other.filed_path not in (None, other.staging_path)), None)
+    if filing is None and any(other.state is TunnelState.RUNNING and other.rung is Rung.DISPATCH for other in others):
+        return False, None
+    episodes = sorted(
+        {
+            (record.unit.season, record.unit.episode)
+            for record in filed
+            if record.unit.season is not None and record.unit.episode is not None
+        }
+    )
+    tunnel.media_key = key
+    if not tunnel.carried:
+        from personalscraper.app.tunnels.kernels import _learn_sorted  # noqa: PLC0415 — the engine loads lazily
+
+        _learn_sorted(tunnel, tuple(episodes))
+    if filing is None or filing.filed_path is None:
+        return True, None
+    tunnel.filed_path = filing.filed_path
+    folder = Path(filing.filed_path)
+    if not folder.is_dir():
+        return True, None  # a disk away, or the folder gone: the Plex check says which
+    videos = [path.name for path in folder.rglob("*") if path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+    held = {episode for name in videos for episode in covered_episodes(name, marked_only=True)}
+    missing = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in episodes if (season, episode) not in held)
+    if not episodes and not videos:
+        missing = "its video"
+    return True, missing or None
+
+
+def _end_filed_by_sibling(
+    tunnel: Tunnel, ctx: TunnelRunContext, held: dict[Path, Path] | None = None
+) -> TunnelRunOutcome:
+    """End a journey another's filing took: on its own file in the library, or on that file not being there.
+
+    Args:
+        tunnel: The tunnel, under its lock unless nothing runs it.
+        ctx: The run's context.
+        held: The medium locks this execution holds, for one that climbs its Plex check; ``None`` for a journey
+            nothing runs, which climbs nothing.
+
+    Returns:
+        ``done``, or what its Plex check ends on; ``closed`` for a file the folder does not hold; ``locked`` while
+        the filing journey has not saved its folder.
+    """
+    known, missing = _take_the_filing(tunnel, ctx)
+    if not known:
+        assert tunnel.staging_path is not None  # the filing journey was found on it
+        _record_wait(tunnel, Path(tunnel.staging_path), ctx)
+        return TunnelRunOutcome.LOCKED
+    if missing is not None:
+        gone = RungVanished(ClosureReason.FILES_ABSENT, f"{tunnel.filed_path} does not hold {missing}")
+        return _end(tunnel, tunnel.rung, gone, ctx)
+    if held is None or tunnel.filed_path is None:
+        return _done(tunnel, ctx)
+    # Filed: of the ladder, only the check that Plex shows its own episodes is left to it.
+    return _climb(tunnel, Rung.PLEX, ctx, held)
 
 
 def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None:
@@ -943,7 +1021,7 @@ def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
             left.take_up(ctx.now())
             left.resume(ctx.now())
             if filed:
-                _done(left, ctx)
+                _end_filed_by_sibling(left, ctx)
                 continue
             winner = _held_by_sibling_filing(left, ctx)
             gone = RungVanished(ClosureReason.FILES_ABSENT, f"filed with {tunnel.staging_path}, unrecorded")
@@ -1190,7 +1268,7 @@ def run_tunnel(
 
         own = not tunnel.filed and is_to_take_up(ctx.data_dir, tunnel.id)
         if not own and _filed_by_sibling(tunnel, ctx):
-            return _done(tunnel, ctx)
+            return _end_filed_by_sibling(tunnel, ctx, held)
         winner = None if own else _held_by_sibling_filing(tunnel, ctx)
         if winner is not None:
             return _end(tunnel, tunnel.rung, RungSuperseded(winner), ctx)
