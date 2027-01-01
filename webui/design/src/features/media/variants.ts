@@ -188,6 +188,14 @@ export const castList = cva(
     "desk:flex-wrap",
 );
 
+/**
+ * A fact's row whose values lead to pages: its links are 44px tall and stacked, so the row adds no room of its own.
+ */
+export const linkRow = cva("items-center py-0!");
+
+/** Those links, on one right edge: the row's own rule for its last span would centre them. */
+export const linkNames = cva("flex flex-col! items-end! gap-0!");
+
 /** One member of the cast. */
 export const castFigure = cva("flex-none w-[74px] m-0");
 

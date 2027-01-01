@@ -29,7 +29,7 @@ import { followedByOthersOnly } from "./followed-already";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { attributesMarkup, tileMarkup } from "../../ui/tile";
 import { commitRowMarkup } from "../../ui/rows";
-import { deckCaption, deckCardFrame, deckFactsPlace, deckHint, deckMeta, deckPoster, deckReason, deckTitle } from "./variants";
+import { deckCardFrame, deckFactsPlace, deckHint, deckPoster, deckScroll } from "./variants";
 
 /**
  * Who follows a suggestion the reader does not.
@@ -156,15 +156,12 @@ export function deckCard(
         `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
       : "";
   return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${suggestion.id}">
-      <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
-        ${poster}
-        <span class="cap ${deckCaption()}">
-          <span class="t ${deckTitle()}" data-part="deck/title">${escape(suggestion.title)}</span>
-          <span class="m ${deckMeta()}">${escape(lineOf(suggestion))}${suggestion.rating === null ? "" : ` · ${escape(ratingOf(suggestion.rating))}${say("onTmdb")}`}</span>
-          <span class="why ${deckReason()}">${richTextMarkup(reasonPieces(suggestion.why))}</span>
-        </span>
-      </button>
-      <div class="${deckFactsPlace()}" data-part="deck/facts" data-deck-facts="${escape(suggestion.id)}" data-verb-fence></div>
+      <div class="${deckScroll()}" data-part="deck/scroll">
+        <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
+          ${poster}
+        </button>
+        <div class="${deckFactsPlace()}" data-part="deck/facts" data-deck-facts="${escape(suggestion.id)}" data-verb-fence></div>
+      </div>
       ${hints}
     </article>`;
 }

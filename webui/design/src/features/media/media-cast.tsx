@@ -1,16 +1,28 @@
 // The people of a media sheet: the directors or the creators, then the
 // cast strip — or the sentence that says the cast is unknown.
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import type { MediaSheet } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
 import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
-import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
+import { castCaption, castFigure, castList, castPortrait, linkNames, linkRow, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
 import { roleWords } from "./role-words";
 import { SheetCompanies } from "./sheet-companies";
 import { SheetNameLink } from "./sheet-link";
+
+/**
+ * How many columns share a cast out over balanced rows: one row up to four, then two, five a row at the most.
+ *
+ * @param count How many are in it.
+ * @returns The columns.
+ */
+const castColumns = (count: number): number => (count <= 4 ? 4 : Math.min(5, Math.ceil(count / 2)));
+
+/** The same where the place is wide: one row up to six, then two, six a row at the most. */
+const wideCastColumns = (count: number): number => (count <= 6 ? Math.max(5, count) : Math.min(6, Math.ceil(count / 2)));
 
 export function MediaCast({
   sheet,
@@ -63,7 +75,7 @@ export function MediaCast({
       </h2>
       {knownOnly && !credited?.length ? null : (
         <div className={`${factsPanel()} ${sheetPanelPlace()}`} data-part="panel">
-          <div className={people?.length ? `${keyValueRow()} items-center` : keyValueRow()} data-part="key-value">
+          <div className={people?.length ? `${keyValueRow()} ${linkRow()}` : keyValueRow()} data-part="key-value">
             <span>
               {isFilm === null ? (
                 inFlight
@@ -75,7 +87,7 @@ export function MediaCast({
                 t("screens.media.creators", { count })
               )}
             </span>
-            <span className={people?.length ? "flex flex-col items-end" : undefined}>
+            <span className={people?.length ? linkNames() : undefined}>
               {people?.length ? people.map((person) => (
                 <SheetNameLink key={person.id} target={{ to: "/person/$personId", id: person.id }}>{person.name}</SheetNameLink>
               )) : credited?.join(", ") ||
@@ -91,6 +103,10 @@ export function MediaCast({
         <div
           className={castList()}
           data-part="cast"
+          // WHERE THE CAST IS A GRID (Découvrir's card): the columns that share it out over balanced rows.
+          style={{
+            "--cast-columns": castColumns(sheet.cast.length), "--cast-wide-columns": wideCastColumns(sheet.cast.length),
+          } as CSSProperties}
           data-noswipe=""
           tabIndex={0}
           role="group"

@@ -27,7 +27,7 @@ export function DeckSheet({ sheet, retry }: { sheet: MediaSheet; retry: () => vo
     <>
       {read.providerRefusal === undefined ? null : <ProviderSilent refusal={read.providerRefusal} onRetry={retry} />}
       {read.overview ? (
-        <div>
+        <div data-deck-synopsis="">
           <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">{t("screens.media.synopsis")}</h2>
           <p className={synopsisText()}>{read.overview}</p>
         </div>

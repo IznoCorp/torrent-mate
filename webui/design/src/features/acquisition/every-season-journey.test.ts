@@ -63,7 +63,8 @@ const STOPPED = card(3, null, {
 const FOUR = [card(2), card(5), card(1), card(4)];
 
 /** What the panels read: a queue, the show's follow, nothing in the library. */
-function cacheOf(queue: Partial<Record<keyof AcquisitionQueue, unknown[]>>, more: Record<string, unknown> = {}): PanelCache {
+function cacheOf(queue: Partial<Record<keyof AcquisitionQueue, unknown[]>>, more: Record<string, unknown> = {},
+  ladder: unknown = standingOn("downloading")): PanelCache {
   held.queue = { arrivals: [], inFlight: [], blocked: [], takeable: [], ...queue } as Record<string, unknown[]>;
   const follow = { title: TITLE, kind: "show", status: "acquiring", ids: IDS, year: 2022, poster: null,
     requesters: [{ id: "a", name: "camille" }], ...more };
@@ -72,7 +73,7 @@ function cacheOf(queue: Partial<Record<keyof AcquisitionQueue, unknown[]>>, more
       if (key[0] === "/api/v1/acquisition/to-handle") return held.queue as Result;
       if (key[0] === "/api/v1/acquisition/followed") return (key[2] === "completeness" ? undefined : [follow]) as Result;
       if (key[0] === "/api/v1/decisions/") return { pending: [], settled: [] } as Result;
-      if (key[0] === "/api/v1/acquisition/journeys") return standingOn("downloading") as Result;
+      if (key[0] === "/api/v1/acquisition/journeys") return ladder as Result;
       if (String(key[0]).includes("incomplete")) return [] as Result;
       if (String(key[0]).includes("membership")) return { inLibrary: false, kind: "show" } as Result;
       if (String(key[0]).startsWith("/api/v1/media")) return { title: TITLE, ids: IDS, kind: "show" } as Result;
@@ -277,4 +278,14 @@ describe("the panel of a show others follow", () => {
       ["Mettre en pause pour moi", "Léa la suit encore\u00a0: les recherches continuent."], ["Mettre en pause pour tous", undefined]]);
     expect(acts.find((act) => act.target?.remove !== undefined)).toMatchObject({ text: "Ne plus suivre", detail: "Léa la suit encore." });
   });
+});
+
+// OFFERED WHILE PLEX WAS WAITED FOR, and refused by the server every time: the medium was filed (2027-01-01).
+describe("« Refaire l'identification » on a journey's sheet", () => { // french-ok: the act's own name
+  it.each([["identified", true], ["shelved", true], ["verified", false]])(
+    "standing on %s, offered: %s", (rung, offered) => {
+      const one = card(1, null, { ladder: standingOn(rung) });
+      const acts = actsOf("ladder", "wanted-1-all", cacheOf({ inFlight: [one] }, {}, standingOn(rung)));
+      expect(acts.some((act) => "journey-rescrape" in (act.target ?? {}))).toBe(offered);
+    });
 });

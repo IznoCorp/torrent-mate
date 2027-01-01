@@ -34,6 +34,7 @@ from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_p
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._reswitch import ReplacedDownload
     from personalscraper.acquire.detect import DetectAction
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
@@ -51,6 +52,7 @@ __all__ = [
     "push_channel_of",
     "push_follows_ended",
     "push_health_finding",
+    "push_replaced",
     "push_job_failed",
     "rearm_health_finding",
     "rearm_job_failed",
@@ -317,6 +319,32 @@ def push_follows_ended(config: Config, settings: Settings, run_uid: str, follows
             store.close()
     except Exception:  # the detection's own outcome stands: its run still names them
         log.warning("push_follows_ended_failed", run_uid=run_uid, exc_info=True)
+
+
+def push_replaced(config: Config, settings: Settings, replaced: Sequence[ReplacedDownload]) -> None:
+    """Tell who follows each title of a dead download switched, and wait for the sends.
+
+    Fail-soft: a notice that cannot be made is logged, and never changes the grab's outcome.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
+        replaced: The switches; none opens nothing.
+    """
+    if not replaced:
+        return
+    try:
+        store = build_app_store(config)
+        try:
+            channel = push_channel_of(store, settings.fcm_service_account_file)
+            with notices_bus(config, "worker") as bus:
+                relay = build_push_relay(config, store, channel, bus=bus)
+                relay.push_replaced(replaced)
+                relay.close()
+        finally:
+            store.close()
+    except Exception:  # the grab's own outcome stands: its run still names them
+        log.warning("push_replaced_failed", exc_info=True)
 
 
 def rearm_job_failed(config: Config, job: str) -> None:

@@ -15,6 +15,7 @@ const world = vi.hoisted(() => ({
     failedReason?: { code: string; params: Record<string, string> };
     failedStep?: string; plexMatch?: { title: string }; rung?: string; reason?: string } | null,
   sendFails: false,
+  refusal: undefined as unknown,
   queued: false,
   ladder: [] as { rung: string; state: string }[],
   settled: [] as object[],
@@ -29,6 +30,7 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   read: async () => world.ladder,
   send: async () => {
+    if (world.refusal !== undefined) throw world.refusal;
     if (world.sendFails) throw new Error("refused");
     return { queued: world.queued, runUid: null };
   },
@@ -59,6 +61,7 @@ beforeEach(async () => {
   world.toasts.length = 0;
   world.settled = [];
   world.sendFails = false;
+  world.refusal = undefined;
   world.queued = false;
   world.card = { title: "Env100.Proof.S04", closure: null, blockedSince: 1_000 };
   await i18next.changeLanguage("fr");
@@ -149,6 +152,12 @@ describe("the requeue verb", () => {
     announce({ id: "1-0", type: "TunnelBlocked", data: {} });
     await settle();
     expect(world.toasts).toEqual([i18next.t("verbs.journey.requeueRefused")]);
+  });
+
+  it("says why when the server gave its reason", async () => {
+    world.refusal = { status: 409, code: "journey.filed", params: {} };
+    await requeue();
+    expect(world.toasts).toEqual([i18next.t("refusals.journey.filed")]);
   });
 
   // SILENCE AFTER A RELAUNCH that worked read as one that had not.

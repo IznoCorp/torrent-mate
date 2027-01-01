@@ -111,6 +111,7 @@ class RatioPassModel(ContractModel):
     stopped_reason: RwkNotTaken | None
     trackers: list[RwkPassTrackerModel]
     candidates: list[RwkCandidateModel]
+    candidates_left_out: int
 
 
 class RatioPassStateModel(ContractModel):

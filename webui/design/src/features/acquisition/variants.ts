@@ -159,40 +159,42 @@ export const deckPile = cva(
  * finished fading, which reads as picked up rather than snapped.
  */
 export const deckCardFrame = cva(
-  "dcard absolute inset-0 flex flex-col desk:flex-row border border-border rounded-4 bg-card overflow-hidden " +
+  "dcard absolute inset-0 flex flex-col border border-border rounded-4 bg-card overflow-hidden " +
     "[box-shadow:var(--mq-shadow-pop)] origin-[50%_100%] will-change-transform " +
     "[transition:transform_var(--duration-4)_var(--ease-emphasized),opacity_var(--duration-3)_var(--ease-standard)] " +
     "data-[depth='1']:[transform:translateY(9px)_scale(0.955)] data-[depth='1']:opacity-75 " +
     "data-[depth='2']:[transform:translateY(18px)_scale(0.91)] data-[depth='2']:opacity-45 " +
     "data-[depth='3']:[transform:translateY(30px)_scale(0.86)] data-[depth='3']:opacity-0 " +
-    // THE CAPTION IS THE TOP CARD'S ALONE: the strip a card behind shows under the pile says « there is more », and
-    // the last line of its caption (its reason) was cut there by the pile's edge.
-    "[&:not([data-depth='0'])_.cap]:opacity-0 [&:not([data-depth='0'])_[data-deck-facts]]:opacity-0 " +
+    // THE WORDS ARE THE TOP CARD'S ALONE: the strip a card behind shows under the pile says « there is more », and
+    // the last line of its words was cut there by the pile's edge.
+    "[&:not([data-depth='0'])_[data-deck-facts]]:opacity-0 " +
     "[&.dragging]:transition-none [&.out]:opacity-0 " +
     "select-none [-webkit-touch-callout:none] [&_img]:[-webkit-user-drag:none] [&_img]:[-webkit-touch-callout:none]",
 );
 
-/** The deck card's poster: the control that opens the sheet, filling the card. */
-export const deckPoster = cva(
-  "flex-1 min-h-0 block w-full [border:0] p-0 bg-muted relative [font-size:var(--text-display)] leading-none " +
-    "[&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:block " +
-    "desk:flex-none desk:w-1/2",
+/**
+ * The card's own view: on a phone the poster fills it and the words follow, scrolled up over the poster; on a desktop
+ * the two stand side by side and nothing scrolls here. A swipe is a sideways drag and the scroll a downward one: the
+ * pile's `touch-pan-y` leaves the second to the browser and the first to the card.
+ */
+export const deckScroll = cva(
+  // SAID HERE TOO, not only on the pile: a finger asks the nearest view that scrolls, and no further up.
+  "flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y [scrollbar-width:none]! " +
+    "desk:flex-row desk:overflow-hidden",
 );
 
-/**
- * The caption on the poster's foot, on a gradient that closes on a solid colour.
- * It reserves the floating « + »'s footprint rather than running under it.
- */
-export const deckCaption = cva(
-  "desk:hidden absolute [inset:auto_0_0] pt-[40px] pr-[76px] pb-[12px] pl-[14px] text-left " +
-    "[transition:opacity_var(--duration-3)_var(--ease-standard)] " +
-    "[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-card)_72%,transparent)_46%,var(--color-card))]",
+/** The deck card's poster: the control that opens the sheet, filling the card. */
+export const deckPoster = cva(
+  "flex-none h-full block w-full [border:0] p-0 bg-muted relative [font-size:var(--text-display)] leading-none " +
+    "[&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:block " +
+    // A PHONE SHORTER THAN THE POSTER cuts its foot, never its top, where the poster's own title is.
+    "[&_img]:object-top desk:[&_img]:object-center desk:w-1/2",
 );
 
 /** The deck card's title. */
 export const deckTitle = cva("block text-7 font-bold tracking-[-0.015em] leading-[1.15]");
 
-/** The deck card's year, kind and rating. */
+/** The deck card's facts. */
 export const deckMeta = cva("block mt-1 text-3 text-muted-foreground");
 
 /** Why the suggestion is made, set off by a rule on its left. */
@@ -202,39 +204,96 @@ export const deckReason = cva(
 );
 
 /**
- * The place of the card's column on a desktop, empty in the card's markup and filled by `deck-columns.tsx`. A phone
- * never lays it out.
+ * The place of the card's words, empty in the card's markup and filled by `deck-columns.tsx`. ON A PHONE IT STARTS A
+ * FIXED HEIGHT ABOVE THE CARD'S FOOT, over the poster: where it starts does not depend on what it holds, so nothing
+ * moves when the sheet arrives, and the poster stays what is seen first.
  */
 export const deckFactsPlace = cva(
-  "hidden desk:flex desk:flex-col desk:flex-1 desk:min-w-0 desk:min-h-0 " +
+  "relative flex flex-col flex-none -mt-[clamp(210px,26dvh,220px)] min-h-[clamp(210px,26dvh,220px)] " +
+    // A SHEET WITH NOTHING TO SAY leaves its words at the card's foot, and the poster the rest.
+    "has-[[data-sunk]]:justify-end desk:has-[[data-sunk]]:justify-start " +
+    "desk:mt-0 desk:flex-1 desk:min-w-0 desk:min-h-0 " +
     "[transition:opacity_var(--duration-3)_var(--ease-standard)]",
 );
 
-/** The column: from the poster's top to its foot. */
-export const deckColumn = cva("flex flex-col h-full min-h-0 text-left");
+/**
+ * The words. A phone's are one column that fades in over the poster; a desktop's stand from the poster's top to its
+ * foot, and are the CONTAINER its wide drawing asks (invariant 12).
+ */
+export const deckColumn = cva(
+  "flex grow data-[sunk]:grow-0 flex-col text-left pt-[40px] " +
+    "[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-card)_78%,transparent)_24px,var(--color-card)_44px)] " +
+    "desk:grow-0 desk:h-full desk:min-h-0 desk:pt-0 desk:[background:none] desk:[container:deck/inline-size]",
+);
 
-/** Its title and facts, which stay while the rest scrolls. */
-export const deckColumnHead = cva("flex-none pt-7 px-7 pb-5");
+/**
+ * Its title and facts. A phone draws them as the column's own items, so that why it is suggested, known at once,
+ * stands above what the sheet brings; a desktop keeps them while the rest scrolls.
+ */
+export const deckColumnHead = cva("contents desk:block desk:flex-none desk:pt-7 desk:px-7 desk:pb-5");
+
+/** The title's place, first. */
+export const deckColumnTitle = cva("order-1 m-0 px-7 desk:order-none desk:px-0 @min-[520px]/deck:[&_*]:text-8");
 
 /** The title as the control that opens the sheet: a button that reads as the words it holds. */
 export const deckColumnOpener = cva("block w-full text-left p-0 [border:0] bg-transparent [font:inherit] text-inherit");
 
-/**
- * What is read of the medium: the part that gives way, and scrolls. Its foot fades, so a text that goes on below is
- * seen to: a desktop's scrollbar may not be drawn. The same room of padding keeps the last line clear at the end.
- */
+/** A line known at once: the facts, or why. */
+export const deckColumnLine = cva("mb-0 desk:order-none @min-[520px]/deck:text-5", {
+  variants: { why: { true: "order-3 mx-7 desk:mx-0", false: "order-2 px-7 desk:px-0" } },
+  defaultVariants: { why: false },
+});
+
+/** The line the sheet writes: length or seasons, on a phone, and the genres. */
+export const deckColumnSheetLine = cva("order-4 mb-0 px-7 desk:order-none desk:px-0 @min-[520px]/deck:text-5");
+
+/** What the sheet says: synopsis, people, trailer. */
 export const deckColumnRead = cva(
-  "flex-1 min-h-0 overflow-y-auto overscroll-contain px-7 pb-8 flex flex-col gap-6 [&>*]:flex-none " +
-    "[mask-image:linear-gradient(to_bottom,black_calc(100%-32px),transparent)]",
+  "order-5 flex flex-col gap-6 px-7 pt-6 pb-4 [&>*]:flex-none [[data-sunk]_&]:py-3 " +
+    // A PHONE'S CARD SHOWS A LINE OF THE SYNOPSIS at first: its heading is kept for a screen reader alone.
+    "[&_[data-deck-synopsis]_h2]:sr-only desk:[&_[data-deck-synopsis]_h2]:not-sr-only " +
+    // THE CAST IS A GRID OF BALANCED ROWS: a strip that slid sideways would answer the drag the card's swipe answers,
+    // and a wrapped one left one face alone on its last row.
+    "[&_[data-part=cast]]:grid [&_[data-part=cast]]:grid-cols-[repeat(var(--cast-columns),minmax(0,1fr))] " +
+    "[&_[data-part=cast]]:[touch-action:pan-y] " +
+    "[&_figure]:w-full [&_[data-part='cast/avatar']]:w-full! [&_[data-part='cast/avatar']]:h-auto! " +
+    "[&_[data-part='cast/avatar']]:aspect-square [&_[data-part='cast/avatar']]:max-w-[74px] " +
+    // THE NAMES THAT LEAD SOMEWHERE stand close: each is already a 44px target.
+    "[&_[data-part=panel]_a]:text-right " +
+    // A desktop scrolls this part alone. Its foot fades, so a text that goes on below is seen to (a scrollbar may
+    // not be drawn), and the same room of padding keeps the last line clear at the end.
+    "desk:order-none desk:flex-1 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pt-0 desk:pb-8 " +
+    "desk:[mask-image:linear-gradient(to_bottom,black_calc(100%-32px),transparent)] " +
+    // A WIDE COLUMN reads larger, its portraits too, rather than leaving the room empty.
+    "@min-[520px]/deck:gap-7 @min-[520px]/deck:[&_p]:text-6 @min-[520px]/deck:[&_h2]:text-5 " +
+    "@min-[520px]/deck:[&_[data-part=panel]]:text-5 @min-[520px]/deck:[&_.kv]:text-5 " +
+    "@min-[520px]/deck:[&_[data-part=cast]]:grid-cols-[repeat(var(--cast-wide-columns),minmax(0,1fr))] " +
+    "@min-[520px]/deck:[&_[data-part='cast/avatar']]:max-w-[112px] @min-[520px]/deck:[&_figcaption]:text-4 " +
+    "@min-[520px]/deck:[&_.trailer]:text-5",
 );
 
 /**
- * The foot: why it is suggested, then the acts, against the card's bottom so they stand at one place card after card.
+ * The foot: on a phone why it is suggested, as one of the column's own items; on a desktop why then the acts, against
+ * the card's bottom so they stand at one place card after card.
  */
-export const deckColumnFoot = cva("flex-none flex flex-col gap-4 pt-5 px-7 pb-7");
+export const deckColumnFoot = cva("contents desk:flex desk:flex-none desk:flex-col desk:gap-4 desk:pt-5 desk:px-7 desk:pb-7");
+
+/** The acts, a desktop's: a phone swipes, and holds for the panel. */
+export const deckColumnActs = cva("hidden desk:flex desk:flex-col desk:gap-4");
 
 /** The two acts a swipe also makes, side by side. */
 export const deckColumnSwipes = cva("flex gap-4");
+
+/**
+ * That the sheet goes on below the card's foot, on a phone: held there while it does, and moving further on a tap. It
+ * keeps its room once the end is reached, so nothing under the thumb moves.
+ */
+export const deckColumnMore = cva(
+  "order-6 sticky bottom-0 [[data-sunk]_&]:hidden flex w-full min-h-[44px] items-center justify-center gap-3 [border:0] p-0 " +
+    "text-3 font-semibold text-primary-text desk:hidden [&_svg]:size-5 " +
+    "[background:linear-gradient(to_bottom,transparent,var(--color-card)_45%)]",
+  { variants: { more: { true: "visible", false: "invisible" } }, defaultVariants: { more: false } },
+);
 
 /**
  * The verb a swipe shows under the thumb, on the side the card is going. The two
@@ -285,15 +344,16 @@ export const pickPlace = cva("flex-none self-end ml-auto mr-5 mb-5 [&>button]:w-
 /**
  * Two or three feet on one line. A card of « À traiter » that offers several
  * answers — confirm or correct a match, relaunch or abandon a step — lays them
- * side by side: stacked, they made the card taller than its poster can follow.
- * Each foot keeps the touch floor.
+ * side by side where their words fit on one line each; where they do not, each takes a line of its own, never a
+ * button of three lines. Each foot keeps the touch floor.
  *
  * THREE LABELS TAKE LESS SIDE PADDING: at the screen size's own, « Corriger »,
  * « Revérifier » and « Abandonner » ran past the card's edge. A card too narrow
  * even so wraps the row, and never lets a foot leave the card.
  */
 export const footRow = cva(
-  "flex flex-wrap gap-4 [&>*]:flex-1 [&>*]:min-h-[44px] [&:has(>:nth-child(3))>*]:px-4",
+  "flex flex-wrap gap-4 [&>*]:[flex:1_0_max-content] [&>*]:max-w-full [&>*]:[text-wrap:balance] [&>*]:min-h-[44px] " +
+  "[&:has(>:nth-child(3))>*]:px-4",
 );
 
 /**

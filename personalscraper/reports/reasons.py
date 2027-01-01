@@ -204,6 +204,11 @@ class StepReasonCode(StrEnum):
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
 
     # A follow that ended by itself: on the detection that ended it, or on the Plex check of the journey that did.
+    # A dead download switched by a grab: what stopped, and the release taken instead once one was.
+    GRAB_REPLACED = "step.grab.replaced"  # name, stopped, release
+    GRAB_STOPPED = "step.grab.stopped"  # name, stopped
+    RATIO_TOOK = "step.ratio.took"  # name, tracker: a release RWK took
+
     FOLLOW_FILM_ENDED = "step.follow.film_ended"  # name
     FOLLOW_SHOW_ENDED = "step.follow.show_ended"  # name: the show is over and held whole
 

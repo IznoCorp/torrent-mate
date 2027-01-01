@@ -272,6 +272,16 @@ function identifiedDone(stages: Stage[]): boolean {
 }
 
 /**
+ * Whether the medium is filed: the server identifies it again no more, whatever Plex still has to say.
+ *
+ * @param stages The journey's stages.
+ * @returns True once « rangé » is passed.
+ */
+function filedDone(stages: Stage[]): boolean {
+  return stages.some((stage) => stage.rung === "shelved" && stage.state === "done");
+}
+
+/**
  * Whether a card is one a journey sheet's id names: its acquisition's id, or — no acquisition carrying
  * it, a direct add — its tunnel's (`ladderIdOf`, DESIGN § 3.2).
  *
@@ -744,7 +754,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
-          ...(tunnelled && !closed && !asksAudio(own?.failedReason) ? [{
+          // NOR ONCE IT IS FILED: the server refuses it, and the act was offered while Plex was waited for.
+          ...(tunnelled && !closed && !filedDone(stages) && !asksAudio(own?.failedReason) ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },

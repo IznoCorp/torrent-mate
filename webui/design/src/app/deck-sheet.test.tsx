@@ -33,6 +33,10 @@ describe("the sheet's parts on a deck card", () => {
     expect(places).toEqual([...places].sort((left, right) => left - right));
   });
 
+  it("marks the synopsis, whose heading a phone's card does not draw", () => {
+    expect(drawn({ overview: "A long story." })).toMatch(/data-deck-synopsis[^>]*><h2/);
+  });
+
   it("draws nothing of a sheet that says nothing more", () => {
     expect(drawn({ overview: null, creators: [], directors: [], cast: [] })).toBe("");
   });
