@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
+import { useDesktop } from "../../lib/desktop";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge } from "../../lib/shell-doors";
 import { Icon } from "../../ui/icon";
@@ -30,6 +31,8 @@ export function DeviceScreen(): ReactElement {
   const playback = read.data?.playbacks.find((one) => String(one.device?.id) === deviceId);
   // A TELEVISION OF THE REMOTE takes this screen; any other device keeps its playback's detail.
   const television = useTelevision(Number(deviceId));
+  // ON A DESKTOP the remote is the pane's drawing, its lists beside its player.
+  const beside = useDesktop();
   const name = television?.device.name ?? (playback ? deviceOf(playback.device) : "");
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`playback:${deviceId}`}
@@ -39,10 +42,12 @@ export function DeviceScreen(): ReactElement {
           <Icon paths={icons.left} />
           {t("screens.playback.back")}
         </button>{" "}
-        {television ? <span className="ml-auto"><ScreenMore device={television} /></span>
-          : <span className={screenBarNote()}>{name}</span>}
+        {television && !beside ? <span className="ml-auto"><ScreenMore device={television} /></span>
+          : television ? null : <span className={screenBarNote()}>{name}</span>}
       </div>
-      {television ? <RemoteView key={television.device.id} device={television} layout="screen" /> : (
+      {television ? (
+        <RemoteView key={television.device.id} device={television} layout={beside ? "pane" : "screen"} />
+      ) : (
       <div className={scrollport()} data-part="viewport">
         <div className={body({ bounded: true })} data-part="surface/body">
           {read.isError && !read.data ? (

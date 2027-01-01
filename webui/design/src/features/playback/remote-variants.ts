@@ -5,7 +5,7 @@ import { cva } from "../../ui/cva";
 
 /** The remote as a screen of its own: one column, or two where the phone lies down. */
 export const remoteScreen = cva(
-  "flex-1 min-h-0 flex flex-col "
+  "flex-1 min-h-0 flex flex-col pb-[var(--tm-bottom-bar-h,0px)] "
     + "lying:grid lying:grid-cols-[minmax(0,1fr)_calc(376px+env(safe-area-inset-right))] lying:grid-rows-[minmax(0,1fr)]",
 );
 
@@ -40,14 +40,14 @@ export const sideWords = cva("flex flex-none flex-col text-right text-3 leading-
 export const transportLine = cva("flex flex-none items-center justify-center gap-5 h-[84px]");
 
 export const transportButton = cva(
-  "flex flex-none flex-col items-center justify-center border-0 rounded-4 bg-transparent text-foreground "
-    + "disabled:opacity-40 active:bg-muted aria-busy:opacity-70 [&_b]:text-4 [&_b]:font-bold",
+  "flex flex-none flex-col items-center justify-center border-0 "
+    + "disabled:opacity-40 aria-busy:opacity-70 [&_b]:text-4 [&_b]:font-bold",
   {
     variants: {
       kind: {
-        side: "w-[48px] h-[56px] [&_svg]:w-[22px] [&_svg]:h-[22px]",
-        jump: "w-[52px] h-[72px] [&_svg]:w-[28px] [&_svg]:h-[28px]",
-        main: "relative w-[76px] h-[76px] rounded-full bg-primary text-primary-foreground active:bg-primary "
+        side: "w-[48px] h-[56px] rounded-4 bg-transparent text-foreground active:bg-muted [&_svg]:w-[22px] [&_svg]:h-[22px]",
+        jump: "w-[52px] h-[72px] rounded-4 bg-transparent text-foreground active:bg-muted [&_svg]:w-[28px] [&_svg]:h-[28px]",
+        main: "relative w-[76px] h-[76px] rounded-full bg-primary text-primary-foreground "
           + "[&_svg]:w-[32px] [&_svg]:h-[32px]",
       },
       end: { start: "mr-auto", finish: "ml-auto", none: "" },
