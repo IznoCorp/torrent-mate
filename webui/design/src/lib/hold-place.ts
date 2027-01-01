@@ -16,10 +16,12 @@ export function holdPlace(port: HTMLElement, selector: string): (() => void) | u
   const content = port.firstElementChild;
   if (content === null || typeof ResizeObserver === "undefined") return undefined;
   let held: { button: Element; top: number } | null = null;
+  let tall = 0;
 
   /** Notes the button to hold, the lowest wholly on screen: what comes above it is what may push it. */
   const look = (): void => {
     const room = port.getBoundingClientRect();
+    tall = content.getBoundingClientRect().height;
     held = null;
     for (const button of port.querySelectorAll(selector)) {
       const { top, bottom } = button.getBoundingClientRect();
@@ -35,9 +37,14 @@ export function holdPlace(port: HTMLElement, selector: string): (() => void) | u
     look();
   });
   watch.observe(content);
-  port.addEventListener("scroll", look, { passive: true });
+  // A SCROLL TOLD AFTER THE CONTENT CHANGED SIZE says nothing of where the button was: the browser's own anchoring
+  // tells one a frame late, by then the button is already pushed, and noting it there left nothing to take up.
+  const scrolled = (): void => {
+    if (content.getBoundingClientRect().height === tall) look();
+  };
+  port.addEventListener("scroll", scrolled, { passive: true });
   return () => {
     watch.disconnect();
-    port.removeEventListener("scroll", look);
+    port.removeEventListener("scroll", scrolled);
   };
 }
