@@ -336,6 +336,7 @@ _COMPANION_TAIL: Final = re.compile(
     r"(?:[._](?:[a-z]{2,8}(?:-[a-z]{2,4})?|\d))*(?:-(?:thumb|poster|fanart|banner|mediainfo))?", re.IGNORECASE
 )
 
+
 def _is_extra(path: PurePosixPath) -> bool:
     """Whether a path below a media folder is a trailer or a sample."""
     return is_trailer_path(PurePath(), path) or is_sample_path(PurePath(), path)
@@ -562,7 +563,7 @@ def frame_size_name(width: int, height: int) -> str:
 
 
 def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
-    """The subtitle files that go with each video of a folder (:func:`~personalscraper.core.sidecar_subtitles.subtitles_of`)."""
+    """The subtitle files that go with each video of a folder (:func:`~.sidecar_subtitles.subtitles_of`)."""
     return subtitles_of(content.videos, content.subtitles, kind)
 
 
