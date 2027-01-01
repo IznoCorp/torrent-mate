@@ -12,6 +12,9 @@ Without ``--apply`` it reads and writes nothing. Each key whose value differs be
 - ``stays``: it says which environment this is (disks, folders, port, client's scope, alerts); never carried;
 - ``carried``: a setting; the ones the operator set in the interface are marked, read from the overlay's git history;
 - ``asked``: it spends or publishes on a tracker account; carried only when ``--take`` names it;
+- ``derived``: production's own value of what RWK, carried on, cannot go without and the preprod's cannot give:
+  its ratio tag (``rwk-prod``) and its folder (``rwk``, beside production's download folder), each written only
+  where production names none. The folder is made by hand: the preflight says while it is absent;
 - ``retired``: a tracker the engine has no client for, or a key it reads no more (the former size ceiling, whose three
   successors have their values in the code); never carried.
 
@@ -67,6 +70,7 @@ from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
 from personalscraper.conf.loader import load_json5_file, validate_candidate
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.core.tags import RATIO_TAG_PREFIX
 from personalscraper.io_utils import atomic_write_text
 
 #: Absent from an overlay, told apart from ``null``.
@@ -110,7 +114,7 @@ class Difference(NamedTuple):
 
     Attributes:
         key: Its dotted path.
-        kind: ``stays``, ``carried``, ``asked`` or ``retired``.
+        kind: ``stays``, ``carried``, ``asked``, ``derived`` or ``retired``.
         staging: The preprod's value, or ``ABSENT``.
         prod: Production's, or ``ABSENT``.
         file: The overlay file it goes in.
@@ -310,7 +314,38 @@ def differences(staging_dir: Path, prod_dir: Path, former: Path | None = None) -
         file = prod_files.get(top) or staging_files[top]
         kind = "stays" if _persons_genre_line(key, prod) else kind_of(key, ours)
         found.append(Difference(key, kind, ours, theirs, file, key in by_hand))
-    return found
+    return _with_ratio_place(found, staging, prod, {**staging_files, **prod_files})
+
+
+def _with_ratio_place(
+    found: list[Difference], staging: Mapping[str, Any], prod: Mapping[str, Any], files: Mapping[str, str]
+) -> list[Difference]:
+    """Give production its own ratio tag and folder where RWK, on in the preprod, would find neither.
+
+    Args:
+        found: What differs.
+        staging: The preprod's values.
+        prod: Production's.
+        files: The overlay file of each top-level key, production's first.
+
+    Returns:
+        What differs, the derived values in place of any entry of the same key.
+    """
+    if staging.get("rwk.mode", "off") == "off":
+        return found
+    wanted: dict[str, str] = {}
+    scope = f"torrent.clients.{prod.get('torrent.active')}.production_scope."
+    if any(key.startswith(scope) for key in prod) and not prod.get(f"{scope}ratio_tag"):
+        wanted[f"{scope}ratio_tag"] = f"{RATIO_TAG_PREFIX}{Environment.PROD.value}"
+    complete = prod.get("paths.torrent_complete_dir")
+    if complete and not prod.get("rwk.download_dir"):
+        # Beside the download folder, never in it: no ingest and no sort reads it.
+        wanted["rwk.download_dir"] = str(Path(complete).parent / "rwk")
+    derived = [
+        Difference(key, "derived", value, prod.get(key, ABSENT), files[key.partition(".")[0]], False)
+        for key, value in wanted.items()
+    ]
+    return sorted([*(one for one in found if one.key not in wanted), *derived], key=lambda one: one.key)
 
 
 def candidate(prod_dir: Path, chosen: Sequence[Difference], corrected: str = "") -> dict[str, dict[str, Any]]:
@@ -461,11 +496,16 @@ def chosen_of(found: Sequence[Difference], take: Sequence[str], leave: Sequence[
     for key in [*take, *leave]:
         if not any(_under(one.key, key) for one in found):
             raise Refused(f"{key} names no key that differs")
+    ratio_left = any(_under("rwk.mode", key) for key in leave)
     return [
         one
         for one in found
         if not any(_under(one.key, key) for key in leave)
-        and (one.kind == "carried" or (one.kind == "asked" and any(_under(one.key, key) for key in take)))
+        and (
+            one.kind == "carried"
+            or (one.kind == "derived" and not ratio_left)
+            or (one.kind == "asked" and any(_under(one.key, key) for key in take))
+        )
     ]
 
 

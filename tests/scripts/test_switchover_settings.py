@@ -496,3 +496,45 @@ def test_a_genre_table_put_back_is_said(machine: Machine, capsys: pytest.Capture
 
     assert machine.run("--verify") == 1
     assert "✗ genre_mapping.tvdb.13" in capsys.readouterr().out
+
+
+def _torrent_of_its_own(folder: Path) -> None:
+    """Move an overlay's torrent client to its own file, as the operator's overlays hold it."""
+    base = json.loads((folder / "config.json5").read_text(encoding="utf-8"))
+    (folder / "torrent.json5").write_text(json.dumps({"torrent": base.pop("torrent")}), encoding="utf-8")
+    base["overlays"].append("torrent.json5")
+    (folder / "config.json5").write_text(json.dumps(base), encoding="utf-8")
+
+
+def test_rwk_switched_on_gets_production_s_own_tag_and_folder(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The preprod's folder and tag stay its own: without production's, RWK carried on would take nothing."""
+    preprod = machine.staging.parent / "staging"
+    held = f'{{ acquire: {{ accepted_audio: ["VF"] }}, rwk: {{ mode: "on", download_dir: "{preprod}/rwk" }} }}\n'
+    (machine.staging / "acquire.json5").write_text(held, encoding="utf-8")
+    _torrent_of_its_own(machine.staging)
+    _torrent_of_its_own(machine.prod)
+    # His downloads are a folder of their own: not under the staging folder nor a disk.
+    downloads = machine.prod.parent / "downloads"
+    base = (machine.prod / "config.json5").read_text(encoding="utf-8")
+    complete = str(machine.prod.parent / "prod" / "complete")
+    (machine.prod / "config.json5").write_text(base.replace(complete, str(downloads / "complete")), encoding="utf-8")
+    assert machine.run("--apply", "--day", _TODAY) == 0
+    carried = json5.loads((machine.prod / "acquire.json5").read_text(encoding="utf-8"))["rwk"]
+    assert carried == {"mode": "on", "download_dir": str(downloads / "rwk")}
+    base = json5.loads((machine.prod / "torrent.json5").read_text(encoding="utf-8"))
+    assert base["torrent"]["clients"]["qbittorrent"]["production_scope"]["ratio_tag"] == "rwk-prod"
+    capsys.readouterr()
+    assert machine.run("--verify") == 0, capsys.readouterr().out
+    assert "✓ torrent.clients.qbittorrent.production_scope.ratio_tag" in capsys.readouterr().out
+
+
+def test_rwk_left_writes_no_tag_and_no_folder(machine: Machine) -> None:
+    """Left with ``--leave rwk``, production's overlay names neither."""
+    held = '{ acquire: { accepted_audio: ["VF"] }, rwk: { mode: "on" } }\n'
+    (machine.staging / "acquire.json5").write_text(held, encoding="utf-8")
+    _torrent_of_its_own(machine.prod)
+    assert machine.run("--apply", "--day", _TODAY, "--leave", "rwk") == 0
+    assert "rwk" not in (machine.prod / "acquire.json5").read_text(encoding="utf-8")
+    assert "ratio_tag" not in (machine.prod / "torrent.json5").read_text(encoding="utf-8")

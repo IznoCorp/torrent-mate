@@ -482,6 +482,27 @@ def test_a_torrent_client_without_production_scope_is_said(
     assert len(red) == 1 and "production_scope" in red[0], printed
 
 
+@pytest.mark.parametrize("lacking", ["the tag", "the folder", "nothing"])
+def test_rwk_on_without_its_tag_or_its_folder_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str], lacking: str
+) -> None:
+    """RWK carried on takes nothing without them, and says so on its page alone."""
+    folder = production.root / "rwk"
+    if lacking != "the folder":
+        folder.mkdir()
+    production.overlay["rwk"] = {"mode": "on", "download_dir": str(folder)}
+    if lacking != "the tag":
+        scope = production.overlay["torrent"]["clients"]["qbittorrent"]["production_scope"]  # type: ignore[index]
+        scope["ratio_tag"] = "rwk-prod"
+    production.write_overlay()
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    if lacking == "nothing":
+        assert (status, red) == (0, []), printed
+    else:
+        assert status == 1
+        assert len(red) == 1 and "RWK" in red[0], printed
+
+
 def test_a_data_folder_that_is_v0s_is_said(
     production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
