@@ -26,6 +26,9 @@ const SIDE_OVER_DOWN = 1.2;
 /** How far a deck drag travels before its hint appears at all. */
 const HINT_DEAD_ZONE_PIXELS = 20;
 
+/** How far a hint goes back against its card's travel: near the card.s top centre, and whole on a phone.s screen. */
+const HINT_HELD_PIXELS = 70;
+
 /** Over how many further pixels the hint reaches full strength. */
 const HINT_OVER_PIXELS = 70;
 
@@ -130,8 +133,13 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
       const shown = String(
         Math.min(1, Math.max(0, (Math.abs(deltaX) - HINT_DEAD_ZONE_PIXELS) / HINT_OVER_PIXELS)),
       );
-      if (left instanceof HTMLElement) left.style.opacity = deltaX < 0 ? shown : "0";
-      if (right instanceof HTMLElement) right.style.opacity = deltaX > 0 ? shown : "0";
+      // READ WHILE THE CARD LEAVES (operator, 2027-01-01): carried off with it, the word was out of the screen as it showed.
+      const back = -Math.max(-HINT_HELD_PIXELS, Math.min(HINT_HELD_PIXELS, deltaX));
+      for (const [hint, said] of [[left, deltaX < 0], [right, deltaX > 0]] as const) {
+        if (!(hint instanceof HTMLElement)) continue;
+        hint.style.opacity = said ? shown : "0";
+        hint.style.transform = `translateX(calc(-50% + ${back}px))`;
+      }
     },
     { passive: true },
   );
