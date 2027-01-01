@@ -39,6 +39,7 @@ import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead, useRequestOf } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
+import { isOwn } from "../../lib/rights";
 import { followKeyOf } from "../../lib/follow-key";
 import { costDoor, heldPickSentence, keptForTheirSize, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
@@ -138,6 +139,8 @@ export function ReleasesScreen() {
   // A SEASON ASKED ONCE is no follow, and has the same quality page.
   const request = useRequestOf(follow === undefined && followKey !== "" ? followKey : null).data?.[0];
   const profiled = follow ?? request;
+  const rights = heldRights();
+  const settlesProfile = profiled !== undefined && rights.holds("acquisition.quality.own") && isOwn(profiled, rights);
   // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
   const inconclusive = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
   // NO TRACKER SWITCHED ON IS THE CAUSE, where the page knows it: « sans conclusion » named none.
@@ -374,22 +377,23 @@ export function ReleasesScreen() {
             )}
             {nothingThere ? nextSearch : cost !== null ? (
               <>
-                {t("screens.releases.emptyCostBody")}
-                {heldRights().holds("configuration.view") ? (
+                {t(rights.holds("configuration.view") ? "screens.releases.emptyCostBody" : "screens.releases.emptyCostBodyRead")}
+                {rights.holds("configuration.view") ? (
                   <button className={`${actionButton({ kind: "cardFoot" })} mt-5`} data-part="card/foot" data-open-setting={cost.setting}>
                     {cost.label}
                   </button>
                 ) : null}
               </>
             ) : <>
-            {t("screens.releases.emptyBody")}
+            {t(settlesProfile ? "screens.releases.emptyBody" : "screens.releases.emptyBodyRead")}
             {/* A PROFILE IS A STANDING ACQUISITION'S: a follow's, or a season asked once. */}
-            {profiled === undefined ? null : <button
+            {/* AND ONLY ITS REQUESTER WHO CHOOSES ITS QUALITY MAY SETTLE IT: the page had nothing for anyone else. */}
+            {!settlesProfile ? null : <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}
               data-part="card/foot"
               data-profile={title}
               // THE PROFILE IS THE ACQUISITION'S, opened at its key (never at a title two media may share).
-              data-follow-key={followKeyOf(profiled) ?? undefined}
+              data-follow-key={followKeyOf(profiled!) ?? undefined}
             >
               {t("screens.releases.openProfile")}
             </button>}

@@ -151,6 +151,16 @@ beforeEach(() => {
   releases.data = [];
 });
 
+describe("the door to the ranking", () => {
+  it("is offered to whom may read the settings alone", async () => {
+    held.rights = true;
+    expect((await readQualityScreen()).html).toContain("data-ranking-editor");
+    held.rights = false;
+    expect((await readQualityScreen()).html).not.toContain("data-ranking-editor");
+    held.rights = true;
+  });
+});
+
 describe("a follow's choice not saved yet", () => {
   it("is found again by the screen drawn anew", async () => {
     const { keepDraft } = await import("../../lib/screen-draft");

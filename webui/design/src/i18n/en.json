@@ -1382,6 +1382,8 @@
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
+      "emptyBodyRead": "Only the candidates matching the quality profile are listed.",
+      "emptyCostBodyRead": "Only the releases the cost limits let through are listed.",
       "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
       "noTrackerOn": "No tracker is enabled: the search had nothing to ask.",
@@ -2734,8 +2736,8 @@
           "only_other": "{{count}} found, all far too small for the quality they state"
         },
         "not_the_season": {
-          "none_one": "{{count}} found, it is not the whole season asked for",
-          "none_other": "{{count}} found, none is the whole season asked for"
+          "none_one": "{{count}} found under a close name, but neither the whole season nor an episode to take",
+          "none_other": "{{count}} found under a close name, but neither the whole season nor an episode to take"
         },
         "not_the_episode": {
           "none_one": "{{count}} found, it is not the episode asked for",
@@ -4602,6 +4604,7 @@
       "downloadRemoved": "download removed",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
+      "torrentAwaited": "awaiting a torrent",
       "copyAwaited": "waiting to be copied",
       "rungsInProgress": {
         "requested": "requesting",
