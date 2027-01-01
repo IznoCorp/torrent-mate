@@ -139,7 +139,7 @@ const CHANGED: readonly string[] = [
 
 /** The acts whose object another person may have dealt with first, and what was asked of it. */
 const DONE_ALREADY: Readonly<Partial<Record<QueuedAct["verb"], AlreadyDonePlace>>> = {
-  reclassify_staged: "setAside", restore_reclassified: "restored", enqueue_staged: "sorted", return_quarantined: "quarantine",
+  reclassify_staged: "sorted", restore_reclassified: "restored", enqueue_staged: "sorted", return_quarantined: "quarantine",
 };
 
 /**

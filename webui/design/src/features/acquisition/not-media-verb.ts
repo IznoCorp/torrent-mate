@@ -176,7 +176,7 @@ async function reclassify(folder: string, destination: string, mediaId: string, 
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") {
-    const done = alreadyDoneWords(sent.failure, "setAside");
+    const done = alreadyDoneWords(sent.failure, "sorted");
     if (done !== undefined) await readAgain();
     return void toast?.show({ message: done ?? refusalWords(sent.failure, "verbs.acquisition.refused") });
   }
@@ -195,8 +195,9 @@ async function reclassify(folder: string, destination: string, mediaId: string, 
       if (undone.kind === "held") return "held";
       if (undone.kind === "refused") {
         const done = alreadyDoneWords(undone.failure, "restored");
-        if (done !== undefined) await readAgain();
-        return { refused: done ?? refusalWords(undone.failure, "verbs.acquisition.refused") };
+        if (done === undefined) return { refused: refusalWords(undone.failure, "verbs.acquisition.refused") };
+        await readAgain();
+        return { over: done };
       }
       if (undone.kind === "failed") return { refused: i18next.t("verbs.acquisition.failed") };
       const waits = queuedAct(undone.answer);

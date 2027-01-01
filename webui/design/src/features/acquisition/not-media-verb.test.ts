@@ -156,17 +156,20 @@ describe("« ce n'est pas un média »", () => {
     expect(invalidated).toEqual([]);
   });
 
-  // ANOTHER PERSON SET THE FOLDER ASIDE FIRST: « ce média est inconnu » spoke of a provider, and the card stayed.
-  it("says a folder already set aside is, and reads the lists again", async () => {
+  // ANOTHER PERSON DEALT WITH THE FOLDER FIRST: « ce média est inconnu » spoke of a provider, and the card stayed.
+  // The answer does not say whether it was set aside or identified and filed, so neither is claimed.
+  it("says a folder already dealt with is, and reads the lists again", async () => {
     sends.push({ status: 404, title: "gone", code: "media.not_found" });
     await reclassify();
-    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("acts.alreadyDone.setAside")]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("acts.alreadyDone.sorted")]);
     expect(invalidated).toHaveLength(4);
   });
 
   it("says an undo already done is, and reads the lists again", async () => {
     await undo({ status: 404, title: "gone", code: "media.not_found" });
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("acts.alreadyDone.restored")]);
+    // Nothing is left to undo: no button.
+    expect(shown.at(-1)?.undo).toBeUndefined();
     expect(invalidated).toHaveLength(4);
   });
 
