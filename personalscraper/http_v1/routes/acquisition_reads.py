@@ -244,6 +244,15 @@ def read_suggestions(
             )
         ),
     ] = None,
+    of: Annotated[
+        Literal["plex"] | None,
+        Query(
+            description=(
+                "read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put "
+                "aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it"
+            )
+        ),
+    ] = None,
 ) -> SuggestionPageModel:
     """The titles worth following, minus what the reader owns, follows or rejected.
 
@@ -252,6 +261,7 @@ def read_suggestions(
         app_services: The application services.
         cursor: The ``nextCursor`` of the page before; absent, the first page.
         kind: ``"movie"`` or ``"show"`` to read that kind alone.
+        of: ``"plex"`` to read the actor's own Plex watchlist instead.
 
     Returns:
         One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.
@@ -259,7 +269,9 @@ def read_suggestions(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.
     """
-    return SuggestionPageModel.from_page(app_services.acquisition.suggestions.read(signed_in, cursor, kind=kind))
+    return SuggestionPageModel.from_page(
+        app_services.acquisition.suggestions.read(signed_in, cursor, kind=kind, plex=of == "plex")
+    )
 
 
 @router.get(

@@ -221,9 +221,9 @@ def _follow(
 
 
 def _titles_told(tmp_path: Path, app_store: AppStore, actor: Actor, index: _Index | None = None) -> tuple[str, ...]:
-    """The titles the reason of the deck's one card names to ``actor``."""
-    (card,) = _service(tmp_path, app_store, index).read(actor, None).items
-    return card.reason_titles
+    """The titles the reason of the deck's one card names to ``actor``; none when the card is not served."""
+    cards = _service(tmp_path, app_store, index).read(actor, None).items
+    return cards[0].reason_titles if cards else ()
 
 
 class TestTheStore:
@@ -398,14 +398,14 @@ class TestTheReasonsTitles:
     def test_a_seed_nobody_holds_any_more_names_no_title(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
     ) -> None:
-        """A follow gone, a medium deleted: no title is guessed."""
+        """A medium deleted: no title is guessed; a follow gone suggests nothing any more."""
         acquire.suggestions.replace_deck(
             [_row("1", "similar_to_followed", "tvdb:1"), _row("2", "similar_to_owned", "imdb:tt0000001")]
         )
 
         cards = _service(tmp_path, app_store).read(_actor(), None).items
 
-        assert [card.reason_titles for card in cards] == [(), ()]
+        assert [(card.provider_id, card.reason_titles) for card in cards] == [("2", ())]
 
     def test_an_unreadable_index_names_no_title_and_serves_the_deck(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
@@ -427,21 +427,21 @@ class TestWhoIsToldASeedsTitle:
         acquire.suggestions.replace_deck([_row("1", "similar_to_followed", "tvdb:81189")])
 
     @pytest.mark.parametrize("scope", ["follow", "request"])
-    def test_another_accounts_ask_is_named_to_no_one_without_see_others(
+    def test_another_accounts_ask_suggests_nothing(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path, scope: str
     ) -> None:
-        """Neither another account's follow nor its one-off request is told to a non-member."""
+        """Neither another account's follow nor its one-off request brings a card."""
         _follow(acquire, "Silo", MediaRef(tvdb_id=81189), asked_by=_THEIRS, scope=scope)
 
-        assert _titles_told(tmp_path, app_store, _actor()) == ()
+        assert _service(tmp_path, app_store).read(_actor(), None).items == ()
 
-    def test_a_reader_of_every_acquisition_is_told_another_accounts_follow(
+    def test_nor_to_a_reader_of_every_acquisition(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
     ) -> None:
-        """``acquisition.see.others`` reads every follow, so every followed seed."""
+        """To read what others ask is not to share their taste."""
         _follow(acquire, "Silo", MediaRef(tvdb_id=81189), asked_by=_THEIRS)
 
-        assert _titles_told(tmp_path, app_store, _actor(see_others=True)) == ("Silo",)
+        assert _service(tmp_path, app_store).read(_actor(see_others=True), None).items == ()
 
     def test_a_follow_with_no_requester_is_read_as_the_owners(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path

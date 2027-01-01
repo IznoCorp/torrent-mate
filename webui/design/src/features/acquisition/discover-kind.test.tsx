@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
 const asked: (string | null)[] = [];
+const askedOf: (string | null)[] = [];
 const sent: unknown[][] = [];
 vi.mock("./verb-outcome", () => ({
   sendVerb: async (method: string, path: string, body: unknown) => {
@@ -29,7 +30,8 @@ vi.mock("../../lib/query-client", async (original) => ({
   read: async (path: string, parameters?: URLSearchParams) => {
     if (!path.endsWith("/suggestions")) return [];
     asked.push(parameters?.get("kind") ?? null);
-    return { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5 } };
+    askedOf.push(parameters?.get("of") ?? null);
+    return { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4 } };
   },
 }));
 vi.mock("../../lib/store-access", () => ({
@@ -48,10 +50,12 @@ vi.hoisted(() => {
 const { installSuggestionsLookup, restartReserve, suggestionsQuery } = await import("./queries");
 const { headerSentence } = await import("./panel-discover-header");
 const { nothingLeftHTML } = await import("./discover-feed");
+await import("./discover-kind-verbs");
+const { producerFor } = await import("../../ui/panel/contract");
 const { DiscoverTab } = await import("./discover-tab");
 const { turnDeck, turnShownDeck } = await import("./discover-others");
 
-const page = { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5 } };
+const page = { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4 } };
 const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
 
 let client: QueryClient;
@@ -108,6 +112,63 @@ describe("the filter pill", () => {
     expect(pill).toContain(say(word));
     expect(pill).toContain(`>${count}</span>`);
     expect(pill).toContain(`aria-pressed="${kind !== "all"}"`);
+  });
+});
+
+describe("what the reader put aside on Plex", () => {
+  const choices = () => {
+    const choice = i18next.t("screens.acquisition.pillPlexList");
+    return JSON.stringify(producerFor("discover-filter")!("", {
+      held: () => client.getQueryData(suggestionsQuery.queryKey),
+    } as never)).includes(choice);
+  };
+
+  it("is a list of its own, asked for as one, with no kind", async () => {
+    state.sugKind = "plex";
+
+    await client.fetchQuery(suggestionsQuery);
+
+    expect([asked.at(-1), askedOf.at(-1)]).toEqual([null, "plex"]);
+  });
+
+  it("is offered to who has one, and to no other", () => {
+    expect(choices()).toBe(true);
+    client.setQueryData(suggestionsQuery.queryKey, { ...page, totals: { movies: 3, shows: 5, plex: 0 } } as never);
+    expect(choices()).toBe(false);
+  });
+
+  it("says what it is: no source proposed it, there are no others, and a title taken off leaves the count", () => {
+    state.sugKind = "plex";
+    const held = { ...page, suggestions: [{ id: "a", kind: "movie", why: { code: "on_plex_watchlist" } }] };
+    client.setQueryData(suggestionsQuery.queryKey, held as never);
+
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DiscoverTab)));
+
+    expect(html).not.toContain("data-discover-others");
+    expect(html).not.toContain("discover/deck-source");
+    expect(headerSentence(held as never, new Set([0]), "plex")).toBe(say("headerPlexList", { count: 3 }));
+  });
+
+  it("says nothing of a source that refused, empty or not: none feeds it", () => {
+    const refused = [{ provider: "trakt", outcome: "refused", at: 1 }, { provider: "tmdb", outcome: "answered", at: 1 }];
+    // THE FEED UNDER IT IS DRAWN AGAIN when the sources land, and this environment has no document.
+    vi.stubGlobal("document", { querySelector: () => null });
+    client.setQueryData(["/api/v1/acquisition/recommendation-sources"], refused as never);
+    const drawn = () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DiscoverTab)));
+    expect(drawn()).toContain("discover/source-refused");
+
+    state.sugKind = "plex";
+
+    expect(drawn()).not.toContain("discover/source-refused");
+  });
+
+  it("is read again by a pull, and sends nothing", async () => {
+    state.sugKind = "plex";
+    client.setQueryData(suggestionsQuery.queryKey, { ...page, suggestions: [{ id: "a" }] } as never);
+
+    await turnDeck();
+
+    expect(sent).toEqual([]);
   });
 });
 

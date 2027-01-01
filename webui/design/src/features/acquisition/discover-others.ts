@@ -25,6 +25,13 @@ const ADDRESS = "/api/v1/acquisition/suggestions/others";
  */
 export async function turnDeck(): Promise<string> {
   const state = store.read().state;
+  // THE READER'S PLEX LIST HAS NO OTHERS: a pull reads it again.
+  if (discoverKindInForce(state) === "plex") {
+    restartFeed();
+    await restartReserve();
+    redraw();
+    return "";
+  }
   const shown = (suggestions?.() ?? []).slice(0, state.sugCount as number).map((one) => one.id);
   if (state.sugTurning || shown.length === 0) return "";
   restartFeed();

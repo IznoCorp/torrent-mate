@@ -126,7 +126,7 @@ class TestTheReasonOnTheWire:
     def test_a_followed_seed_is_served_to_its_requester_and_not_to_another_account(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
-        """A household member without ``acquisition.see.others`` is told no one else's follow."""
+        """What another account follows suggests nothing to this one."""
         mine, theirs = v1_client(rights=_REQUEST), v1_client(role="household")
         follow = acquire.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Silo", added_at=1))
         acquire.requesters.upsert(
@@ -136,12 +136,10 @@ class TestTheReasonOnTheWire:
             [replace(_row("tmdb", "1", "show"), reason="similar_to_followed", seed_key="tvdb:81189")]
         )
 
-        told = [_deck(client)[0]["why"] for client in (mine, theirs)]
-
-        assert told == [
-            {"code": "similar_to_followed", "titles": ["Silo"], "count": None},
-            {"code": "similar_to_followed", "titles": [], "count": None},
+        assert [card["why"] for card in _deck(mine)] == [
+            {"code": "similar_to_followed", "titles": ["Silo"], "count": None}
         ]
+        assert _deck(theirs) == []
 
 
 class TestReject:

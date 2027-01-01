@@ -770,7 +770,7 @@ export interface paths {
         };
         /**
          * Titles worth following, and why
-         * @description The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it.
+         * @description The deck, minus what the library owns, what the signed-in account follows or put aside on Plex, and what it rejected (`rejectSuggestion`): another account's rejection hides nothing from it, and another account's follow suggests nothing to it.
          */
         get: operations["readSuggestions"];
         put?: never;
@@ -3417,7 +3417,7 @@ export interface components {
             searchInconclusive?: boolean;
             /** @description a row waiting on a search was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): served beside `searchInconclusive`, so the card says the identifier is refused and never the outage's sentence. Left out otherwise */
             searchKeyRefused?: boolean;
-            /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
+            /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 en attente · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
@@ -5956,6 +5956,8 @@ export interface components {
             movies: number;
             /** @description the shows */
             shows: number;
+            /** @description the titles of the reader's own Plex watchlist, the list read apart; 0 when they have none */
+            plex: number;
         };
         /** @description one folder of a medium several library folders hold, with what tells it from the others (§ 8) */
         SameIdFolder: {
@@ -8687,6 +8689,8 @@ export interface operations {
                 cursor?: string;
                 /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
                 kind?: "movie" | "show";
+                /** @description read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it */
+                of?: "plex";
             };
             header?: never;
             path?: never;

@@ -176,11 +176,12 @@ class TestRead:
     def test_a_card_carries_the_rows_columns(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
         """The reader sees the stored title, year, rating, poster, reason code and seed."""
         store.suggestions.replace_deck(
-            [_row("tmdb", "42", "movie", reason="similar_to_followed", seed_key="tvdb:81189")]
+            [_row("tmdb", "42", "movie", reason="similar_to_followed", seed_key="tmdb:81189")]
         )
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=81189), title="Mine", added_at=1, kind="movie"))
         service, _ = _service(tmp_path)
 
-        (card,) = service.read(_actor(), None).items
+        (card,) = service.read(_actor("account-owner"), None).items
 
         assert (card.provider, card.provider_id, card.kind, card.title, card.year) == (
             "tmdb",
@@ -193,7 +194,7 @@ class TestRead:
             8.1,
             "https://img/p.jpg",
             "similar_to_followed",
-            "tvdb:81189",
+            "tmdb:81189",
         )
 
     def test_the_library_is_released_after_a_read(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
@@ -793,37 +794,85 @@ class TestOtherSuggestions:
         with pytest.raises(AppForbidden):
             service.show_others(_actor(rights=frozenset()), [], None)
 
-    def test_a_long_watchlist_moves_behind_what_was_not_shown(
-        self, store: ConcreteAcquireStore, tmp_path: Path
-    ) -> None:
-        """More than a page of watchlist titles: each gesture brings another hand, then the deck starts again."""
-        watched = [replace(_row("tmdb", f"w{n:02d}"), id=n) for n in range(1, 26)]
-        store.suggestions.replace_deck([_row("tmdb", f"d{n:02d}") for n in range(30)])
+
+class TestPlexList:
+    """What the reader put aside on Plex is a list of its own, and no suggestion (operator, 2027-01-01)."""
+
+    def test_the_suggestions_leave_it_out(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Neither its titles nor the deck's card of one of them, under any id; the count says it apart."""
+        watched = [replace(_row("tmdb", "w1"), id=1), replace(_row("tmdb", "7"), id=2)]
+        store.suggestions.replace_deck([_row("tmdb", "d0"), _row("trakt", "seven", external_ids={"tmdb": "7"})])
         service, _ = _service(tmp_path, watchlist=watched)
-        every = {row.provider_id for row in watched} | {f"d{n:02d}" for n in range(30)}
 
-        pages, restarted = [], []
-        for _ in range(3):
-            pages.append(_titles(service.read(_actor(), None, limit=20).items))
-            restarted.append(service.show_others(_actor(), [f"show:tmdb:{one}" for one in pages[-1]], None))
+        page = service.read(_actor(), None)
 
-        assert pages[0] == [f"w{n:02d}" for n in range(1, 21)]
-        assert pages[1] == [f"w{n:02d}" for n in range(21, 26)] + [f"d{n:02d}" for n in range(15)]
-        assert pages[2][:15] == [f"d{n:02d}" for n in range(15, 30)]
-        assert set().union(*pages) == every
-        assert restarted == [False, False, True]
-        assert _titles(service.read(_actor(), None, limit=20).items) == pages[0]
+        assert _titles(page.items) == ["d0"]
+        assert page.totals == {"movie": 0, "show": 1}
+        assert page.plex_total == 2
 
-    @pytest.mark.parametrize("limit", [1, 7, 20])
-    def test_paging_serves_each_title_once_whatever_was_shown(
+    @pytest.mark.parametrize("limit", [1, 2, 20])
+    def test_it_is_read_alone_in_its_order_what_stands_last(
         self, store: ConcreteAcquireStore, tmp_path: Path, limit: int
     ) -> None:
-        """The cursor crosses from the watchlist to the deck and back to what was shown without a gap."""
-        watched = [replace(_row("tmdb", f"w{n}"), id=n) for n in range(1, 6)]
-        store.suggestions.replace_deck([_row("tmdb", f"d{n}") for n in range(6)])
-        service, _ = _service(tmp_path, watchlist=watched)
-        service.show_others(_actor(), ["show:tmdb:w1", "show:tmdb:w2", "show:tmdb:d0", "show:tmdb:d1"], None)
+        """Page after page, each title once; one the library holds is said so, behind the others."""
+        watched = [replace(_row("tmdb", str(n)), id=n) for n in range(1, 6)]
+        store.suggestions.replace_deck([_row("tmdb", "99")])
+        rejections = _Rejections({"account-requester": {("tmdb", "4", "show")}})
+        service, _ = _service(tmp_path, _Library(show_tmdb={2}), rejections, watchlist=watched)
 
-        assert _walk(service, limit) == [
-            "w3", "w4", "w5", "d2", "d3", "d4", "d5", "w1", "w2", "d0", "d1",
-        ]  # fmt: skip
+        assert _walk(service, limit, plex=True) == ["1", "3", "5", "2"]
+        first = service.read(_actor(), None, limit=limit, plex=True)
+        assert (first.plex_total, first.totals) == (4, {"movie": 0, "show": 1})
+        assert service.read(_actor(), None, plex=True).items[-1].standing == "held"
+
+    def test_a_reader_with_no_list_reads_none(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Nothing, and never the deck in its place."""
+        store.suggestions.replace_deck([_row("tmdb", "99")])
+        service, _ = _service(tmp_path, watchlist=[])
+
+        page = service.read(_actor(), None, plex=True)
+
+        assert (page.items, page.after, page.plex_total) == ((), None, 0)
+
+
+class TestOwnTaste:
+    """A suggestion is drawn from the library, or from the reader's own follows (operator, 2027-01-01)."""
+
+    def test_what_another_account_follows_suggests_nothing(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Its reader sees the card and why; the other sees neither it nor a figure of it."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Theirs", added_at=1))
+        store.suggestions.replace_deck(
+            [_row("tmdb", "f", reason="similar_to_followed", seed_key="tvdb:81189"), _row("tmdb", "o")]
+        )
+        service, _ = _service(tmp_path)
+
+        assert _titles(service.read(_actor("account-owner"), None).items) == ["f", "o"]
+        other = service.read(_actor("account-other"), None)
+        assert _titles(other.items) == ["o"]
+        assert other.totals == {"movie": 0, "show": 1}
+
+    def test_a_card_the_library_brings_too_is_kept_under_the_library(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """One seed another account's, the other held by the library: the reason is the second."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="Theirs", added_at=1))
+        store.suggestions.replace_deck(
+            [_row("tmdb", "f", reason="similar_to_followed", seed_key="tmdb:1", also_seeds=("tmdb:2",))]
+        )
+        service, _ = _service(tmp_path, _Library(show_tmdb={2}))
+
+        (card,) = service.read(_actor("account-other"), None).items
+
+        assert (card.reason, card.seed_key) == ("similar_to_owned", "tmdb:2")
+
+    def test_a_held_title_another_account_follows_still_suggests_to_all(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The seed bears the follow's first id, the library the other one: what it holds is shared."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1, tmdb_id=2), title="Theirs", added_at=1))
+        store.suggestions.replace_deck([_row("tmdb", "f", reason="similar_to_followed", seed_key="tvdb:1")])
+        service, _ = _service(tmp_path, _Library(show_tmdb={2}))
+
+        (card,) = service.read(_actor("account-other"), None).items
+
+        assert card.reason == "similar_to_owned"

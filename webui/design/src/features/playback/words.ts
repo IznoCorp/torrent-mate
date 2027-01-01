@@ -59,12 +59,12 @@ export const nameOf = (person: Schemas["Person"]): string => (person.me ? say("y
  * What a playback or a viewing was on.
  *
  * @param device The device, when Plex still names it.
- * @param atHome False when it was away from home.
+ * @param atHome True when it was on the server's own network: said alone, since anywhere else is where most people are.
  * @returns The words.
  */
 export function deviceOf(device: Schemas["PlaybackDevice"] | undefined, atHome?: boolean | null): string {
   const name = device?.name || say("unknownDevice");
-  return atHome === false ? say("onDevice", { device: name }) : name;
+  return atHome === true ? say("onDevice", { device: name }) : name;
 }
 
 /** A bit rate in megabits a second, as the reader's language writes a figure. */

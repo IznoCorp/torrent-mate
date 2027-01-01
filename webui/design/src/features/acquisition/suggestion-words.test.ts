@@ -29,7 +29,7 @@ const emphasised = (why: Reason) =>
 describe("a suggestion's reason", () => {
   it("names the owned titles and emphasises the first", () => {
     const why: Reason = { code: "similar_to_owned", titles: ["Supergirl", "Disclosure Day"], count: null };
-    expect(whole(why)).toBe("Parce que vous avez Supergirl et Disclosure Day."); // french-ok: the rendered words this test asserts
+    expect(whole(why)).toBe("Ressemble à Supergirl et Disclosure Day, dans la médiathèque."); // french-ok: the rendered words this test asserts
     expect(emphasised(why)).toEqual(["Supergirl"]);
   });
 
@@ -41,7 +41,7 @@ describe("a suggestion's reason", () => {
 
   it("emphasises the count, not a title, when the titles were counted", () => {
     const why: Reason = { code: "similar_to_owned", titles: ["Ninja Turtles", "Supergirl"], count: 4 };
-    expect(whole(why)).toBe("Recoupé par 4 titres de votre médiathèque, dont Ninja Turtles et Supergirl."); // french-ok: the rendered words this test asserts
+    expect(whole(why)).toBe("Recoupé par 4 titres de la médiathèque, dont Ninja Turtles et Supergirl."); // french-ok: the rendered words this test asserts
     expect(emphasised(why)).toEqual(["4"]);
   });
 

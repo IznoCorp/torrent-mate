@@ -287,7 +287,7 @@ const ASK_OUTCOMES = [
 ] as const;
 
 /**
- * What a follow's waiting wanted rows say, counted per outcome: « 18 demandes · rien trouvé ».
+ * What a follow's waiting wanted rows say, counted per outcome: « 18 en attente · rien trouvé ».
  *
  * A FACT ABOUT THE ASKS, never about the catalogue (row 633): a follow with no catalogue still says what its rows
  * found, beside « Non vérifié ». One outcome is named once; several are counted apart.
@@ -372,7 +372,7 @@ export function nextSearchSentence(
 }
 
 /**
- * What a follow's asks say, with the next search when one is scheduled: « 18 demandes · rien trouvé. Prochaine recherche à 15 h 40. »
+ * What a follow's asks say, with the next search when one is scheduled: « 18 en attente · rien trouvé. Prochaine recherche à 15 h 40. »
  *
  * @param follow The follow.
  * @param fire The scheduler's next fire, as `nextSearchSentence` reads it.

@@ -65,7 +65,7 @@
     "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
     "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
-    "held": "“{{title}}” is already in your library: nothing was downloaded again.",
+    "held": "“{{title}}” is already in the library: nothing was downloaded again.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
     "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
@@ -79,13 +79,13 @@
     "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
     "paused": "This follow is paused: no search was started. Resume it to search for it.",
     "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out.",
-    "complete": "This show has ended and your library already has every episode: there is nothing to follow. If a new season is announced, you can add it."
+    "complete": "This show has ended and the library already has every episode: there is nothing to follow. If a new season is announced, you can add it."
   },
   "replacement": {
     "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
     "not_held": "The library does not hold this film: there is nothing to replace.",
     "already_asked": "A replacement of this film is already asked: it runs until the new version is filed.",
-    "not_better": "This film is already in your library, in {{held}}: only a higher quality can be asked for again.",
+    "not_better": "This film is already in the library, in {{held}}: only a higher quality can be asked for again.",
     "quality_unknown": "The quality of the film in place is not known: nothing can be told to be higher. Nothing was asked for.",
     "ownership_unknown": "The library could not say whether it holds this film: nothing was asked."
   },

@@ -539,7 +539,7 @@
       "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
       "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search.",
       "schedules.jobs.owed-retry.cron": "What the filed media miss (trailer, episode titles) is asked for again.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "Each account's Plex watchlist is read again: its titles are offered, nothing is downloaded.",
+      "schedules.jobs.plex-watchlist-refresh.cron": "Each account's Plex watchlist is read again: its titles are shown in Discover, nothing is downloaded.",
       "schedules.jobs.rwk.cron": "RWK's search for the ratio: nothing is asked while RWK is off."
     },
     "invalidReasons": {
@@ -680,8 +680,7 @@
       "gone": "This title is no longer in the library.",
       "film": "film",
       "filmYear": "{{year}} · film",
-      "onDevice": "{{device}}, away from home",
-      "outside": "away from home",
+      "onDevice": "{{device}}, on the local network",
       "direct": "Sent as it is",
       "converted": "Converted",
       "paused": "Paused",
@@ -700,8 +699,8 @@
       "bitrate": "Bit rate",
       "meanBitrate": "Average bit rate",
       "network": "Network",
-      "home": "Home",
-      "outsideHome": "Away from home",
+      "home": "Local",
+      "outsideHome": "Remote",
       "started": "Started",
       "ended": "Ended",
       "watched": "Watched",
@@ -1478,7 +1477,7 @@
       "roleUnknown": "role unknown",
       "castUnknown": "Cast unknown.",
       "library": "Library",
-      "inLibrary": "In your library",
+      "inLibrary": "In the library",
       "no": "no",
       "yes": "yes",
       "follow": "Follow",
@@ -1714,7 +1713,7 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
+      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
     },
     "add": {
       "back": "Back",
@@ -2011,8 +2010,8 @@
       },
       "watchShowsUnread_one": "{{count}} show could not be checked: its catalogue answered only in part, it will be at the next check.",
       "watchShowsUnread_other": "{{count}} shows could not be checked: their catalogue answered only in part, they will be at the next check.",
-      "watchOwnershipUnknown_one": "{{count}} film or episode left aside: the library could not say whether you already have it.",
-      "watchOwnershipUnknown_other": "{{count}} films or episodes left aside: the library could not say whether you already have them.",
+      "watchOwnershipUnknown_one": "{{count}} film or episode left aside: the library could not say whether it is already there.",
+      "watchOwnershipUnknown_other": "{{count}} films or episodes left aside: the library could not say whether they are already there.",
       "watchNothing": "Nothing new.",
       "watchNothingOwned_one": "Nothing new, {{count}} already owned.",
       "watchNothingOwned_other": "Nothing new, {{count}} already owned.",
@@ -2478,7 +2477,7 @@
       "lensMedia": "Titles",
       "lensRecent": "Recent",
       "lensIncomplete": "Incomplete",
-      "searchPlaceholder": "Search my library",
+      "searchPlaceholder": "Search the library",
       "searchLabel": "Search",
       "clearLabel": "Clear",
       "listLabel": "List",
@@ -2507,7 +2506,7 @@
       "emptySearchDot": ".",
       "emptySearchBody": "The search ignores case, accents and punctuation.",
       "emptySearchNarrow": " The category filter may be too narrow — try “All”.",
-      "emptySearchElsewhereLead": "This title may not be in your library.",
+      "emptySearchElsewhereLead": "This title may not be in the library.",
       "emptySearchElsewhereAction": "Search for it to add it",
       "emptyWholeLead": "The library is empty.",
       "emptyWholeBody": " The films and series added will show here.",
@@ -2515,17 +2514,17 @@
       "emptyCategoryLead": "No title in {{category}}.",
       "emptyCategoryFallback": "this view",
       "categoryNamed": "“{{label}}”",
-      "emptyCategoryMiddle": "Your library has ",
+      "emptyCategoryMiddle": "The library has ",
       "emptyCategoryEnd": ", but this mockup only carries the 260 most recent titles — this category is not among them.",
       "emptyIncompleteLead": "No incomplete title in {{category}}.",
       "emptyIncompleteEvery": "No incomplete media.",
       "emptyIncompleteBody": " “Incomplete” only lists the series with missing episodes.",
-      "endMark": "End of the sample — this mockup loads {{count}} real titles out of the 1,861 in your library. In real life, scrolling would continue to the end.",
+      "endMark": "End of the sample — this mockup loads {{count}} real titles out of the 1,861 in the library. In real life, scrolling would continue to the end.",
       "loadErrorLead": "Unable to load more.",
       "loadErrorRest": " The connection was lost during the request. The {{count}} titles already shown remain valid.",
       "retry": "Try again",
       "swipeRemove": "Delete",
-      "errorSubject": "your library",
+      "errorSubject": "the library",
       "selection": {
         "barLabel": "Selection in progress",
         "hint": "Tap the posters to delete",
@@ -2655,6 +2654,7 @@
       },
       "followFoot": "Follow",
       "pillAll": "All",
+      "pillPlexList": "My Plex list",
       "pillSeries": "Series",
       "pillMovies": "Movies",
       "followFilterTitle": "Show in “Follows”",
@@ -2740,8 +2740,8 @@
           "only_other": "{{count}} found, all far too small for the quality they state"
         },
         "not_the_season": {
-          "none_one": "{{count}} found under a close name, but neither the whole season nor an episode to take",
-          "none_other": "{{count}} found under a close name, but neither the whole season nor an episode to take"
+          "none_one": "no complete season for now; the trackers' only result is another title, another season or a single episode",
+          "none_other": "no complete season for now; the trackers' {{count}} results are other titles, other seasons or single episodes"
         },
         "not_the_episode": {
           "none_one": "{{count}} found, it is not the episode asked for",
@@ -2874,8 +2874,8 @@
       },
       "searchInconclusive": "The last search concluded nothing.",
       "searchKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
-      "asks_one": "{{count}} ask",
-      "asks_other": "{{count}} asks",
+      "asks_one": "{{count}} awaited",
+      "asks_other": "{{count}} awaited",
       "askCount": "{{count}} {{outcome}}",
       "askInconclusive": "inconclusive",
       "anotherQuality": "Choose another quality",
@@ -2909,10 +2909,10 @@
       "connectTmdb": "Connect my TMDB account",
       "tmdbBefore": "\n             Without it, two things are missing: your ",
       "tmdbNotes": "ratings",
-      "tmdbMiddle": " — so we cannot know what you have already seen without owning it — and the personalised recommendations TMDB computes for you.\n             ",
+      "tmdbMiddle": " — so we cannot know what you have already seen without having it in the library — and the personalised recommendations TMDB computes for you.\n             ",
       "tmdbAfterBreaks": "The view does not go empty for all that: below, the ",
       "tmdbSimilar": "similar titles",
-      "tmdbEnd": " of what you own, filtered against your library and your follows. It is less fine-grained, and it says so.\n             ",
+      "tmdbEnd": " of the library's titles, filtered against the library and your follows. It is less fine-grained, and it says so.\n             ",
       "nextSearch": "Next search at {{at}}.",
       "nextSearchOn": "Next search on {{day}}.",
       "nextSearchNone": "No automatic search is scheduled.",
@@ -2967,6 +2967,8 @@
       "headerFilms_one": "{{count}} movie",
       "headerFilms_other": "{{count}} movies",
       "headerCount": "{{series}} and {{films}} to discover",
+      "headerPlexList_one": "{{count}} title put aside on Plex",
+      "headerPlexList_other": "{{count}} titles put aside on Plex",
       "headerLoading": "Reading suggestions…",
       "headerUnavailable": "Suggestions unavailable for the moment.",
       "headerTitle": "To discover",
@@ -3302,7 +3304,7 @@
         "stillKept_other": "{{count}} files are still kept: they name the former medium. Correct the folder's identity first to have them back.",
         "returnConfirm": {
           "heading": "Give these files back to their folder?",
-          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file of yours is kept here in exchange.",
+          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file that is not the application's is kept here in exchange.",
           "verticalText": "Each vertical trailer comes back under its own name, or a free one. The files in place do not change.",
           "act": "Give the files back",
           "cancel": "Cancel"
@@ -3378,8 +3380,8 @@
         "given-back_other": "{{count}} files given back to their folder",
         "exchanged-deleted_one": "{{count}} of them in place of the one the application had put there",
         "exchanged-deleted_other": "{{count}} of them in place of those the application had put there",
-        "exchanged_one": "{{count}} file of yours set aside in exchange",
-        "exchanged_other": "{{count}} files of yours set aside in exchange",
+        "exchanged_one": "{{count}} file of the library set aside in exchange",
+        "exchanged_other": "{{count}} files of the library set aside in exchange",
         "renamed_one": "{{count}} file renamed",
         "renamed_other": "{{count}} files renamed",
         "more": "{{sentence}} (the rest is not read yet)",
@@ -3690,7 +3692,7 @@
         "dismiss": {
           "act": "Close the correction",
           "heading": "Close this correction?",
-          "effect": "None of your files is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
+          "effect": "No file is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
           "formerNfo": "The former sheet (NFO), kept for the undoing, is lost for good."
         },
         "hideForm": "Hide the form",
@@ -3767,7 +3769,7 @@
       "conflictLead": "Version conflict.",
       "conflictReload": "Reload the settings",
       "restartConfirmHeading": "Restart the service?",
-      "restartConfirmBody": "The service stops and starts again. It is unavailable for a few seconds — for every account of the household, not only for you.",
+      "restartConfirmBody": "The service stops and starts again. It is unavailable for a few seconds — for every account, not only for yours.",
       "restartConfirmGo": "Restart",
       "restartConfirmCancel": "Cancel",
       "restartDone": "Service restarted — the settings are in effect.",
@@ -3838,7 +3840,7 @@
     },
     "gate": {
       "title": "Sign in",
-      "subtitle": "Access to your library and your acquisitions.",
+      "subtitle": "Access to the library and your acquisitions.",
       "password": "Password",
       "submit": "Sign in",
       "signingIn": "Signing in…",
@@ -4090,7 +4092,7 @@
         "uploadEngineOff": "No torrent is created or published while the engine is off."
       },
       "switch": {
-        "engineOff": "Cross-seed is switched off: your files are no longer offered to other trackers. Those already shared there stay shared.",
+        "engineOff": "Cross-seed is switched off: the files are no longer offered to other trackers. Those already shared there stay shared.",
         "on": "Cross-seed active on this tracker",
         "off": "Cross-seed off on this tracker",
         "onDetail": "The engine searches and injects cross-seeds there.",
@@ -4201,7 +4203,7 @@
       "partOfWords_other": "{{count}} titles read of the {{total}} TMDB finds: use more precise words if one is missing.",
       "unread_one": "{{count}} show could not be read from TMDB and is missing from this list: it will be read again at the next daily refresh.",
       "unread_other": "{{count}} shows could not be read from TMDB and are missing from this list: they will be read again at the next daily refresh.",
-      "possessionUnknown": "The library could not be read: a proposed title may already be yours. Nothing is requested automatically meanwhile.",
+      "possessionUnknown": "The library could not be read: a proposed title may already be there. Nothing is requested automatically meanwhile.",
       "failure": {
         "refused": "TMDB refuses our key: new titles are no longer read. The key must be replaced in Configuration.",
         "unreachable": "TMDB did not answer the last refresh: it will run again tomorrow.",
@@ -4316,8 +4318,8 @@
       "year": "Year",
       "undated": "no date",
       "kept": "List of {{date}}: the catalogue is not answering.",
-      "possessionUnknown": "The library could not be read: what you already hold may not be marked.",
-      "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
+      "possessionUnknown": "The library could not be read: what it already holds may not be marked.",
+      "incomplete": "The list stops before the end of the catalogue: a title of the library may be missing.",
       "filtered": "No title in this filter.",
       "noneSaid": "The catalogue names none here.",
       "none": "No known title.",
@@ -4996,7 +4998,7 @@
     "appearanceGroup": "Appearance",
     "appearanceLabel": "Theme",
     "followRemoved": "This medium is no longer followed: its follow was removed. To follow it again, add it from Acquisition.",
-    "followEndedHeld": "This medium is no longer followed: your library holds it.",
+    "followEndedHeld": "This medium is no longer followed: the library holds it.",
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
     "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
@@ -5012,7 +5014,7 @@
       "dark": "Dark"
     },
     "accountSubject": "your account",
-    "followEndedIncomplete": "This medium is no longer followed. Your library holds part of it: aired episodes are missing."
+    "followEndedIncomplete": "This medium is no longer followed. The library holds part of it: aired episodes are missing."
   },
   "message": {
     "underWay": "{{act}}: in progress…",
@@ -5443,7 +5445,7 @@
       "newKeyLabel": "New value",
       "newKeyPlaceholder": "Enter the new value",
       "removeConfirmHeading": "Remove the {{provider}} key?",
-      "removeConfirmBody": "The key will be removed for every account of the household. This provider will stop answering until a new key is entered.",
+      "removeConfirmBody": "The key will be removed for every account. This provider will stop answering until a new key is entered.",
       "removeConfirmGo": "Remove the key",
       "removeConfirmCancel": "Cancel"
     },
@@ -5531,7 +5533,7 @@
       "absorbedCovered": "{{episode}} — covered by the season",
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
-      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
+      "replacing": "This acquisition replaces the version in place: it stays in the library until the new one is filed.",
       "takenFree": "Free download: the tracker does not count it.",
       "takenCounted": "The tracker counts {{size}} for this download.",
       "takenUncounted": "The tracker does not say whether it counts this download."
@@ -5563,10 +5565,10 @@
     "add": {
       "meta": "{{year}} · {{kind}} · {{provider}}",
       "metaNoYear": "{{kind}} · {{provider}}",
-      "ownedShow": "This series is already in your library. Following it searches for the missing episodes and the ones to come.",
-      "ownedShowFollowed": "This series is already in your library.",
+      "ownedShow": "This series is already in the library. Following it searches for the missing episodes and the ones to come.",
+      "ownedShowFollowed": "This series is already in the library.",
       "requested": "This film is already requested. Acquisition: {{standing}}.",
-      "ownedFilm": "This film is already in your library.",
+      "ownedFilm": "This film is already in the library.",
       "seeSheet": "See the sheet",
       "replace": "Replace…",
       "replacementAsked": "Replacement asked",
@@ -5637,7 +5639,7 @@
       "pausedOwn": "Paused for you.",
       "folderAmbiguous": "Several library folders carry this one identifier: this panel cannot tell which one to open.",
       "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
-      "replacing": "Replacement asked: the version in place stays in your library until the new one is filed.",
+      "replacing": "Replacement asked: the version in place stays in the library until the new one is filed.",
       "profileOverride": "Profile adapted for this acquisition: {{changes}}. The rest follows the default profile."
     },
     "reassign": {
@@ -6280,11 +6282,11 @@
       "quality": "Quality",
       "qualityUnread": "not read",
       "searched": "A new version will be searched for and downloaded. ",
-      "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
+      "staysUntilFiled": "The version in place stays in the library until the new one is filed, which then replaces it.",
       "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
       "onlyAbove": "Only a version of a higher quality than the one in place will be taken: until there is one, nothing is downloaded or replaced. Choose which to ask for.",
       "askIn": "Ask for {{quality}}",
-      "nothingAbove": "“{{title}}” is already in your library, in {{quality}}: there is no higher quality to ask for.",
+      "nothingAbove": "“{{title}}” is already in the library, in {{quality}}: there is no higher quality to ask for.",
       "uncompared": {
         "heading": "Quality in place unknown.",
         "text": "The quality of the version in place could not be read: the new version will not be compared with it. It is chosen by your profile and your ranking alone, and may be of lower or identical quality."
@@ -6455,7 +6457,8 @@
     "othersRefused": "The other suggestions could not be shown.",
     "noneOf": {
       "movie": "No movie to discover for the moment.",
-      "show": "No series to discover for the moment."
+      "show": "No series to discover for the moment.",
+      "plex": "No title put aside on Plex."
     },
     "noneOfRest": "Only some of the titles are shown.",
     "showAll": "Show all",
@@ -6469,7 +6472,7 @@
     "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
-    "noSeedRest": "A suggestion resembles a title of your library or a followed one: the library is empty and nothing is followed.",
+    "noSeedRest": "A suggestion resembles a title of the library or a followed one: the library is empty and nothing is followed.",
     "noSeedNext": "File or follow a first film or show to receive some.",
     "noSourceLead": "No suggestion can come.",
     "noSourceRest": "Suggestions come from providers that recommend, and none is active:",
@@ -6479,9 +6482,9 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
-      "watchlist": "The titles of your Plex watchlist come first. Nothing is downloaded until you ask, and nothing is changed at Plex.",
-      "from": "These titles resemble what you follow and what your library holds.",
-      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds.",
+      "watchlist": "These are the titles you added to your Plex watchlist. It is read again regularly, and shown to you alone. Nothing is downloaded until you ask, and nothing is changed at Plex.",
+      "from": "These titles resemble what you follow and what the library holds.",
+      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what the library holds.",
       "rebuilt": "The list is rebuilt {{schedule}}.",
       "notRebuilt": "The list is not rebuilt on its own: its job is off.",
       "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
@@ -6506,15 +6509,15 @@
         "unnamed": "Popular right now."
       },
       "on_plex_watchlist": {
-        "unnamed": "On your Plex watchlist."
+        "unnamed": "You put it aside on Plex."
       },
       "similar_to_owned": {
-        "named": "Because you have {{titles}}.",
-        "unnamed": "Suggested from your library, when the suggestions were last updated.",
-        "counted_one": "Matched by {{figure}} title in your library.",
-        "counted_other": "Matched by {{figure}} titles in your library.",
-        "countedNamed_one": "Matched by {{figure}} title in your library, including {{titles}}.",
-        "countedNamed_other": "Matched by {{figure}} titles in your library, including {{titles}}."
+        "named": "Like {{titles}}, in the library.",
+        "unnamed": "Suggested from the library, when the suggestions were last updated.",
+        "counted_one": "Matched by {{figure}} title in the library.",
+        "counted_other": "Matched by {{figure}} titles in the library.",
+        "countedNamed_one": "Matched by {{figure}} title in the library, including {{titles}}.",
+        "countedNamed_other": "Matched by {{figure}} titles in the library, including {{titles}}."
       },
       "similar_to_followed": {
         "named": "Because you follow {{titles}}.",
@@ -6593,10 +6596,10 @@
         "details": "By default, only the Admin role holds it."
       },
       "acquisition": {
-        "request": "By default: Admin, Household member and Requester.",
-        "follow": "By default: Admin, Household member and Requester.",
+        "request": "By default: Admin, Member and Requester.",
+        "follow": "By default: Admin, Member and Requester.",
         "pilot": {
-          "own": "By default: Admin, Household member and Requester.",
+          "own": "By default: Admin, Member and Requester.",
           "any": "By default, only the Admin role holds it."
         },
         "see": {
@@ -6606,11 +6609,11 @@
           "own": "By default, only the Admin role holds it."
         },
         "pause": {
-          "own": "By default: Admin, Household member and Requester."
+          "own": "By default: Admin, Member and Requester."
         },
         "reassign": "By default, only the Admin role holds it.",
         "todo": {
-          "view": "By default: Admin, Household member and Requester."
+          "view": "By default: Admin, Member and Requester."
         }
       },
       "pipeline": {
@@ -6638,7 +6641,7 @@
   "roles": {
     "seed": {
       "admin": "Admin",
-      "household": "Household member",
+      "household": "Member",
       "plex-guest": "Plex guest",
       "requester": "Requester",
       "local-guest": "Guest"
@@ -6768,7 +6771,7 @@
       "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
       "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
-      "held": "“{{title}}” is already in your library: nothing was downloaded again.",
+      "held": "“{{title}}” is already in the library: nothing was downloaded again.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
       "nothing_sought": "Nothing waits on a search for this title: no search was started.",
       "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
@@ -6782,13 +6785,13 @@
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
       "paused": "This follow is paused: no search was started. Resume it to search for it.",
       "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out.",
-      "complete": "This show has ended and your library already has every episode: there is nothing to follow. If a new season is announced, you can add it."
+      "complete": "This show has ended and the library already has every episode: there is nothing to follow. If a new season is announced, you can add it."
     },
     "replacement": {
       "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
       "not_held": "The library does not hold this film: there is nothing to replace.",
       "already_asked": "A replacement of this film is already asked: it runs until the new version is filed.",
-      "not_better": "This film is already in your library, in {{held}}: only a higher quality can be asked for again.",
+      "not_better": "This film is already in the library, in {{held}}: only a higher quality can be asked for again.",
       "quality_unknown": "The quality of the film in place is not known: nothing can be told to be higher. Nothing was asked for.",
       "ownership_unknown": "The library could not say whether it holds this film: nothing was asked. Try again in a moment."
     },
@@ -7013,7 +7016,7 @@
         },
         "follows_ended": {
           "title": "Follows completed",
-          "body": "Complete in your library, removed from your follows: {{titles}}."
+          "body": "Complete in the library, removed from your follows: {{titles}}."
         },
         "episode": {
           "title": "Filed in the library",
@@ -7029,7 +7032,7 @@
         },
         "follows_ended_more": {
           "title": "Follows completed",
-          "body": "Complete in your library, removed from your follows: {{titles}} and {{others}} others."
+          "body": "Complete in the library, removed from your follows: {{titles}} and {{others}} others."
         }
       },
       "to_handle": {
@@ -7266,7 +7269,7 @@
     "splash": {
       "region": "Starting up",
       "progress": "Loading the interface",
-      "message": "Loading your media library…"
+      "message": "Loading the media library…"
     },
     "skipLink": "Skip to content",
     "menuOpen": "Open the navigation menu",
@@ -7552,8 +7555,8 @@
         "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."
       },
       "follow": {
-        "film_ended": "“{{name}}” is in your library: this film leaves your follows.",
-        "show_ended": "“{{name}}” is over and complete in your library: this show leaves your follows."
+        "film_ended": "“{{name}}” is in the library: this film leaves your follows.",
+        "show_ended": "“{{name}}” is over and complete in the library: this show leaves your follows."
       },
       "trailers": {
         "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

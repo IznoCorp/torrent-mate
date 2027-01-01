@@ -282,6 +282,6 @@ def test_an_ended_show_held_whole_is_not_followed_and_the_person_is_told_why(
 
     page.mouse.click(*_middle(follow))
 
-    page.get_by_text("This show has ended and your library already has every episode").wait_for()
+    page.get_by_text("This show has ended and the library already has every episode").wait_for()
     follow.wait_for()
     assert page.request.get(app_server.origin + _FOLLOWED).json() == []

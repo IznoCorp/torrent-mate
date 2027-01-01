@@ -95,17 +95,34 @@ function inTurn(): typeof SUGGESTIONS {
   });
 }
 
+// HOW MANY TITLES THE LAYER'S ACCOUNTS PUT ASIDE ON PLEX: the last cards of its sample, which the layer leaves in the
+// deck too (the server serves them in the list alone).
+const PLEX_LIST_SIZE = 5;
+
+/**
+ * The titles the signed-in account put aside on Plex, as the server serves that list.
+ *
+ * @param rejected What the account rejected.
+ * @returns The cards.
+ */
+function plexListOf(rejected: ReadonlySet<string>): typeof SUGGESTIONS {
+  return SUGGESTIONS.slice(-PLEX_LIST_SIZE).filter((one) => !rejected.has(one.id))
+    .map((one) => ({ ...one, why: { code: "on_plex_watchlist", titles: [], count: null } }));
+}
+
 /**
  * One page of the deck as the signed-in account reads it: full while the deck lasts, past what it
  * rejected.
  *
  * @param start Where the page starts in the deck.
  * @param kind The kind asked for alone, or null for both.
+ * @param of `plex` for the titles put aside on Plex in place of the deck, or null.
  * @returns The page's cards, and the cursor that continues it, or null at the deck's end.
  */
-function deckPage(start: number, kind: string | null) {
+function deckPage(start: number, kind: string | null, of: string | null) {
   const rejected = new Set(ownRejections());
-  const deck = inTurn().filter((one) => kind === null || one.kind === kind);
+  const plexList = plexListOf(rejected);
+  const deck = of === "plex" ? plexList : inTurn().filter((one) => kind === null || one.kind === kind);
   const cards: typeof SUGGESTIONS = [];
   let next = start;
   while (next < deck.length && cards.length < BATCH_SIZE) {
@@ -116,11 +133,11 @@ function deckPage(start: number, kind: string | null) {
   const left = SUGGESTIONS.filter((one) => !rejected.has(one.id));
   const movies = left.filter((one) => one.kind === "movie").length;
   const totals = start === 0
-    ? { totals: { movies, shows: left.length - movies }, refresh: { cron: DECK_SCHEDULE } } : {};
+    ? { totals: { movies, shows: left.length - movies, plex: plexList.length }, refresh: { cron: DECK_SCHEDULE } } : {};
   // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
   const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
   if (next >= deck.length) return { suggestions: cards, nextCursor: null, source, ...totals };
-  const cursor = `${CURSOR_PREFIX}${kind ?? ""}${next}`;
+  const cursor = `${CURSOR_PREFIX}${of ?? kind ?? ""}${next}`;
   ISSUED_CURSORS.set(cursor, next);
   return { suggestions: cards, nextCursor: cursor, source, ...totals };
 }
@@ -564,7 +581,7 @@ export function acquisitionRoutes(): MockRoute[] {
       const cursor = request.query.get("cursor");
       const from = cursor === null ? 0 : ISSUED_CURSORS.get(cursor);
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
-      return deckPage(from, request.query.get("kind"));
+      return deckPage(from, request.query.get("kind"), request.query.get("of"));
     }),
     // How the last refresh's ask of each source ended: the server derives it once, the screens read it (row 916).
     route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => [SOURCE_ANSWERED]),
