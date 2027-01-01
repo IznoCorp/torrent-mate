@@ -128,6 +128,7 @@
       "min_seed_time": "Minimum seeding time",
       "alert_threshold": "Ratio alert threshold",
       "hit_and_run_grace": "Grace before counting an abandonment",
+      "hit_and_run_min_downloaded": "Part downloaded from which sharing is owed",
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepts uploads",
       "verify_seed_pure": "Check that a share stays intact",
@@ -4364,6 +4365,8 @@
         "download_path_unknown": "qBittorrent does not say the folder this download is written to: its disk cannot be checked",
         "no_other_release": "no other release is offered: this download is kept, it will be searched again",
         "search_unanswered": "the search for another release did not conclude: this download is kept",
+        "seeding_owed": "its tracker still expects what was downloaded to be shared: it stays in the client, you can remove it yourself",
+        "rules_unknown": "its tracker's sharing rules are not known: it stays in the client, you can remove it yourself",
         "unknown": "unknown cause"
       }
     },

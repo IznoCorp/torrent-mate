@@ -11764,7 +11764,9 @@
               "size_unknown",
               "download_path_unknown",
               "no_other_release",
-              "search_unanswered"
+              "search_unanswered",
+              "seeding_owed",
+              "rules_unknown"
             ],
             "title": "Reason",
             "type": "string"

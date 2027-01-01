@@ -114,6 +114,7 @@ c411: {
     min_ratio: 1.0,           // the deletion floor
     min_seed_time: "72h",     // "<N><unit>" with s, m, h, d or w, or an integer of seconds
     hit_and_run_grace: "0h",  // the grace before a hit-and-run counts
+    // hit_and_run_min_downloaded: 0.1,  // optional: owed from this part downloaded, completed or not
   },
 },
 ```
