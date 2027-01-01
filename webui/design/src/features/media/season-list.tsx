@@ -341,6 +341,8 @@ export function SeasonList({
         );
         return (
           <Disclosure kind="season" data-part="season" key={row.n}
+            // A SEASON THAT CAN STILL GO THROUGH STEPS: one held whole, or not aired, carries none.
+            room={(owns || followed) && !complete && row.aired !== 0}
             open={ownershipKnown && !(complete || !owns)} summary={<>
               {/* The blanks between these children are NOT decoration: the
                   legacy template carried a line break at each of them, and a
