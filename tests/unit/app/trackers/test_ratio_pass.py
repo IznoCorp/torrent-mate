@@ -18,7 +18,7 @@ from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource
 from personalscraper.api.torrent.qbittorrent import _limit_kwargs
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.app.trackers.ratio_pass import RatioDeps, RatioRunner, last_pass
+from personalscraper.app.trackers.ratio_pass import MAX_CANDIDATES, RatioDeps, RatioRunner, history_of, last_pass
 from personalscraper.app.trackers.ratio_rules import Titles
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
@@ -588,3 +588,28 @@ def test_an_add_of_unknown_outcome_keeps_the_obligation(world: World, failure: E
 
     assert reasons(world) == ["add_failed"]
     assert owed(world, 1) == 1 and list(grab_obligation.unconfirmed(world.store)) == [f"{1:040x}"]
+
+
+def test_a_cut_list_says_how_many_releases_it_leaves_out(world: World) -> None:
+    """The list stops at its bound: the pass says how many releases it may take are not in it."""
+    world.set(mode="trial", on=("v3x", "draupnirr"))
+    world.trackers["v3x"] = Listing([release(number) for number in range(1, 71)])
+    world.trackers["draupnirr"] = Listing([release(number, provider="draupnirr") for number in range(101, 106)])
+    said = world.runner().run("r1", by_hand=False)
+    assert said is not None
+    assert len(said.candidates) == MAX_CANDIDATES
+    assert said.candidates_left_out == 75 - MAX_CANDIDATES
+    kept = last_pass(world.store)
+    assert kept is not None and kept.candidates_left_out == 15
+
+
+def test_a_pass_says_to_history_what_it_read_and_what_it_took(world: World) -> None:
+    """A run of RWK has words in History: what was read, what was free, and each release taken, by name."""
+    world.trackers["v3x"] = Listing([release(1), release(2, factor=0.5)])
+    said = world.runner().run("r1", by_hand=False)
+    assert said is not None
+    counts, took = history_of(said)
+    assert counts == {"ratio_seen": 2, "ratio_free": 1, "ratio_taken": 1}
+    assert [(one.code.value, one.params) for one in took] == [
+        ("step.ratio.took", {"name": "Invented.Lantern.1.1080p", "tracker": "v3x"})
+    ]

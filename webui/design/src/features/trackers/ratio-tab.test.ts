@@ -51,7 +51,7 @@ describe("the torrents kept for the ratio", () => {
 describe("the room RWK takes", () => {
   it("is said against the ceiling, with what the other environments take", () => {
     expect(rowOf({ othersBytes: 5 * GIB }, "used")).toMatchObject({
-      value: `${sizeOf(40 * GIB)} of ${sizeOf(100 * GIB)}`, secondaryLine: `including ${sizeOf(5 * GIB)} for the other environments`,
+      value: `${sizeOf(40 * GIB)} of ${sizeOf(100 * GIB)}`, secondaryLine: `including ${sizeOf(5 * GIB)} for the application's other installations`,
     });
     expect(rowOf({}, "used")?.secondaryLine).toBeUndefined();
   });

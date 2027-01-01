@@ -196,13 +196,15 @@ function hasDetected(run: { steps?: DetectionStep[] | null }): boolean {
  * @param props.leadsToRun Whether a failed check leads to its passage.
  * @returns The line, in whichever of DOIT-6's states the run is in.
  */
-export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): ReactElement {
+export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): ReactElement | null {
   const { t } = useTranslation();
   const launched = useLaunchedWatch();
   const { data: run, isError: runUnread } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
-  const { data: schedulers, isError: unread } = useSchedulers();
+  const rights = useRights();
+  const sees = !rights.known || rights.holds("system.view");
+  const { data: schedulers, isError: unread } = useSchedulers(sees);
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   const searchAt = schedulers?.find((one) => one.id === SEARCH_JOB)?.nextAt;
   // ITS FIGURES ARE THE RUN'S, and so is the reason it failed: read by the uid the job names.
@@ -218,6 +220,9 @@ export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): Rea
   // given back, as if the tap had done nothing.
   const awaited = launched?.runUid !== undefined && run === undefined && !runUnread;
   const live = !awaited && !launched?.failed && (run?.outcome ?? standing) === "running";
+
+  // THE SCHEDULE IS SYSTÈME'S: who may only press the button reads of its own check, and nothing before it.
+  if (!sees && launched === undefined) return null;
 
   // A FAILED CHECK LEADS TO ITS PASSAGE, where its error is said in full: the sentence alone said that it failed.
   const failedRun = leadsToRun && launched === undefined && run === undefined && endedBadly !== undefined ? job?.lastRunUid : undefined;

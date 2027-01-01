@@ -121,7 +121,7 @@ function PanelActionButton({ action }: { action: Action | null | undefined }) {
       {action.detail !== undefined ? (
         <span className={mentionedAction()}>
           {action.text}
-          <span className={actionDetail()}>{action.detail}</span>
+          <span className={actionDetail()} data-part="action/detail">{action.detail}</span>
         </span>
       ) : action.mention && !action.mentionBeside ? <span className={mentionedAction()}>{action.text}</span> : action.text}
       {action.mention ? <span className={comingSoon({ beside: action.mentionBeside })}>{action.mention}</span> : null}

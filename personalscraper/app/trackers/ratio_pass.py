@@ -41,6 +41,7 @@ from personalscraper.conf.models.rwk import RwkTracker
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -138,6 +139,8 @@ class RatioPass:
     stopped_reason: str | None = None
     trackers: list[PassTracker] = field(default_factory=list)
     candidates: list[Candidate] = field(default_factory=list)
+    #: The releases it may take that the list does not hold, its bound being reached.
+    candidates_left_out: int = 0
 
     @classmethod
     def load(cls, body: str) -> RatioPass:
@@ -174,6 +177,35 @@ def last_pass(store: AcquireStore) -> RatioPass | None:
     """
     body = store.ratio.last_pass()
     return None if body is None else RatioPass.load(body)
+
+
+def history_of(said: RatioPass) -> tuple[dict[str, int], list[StepReason]]:
+    """Word a pass for its run's row: what it read, and each release it took.
+
+    Args:
+        said: The pass.
+
+    Returns:
+        Its numbers, and one reason per release taken.
+    """
+    counts = {
+        "ratio_seen": sum(tracker.seen for tracker in said.trackers),
+        "ratio_free": sum(tracker.free for tracker in said.trackers),
+        "ratio_taken": sum(candidate.taken for candidate in said.candidates),
+    }
+    return counts, [took(candidate) for candidate in said.candidates if candidate.taken]
+
+
+def took(candidate: Candidate) -> StepReason:
+    """Name a release taken, for a run's row.
+
+    Args:
+        candidate: It.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(StepReasonCode.RATIO_TOOK, {"name": candidate.title, "tracker": candidate.tracker})
 
 
 def lock_file() -> Path:
@@ -315,7 +347,7 @@ def _judge(
         held: What is held.
 
     Returns:
-        The releases it may take, first to take first and no more than a pass lists; how many it states free;
+        The releases it may take, first to take first; how many it states free;
         how many each reason refused.
     """
     refused: dict[str, int] = {}
@@ -328,7 +360,7 @@ def _judge(
             refused[why] = refused.get(why, 0) + 1
     free = sum(1 for result in results if result.freeleech_stated and result.download_factor == 0)
     counts = [{"reason": reason, "count": count} for reason, count in sorted(refused.items())]
-    return in_order(tracker, kept)[:MAX_CANDIDATES], free, counts
+    return in_order(tracker, kept), free, counts
 
 
 def _candidate(tracker: RwkTracker, result: TrackerResult) -> Candidate:
@@ -404,6 +436,7 @@ class RatioRunner:
         if held is None:
             return
         ordered: list[list[Candidate]] = []
+        takeable = 0
         for name in names:
             if not self._deps.config().rwk.tracker(name).enabled or self._deps.config().rwk.mode == "off":
                 said.stopped_reason = "off"
@@ -420,10 +453,13 @@ class RatioRunner:
                 continue
             said.trackers.append(judged := PassTracker(name=name.value, outcome="searched", seen=len(results)))
             kept, judged.free, judged.refused = _judge(name, results, held)
+            takeable += len(kept)
+            kept = kept[:MAX_CANDIDATES]
             rows = [_candidate(name, result) for result in kept]
             listed.update({row.id: result for row, result in zip(rows, kept, strict=True)})
             ordered.append(rows)
         said.candidates = interleave(ordered)[:MAX_CANDIDATES]
+        said.candidates_left_out = takeable - len(said.candidates)
         if not said.candidates and said.stopped_reason is None:
             said.stopped_reason = "no_free_release"
         self._keep(said)

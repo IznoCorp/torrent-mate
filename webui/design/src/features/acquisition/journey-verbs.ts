@@ -121,8 +121,8 @@ async function resumeJourney(
     panel?.redraw();
   } catch (failure) {
     // SAID AS A REFUSAL. Swallowing it would leave the operator watching a
-    // tunnel that never resumed, with no reason given. A YEAR REFUSED SAYS WHY, in the server's own cause.
-    const why = verb === "year" && refusalCode(failure) !== undefined ? failureWords(failure) : undefined;
+    // tunnel that never resumed. WHY IS SAID, in the server's own cause, wherever it gave one.
+    const why = refusalCode(failure) !== undefined ? failureWords(failure) : undefined;
     toast?.show({ message: why ?? say(verb + "Refused") });
   }
 }

@@ -22,7 +22,7 @@ import { reasonWords, refusedCount } from "./ratio-words";
 const YIELD_DECIMALS = 2;
 
 // THE REASONS NO TAP OVERCOMES: the tracker now counts it, or the client already holds it. Every other one may have
-// changed since the pass (room, the day's batch, a tracker that did not answer), so the take stays offered.
+// changed since the pass (room, a tracker that did not answer), so the take stays offered.
 const FINAL: ReadonlySet<string> = new Set<Schemas["RwkNotTaken"]>(["freeleech_gone", "in_client", "in_library", "followed"]);
 
 /** What the last pass needs. */
@@ -37,8 +37,12 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
   const mode = {
     off: t("screens.rwk.inMode.off"), trial: t("screens.rwk.inMode.trial"), on: t("screens.rwk.inMode.on"),
   }[last.mode];
+  const full: ReadonlySet<string> = new Set(keeper.trackers
+    .filter((one) => one.takenToday !== null && one.takenToday >= one.batch).map((one) => one.name));
   const tookSome = last.candidates.some((one) => one.taken);
-  const conclusion = last.stoppedReason !== null
+  // WHILE IT TAKES, nothing is concluded: a pass still running has no « nothing was taken » yet.
+  const over = last.endedAt !== null;
+  const conclusion = !over ? null : last.stoppedReason !== null
     ? t(tookSome ? "screens.rwk.nothingMore" : "screens.rwk.nothingTaken", { why: reasonWords(last.stoppedReason) })
     : tookSome || last.candidates.length === 0 ? null : t("screens.rwk.nothingJudged");
   return (
@@ -79,7 +83,7 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
         ))}
       </ol>
       {conclusion === null ? null : <p className={guidance()} data-part="rwk/conclusion">{conclusion}</p>}
-      {last.candidates.length === 0 ? (
+      {last.candidates.length === 0 ? (!over ? null :
         <p className={qualityHint()} data-part="rwk/candidates">{t("screens.rwk.noCandidates")}</p>
       ) : (
         <>
@@ -89,6 +93,9 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
           <ol className={factList()} data-part="rwk/candidates">
             {last.candidates.map((one) => {
               const taking = state.pendingCandidateId === one.id;
+              // A TAKE THE DAY'S NUMBER REFUSES IS NOT OFFERED, read off the count as it stands now.
+              const dayFull = !one.taken && full.has(one.tracker);
+              const notTaken = dayFull ? "batch_reached" : one.notTaken;
               const points = one.pointsPerGibDay === null || one.pointsSource === "none"
                 ? t("screens.rwk.points.none")
                 : t(one.pointsSource === "published" ? "screens.rwk.points.published" : "screens.rwk.points.estimate",
@@ -109,9 +116,9 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
                       {t(one.rankedBy === "points" ? "screens.rwk.rank.points" : "screens.rwk.rank.seeders")}
                     </span>
                     {taking ? <span className={factDetail()}>{t("screens.rwk.taking")}</span>
-                      : one.taken || one.notTaken === null ? null : (
+                      : one.taken || notTaken === null ? null : (
                         <span className={factDetail()}>
-                          {t("screens.rwk.notTakenWhy", { why: reasonWords(one.notTaken) })}
+                          {t("screens.rwk.notTakenWhy", { why: reasonWords(notTaken) })}
                         </span>
                       )}
                     {!pilot && one.taken ? (
@@ -119,7 +126,7 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
                         <Chip tone="success" label={t("screens.rwk.taken")} />
                       </span>
                     ) : null}
-                    {!pilot || (!one.taken && one.notTaken !== null && FINAL.has(one.notTaken)) ? null : (
+                    {!pilot || dayFull || (!one.taken && one.notTaken !== null && FINAL.has(one.notTaken)) ? null : (
                       <span className="col-span-full mt-3">
                         {one.taken ? (
                           <button type="button" className={actionButton({ kind: "add", tone: "done", size: "footer" })}
@@ -137,6 +144,11 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
               );
             })}
           </ol>
+          {!last.candidatesLeftOut ? null : (
+            <p className={qualityHint()} data-part="rwk/left-out">
+              {t("screens.rwk.leftOut", { count: last.candidatesLeftOut })}
+            </p>
+          )}
         </>
       )}
     </>

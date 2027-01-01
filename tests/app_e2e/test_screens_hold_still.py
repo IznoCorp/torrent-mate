@@ -372,26 +372,16 @@ def test_a_cut_link_moves_nothing(app_server: AppServer, signed_in_page: Page) -
     """« Hors ligne » lies over the page's foot: it pushed each page by its height, and back on the return."""
     from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
 
-    page, streams = signed_in_page, []
-    cut = [False]
-
-    def stream(socket: WebSocketRoute) -> None:
-        if cut[0]:
-            socket.close()
-            return
-        streams.append(socket)
-        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
-
-    page.context.route_web_socket("**/api/v1/events*", stream)
+    page = signed_in_page
     _answer(page, {"/acquisition/followed": []})
     page.goto(f"{app_server.origin}/acquisition?tab=follows")
     expect(page.locator("[data-part='shell/connection-mark'][data-connection=connected]")).to_be_attached()
     tops = "() => ['#port', '#view'].map((one) => document.querySelector(one).getBoundingClientRect().top)"
     before = page.evaluate(tops)
-    cut[0] = True
-    streams[-1].close()
+    # THE BROWSER SAYS IT HAS NO NETWORK: no socket stub whose handler closes one, which hung once the page closed.
+    page.context.set_offline(True)
     notice = page.locator("[data-part='shell/connection-notice']")
-    expect(notice).to_be_visible(timeout=60_000)
+    expect(notice).to_be_visible()
     assert page.evaluate(tops) == before
     # NOTHING TAPPED IS UNDER IT: the floating act stays above, the bars below, and the page's end scrolls clear of it.
     covered = page.evaluate(
@@ -407,6 +397,7 @@ def test_a_cut_link_moves_nothing(app_server: AppServer, signed_in_page: Page) -
         }"""
     )
     assert covered == [0, True]
+    page.context.set_offline(False)
 
 
 def test_the_panel_of_a_follow_opens_at_its_height(app_server: AppServer, signed_in_page: Page) -> None:

@@ -21,7 +21,10 @@ const NOTICE_CODES = schemas.NoticeCode?.enum ?? [];
 const PUSH_CODES = new Set(schemas.PushCode?.enum ?? []);
 
 /** Every parameter a kept push may carry, so that no placeholder survives a code's words. */
-const PARAMS = { step: "scrape", job: "search", disk: "Disk 2", item: "Dune", service: "plex", count: "4", device: "Firefox" };
+const PARAMS = {
+  step: "scrape", job: "search", disk: "Disk 2", item: "Dune", service: "plex", count: "4", device: "Firefox",
+  title: "Dune", stopped: "Dune.2021.1080p", release: "Dune.2021.720p",
+};
 
 describe.each([
   ["fr", FR],

@@ -702,6 +702,27 @@ class TestAcquisition:
         assert acquisition is not None
         assert acquisition.asked_keys == {"tvdb:90", "tmdb:7000001", "imdb:tt7000001"}
 
+    def test_a_switched_download_keeps_the_instant_the_title_was_asked(self, test_config: Config) -> None:
+        """The switch restarts the row's cadence clock; the journey's « demandé » does not move."""
+        with _store(test_config) as store:
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="episode",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=_show(store),
+                    season=1,
+                    episode=1,
+                )
+            )
+            store.wanted.mark_grabbed(wanted, "2" * 40)
+            store.wanted.requeue_for_reswitch(wanted, "2" * 40, 9000)
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None and acquisition.enqueued_at == 20
+
     def test_an_absent_row_is_none(self, test_config: Config) -> None:
         """No such wanted row: ``None``."""
         assert _facts(test_config).acquisition(999) is None

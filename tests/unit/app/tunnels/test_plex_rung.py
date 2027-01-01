@@ -1,7 +1,7 @@
 """The Plex rung, a tunnel's last (K4b, DESIGN § 2.11, ruling O-4 A).
 
 Over a fake Plex server and a filed folder whose NFO names the identity held: an agreeing match closes
-the tunnel done alone; a disagreement, a suspect title or a folder Plex still does not know after the
+the tunnel done alone; a disagreement or a folder Plex still does not know after the
 wait blocks it ``plex_match``; Plex unreachable blocks it ``plex_unreachable`` (lifting on its own).
 A folder not scanned yet leaves the tunnel waiting, which the lift watch asks to run again. The
 operator confirms the match, or corrects it with the identity held.
@@ -694,17 +694,11 @@ def test_a_sandbox_s_check_never_matches_an_item_outside_its_own_roots(
     assert (world.plex.searched, world.plex.matched) == ([], [])
 
 
-def test_a_right_guid_under_another_title_blocks(world: _World) -> None:
-    """The right guid displayed under another entry's title (``title_suspect``) waits for the operator."""
+def test_a_right_guid_under_another_title_passes(world: _World) -> None:
+    """One medium named two ways is one medium: its id says so, and nobody is asked."""
     world.plex.scan(world.folder, _HELD, title="Something Else")
 
-    assert world.run() is TunnelRunOutcome.BLOCKED
-    details = world.tunnel().block_details
-    assert (world.tunnel().block_reason, details["cause"], details["match_title"]) == (
-        BlockReason.PLEX_MATCH,
-        "title_suspect",
-        "Something Else",
-    )
+    assert world.run() is TunnelRunOutcome.DONE
 
 
 def test_a_right_guid_under_our_title_and_its_year_passes(world: _World) -> None:
@@ -1776,14 +1770,14 @@ def test_an_item_listing_a_file_renamed_since_is_not_an_answer(world: _World) ->
     assert _check_correction(world) is TunnelRunOutcome.WAITING
 
 
-def test_a_correction_plex_never_reads_again_blocks_past_the_wait(world: _World) -> None:
-    """Bounded: an item Plex never touched is asked about in the end."""
+def test_a_correction_plex_never_reads_again_ends_past_the_wait(world: _World) -> None:
+    """Bounded: an item of the id held, which Plex never touched, is that medium: nobody is asked."""
     _corrected_in_place(world)
     world.plex.scan(world.folder, _WRONG, title="Paprika", updated=500)
     assert _check_correction(world) is TunnelRunOutcome.WAITING
 
     world.clock.now += PLEX_WAIT_S
-    assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+    assert _check_correction(world) is TunnelRunOutcome.DONE
 
 
 def test_correcting_an_item_plex_replaced_finds_the_new_one_by_its_folder(world: _World) -> None:
