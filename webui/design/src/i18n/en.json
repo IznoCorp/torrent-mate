@@ -816,6 +816,8 @@
           "showResume": "The episode offered follows the profile open on the television."
         },
         "empty": {
+          "withdrawnTitle": "The remote is no longer open to your account",
+          "withdrawnBody": "An administrator changed your rights. The television goes on without interruption.",
           "silentTitle": "{{device}} cannot be reached",
           "silentBody": "It is off, or Plex is closed on it. TorrentMate cannot turn it on.",
           "turnOn": "Turn the television on.",

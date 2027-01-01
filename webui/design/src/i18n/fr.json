@@ -816,6 +816,8 @@
           "showResume": "L'épisode proposé suit le profil ouvert sur la télé."
         },
         "empty": {
+          "withdrawnTitle": "La télécommande n'est plus ouverte à votre compte",
+          "withdrawnBody": "Un administrateur a changé vos droits. La télé continue sans interruption.",
           "silentTitle": "{{device}} n'est plus joignable",
           "silentBody": "Elle est éteinte, ou Plex y est fermé. TorrentMate ne peut pas l'allumer.",
           "turnOn": "Allumez la télé.",
