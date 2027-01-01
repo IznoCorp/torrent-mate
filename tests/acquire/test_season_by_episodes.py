@@ -15,7 +15,7 @@ import pytest
 
 from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.desired import SourceCriteria, source_criteria_to_json
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import HOLD_REASONS, FollowedSeries, WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -315,3 +315,46 @@ def test_a_season_whose_episodes_were_taken_is_never_asked_whole_again(store: Co
 
     row = store.wanted.get(season)
     assert row is not None and row.status == "fallback_episodes"
+
+
+@pytest.mark.parametrize("reason", sorted(HOLD_REASONS))
+def test_a_season_held_for_a_person_own_pick_is_never_split(store: ConcreteAcquireStore, reason: str) -> None:
+    """Their pick failed or is gone: the choice is theirs to make again, and the engine takes nothing in its place."""
+    season = _season(store)
+    store.wanted.record_grab_failure(season, reason, _NOW - 30)
+
+    _pass(store, _SEEN)
+
+    row = store.wanted.get(season)
+    assert row is not None and row.status == "pending"
+    assert store.wanted.list_for_followed(1, kind="episode") == []
+
+
+def test_a_person_who_asks_during_the_search_is_the_episodes_asker(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tap while the trackers answer: the episodes are theirs, not the engine's."""
+    season = store.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="season",
+            status="pending",
+            enqueued_at=_NOW - 60,
+            followed_id=1,
+            season=2,
+            trigger="automatic",
+        )
+    )
+
+    class _Tapped(_Tracker):
+        """A tracker during whose answer a person asks for the season."""
+
+        def search(self, query: str, media_type: MediaType, year: int | None = None) -> list[TrackerResult]:
+            """Ask, then answer."""
+            store.wanted.ask_by_person((season,))
+            return super().search(query, media_type, year)
+
+    monkeypatch.setitem(globals(), "_Tracker", _Tapped)
+    _pass(store, _SEEN)
+
+    assert {one.trigger for one in store.wanted.list_for_followed(1, kind="episode")} == {"manual"}

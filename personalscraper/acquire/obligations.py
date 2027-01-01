@@ -504,7 +504,10 @@ def files_hold(
     """
     if obligation.cross_seed_of is None:
         return judge(obligation, economies, now=now)
-    figures = None if obligation.satisfied_at is not None else _observed(obligation)
+    # The sweep stamps no cross-seed's row: what it would have stamped is read from its figures. A row stamped
+    # already keeps its files by its stamp, a broken one included: its figures free nothing.
+    stamped = obligation.satisfied_at is not None or obligation.breached_at is not None
+    figures = None if stamped else _observed(obligation)
     return judge(replace(obligation, cross_seed_of=None), economies, figures=figures, now=now)
 
 

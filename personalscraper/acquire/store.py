@@ -1373,7 +1373,8 @@ class _SeedSubStore:
         row) is never matched: the cross-seed gets its own row beside it.
 
         Args:
-            obligation: The cross-seed's :class:`SeedObligation`, its ``cross_seed_of`` and path set.
+            obligation: The cross-seed's :class:`SeedObligation`, its path set; its ``cross_seed_of`` too, unless
+                the entry was not injected by the engine and owes as any download.
 
         Returns:
             ``"inserted"``, ``"completed"`` or ``"held"`` (an open row already names its path or origin).

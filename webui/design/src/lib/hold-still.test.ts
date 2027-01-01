@@ -1,7 +1,7 @@
 // What keeps a list where it is read (`hold-still.ts`): which controls tell a place, and how far to scroll back.
 import { describe, expect, it } from "vitest";
 
-import { isLeftAlone, movedBy, nameOf } from "./hold-still";
+import { carried, isLeftAlone, movedBy, nameOf } from "./hold-still";
 
 /** A control of the page, as far as its name is read. */
 const control = (dataset: Record<string, string>, href: string | null = null, textContent = ""): HTMLElement =>
@@ -67,5 +67,12 @@ describe("who scrolled the view", () => {
   it("is somebody when it stands elsewhere: a new drawing taken to its top", () => {
     expect(isLeftAlone({ scrollTop: 0, scrollHeight: 3000, clientHeight: 800 }, 900)).toBe(false);
     expect(isLeftAlone({ scrollTop: 0, scrollHeight: 800, clientHeight: 800 }, 900)).toBe(false);
+  });
+});
+
+describe("what was read, once scrolled further", () => {
+  it("moved by as much, and is no longer read when it left by the top", () => {
+    const place = { readAt: 900, scrolled: 1100, edge: 60, tops: new Map([["a", 200], ["b", 334], ["c", 468]]) };
+    expect([...carried(place)]).toEqual([["b", 134], ["c", 268]]);
   });
 });

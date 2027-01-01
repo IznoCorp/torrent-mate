@@ -30,8 +30,11 @@ const ROUNDING = 1;
 /** The elements numbered so far. */
 let numbered = 0;
 
-/** What was on screen in one view, and where. */
-type Place = { scrolled: number; tops: Map<string, number> };
+/** What was on screen in one view and where, when it was read at `readAt`; the view has since been scrolled to `scrolled`. */
+type Place = { readAt: number; scrolled: number; edge: number; tops: Map<string, number> };
+
+/** How much of a view may scroll by before what is on screen is read again. */
+const READ_AGAIN = 0.5;
 
 const places = new WeakMap<Element, Place>();
 const numbers = new WeakMap<Element, number>();
@@ -99,9 +102,9 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
  * What is read of a view: the controls that start on the screen, under what is pinned over its head.
  *
  * @param view The view.
- * @returns The top of each, by name.
+ * @returns The top of each, by name, and the foot of what is pinned over the head of the view.
  */
-function readIn(view: Element): Map<string, number> {
+function readIn(view: Element): Pick<Place, "tops" | "edge"> {
   const { top: head, bottom: foot } = view.getBoundingClientRect();
   const known = new Map<Element, Element | null>();
   const read = new Map<string, number>();
@@ -114,7 +117,18 @@ function readIn(view: Element): Map<string, number> {
     if (box.top <= head + ROUNDING) edge = Math.max(edge, box.bottom);
   }
   for (const [name, top] of read) if (top < edge - ROUNDING) read.delete(name);
-  return read;
+  return { tops: read, edge };
+}
+
+/**
+ * Where what was read stands once the view is scrolled further: scrolling moves every row alike, so nothing is measured.
+ *
+ * @param place What was read.
+ * @returns The top of each row still on the screen, by name.
+ */
+export function carried({ readAt, scrolled, edge, tops }: Place): Map<string, number> {
+  const by = scrolled - readAt;
+  return new Map([...tops].map(([name, top]) => [name, top - by] as const).filter(([, top]) => top >= edge - ROUNDING));
 }
 
 /**
@@ -146,7 +160,19 @@ export function movedBy(before: ReadonlyMap<string, number>, after: ReadonlyMap<
  */
 function note(view: Element): void {
   if (view.scrollTop <= 0) places.delete(view);
-  else places.set(view, { scrolled: view.scrollTop, tops: readIn(view) });
+  else places.set(view, { readAt: view.scrollTop, scrolled: view.scrollTop, ...readIn(view) });
+}
+
+/**
+ * Notes that a view was scrolled. Measuring every row at every step made a list of four hundred cost a frame each time
+ * on a slow phone: what was read is carried along, and read again every half screen.
+ *
+ * @param view The view.
+ */
+function follow(view: Element): void {
+  const place = places.get(view);
+  if (place === undefined || view.scrollTop <= 0 || Math.abs(view.scrollTop - place.readAt) > view.clientHeight * READ_AGAIN) note(view);
+  else place.scrolled = view.scrollTop;
 }
 
 /**
@@ -171,7 +197,7 @@ function hold(view: Element): void {
   const place = places.get(view);
   // SCROLLED IN THE SAME TURN: whoever did it has put the reader where it wanted.
   if (place !== undefined && isLeftAlone(view, place.scrolled)) {
-    const moved = movedBy(place.tops, new Map([...controlsOf(view)].map(([name, { top }]) => [name, top])));
+    const moved = movedBy(carried(place), new Map([...controlsOf(view)].map(([name, { top }]) => [name, top])));
     if (moved !== 0) view.scrollTop += moved;
   }
   note(view);
@@ -185,7 +211,7 @@ export function installHoldStill(): void {
     for (const view of new Set(entries.map((entry) => entry.target.closest(VIEWS)))) if (view !== null) note(view);
   });
   document.addEventListener("scroll", (event) => {
-    if (event.target instanceof Element && event.target.matches(VIEWS)) note(event.target);
+    if (event.target instanceof Element && event.target.matches(VIEWS)) follow(event.target);
   }, { capture: true, passive: true });
   new MutationObserver((changes) => {
     const views = new Set<Element>();

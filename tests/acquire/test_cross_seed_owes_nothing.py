@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import time
 from collections.abc import Iterator
@@ -17,6 +18,7 @@ from personalscraper.acquire.obligations import (
     DEFAULT_SEED_RULE,
     Figures,
     Leaving,
+    files_hold,
     judge,
     owed_now,
     seed_hold,
@@ -234,3 +236,21 @@ def test_the_origin_own_obligation_still_vetoes(store: ConcreteAcquireStore, tmp
     assert authority.may_delete(folder) is not ALLOW
     reading = obligation_state(store, _ORIGIN, added_on=None, rule_unknown=False, economies=_ECONOMIES)
     assert (reading.state, reading.shared) == (ObligationState.OWED, False)
+
+
+@pytest.mark.parametrize("floor", ["3d", "30d"])
+def test_a_row_broken_before_the_ruling_still_keeps_its_files(
+    store: ConcreteAcquireStore, tmp_path: Path, floor: str
+) -> None:
+    """Its figures free nothing, met or not: the stamp keeps, as it did."""
+    folder = _folder(tmp_path)
+    now = int(time.time())
+    store.seed.add(_row(str(folder), added_at=now - 4 * 86_400, breached_at=None))
+    row = store.seed.find_active_by_hash(_CROSS)
+    assert row is not None and row.id is not None
+    store.seed.record_observed(row.id, 0.0, 4 * 86_400, now)
+    row = store.seed.find_active_by_hash(_CROSS)
+    assert row is not None
+    economies = {"draupnirr": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=floor)}
+    broken = dataclasses.replace(row, breached_at=now)
+    assert not files_hold(broken, economies, now=None).met

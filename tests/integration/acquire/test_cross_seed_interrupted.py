@@ -27,6 +27,7 @@ from personalscraper.acquire._title_keys import title_keys
 from personalscraper.acquire.cross_seed import CrossSeedResult, CrossSeedService
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
+from personalscraper.acquire.obligations import judge
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._base import TorrentItem
@@ -225,6 +226,20 @@ class TestAHashAlreadyHeld:
 
         assert scene.obligations() == [(candidate, _TARGET)]
 
+    def test_an_adopted_entry_downloaded_for_real_keeps_its_debt(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Its grab's row gets the files' path, never an origin: a row that names one owes nothing."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+        store.seed.add(dataclasses.replace(_obligation(candidate), dispatched_path=None, cross_seed_of=None))
+
+        scene.service.check(_SOURCE_HASH)
+
+        (row,) = store.seed.list_active_by_hash(candidate)
+        assert row.cross_seed_of is None and row.dispatched_path is not None
+        assert not judge(row, None).nothing_owed
+
     @pytest.mark.parametrize("gesture", ["removed", "switch"])
     def test_an_adopted_entry_survives_the_cut_and_the_switch(
         self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
@@ -355,6 +370,21 @@ class TestAKilledProcess:
         assert [e.info_hash for e in scene.events if isinstance(e, CrossSeedInjected)] == [candidate]
         assert scene.searched() == [(_TARGET, "active")]
         assert scene.recent(_TARGET) is True
+
+    def test_the_entry_downloaded_meanwhile_is_adopted(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The same torrent grabbed for real after the interruption: it owes, and the switch leaves it seeding."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene, downloaded_bytes=5_000_000_000)
+
+        scene.service.check(_SOURCE_HASH)
+
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None
+        assert (pair.state, pair.entry_hash, pair.attempt_hash, pair.adopted) == ("active", candidate, None, True)
+        (row,) = store.seed.list_active_by_hash(candidate)
+        assert row.cross_seed_of is None
+        _gestures(scene, tmp_path).stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+        assert scene.client.deleted == []
 
     def test_the_unverified_entry_is_removed_without_its_files(
         self, tmp_path: Path, store: ConcreteAcquireStore

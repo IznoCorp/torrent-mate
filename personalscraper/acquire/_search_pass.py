@@ -284,8 +284,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         Nobody waits for a pack that may never come: the episodes are queued and searched in the same pass. A
         search that did not conclude (an outage, a refused key) found out nothing and splits nothing; releases
-        found with nobody sharing them are no season to take. A season whose releases wait for a person's pick
-        keeps its row, and so does one whose missing episodes the library cannot name: queued whole, it would
+        found with nobody sharing them are no season to take. A season whose releases wait for a person's pick,
+        or whose own pick is theirs to make again (``HOLD_REASONS``), keeps its row, and so does one whose missing episodes the library cannot name: queued whole, it would
         download again what is held.
 
         Args:
@@ -307,9 +307,12 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         if written is None or written.status != "pending":
             # Another writer closed or took the row while the trackers answered.
             return None
-        if not missing_of_season(self._store, self._ownership, item):
+        if self._store.wanted.grab_reason(item.id) in HOLD_REASONS:
             return None
-        return "abandoned" if self._fallback_season(item, now) == "abandoned" else None
+        if not missing_of_season(self._store, self._ownership, written):
+            return None
+        # THE ROW AS IT STANDS NOW: a person who asked for it during the search is the episodes' asker too.
+        return "abandoned" if self._fallback_season(written, now) == "abandoned" else None
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
         """Answer the ONE rule — may this episode escalate to its season?
