@@ -4,9 +4,9 @@ import type { Schemas } from "../../lib/contract-schemas";
 /** One title of a person's, a studio's or a saga's list. */
 export type ExploreTitle = Schemas["ExploreTitle"];
 /** A person's head. */
-export type Person = Schemas["Person"];
+export type Person = Schemas["ExplorePerson"];
 /** A studio's or a network's head. */
-export type Studio = Schemas["Studio"];
+export type Studio = Schemas["ExploreStudio"];
 /** One page of a person's titles. */
 export type PersonTitles = Schemas["PersonTitles"];
 /** One page of a studio's titles. */
