@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../lib/unit-words";
 
-const verbs = new Map<string, (value: string, element: { dataset: Record<string, string> }) => void>();
+const verbs = new Map<string, (value: string, element: { dataset: Record<string, string> }, reach?: boolean) => void>();
 const state: Record<string, unknown> = { libCat: "movies", sortKey: "recent", sortReversed: false };
 let addressWrites = 0;
 const toasts: { message: string; passing?: boolean }[] = [];
@@ -41,6 +41,7 @@ vi.stubGlobal("document", { getElementById: () => null });
 
 await import("./verbs");
 const { rememberedSort } = await import("./sorting");
+const { publishListing } = await import("./listing-order");
 
 beforeEach(() => {
   addressWrites = 0;
@@ -116,6 +117,33 @@ describe("a row's tick in the table", () => {
     expect(state.selMode).toBe(true);
     verbs.get("tick")?.("RoboCop", other);
     expect([state.selMode, state.selectedMedia, other.said["aria-checked"]]).toEqual([false, 0, "false"]);
+  });
+});
+
+describe("a range of ticks", () => {
+  const row = (id: number) => ({ title: `Title ${id}`, kind: "movie", ids: { tmdb: id } });
+  const press = (id: number, reach: boolean) => verbs.get("tick")?.(`Title ${id}`, {
+    dataset: { selectedRef: `tmdb:${id}`, kind: "movie" }, setAttribute: () => undefined,
+  } as never, reach);
+
+  it("ticks every medium from the last one touched, one hidden by the window included", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    publishListing({ count: 5, rowAt: (rank) => row(rank + 1) as never });
+    press(2, false);
+    press(5, true);
+    expect([...selected.keys()]).toEqual(["tmdb:2", "tmdb:3", "tmdb:4", "tmdb:5"]);
+    expect(state.selectedMedia).toBe(4);
+  });
+
+  it("ticks nothing more across a row not read yet, and one medium alone with no start", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    publishListing({ count: 5, rowAt: (rank) => (rank === 2 ? undefined : row(rank + 1) as never) });
+    press(5, true);
+    expect([...selected.keys()]).toEqual(["tmdb:5"]);
+    press(1, true);
+    expect([...selected.keys()]).toEqual(["tmdb:5"]);
   });
 });
 

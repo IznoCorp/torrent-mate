@@ -89,7 +89,7 @@ describe("what the deck asks for", () => {
 describe("the card's markup", () => {
   it("scrolls the poster and the column's place as one, with no caption of its own", () => {
     const markup = deckCard(deck[0], 0, 0);
-    expect(markup).toMatch(/data-part="deck\/scroll">\s*<button class="p /);
+    expect(markup).toMatch(/data-part="deck\/scroll">\s*<a class="p /);
     expect(markup).toMatch(/<div class="[^"]*"[^>]*data-deck-facts="movie:tmdb:1"[^>]*data-verb-fence/);
     expect(markup).not.toContain('class="cap ');
     expect(markup).not.toContain("Recoupé");

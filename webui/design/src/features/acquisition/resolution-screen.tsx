@@ -61,10 +61,11 @@ import { Reading, SurfaceError, SurfaceUnread } from "../../ui/state-surfaces";
 import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
+import { Opener } from "../../ui/opener";
 import { bridge } from "../../lib/shell-doors";
 import { sharedFolderQuery } from "../../lib/staged-removal";
 import { folderTitle } from "../../lib/titles";
-import { asMediaKind } from "../../lib/held-identity";
+import { asMediaKind, sheetLinkAttributes } from "../../lib/held-identity";
 import type { FolderIdentity } from "../../lib/library-identity";
 import type { PendingDecision, SettledDecision } from "./types";
 
@@ -290,17 +291,18 @@ export function ResolutionScreen() {
                 <>
                   <p className={ruleNote()}>{t("screens.resolution.settledCorrect")}</p>
                   <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-                    <button
+                    <Opener
                       className={actionButton({ kind: "panelAction" })}
                       data-part="sheet/action"
                       data-mediasheet={settledHere.choice.title}
                       data-provider={settledHere.choice.provider}
                       data-provider-id={String(settledHere.choice.id)}
                       data-kind={asMediaKind(settledHere.kind) ?? undefined}
+                      {...sheetLinkAttributes({ [settledHere.choice.provider]: settledHere.choice.id }, asMediaKind(settledHere.kind))}
                     >
                       <Icon paths={icons.eye} />
                       {t("screens.resolution.settledSheet")}
-                    </button>
+                    </Opener>
                   </div>
                 </>
               ) : null}

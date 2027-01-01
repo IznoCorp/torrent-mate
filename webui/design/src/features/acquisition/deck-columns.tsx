@@ -13,7 +13,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ratingOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { identityAttributes, providerAddress, sheetLinkAttributes } from "../../lib/held-identity";
 import { catalogueWords, knownCatalogue, mediaSheetQuery } from "../../lib/media-sheet";
 import { icons } from "../../lib/shell-doors";
 import { useStoreContent } from "../../lib/store-access";
@@ -202,9 +202,10 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
       <div className={deckColumnHead()} {...opener}>
         <h2 className={deckColumnTitle()}>
           {addressed ? (
-            <button className={`${deckColumnOpener()} ${deckTitle()}`} data-part="deck/title" {...opener}>
+            <a className={`${deckColumnOpener()} ${deckTitle()}`} data-part="deck/title" {...opener}
+              {...sheetLinkAttributes(suggestion.ids, suggestion.kind)}>
               {suggestion.title}
-            </button>
+            </a>
           ) : (
             <span className={deckTitle()} data-part="deck/title">{suggestion.title}</span>
           )}

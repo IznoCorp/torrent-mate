@@ -38,7 +38,7 @@ export function attributesMarkup(attributes: MarkupAttributes): string {
  *
  * @param tileContent The title, the line under it, the artwork, whether the tile
  *     is muted, its badge, the check's icon markup while a selection is being made,
- *     and the attributes the caller's delegation reads.
+ *     and the attributes the caller's delegation reads; an `href` among them makes the tile a link.
  * @returns The tile's markup.
  */
 export function tileMarkup({
@@ -64,10 +64,11 @@ export function tileMarkup({
       : badge
         ? `<span class="${tileBadge({ tone: badge.tone })}" data-part="tile/badge"${badge.tone ? ` data-tone="${badge.tone}"` : ""}>${escapeMarkup(badge.text)}</span>`
         : "";
-  return `<button class="tile ${tile({ muted })}" data-part="tile"${attributesMarkup(attributes)}>
+  const tag = attributes.href === undefined ? "button" : "a";
+  return `<${tag} class="tile ${tile({ muted })}" data-part="tile"${attributesMarkup(attributes)}>
       <span class="${tilePoster({ muted })}">${posterArtworkMarkup(artwork)}</span>
       ${overlay}
       <span class="${tileTitle({ muted })}" data-part="tile/title">${escapeMarkup(marksUnbroken(title))}</span>
       <span class="fr ${tileSubtitle()}" data-part="tile/subtitle">${escapeMarkup(subtitle)}</span>
-    </button>`;
+    </${tag}>`;
 }

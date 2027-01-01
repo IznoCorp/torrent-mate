@@ -26,6 +26,8 @@ import { store } from "../../lib/store-access";
 import { openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
 import { asMediaKind } from "../../lib/held-identity";
+import { keyOf } from "./library-rows";
+import { rowsBetween } from "./listing-order";
 import { columnReversed, rememberSort } from "./sorting";
 import { closeThenApply } from "../../ui/pill-select";
 
@@ -111,18 +113,49 @@ registerVerb("selmode", (value) => {
 // media may share.
 registerVerb("delsel", (_value, element) => void openDeleteDialog([...ticked().values()], element));
 
+/** The medium last ticked or unticked, which a range starts from. */
+let lastTouched: string | null = null;
+
 /**
- * Ticks the medium a control names, or takes its tick off.
+ * Ticks every medium from the last one touched to one.
+ *
+ * A DELETION READS THESE TICKS, so a range crossing rows nobody has read yet ticks nothing and says why.
+ *
+ * @param key The medium the range reaches.
+ * @returns Whether a range was asked for here; false where there is none to start from.
+ */
+function tickRange(key: string): boolean {
+  const selection = ticked();
+  const rows = lastTouched === null || selection.size === 0 ? null : rowsBetween(lastTouched, key);
+  if (rows === null) return false;
+  if (rows === "unread") {
+    toast?.show({ message: i18next.t("verbs.library.rangeUnread") });
+    return true;
+  }
+  for (const row of rows) {
+    const own = keyOf(row);
+    const ref = refOfKey(own);
+    if (own !== undefined && ref !== null) selection.set(own, { title: row.title, ref, kind: asMediaKind(row.kind) ?? undefined });
+  }
+  store.write({ selectedMedia: selection.size });
+  return true;
+}
+
+/**
+ * Ticks the medium a control names, or takes its tick off; with the Shift key, every medium up to it.
  *
  * @param title Its title, which the dialog says.
  * @param element The control, carrying its identity and its kind.
+ * @param reach Whether the Shift key was held.
  * @returns Whether it is ticked now; null where the control names no medium.
  */
-function toggleTick(title: string, element: HTMLElement): boolean | null {
+function toggleTick(title: string, element: HTMLElement, reach: boolean): boolean | null {
   const key = element.dataset.selectedRef;
   const ref = refOfKey(key);
   if (key === undefined || ref === null) return null;
   const selection = ticked();
+  if (reach && tickRange(key)) return selection.has(key);
+  lastTouched = key;
   if (selection.has(key)) selection.delete(key);
   else selection.set(key, { title, ref, kind: asMediaKind(element.dataset.kind) ?? undefined });
   store.write({ selectedMedia: selection.size });
@@ -132,16 +165,16 @@ function toggleTick(title: string, element: HTMLElement): boolean | null {
 /* THE BAR COUNTS MEDIA, as the dialog does: one identity is one medium, however
    many folders hold it. Written rather than touched: a write bumps the store too, which is what
    tells the components the selection changed. */
-registerVerb("selected-title", (title, element) => {
+registerVerb("selected-title", (title, element, reach) => {
   if (!store.read().state.selMode) return;
-  const now = toggleTick(title, element);
+  const now = toggleTick(title, element, reach);
   if (now !== null) element.setAttribute("aria-pressed", String(now));
 });
 
 /* THE TABLE'S TICK NEEDS NO MODE FIRST: its box is always there, so the first one ticked opens the selection and the
    last one taken off closes it. */
-registerVerb("tick", (title, element) => {
-  const now = toggleTick(title, element);
+registerVerb("tick", (title, element, reach) => {
+  const now = toggleTick(title, element, reach);
   if (now === null) return;
   store.write({ selMode: ticked().size > 0 });
   element.setAttribute("aria-checked", String(now));

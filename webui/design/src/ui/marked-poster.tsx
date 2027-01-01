@@ -7,6 +7,7 @@
 // asks for something is a button beside it, never inside it.
 import type { MouseEvent, ReactElement } from "react";
 
+import { plainClick } from "../lib/plain-click";
 import { Icon } from "./icon";
 import { PosterArtwork, type Artwork } from "./poster";
 import { tile, tilePoster, tileSubtitle, tileTitle } from "./variants";
@@ -24,16 +25,6 @@ const GLYPHS = {
 
 /** What the selection says of a tile: whether it is taken, and how it is taken or given back. */
 export type PosterPick = { picked: boolean; full: boolean; label: string; toggle: () => void };
-
-/**
- * Whether a click is the plain one, which the application answers itself; any other is the browser's (new tab).
- *
- * @param event The click.
- * @returns True for an unmodified click of the main button.
- */
-export function plainClick(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-}
 
 /**
  * One marked poster.

@@ -7,11 +7,12 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { dayOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { owedWords, whenOf } from "../../lib/owed-words";
 import { Disclosure } from "../../ui/disclosure";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, factActions, factDetail, factList, factName, factRow, factRowBody } from "../../ui/variants";
+import { Opener } from "../../ui/opener";
 import { useOwedMedia } from "./queries";
 import { marksUnbroken } from "../../lib/unbroken";
 
@@ -78,14 +79,13 @@ function SheetButton({ title, medium }: { title: string; medium: Schemas["Delete
   return (
     <div className={factDetail()}>
       <div className={factActions()}>
-        <button
-          type="button"
+        <Opener
           className={actionButton({ kind: "panelAction", tone: "plain" })}
           data-mediasheet={title}
-          {...identityAttributes({ [medium.ref.provider]: medium.ref.providerId }, medium.kind)}
+          {...sheetLinkAttributes({ [medium.ref.provider]: medium.ref.providerId }, medium.kind)}
         >
           {t("screens.maintenance.owed.sheet")}
-        </button>
+        </Opener>
       </div>
     </div>
   );

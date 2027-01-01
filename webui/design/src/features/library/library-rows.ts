@@ -24,7 +24,7 @@ import type { LibraryRow } from "./types";
 import { swipeAction } from "../../ui/variants";
 import { heldRights } from "../../lib/account";
 import { libraryLine } from "./card-markup";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
@@ -68,7 +68,7 @@ export function libraryTileMarkup(reference: EngineDrawing, row: Row, index: num
       "data-tile": index,
       ...(selMode
         ? { "aria-pressed": key !== undefined && selected.has(key), "data-selected-title": row.title, "data-selected-ref": key }
-        : { "data-mediasheet": row.title, ...identityAttributes(row.ids, row.kind) }),
+        : { "data-mediasheet": row.title, ...sheetLinkAttributes(row.ids, row.kind) }),
       "data-panel": mediumAddress(row.title, row),
     },
   });

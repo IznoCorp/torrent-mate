@@ -28,9 +28,11 @@ export const tableSort = cva(
     "aria-pressed:[&_svg]:visible [[aria-sort=ascending]>&_svg]:rotate-180",
 );
 
+/* FROM 1680 px A ROW IS SHORTER: a wide screen shows more titles, so the synopsis takes one line there. */
+
 /** One row. What it opens covers it whole, so a press anywhere but on its tick opens it. */
 export const tableRow = cva(
-  "relative grid items-center gap-x-5 min-h-[56px] py-2 border-b border-border text-2 text-muted-foreground " +
+  "relative grid items-center gap-x-5 min-h-[57px] min-[1680px]:min-h-[48px] py-2 min-[1680px]:py-1 border-b border-border text-2 text-muted-foreground " +
     "hover:bg-muted has-[[aria-checked=true]]:bg-muted",
   { variants: { ticks: COLUMNS } },
 );
@@ -42,14 +44,14 @@ export const tableOpen = cva(
 );
 
 /** The poster's box, over the card's own frame. */
-export const tablePoster = cva("flex-none w-[30px]! h-[45px] rounded-1 self-center! [&_*]:text-1!");
+export const tablePoster = cva("flex-none w-[30px]! h-[45px] min-[1680px]:w-[25px]! min-[1680px]:h-[38px] rounded-1 self-center! [&_*]:text-1!");
 
 /** The title, whole: it wraps, never cut (§ 12). */
 export const tableTitle = cva("min-w-0 text-3 font-semibold [overflow-wrap:anywhere]");
 
-/** The synopsis, two lines of it. */
+/** The synopsis: two lines of it, one on a wide screen. */
 export const tableOverview = cva(
-  "[display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical] overflow-hidden leading-[1.4]",
+  "[display:-webkit-box] [-webkit-line-clamp:2] min-[1680px]:[-webkit-line-clamp:1] [-webkit-box-orient:vertical] overflow-hidden leading-[1.4]",
 );
 
 /** The tick's cell, above what opens the row, and as tall as it: a near miss ticks, it opens nothing. */
@@ -58,4 +60,4 @@ export const tableTick = cva(
 );
 
 /** The place of a row still being read. */
-export const tableAwaited = cva("h-[57px] border-b border-border");
+export const tableAwaited = cva("h-[57px] min-[1680px]:h-[48px] border-b border-border");

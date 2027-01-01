@@ -148,6 +148,14 @@ function markMarkup(mark: CardMark): string {
 }
 
 /**
+ * The element a control is: a link where its caller gives it an address, a button otherwise.
+ *
+ * @param attributes The control's attributes.
+ * @returns The element's name.
+ */
+const openerTag = (attributes: MarkupAttributes): "a" | "button" => (attributes.href === undefined ? "button" : "a");
+
+/**
  * The card's left: its poster, or its folder.
  *
  * @param side The poster's picture and control, the folder's icon, word and control, or a picture alone.
@@ -156,7 +164,8 @@ function markMarkup(mark: CardMark): string {
 function sideMarkup(side: CardSide): string {
   if ("picture" in side) return `<span class="poster ${posterFrame()}" data-part="card/poster">${side.picture}</span>`;
   if ("poster" in side) {
-    return `<button class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.poster}</button>`;
+    const tag = openerTag(side.attributes);
+    return `<${tag} class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.poster}</${tag}>`;
   }
   return `<button class="${cardFolder()}" data-part="card/folder"${attributesMarkup(side.attributes)}>${iconMarkup(side.folderIcon, 1.6)}<span class="${cardFolderLabel()}">${escapeMarkup(side.folderLabel)}</span></button>`;
 }
@@ -213,7 +222,7 @@ export function cardMarkup(content: CardMarkupContent): string {
     : `<button class="${cardStripRow({ pressable: true })}" data-part="card/strip-row" aria-label="${escapeMarkup(act.label)}"${attributesMarkup(act.attributes)}>${row}${iconMarkup(act.icon, 2)}</button>`;
   const options = content.foot === undefined ? [] : Array.isArray(content.foot) ? content.foot : [content.foot];
   const foot = options
-    .map((one) => `<button class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</button>`)
+    .map((one) => `<${openerTag(one.attributes)} class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</${openerTag(one.attributes)}>`)
     .join("");
   // ONE FOOT AND A REQUESTER: the line goes beside the foot, not under the reason.
   const shared = Boolean(content.originRow && (content.steady || options.length === 1) && content.requester);

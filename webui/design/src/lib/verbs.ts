@@ -26,6 +26,7 @@
 
 import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
+import { plainClick } from "./plain-click";
 import { installHeldControls } from "./held-controls";
 import { holdAct, holdGesture, isHeld, takeGesture, TURNS } from "./one-gesture";
 import { panel, toast } from "./shell-doors";
@@ -34,7 +35,8 @@ import { subjectData } from "./tap-guard";
 /** What answers a tap on one verb. */
 // AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
 // it settles (`runVerb`). An act that answers at once (a panel opened, a filter applied) returns nothing.
-type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknown>;
+// `reach` SAYS THE SHIFT KEY WAS HELD: the act goes as far as this control, from the last one of its kind.
+type VerbAction = (value: string, element: HTMLElement, reach: boolean) => void | Promise<unknown>;
 
 /**
  * Whether a control leaves the screen with its own tap: its panel closed, or its swipe row came back to rest.
@@ -71,12 +73,13 @@ function actWords(element: HTMLElement): string {
  * @param act The verb's act.
  * @param value The value its attribute carries.
  * @param element The control tapped.
+ * @param reach Whether the Shift key was held.
  * @returns The act while it is out, or nothing for one that answered at once or was not run.
  */
-export function runVerb(act: VerbAction, value: string, element: HTMLElement): Promise<unknown> | undefined {
+export function runVerb(act: VerbAction, value: string, element: HTMLElement, reach = false): Promise<unknown> | undefined {
   if (element.getAttribute(BUSY) === "true") return undefined;
   const before = toast?.read?.();
-  const outcome = sayUnderWay(actWords(element), () => act(value, element), leavesWithTap(element));
+  const outcome = sayUnderWay(actWords(element), () => act(value, element, reach), leavesWithTap(element));
   if (!(outcome instanceof Promise)) return undefined;
   dropOutdated(before);
   const release = holdControl(element);
@@ -124,11 +127,12 @@ function subjectOf(element: HTMLElement): string | null {
  * @param verb The verb, as it was registered.
  * @param value The value its attribute carries.
  * @param element The control tapped.
+ * @param reach Whether the Shift key was held.
  */
-function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, element: HTMLElement): void {
+function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, element: HTMLElement, reach: boolean): void {
   const { subject, turns } = actedOn(verb, value, element);
   if (turns ? !takeGesture(subject) : isHeld(subject)) return;
-  const out = runVerb(verb.act, value, element);
+  const out = runVerb(verb.act, value, element, reach);
   if (out === undefined) return;
   if (turns) holdGesture(subject, out);
   else holdAct(subject, out);
@@ -214,6 +218,8 @@ export function installVerbs(): void {
       for (const key of Object.keys(node.dataset)) {
         const verb = actions.get(key);
         if (verb === undefined) continue;
+        // A MODIFIED CLICK ON A LINK IS THE BROWSER'S: a new tab, a new window. The verb answers the plain one.
+        if (node.tagName === "A" && node.hasAttribute("href") && !plainClick(event)) return;
         // PROPAGATION STOPS HERE, so no other delegation walks this element
         // looking for a branch of its own. A verb answered twice acts twice,
         // and an undo that ran twice would put back something nobody removed.
@@ -228,7 +234,7 @@ export function installVerbs(): void {
         // « page=acq drawer=False »). A `<button>` keeps its default, so focus
         // and the browser's own affordances are untouched.
         if (node.tagName === "A") event.preventDefault();
-        answerTap(verb, node.dataset[key] ?? "", node);
+        answerTap(verb, node.dataset[key] ?? "", node, event.shiftKey === true);
         return;
       }
       // A FENCE: what holds this place does not answer a tap inside it (Découvrir's column, in a card that opens its
@@ -237,4 +243,8 @@ export function installVerbs(): void {
       node = node.parentElement;
     }
   }, true);
+  // SHIFT ON WHAT IS TICKED REACHES A RANGE OF IT, and never selects the words between the two.
+  document.addEventListener("mousedown", (event) => {
+    if (event.shiftKey && (event.target as Element | null)?.closest?.("[aria-checked], [aria-pressed]")) event.preventDefault();
+  });
 }

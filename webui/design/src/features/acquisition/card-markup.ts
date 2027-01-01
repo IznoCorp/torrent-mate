@@ -15,7 +15,7 @@ import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, s
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
@@ -974,7 +974,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
           attributes: {
             "aria-label": i18next.t("surfaces.card.sheetOf", { title }),
             "data-mediasheet": title,
-            ...identityAttributes(medium.ids, medium.k ?? medium.kind),
+            ...sheetLinkAttributes(medium.ids, medium.k ?? medium.kind),
           },
         }
       : {

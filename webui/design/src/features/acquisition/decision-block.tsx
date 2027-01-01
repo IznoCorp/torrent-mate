@@ -18,9 +18,10 @@ import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFac
 import { Icon } from "../../ui/icon";
 import { unreadOf } from "../../lib/unread";
 import { SkeletonLine, SurfaceUnread } from "../../ui/state-surfaces";
+import { Opener } from "../../ui/opener";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { DECISIONS_RIGHTS, useDecisions, useDecisionsAwaited, type Decisions } from "./decision-queries";
 import { standingOf, useFollowedCorrection, type FollowedCorrection } from "./followed-correction";
 import { decisionHeadingPlace } from "./variants";
@@ -226,15 +227,15 @@ function CorrectionApplied({ chosen }: { chosen: FollowedCorrection["chosen"] })
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
       <p className={ruleNote()}>{t("surfaces.decision.applied", { title: chosen.title })}</p>
       <div className={sheetActions()}>
-        <button
+        <Opener
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/new-sheet"
           data-mediasheet={chosen.title}
-          {...identityAttributes({ [chosen.provider]: chosen.id }, chosen.kind)}
+          {...sheetLinkAttributes({ [chosen.provider]: chosen.id }, chosen.kind)}
         >
           <Icon paths={icons.eye} />
           {t("surfaces.decision.newSheet")}
-        </button>
+        </Opener>
       </div>
     </section>
   );

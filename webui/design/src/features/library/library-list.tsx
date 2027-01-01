@@ -22,6 +22,7 @@ import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGr
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
 import { useDesktop } from "../../lib/desktop";
 import { LibraryTable, libraryTableRowMarkup, tableRowPlaceholder, TABLE_WINDOW } from "./library-table";
+import { publishListing } from "./listing-order";
 import { UnidentifiedFolders } from "./unidentified-folders";
 
 /**
@@ -131,6 +132,8 @@ export function LibraryList(): ReactElement {
   // claims and never the size of a filtered answer.
   const loaded = listing.data?.pages[0]?.loaded ?? 0;
   const count = reached ? total : rows.length;
+  // WHAT A RANGE OF TICKS IS READ FROM, as it is drawn now.
+  useEffect(() => publishListing({ count, rowAt: (rank) => rows[rank] ?? far.rowAt(rank) }));
   const complete = reached || !listing.hasNextPage && !listing.isFetchingNextPage;
 
   // The selection bar is the FRAGMENT's node, repainted after this component

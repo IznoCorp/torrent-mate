@@ -3,9 +3,10 @@
 //
 // The operator ruled « a small declared key set — `/` to the page's search, ↑/↓ in a list, Enter
 // opens, Escape closes — and no action exists only on a key ». This module is the whole set but two:
-// Enter needs nothing, every row, card and tile being a native `<button>` that Enter presses; Escape
-// is `app/focus.ts`'s, beside the layers it closes. Each key here only MOVES THE FOCUS to a control
-// the pointer and the finger already reach: nothing is done that a click does not do.
+// Enter needs nothing, every row, card and tile being a native button or a link that Enter presses; the
+// Escape that closes a layer is `app/focus.ts`'s, beside the layers it closes. Each key here only MOVES
+// THE FOCUS to a control the pointer and the finger already reach, or presses the one that leaves a
+// selection: nothing is done that a click does not do.
 //
 // THE SCOPE IS THE SURFACE ON TOP. Under a sheet or a confirmation the page is `inert` background:
 // a key there would reach what the reader cannot see, so neither key answers. Over a screen, the
@@ -22,6 +23,9 @@ const ITEM =
 
 /** A page's search: the field `/` reaches. */
 const SEARCH = 'input[type="search"]';
+
+/** The control that leaves the selection being made, drawn only while one is. */
+const LEAVES_SELECTION = "[data-leaves-selection]";
 
 /** The layers that cover the page and leave no key to it. */
 const COVER = "#sheet[data-open], #dlg[data-open]";
@@ -134,6 +138,25 @@ function answer(event: KeyboardEvent): void {
   reach(items[nextItem(boxes, at, event.key === "ArrowDown" ? 1 : -1)]);
 }
 
+/**
+ * Leaves the selection being made on Escape, before the layer it is made on closes: the nearest thing first.
+ *
+ * Under a layer its control is `inert`, so Escape is that layer's. A field still holding words keeps the key, which
+ * empties it; so does a popover, which it closes.
+ *
+ * Args:
+ *     event: The key.
+ */
+function leaveSelection(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+  if (event.target instanceof HTMLInputElement && typing(event.target) && event.target.value !== "") return;
+  const leaves = [...document.querySelectorAll<HTMLElement>(LEAVES_SELECTION)].find(drawn);
+  if (!leaves || document.querySelector(":popover-open")) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  leaves.click();
+}
+
 let installed = false;
 
 /** Installs the declared keys. Idempotent — a second call is a no-op. */
@@ -141,4 +164,6 @@ export function installKeys(): void {
   if (installed) return;
   installed = true;
   document.addEventListener("keydown", answer);
+  // ON THE WINDOW, in the capture phase: before the document's own Escape, which closes the layer.
+  window.addEventListener("keydown", leaveSelection, true);
 }

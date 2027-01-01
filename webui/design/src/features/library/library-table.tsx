@@ -10,7 +10,7 @@ import i18next from "i18next";
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { folderSubject, mediumAddress } from "../../lib/medium-address";
-import { identityAttributes, sheetHref } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { posterArtwork, useEngineDrawing, type EngineDrawing } from "../../lib/engine-drawing";
 import { store, useUiState } from "../../lib/store-access";
 import { heldRights, useRights } from "../../lib/account";
@@ -48,7 +48,7 @@ export function libraryTableRowMarkup(reference: EngineDrawing, row: Row, index:
   const selected = store.read().state.selected as Map<string, unknown>;
   const ticks = heldRights().holds("library.delete");
   const key = keyOf(row);
-  const href = sheetHref(row.ids, row.kind);
+  const link = sheetLinkAttributes(row.ids, row.kind);
   // A ROW THE LIBRARY SERVES NO IDENTITY FOR has no tick, never a dead one: its deletion would send nothing.
   const tick = key === undefined ? "<span></span>"
     : `<button class="${tableTick()}" data-part="table/tick" role="checkbox"${attributesMarkup({
@@ -58,11 +58,11 @@ export function libraryTableRowMarkup(reference: EngineDrawing, row: Row, index:
     })}><span class="${optionMark({ kind: "check" })}"></span></button>`;
   // WHAT A TAP MEANS IS WRITTEN FIRST, the sheet before the panel the long press reaches (`library-rows.ts`).
   // french-ok: a panel ADDRESS, a contract value the delegation reads
-  const opens = href === null ? { "data-panel": `dossier:${folderSubject(row)}` } : {
-    href, draggable: false, "data-mediasheet": row.title, ...identityAttributes(row.ids, row.kind),
+  const opens = link.href === undefined ? { "data-panel": `dossier:${folderSubject(row)}` } : {
+    "data-mediasheet": row.title, ...link,
     "data-panel": mediumAddress(row.title, row),
   };
-  const tag = href === null ? "button" : "a";
+  const tag = link.href === undefined ? "button" : "a";
   return `<div class="${tableRow({ ticks })}" data-part="table/row" role="row" aria-rowindex="${index + 2}">
     ${ticks ? `<div role="cell" class="self-stretch grid">${tick}</div>` : ""}
     <div role="cell"><${tag} class="${tableOpen()}" data-part="table/open"${attributesMarkup(opens)}>

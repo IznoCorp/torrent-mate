@@ -2484,7 +2484,7 @@
         "title": "Title",
         "year": "Year",
         "kind": "Kind",
-        "overview": "Synopsis"
+        "overview": "Overview"
       }
     },
     "acquisition": {
@@ -5710,7 +5710,8 @@
       "deleteReading": "Reading what would be deleted…",
       "deleteGoing": "Deletion of “{{title}}” taken: it is in progress.",
       "deleteGoingMany": "Deletion of {{count}} media taken: it is in progress.",
-      "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here."
+      "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here.",
+      "rangeUnread": "Some titles of this range have not been read yet: scroll the list to the end of the range, then try again."
     },
     "acquisition": {
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",

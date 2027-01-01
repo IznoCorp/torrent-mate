@@ -206,7 +206,8 @@ export function SortLine({ said, selecting, onSelect }: { said: ReactNode; selec
     <div className="flex items-center justify-between gap-5 text-2 text-muted-foreground" data-part="explore/sort">
       <span>{said}</span>
       {onSelect ? (
-        <button type="button" className={wordAct()} data-part="explore/select" aria-pressed={selecting} onClick={onSelect}>
+        <button type="button" className={wordAct()} data-part="explore/select" aria-pressed={selecting} onClick={onSelect}
+          data-leaves-selection={selecting ? "" : undefined}>
           {t(selecting ? "screens.explore.selectDone" : "screens.explore.select")}
         </button>
       ) : null}
