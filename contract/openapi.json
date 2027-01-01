@@ -18882,9 +18882,10 @@
               "met",
               "breached",
               "released",
-              "seedTimeUnknown"
+              "seedTimeUnknown",
+              "nothingOwed"
             ],
-            "description": "what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed"
+            "description": "what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time; `nothingOwed`, a cross-seed: it owes nothing. Only `met`, `released` and `nothingOwed` read as nothing owed"
           },
           "rulesTracker": {
             "type": [
@@ -21539,12 +21540,20 @@
               }
             ],
             "description": "the origin's provider IDs, the path to its sheet (NE-DOIT-PAS-9), or null when unidentified"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tracker the origin's obligation names, or null when none is known"
           }
         },
         "required": [
           "infoHash",
           "title",
-          "media"
+          "media",
+          "tracker"
         ]
       },
       "MediaCrossSeedOrigin": {

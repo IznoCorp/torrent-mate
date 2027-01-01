@@ -234,6 +234,16 @@ const BORN_OF: ReadonlyMap<string, string> = new Map(Object.entries(CROSS_SEED.t
   ([origin, torrent]) => torrent.pairs.flatMap((pair) => pair.entryHash === null ? [] : [[pair.entryHash, origin] as const])));
 
 /**
+ * Whether an entry is a cross-seed an obligation row is written for: it owes nothing, as the server says it.
+ *
+ * @param infoHash The entry's hash.
+ * @returns True for one a pair injected.
+ */
+export function isCrossSeedCopy(infoHash: string): boolean {
+  return BORN_OF.has(infoHash);
+}
+
+/**
  * The origin an obligation is the copy of, when a cross-seed created it.
  *
  * @param obligation The obligation.
@@ -246,7 +256,7 @@ export function crossSeedOrigin(
   const infoHash = BORN_OF.get(obligation.infoHash);
   if (infoHash === undefined) return null;
   const origin = downloads.find((entry) => entry.infoHash === infoHash);
-  return { infoHash, title: origin?.title ?? obligation.title ?? "", media: origin?.ids ?? null };
+  return { infoHash, title: origin?.title ?? obligation.title ?? "", media: origin?.ids ?? null, tracker: origin?.tracker ?? null };
 }
 
 /** The instant the layer dates a gesture at, Unix-epoch seconds. */

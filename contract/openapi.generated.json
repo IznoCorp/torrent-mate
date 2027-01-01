@@ -1774,7 +1774,7 @@
       },
       "CrossSeedOriginModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedOrigin``: the torrent a cross-seed's obligation is the copy of.\n\nAttributes:\n    info_hash: The origin's hash.\n    title: The origin's medium title.\n    media: The origin's provider ids, ``None`` when unidentified.",
+        "description": "The contract's ``CrossSeedOrigin``: the torrent a cross-seed's obligation is the copy of.\n\nAttributes:\n    info_hash: The origin's hash.\n    title: The origin's medium title.\n    media: The origin's provider ids, ``None`` when unidentified.\n    tracker: The origin's tracker, ``None`` when none is known.",
         "properties": {
           "infoHash": {
             "title": "Infohash",
@@ -1804,12 +1804,24 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
           }
         },
         "required": [
           "infoHash",
           "title",
-          "media"
+          "media",
+          "tracker"
         ],
         "title": "CrossSeedOriginModel",
         "type": "object"
@@ -2972,7 +2984,8 @@
               "met",
               "breached",
               "released",
-              "seedTimeUnknown"
+              "seedTimeUnknown",
+              "nothingOwed"
             ],
             "title": "Deadlinestate",
             "type": "string"

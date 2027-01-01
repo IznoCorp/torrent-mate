@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import replace
 from typing import cast
 
 from personalscraper.acquire.domain import (
@@ -311,6 +310,8 @@ def _row_to_seed(row: sqlite3.Row) -> SeedObligation:
         observed_seed_time_s=row["observed_seed_time_s"] if "observed_seed_time_s" in row.keys() else None,
         observed_at=row["observed_at"] if "observed_at" in row.keys() else None,
         seeding_since=row["seeding_since"] if "seeding_since" in row.keys() else None,
+        # Never defaulted: a SELECT that leaves it out would have a cross-seed judged as owing.
+        cross_seed_of=row["cross_seed_of"],
     )
 
 
@@ -321,10 +322,10 @@ def _row_to_obligation_record(row: sqlite3.Row) -> ObligationRecord:
         row: A :class:`sqlite3.Row` from the full ``seed_obligation`` SELECT.
 
     Returns:
-        The record, its obligation's ``cross_seed_of`` set.
+        The record.
     """
     return ObligationRecord(
-        obligation=replace(_row_to_seed(row), cross_seed_of=row["cross_seed_of"]),
+        obligation=_row_to_seed(row),
         satisfied_by=row["satisfied_by"],
         released_by=row["released_by"],
         breach_seen_at=row["breach_seen_at"],

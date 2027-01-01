@@ -301,7 +301,7 @@ def _broken_records(store: AcquireStore, client: ClientEntries | None) -> dict[s
     broken: dict[str, list[ObligationRecord]] = {}
     for record in store.seed.list_records():
         obligation = record.obligation
-        if obligation.breached_at is None:
+        if obligation.breached_at is None or obligation.cross_seed_of is not None:
             continue
         if client is not None:
             gone = obligation.info_hash.lower() not in client.held

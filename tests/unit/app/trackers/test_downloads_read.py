@@ -1530,3 +1530,14 @@ def test_readers_asking_together_share_a_listing_and_the_right_is_asked_of_each(
     assert len(readings) == 2
     assert len(got) == 8
     assert {tuple(row.info_hash for row in one.downloads) for one in got} == {(HASH_A,)}
+
+
+def test_a_cross_seed_entry_owes_nothing(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """No deadline, its own state, whatever its row's tracker writes (ruling 2027-01-01)."""
+    stores.obligation(HASH_A, cross_seed_of=HASH_D)
+    stores.obligation(HASH_B, "unheard-of", cross_seed_of=HASH_D)
+    client = FakeClient([entry(HASH_A, seeding_time_s=10), entry(HASH_B, seeding_time_s=10)])
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [(row.deadline, row.deadline_state, row.rules_tracker) for row in rows] == [(None, "nothingOwed", None)] * 2

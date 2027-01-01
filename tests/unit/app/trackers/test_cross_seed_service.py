@@ -1069,3 +1069,21 @@ def test_a_switch_turned_off_removes_an_entry_whose_obligation_is_met(
     assert client.deletes == [(_ENTRY, False)]
     assert _released(store, obligation) == (_NOW, "removedHere", None)
     assert _pair(store, _ORIGIN, "c411").stop_cause == "switch"
+
+
+@pytest.mark.parametrize("breached", [False, True], ids=["open", "stamped-broken"])
+def test_a_switch_turned_off_removes_a_cross_seed_entry_which_owes_nothing(
+    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path, breached: bool
+) -> None:
+    """A row naming its origin keeps nothing seeding (ruling 2027-01-01), rules written or not."""
+    client = FakeClient(_ORIGIN, _ENTRY)
+    obligation = _running(store, _ORIGIN, "draupnirr", _ENTRY)
+    store.seed._conn.execute("UPDATE seed_obligation SET cross_seed_of = ? WHERE id = ?", (_ORIGIN, obligation))
+    if breached:
+        store.seed.mark_breached(obligation, 5)
+    bus, _seen = events
+
+    kept = _service(client, tmp_path, bus, config=_ruled_config()).stop_switched_off(_SAVER, ["draupnirr"])
+
+    assert kept == KeptSeeding()
+    assert client.deletes == [(_ENTRY, False)]

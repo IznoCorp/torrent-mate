@@ -35,7 +35,7 @@ const PANEL_ROWS =
   "[&_.cov]:hidden [&_.cbody:has(>.creason)_[data-part='card/caption']]:hidden " +
   // A TORRENT'S ROW: its tracker and what it owes; its figures, its date and its copies are the panel's.
   "[&_[data-part='torrents']_.cannotations]:hidden [&_[data-part='torrents/deadline']]:hidden " +
-  "[&_:is([data-part='torrents/cross-seed-summary'],[data-part='torrents/obligation-origin'])]:hidden " +
+  "[&_[data-part='torrents/cross-seed-summary']]:hidden " +
   // THE SEARCH GIVES WAY TO THE PILLS, whose words are whole.
   "[&_.filters>.search]:w-auto! [&_.filters>.search]:flex-[1_1_0]! [&_.filters>.search]:min-w-[120px] " +
   "[&_.filters>.pillbar]:flex-[0_1_auto]! [&_.filters>.vswwrap.invisible]:hidden [&_.pillbar>.vswwrap.invisible]:hidden";

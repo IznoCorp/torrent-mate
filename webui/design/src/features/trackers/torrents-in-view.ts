@@ -3,7 +3,7 @@
 // TWO FILTERS THAT ADD UP: the tracker an entry runs on, and whether its obligation is over. What may be removed was
 // found by eye, down a list where the two kinds alternate.
 //
-// OVER IS THE SERVER'S WORD (`deadlineState`), met or released. EVERYTHING ELSE IS NOT OVER — owed, broken, or of
+// OVER IS THE SERVER'S WORD (`deadlineState`), met, released or nothing owed (a cross-seed). EVERYTHING ELSE IS NOT OVER — owed, broken, or of
 // rules nobody wrote: an unknown obligation is never told free.
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -16,7 +16,7 @@ export const OBLIGATION_FILTERS = ["", "done", "open"] as const;
 export type ObligationFilter = (typeof OBLIGATION_FILTERS)[number];
 
 /** The states in which nothing is owed any more. */
-const OVER: ReadonlySet<Download["deadlineState"]> = new Set(["met", "released"]);
+const OVER: ReadonlySet<Download["deadlineState"]> = new Set(["met", "released", "nothingOwed"]);
 
 /** What the page filters by. */
 export type TorrentFilters = { tracker: string; obligation: ObligationFilter };

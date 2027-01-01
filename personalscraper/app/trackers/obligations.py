@@ -13,6 +13,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, RuleShown, RuleTerms, Verdict, judge
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.trackers.media import HeldMedium, composed_title, follow_title, wanted_by_hash
@@ -46,11 +47,13 @@ class CrossSeedOrigin:
         info_hash: The origin's hash, lower-case.
         title: The origin's medium title; its hash when the engine knows none.
         media: The origin's provider ids, ``None`` when unidentified.
+        tracker: The tracker the origin's obligation names, ``None`` when none is known.
     """
 
     info_hash: str
     title: str
     media: MediaRef | None
+    tracker: str | None
 
 
 @dataclass(frozen=True)
@@ -229,6 +232,20 @@ class ObligationsRead:
         return {item.hash.lower(): item.name for item in items}
 
 
+def _origin_tracker(origin: SeedObligation | None) -> str | None:
+    """Name the tracker a cross-seed was made from.
+
+    Args:
+        origin: The origin's own obligation, if it has one.
+
+    Returns:
+        Its tracker, ``None`` with no row or one whose tracker was never read.
+    """
+    if origin is None or origin.source_tracker == UNRESOLVED_TRACKER:
+        return None
+    return origin.source_tracker
+
+
 def _obligation(
     store: AcquireStore,
     record: ObligationRecord,
@@ -285,7 +302,11 @@ def _obligation(
             info_hash=origin_hash,
             title=title or origin_hash,
             media=medium.ids if medium is not None else None if acquisition is None else acquisition.media_ref,
+            tracker=_origin_tracker(obligations.get(origin_hash)),
         )
+    # A cross-seed owes nothing (``verdict.nothing_owed``): whatever its row was stamped, no meeting, breach
+    # or ratio that frees is said of it.
+    owes = not verdict.nothing_owed
     return Obligation(
         info_hash=stored.info_hash.lower(),
         source_tracker=stored.source_tracker,
@@ -298,7 +319,7 @@ def _obligation(
         # rule is met by no ratio: none is served, never a figure that frees nothing (row 907).
         required_ratio=(
             round(binding.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9)
-            if binding.seed_rule == "time_or_ratio"
+            if owes and binding.seed_rule == "time_or_ratio"
             else None
         ),
         seed_rule=binding.seed_rule,
@@ -313,8 +334,8 @@ def _obligation(
         added_at=stored.added_at,
         # The stamp is the moment it was met only while it holds: a row met since says no old date (row 960).
         satisfied_at=stored.satisfied_at if verdict.stamp_holds and not unknown else None,
-        satisfied_by=by if verdict.met and not unknown else None,
-        breached_at=stored.breached_at,
+        satisfied_by=by if owes and verdict.met and not unknown else None,
+        breached_at=stored.breached_at if owes else None,
         released_at=stored.released_at,
         released_by=record.released_by,
         cross_seed_of=origin,

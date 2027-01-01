@@ -32,6 +32,7 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
     HASH_B,
     HASH_C,
+    HASH_D,
     NOW,
     FakeClient,
     NoTunnels,
@@ -535,3 +536,11 @@ def test_the_uploads_switch_is_read_as_the_files_say_it_now(test_config: Config,
     trackers = {tracker.name: tracker for tracker in roster.read()}
 
     assert trackers["c411"].cross_seed.accepts_uploads is True
+
+
+def test_a_cross_seed_row_is_never_a_broken_obligation(test_config: Config, stores: Stores) -> None:
+    """A stamp a cross-seed's row carries counts nowhere (ruling 2027-01-01)."""
+    copy = stores.obligation(HASH_A, cross_seed_of=HASH_D)
+    stores.seeding.seed.mark_breached(copy, NOW - 5)
+
+    assert _read(config_with(test_config), stores, FakeClient([]))["c411"].broken_obligations == ()

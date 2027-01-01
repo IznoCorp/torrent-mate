@@ -224,12 +224,18 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   if (running) {
     marks.push({ label: say("obligationOpen"), tone: "info", attributes: { "data-part": "torrents/obligation-open" } });
   }
-  // AN OBLIGATION A CROSS-SEED CREATED says whose copy it is (§ 19 point 2) — one that
-  // is not reads as it did, no mark and no empty slot.
-  if (obligation?.crossSeedOf) {
+  // A CROSS-SEED OWES NOTHING and says where it comes from, in one chip: no obligation word beside it. The
+  // original's title is the panel's (§ 19 point 2).
+  const source = obligation?.crossSeedOf;
+  if (source || entry.deadlineState === "nothingOwed") {
     marks.push({
-      label: say("crossSeedOf", { title: obligation.crossSeedOf.title }),
-      attributes: { "data-part": "torrents/obligation-origin", "data-origin-entry": obligation.crossSeedOf.infoHash },
+      label: source?.tracker ? say("crossSeedFrom", { tracker: trackerName(source.tracker) }) : say("crossSeedChip"),
+      word: say("legendNothingOwed"),
+      tone: "waiting",
+      attributes: {
+        "data-part": "torrents/obligation-origin",
+        ...(source ? { "data-origin-entry": source.infoHash } : {}),
+      },
     });
   }
   // AN ORIGIN SAYS WHERE IT CROSS-SEEDS, as the server counts its pairs; its panel says each one.
@@ -284,7 +290,7 @@ export function deadlineReached(entry: Download, now: Date = pageNow()): boolean
 }
 
 /** The states whose obligation is closed: its own line or mark already says it, with its date. */
-const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met", "breached", "released"]);
+const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met", "breached", "released", "nothingOwed"]);
 
 /**
  * What an entry's deadline says, as the server states it — a missing date is never read as

@@ -19,10 +19,11 @@ export function isUnfinished(entry: Pick<Download, "progress">): boolean {
  * Whether nothing is owed on a torrent of RWK's.
  *
  * @param entry The torrent.
- * @returns True once its obligation is met or released, and for one that never finished arriving.
+ * @returns True once its obligation is met or released, for a cross-seed, and for one that never finished arriving.
  */
 export function owesNothing(entry: Pick<Download, "progress" | "deadlineState">): boolean {
-  return isUnfinished(entry) || entry.deadlineState === "met" || entry.deadlineState === "released";
+  return isUnfinished(entry) || entry.deadlineState === "met" || entry.deadlineState === "released"
+    || entry.deadlineState === "nothingOwed";
 }
 
 /**

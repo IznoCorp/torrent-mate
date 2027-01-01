@@ -4643,10 +4643,10 @@ export interface components {
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
             deadline: number | null;
             /**
-             * @description what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed
+             * @description what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time; `nothingOwed`, a cross-seed: it owes nothing. Only `met`, `released` and `nothingOwed` read as nothing owed
              * @enum {string}
              */
-            deadlineState: "dated" | "owedUndated" | "rulesUnwritten" | "rulesUnknown" | "met" | "breached" | "released" | "seedTimeUnknown";
+            deadlineState: "dated" | "owedUndated" | "rulesUnwritten" | "rulesUnknown" | "met" | "breached" | "released" | "seedTimeUnknown" | "nothingOwed";
             /** @description for `deadlineState` `rulesUnwritten`, the tracker whose seeding rules are not written — not always the entry's own `tracker`; null for every other state */
             rulesTracker: string | null;
             /** @description why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A) */
@@ -5466,6 +5466,8 @@ export interface components {
             title: string;
             /** @description the origin's provider IDs, the path to its sheet (NE-DOIT-PAS-9), or null when unidentified */
             media: components["schemas"]["ProviderIds"] | null;
+            /** @description the tracker the origin's obligation names, or null when none is known */
+            tracker: string | null;
         };
         /** @description one ORIGIN torrent of the medium in the download client, with its cross-seed pairs — the same pairs the downloads read carries on that origin's row (R-L17-b). invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3) */
         MediaCrossSeedOrigin: {

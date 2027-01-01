@@ -248,13 +248,12 @@ class TestAHashAlreadyHeld:
         assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", gesture, None)
 
     @pytest.mark.parametrize("gesture", ["removed", "switch"])
-    def test_an_injected_entry_leaves_by_the_cut_and_stays_by_the_switch_while_it_may_owe(
+    def test_an_injected_entry_leaves_by_the_cut_and_by_the_switch(
         self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
     ) -> None:
-        """The engine added it: the operator's cut removes it without its files and nothing is owed any more.
+        """The engine added it: the cut or a switch turned off removes it without its files.
 
-        The entry has just been injected, so its seeding is still owed: a switch turned off keeps it
-        seeding and its pair running, and says which entry it kept and why.
+        A cross-seed owes nothing (ruling 2027-01-01), so neither keeps it seeding, however recent.
         """
         scene, candidate, _ = _interrupted_scene(tmp_path, store)
         scene.service.check(_SOURCE_HASH)
@@ -268,11 +267,11 @@ class TestAHashAlreadyHeld:
 
         kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
 
-        assert kept == KeptSeeding(owed=(candidate,))
-        assert scene.client.deleted == []
-        assert scene.obligations() == [(candidate, _TARGET)]
+        assert kept == KeptSeeding()
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.obligations() == []
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
-        assert pair is not None and pair.state == "active"
+        assert pair is not None and pair.state == "stopped"
 
     @pytest.mark.parametrize(
         ("changes", "files"),
@@ -1036,15 +1035,14 @@ class TestTwoOriginsOneEntry:
             assert scene.obligations() == []
             return
 
-        # The entry's seeding is still owed: the switch keeps it seeding, and both pairs that run on it
-        # stay as they are.
+        # A cross-seed owes nothing: the switch stops both pairs, and the entry leaves once, with the last.
         kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
 
-        assert kept == KeptSeeding(owed=(candidate,))
-        assert scene.client.deleted == []
-        assert scene.obligations() == [(candidate, _TARGET)]
-        states = [pair.state for pair in store.cross_seed_pairs.by_entry(candidate) if pair.tracker == _TARGET]
-        assert states == ["active", "active"]
+        assert kept == KeptSeeding()
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.obligations() == []
+        states = [store.cross_seed_pairs.get(h, _TARGET) for h in (_SOURCE_HASH, _SECOND_ORIGIN)]
+        assert [pair.state for pair in states if pair is not None] == ["stopped", "stopped"]
 
     def test_an_adopted_entry_reads_adopted(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
         """The operator's own torrent says so, which the cut's confirmation reads."""
