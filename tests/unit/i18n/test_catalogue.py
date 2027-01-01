@@ -11,7 +11,7 @@ from pathlib import Path
 from _repo_paths import DESIGN_SRC
 
 from personalscraper.app.errors import RefusalCode
-from personalscraper.app.library.copies import CopyVerdict, KeptWhole
+from personalscraper.app.library.copies import CopyVerdict, FactWord, KeptWhole
 from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.app.library.misfiled import Why
 from personalscraper.app.reprise.plan import End, Reason, Table
@@ -45,6 +45,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.validation": ValidationFinding,
     "cli_library.reporter.audio": AudioProfile,
     "cli_library.reporter.priority": RecommendationPriority,
+    "cli_library.keep_best_copy.fact": FactWord,
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.name_subtitles.kept": NotNamed,
