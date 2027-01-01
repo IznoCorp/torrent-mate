@@ -6329,12 +6329,13 @@ export interface components {
             movies: number;
             shows: number;
         };
-        /** @description how titles stand */
+        /** @description how titles stand, in three groups that never overlap; a title in doubt (`unknown`) is in none */
         PossessionTally: {
-            /** @description held, whole or in part */
+            /** @description held, whole or in part, followed or not */
             held: number;
+            /** @description not held, followed by the account */
             followed: number;
-            /** @description a title in doubt is neither held nor missing */
+            /** @description neither held nor followed */
             missing: number;
         };
         /** @description one page of one section of a person's titles */

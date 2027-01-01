@@ -24119,18 +24119,19 @@
       },
       "PossessionTally": {
         "type": "object",
-        "description": "how titles stand",
+        "description": "how titles stand, in three groups that never overlap; a title in doubt (`unknown`) is in none",
         "properties": {
           "held": {
             "type": "integer",
-            "description": "held, whole or in part"
+            "description": "held, whole or in part, followed or not"
           },
           "followed": {
-            "type": "integer"
+            "type": "integer",
+            "description": "not held, followed by the account"
           },
           "missing": {
             "type": "integer",
-            "description": "a title in doubt is neither held nor missing"
+            "description": "neither held nor followed"
           }
         },
         "required": [
