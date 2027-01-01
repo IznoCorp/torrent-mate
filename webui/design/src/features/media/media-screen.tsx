@@ -320,7 +320,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
       // NEVER AN EMPTY NAME: a typed address whose read failed names its title unread (B-508).
       aria-label={title || (failed ? t("screens.media.titleUnread") : undefined)}
     >
-      <div className={screenBar()} data-part="screen/bar">
+      <div className={screenBar({ over: "sheet" })} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
           <Icon paths={icons.left} />
           {t("screens.media.back")}

@@ -13,6 +13,41 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { noInfo, trailerPlace, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 
 /**
+ * The row that opens a trailer where the provider keeps it.
+ *
+ * @param props.trailer The trailer.
+ * @returns The link.
+ */
+export function TrailerRow({ trailer }: { trailer: Trailer }): ReactElement {
+  const { icons } = useEngineDrawing();
+  const { t } = useTranslation();
+  return (
+    <a
+      className={trailerRow()}
+      data-part="media/trailer"
+      href={`https://www.youtube.com/watch?v=${trailer.key}`}
+      target="_blank"
+      rel="noopener"
+      data-yt={trailer.key}
+    >
+      <span className={trailerPlay()}>
+        <Icon paths={icons.play} />
+      </span>{" "}
+      <span>
+        {t("screens.media.trailer")}
+        <small>{trailer.name}</small>
+      </span>{" "}
+      <span className={trailerSourcePlace()}>
+        <span className={chip({ tone: "neutral" })} data-tone="neutral">
+          <Icon paths={icons.ext} />
+          YouTube
+        </span>
+      </span>
+    </a>
+  );
+}
+
+/**
  * The trailer's place on a sheet.
  *
  * @param props.sheet The sheet as read, null before it is.
@@ -27,7 +62,6 @@ export function MediaTrailer({ sheet, trailer, inFlight, failed }: {
   inFlight: boolean;
   failed: boolean;
 }): ReactElement {
-  const { icons } = useEngineDrawing();
   const { t } = useTranslation();
   // The images and the episodes' sheets are said beside what the folder lacks, below.
   const owed = (sheet?.owed ?? []).filter(({ kind }) => kind === "trailer" || kind === "episode_titles");
@@ -35,28 +69,7 @@ export function MediaTrailer({ sheet, trailer, inFlight, failed }: {
   return (
     <div className={trailerPlace()}>
       {trailer ? (
-        <a
-          className={trailerRow()}
-          data-part="media/trailer"
-          href={`https://www.youtube.com/watch?v=${trailer.key}`}
-          target="_blank"
-          rel="noopener"
-          data-yt={trailer.key}
-        >
-          <span className={trailerPlay()}>
-            <Icon paths={icons.play} />
-          </span>{" "}
-          <span>
-            {t("screens.media.trailer")}
-            <small>{trailer.name}</small>
-          </span>{" "}
-          <span className={trailerSourcePlace()}>
-            <span className={chip({ tone: "neutral" })} data-tone="neutral">
-              <Icon paths={icons.ext} />
-              YouTube
-            </span>
-          </span>
-        </a>
+        <TrailerRow trailer={trailer} />
       ) : inFlight ? (
         <p className={noInfo()}><SkeletonLine width="half" /></p>
       ) : trailerOwed ? null : (
