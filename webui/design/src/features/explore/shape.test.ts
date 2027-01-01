@@ -33,7 +33,7 @@ describe("the filters", () => {
   const titles = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2 }), aTitle({ tmdbId: 3, state: "partial" }),
     aTitle({ tmdbId: 4, state: "unknown" })];
 
-  it("« Chez vous » keeps what is held, whole or in part; « Pas chez vous » never a doubt", () => {
+  it("« held » keeps what is held, whole or in part; « missing » never a doubt", () => {
     expect(kept(titles, "held", none).map((one) => one.tmdbId)).toEqual([1, 3]);
     expect(kept(titles, "missing", none).map((one) => one.tmdbId)).toEqual([2]);
     expect(kept(titles, "all", none)).toHaveLength(4);

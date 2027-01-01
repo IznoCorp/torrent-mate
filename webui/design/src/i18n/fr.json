@@ -2507,7 +2507,7 @@
       "emptySearchDot": ".",
       "emptySearchBody": "La recherche ignore la casse, les accents et la ponctuation.",
       "emptySearchNarrow": " Le filtre de catégorie est peut-être trop étroit — essayez « Tout ».",
-      "emptySearchElsewhereLead": "Ce titre n'est peut-être pas chez vous.",
+      "emptySearchElsewhereLead": "Ce titre n'est peut-être pas dans la médiathèque.",
       "emptySearchElsewhereAction": "Le chercher pour l'ajouter",
       "emptyWholeLead": "La médiathèque est vide.",
       "emptyWholeBody": " Les films et les séries ajoutés apparaîtront ici.",
@@ -4201,7 +4201,7 @@
       "partOfWords_other": "{{count}} titres lus sur {{total}} trouvés par TMDB : précisez les mots si un titre manque.",
       "unread_one": "{{count}} série n'a pas pu être lue chez TMDB et manque à cette liste : elle sera relue à la prochaine actualisation quotidienne.",
       "unread_other": "{{count}} séries n'ont pas pu être lues chez TMDB et manquent à cette liste : elles seront relues à la prochaine actualisation quotidienne.",
-      "possessionUnknown": "La médiathèque n'a pas pu être lue : un titre proposé est peut-être déjà chez vous. Rien n'est demandé automatiquement en attendant.",
+      "possessionUnknown": "La médiathèque n'a pas pu être lue : un titre proposé y est peut-être déjà. Rien n'est demandé automatiquement en attendant.",
       "failure": {
         "refused": "TMDB refuse notre clé : les nouveautés ne sont plus lues. La clé est à remplacer dans Configuration.",
         "unreachable": "TMDB n'a pas répondu à la dernière actualisation : elle sera refaite demain.",
@@ -4323,8 +4323,8 @@
       "none": "Aucun titre connu.",
       "only": {
         "all": "Tout",
-        "missing": "Pas chez vous",
-        "held": "Chez vous"
+        "missing": "Non disponibles",
+        "held": "Disponibles"
       },
       "job": {
         "acting": "Interprétation",
@@ -4360,7 +4360,7 @@
         "unknown": "{{role}} · naissance en {{year}}"
       },
       "word": {
-        "held": "chez vous",
+        "held": "disponible",
         "followed": "suivi",
         "partial": "en partie",
         "unknown": "non vérifié",
@@ -4370,8 +4370,8 @@
         "seasons_other": "{{count}} saisons sur {{total}}"
       },
       "tally": {
-        "held_one": "{{count}} chez vous",
-        "held_other": "{{count}} chez vous",
+        "held_one": "{{count}} disponible",
+        "held_other": "{{count}} disponibles",
         "followed_one": "{{count}} suivi",
         "followed_other": "{{count}} suivis",
         "missing": "{{count}} à découvrir",
