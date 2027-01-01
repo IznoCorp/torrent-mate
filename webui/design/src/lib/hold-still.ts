@@ -38,7 +38,15 @@ const ROUNDING = 1;
 let numbered = 0;
 
 /** What was on screen in one view and where, when it was read at `readAt`; the view has since been scrolled to `scrolled`. */
-export type Place = { readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number> };
+export type Place = {
+  readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number>; sides: Map<string, Sides>;
+};
+
+/** Where a row starts and ends across the view. */
+type Sides = readonly [left: number, right: number];
+
+/** A row whose sides are not told is as wide as the view. */
+const WHOLE_WIDTH: Sides = [0, 1];
 
 /** How much of a view may scroll by before it is read again: as much is read past its head and its foot. */
 const READ_AGAIN = 0.5;
@@ -89,17 +97,17 @@ function pinOf(node: Element, view: Element, known: Map<Element, Element | null>
  * Each control of a view by its name, those two bear the same name left out.
  *
  * @param view The view.
- * @returns The controls and their tops.
+ * @returns The controls, their tops and their sides.
  */
-function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number }> {
-  const controls = new Map<string, { node: HTMLElement; top: number }>();
+function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number; sides: Sides }> {
+  const controls = new Map<string, { node: HTMLElement; top: number; sides: Sides }>();
   const twice = new Set<string>();
   for (const node of view.querySelectorAll<HTMLElement>(HOLDS)) {
     const box = node.getBoundingClientRect();
     if (box.height === 0) continue;
     const name = nameOf(node);
     if (controls.has(name)) twice.add(name);
-    controls.set(name, { node, top: box.top });
+    controls.set(name, { node, top: box.top, sides: [box.left, box.right] });
   }
   for (const name of twice) controls.delete(name);
   return controls;
@@ -109,23 +117,24 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
  * What is read of a view: the controls that start on the screen, under what is pinned over its head.
  *
  * @param view The view.
- * @returns The top of each, by name, and the foot of what is pinned over the head of the view.
+ * @returns The top and the sides of each, by name, and the foot of what is pinned over the head of the view.
  */
-function readIn(view: Element): Pick<Place, "tops" | "edge" | "foot"> {
+function readIn(view: Element): Pick<Place, "tops" | "sides" | "edge" | "foot"> {
   const { top: head, bottom: foot } = view.getBoundingClientRect();
   const known = new Map<Element, Element | null>();
   const read = new Map<string, number>();
+  const across = new Map<string, Sides>();
   const reach = (foot - head) * READ_AGAIN + ROUNDING;
   let edge = head;
-  for (const [name, { node, top }] of controlsOf(view)) {
+  for (const [name, { node, top, sides }] of controlsOf(view)) {
     // AS FAR AS THE VIEW MAY SCROLL before the next reading: what a scroll up uncovers is read too.
     if (top < head - reach || top >= foot + reach) continue;
     const pin = pinOf(node, view, known);
-    if (pin === null) { read.set(name, top); continue; }
+    if (pin === null) { read.set(name, top); across.set(name, sides); continue; }
     const box = pin.getBoundingClientRect();
     if (box.top <= head + ROUNDING) edge = Math.max(edge, box.bottom);
   }
-  return { tops: read, edge, foot };
+  return { tops: read, sides: across, edge, foot };
 }
 
 /**
@@ -134,39 +143,77 @@ function readIn(view: Element): Pick<Place, "tops" | "edge" | "foot"> {
  * @param place What was read.
  * @returns The top of each row still on the screen, by name.
  */
-export function carried({ readAt, scrolled, edge, foot, tops }: Place): Map<string, number> {
+export function carried({ readAt, scrolled, edge, foot, tops }: Omit<Place, "sides">): Map<string, number> {
   const by = scrolled - readAt;
   return new Map([...tops].map(([name, top]) => [name, top - by] as const).filter(([, top]) => top >= edge - ROUNDING && top < foot));
+}
+
+/**
+ * How much of the view's width some rows take, added up.
+ *
+ * @param rows Their sides.
+ * @returns The sum of their widths.
+ */
+function widthOf(rows: readonly Sides[]): number {
+  return rows.reduce((sum, [from, to]) => sum + to - from, 0);
+}
+
+/**
+ * Whether some of the rows that moved stand beside all those that stayed, and not under them.
+ *
+ * @param stayed The sides of the rows that stayed.
+ * @param moved Those of the rows that moved.
+ * @returns True in two columns of which one alone moved.
+ */
+function isBeside(stayed: readonly Sides[], moved: readonly Sides[]): boolean {
+  const left = Math.min(...stayed.map(([from]) => from));
+  const right = Math.max(...stayed.map(([, to]) => to));
+  return moved.some(([from, to]) => to <= left || from >= right);
 }
 
 /**
  * How far the rows read have moved, all together.
  *
  * ONE PLACE WHERE THEY PART is a row that left or came between them: the rows above it are held, which are read first,
- * and those under it close up. Parting anywhere else, they are followed when most of them went the same way.
+ * and those under it close up. A row sent under the others, or a poster gone to the line above, is no such
+ * place: then, as when they part anywhere else, they are followed when most of them went the same way.
+ *
+ * A ROW THAT STAYED keeps the view where it is: what changed is under it. Save in two columns, a sheet's on a desktop,
+ * which cannot both be held when one alone grows: the one that holds more of what is read is followed, each row counted
+ * by its width, since a column of texts bears few controls.
  *
  * @param before Where they stood.
  * @param after Where they stand.
- * @returns The distance; 0 when one of them has not moved, or when they do not agree.
+ * @param sides Where each starts and ends across the view.
+ * @returns The distance; 0 when what is read has not moved, or when the rows do not agree.
  */
-export function movedBy(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): number {
-  const runs: { moved: number; rows: number }[] = [];
+export function movedBy(
+  before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>, sides: ReadonlyMap<string, Sides> = new Map(),
+): number {
+  const runs: { moved: number; from: number; to: number; rows: Sides[] }[] = [];
   const counts = new Map<number, number>();
-  let stayed = 0;
+  const still: Sides[] = [];
+  const gone: { moved: number; side: Sides }[] = [];
   for (const [name, top] of [...before].sort(([, one], [, other]) => one - other)) {
     const now = after.get(name);
     if (now === undefined) continue;
     const moved = Math.round(now - top);
-    if (Math.abs(moved) < ROUNDING) return 0;
-    stayed += 1;
+    const side = sides.get(name) ?? WHOLE_WIDTH;
+    if (Math.abs(moved) < ROUNDING) { still.push(side); continue; }
+    gone.push({ moved, side });
     counts.set(moved, (counts.get(moved) ?? 0) + 1);
     const last = runs.at(-1);
-    if (last?.moved === moved) last.rows += 1;
-    else runs.push({ moved, rows: 1 });
+    if (last?.moved === moved) { last.to = now; last.rows.push(side); }
+    else runs.push({ moved, from: now, to: now, rows: [side] });
   }
-  if (runs.length === 2 && runs[0].rows > 1) return runs[0].moved;
+  if (still.length > 0 && !isBeside(still, gone.map(({ side }) => side))) return 0;
+  const [first, second] = runs;
+  const isOnePlace = still.length === 0 && runs.length === 2 && first.rows.length > 1 && first.to < second.from;
+  if (isOnePlace && !isBeside(first.rows, second.rows)) return first.moved;
   const [most, count] = [...counts].reduce((best, one) => (one[1] > best[1] ? one : best), [0, 0]);
-  return count * 2 > stayed ? most : 0;
+  if (still.length === 0) return count * 2 > gone.length ? most : 0;
+  const along = widthOf(gone.filter(({ moved }) => moved === most).map(({ side }) => side));
+  return along * 2 > widthOf([...still, ...gone.map(({ side }) => side)]) ? most : 0;
 }
 
 /**
@@ -181,8 +228,8 @@ export function movedBy(before: ReadonlyMap<string, number>, after: ReadonlyMap<
  * @returns The distance; 0 when the rows did not move on the screen, whoever held them.
  */
 export function owed(place: Place, now: ReadonlyMap<string, number>, scrolled: number): number {
-  const onScreen = movedBy(carried(place), now);
-  return scrolled === place.scrolled || onScreen === 0 ? onScreen : movedBy(carried({ ...place, scrolled }), now);
+  const onScreen = movedBy(carried(place), now, place.sides);
+  return scrolled === place.scrolled || onScreen === 0 ? onScreen : movedBy(carried({ ...place, scrolled }), now, place.sides);
 }
 
 /**

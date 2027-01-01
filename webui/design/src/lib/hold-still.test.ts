@@ -33,6 +33,20 @@ describe("the move of what is read", () => {
     expect(movedBy(four, new Map([["a", 278], ["b", 412], ["c", 496], ["d", 630], ["e", 764]]))).toBe(78);
   });
 
+  it("is the one of the lines when a poster of two controls goes to the line above, beside the others", () => {
+    const line = new Map([["a poster", 200], ["a mark", 210], ["b", 334], ["c", 334], ["d", 334], ["e", 334]]);
+    const sides = new Map([...line.keys()].map((name, at) =>
+      [name, name.startsWith("a") ? [0, 100] as const : [at * 110, at * 110 + 100] as const]));
+    const closed = new Map([["a poster", -57], ["a mark", -47], ["b", 319], ["c", 319], ["d", 319], ["e", 319]]);
+    expect(movedBy(line, closed, sides)).toBe(-15);
+  });
+
+  it("is the one of the others when the first card is sent to the end of its list, however many controls it bears", () => {
+    const cards = new Map([["a poster", 200], ["a body", 204], ["b", 334], ["c", 468], ["d", 602]]);
+    const sent = new Map([["a poster", 4100], ["a body", 4104], ["b", 200], ["c", 334], ["d", 468]]);
+    expect(movedBy(cards, sent)).toBe(-134);
+  });
+
   it("is none for a list put in another order, or of which nothing is left", () => {
     expect(movedBy(read, new Map([["a", 900], ["b", 66], ["c", 1200]]))).toBe(0);
     expect(movedBy(read, new Map([["z", 200]]))).toBe(0);
@@ -94,7 +108,8 @@ describe("what was read, once scrolled further", () => {
 });
 
 describe("what a view owes to the reader", () => {
-  const read = { readAt: 900, scrolled: 900, edge: 100, foot: 800, tops: new Map([["a", 200], ["b", 334], ["c", 468]]) };
+  const tops = new Map([["a", 200], ["b", 334], ["c", 468]]);
+  const read = { readAt: 900, scrolled: 900, edge: 100, foot: 800, tops, sides: new Map() };
   const at = (by: number): Map<string, number> => new Map([["a", 200 + by], ["b", 334 + by], ["c", 468 + by]]);
 
   it("is what the rows moved, when the view was not scrolled", () => {
@@ -109,5 +124,32 @@ describe("what a view owes to the reader", () => {
   it("is nothing when the scroll explains it all, or when somebody held the rows already", () => {
     expect(owed(read, at(-40), 940)).toBe(0);
     expect(owed(read, at(0), 766)).toBe(0);
+  });
+});
+
+describe("two columns, of which one alone grows", () => {
+  const before = new Map([["narrow 0", 190], ["wide 0", 200], ["wide 1", 260], ["narrow 1", 300], ["wide 2", 320], ["whole", 500]]);
+  const sides = new Map([...before.keys()].map((name) =>
+    [name, name === "whole" ? [0, 1000] as const : name.startsWith("wide") ? [0, 640] as const : [680, 1000] as const]));
+  const after = (moving: RegExp): Map<string, number> =>
+    new Map([...before].map(([name, top]) => [name, moving.test(name) ? top + 74 : top]));
+
+  it("follows the one that holds more of what is read, whatever stands first", () => {
+    expect(movedBy(before, after(/wide|whole/), sides)).toBe(74);
+  });
+
+  it("follows the wider one when each bears as many controls", () => {
+    const two = new Map([["narrow 0", 148], ["narrow 1", 223], ["wide 0", 239], ["wide 1", 579]]);
+    const grown = new Map([...two].map(([name, top]) => [name, name.startsWith("wide") ? top + 74 : top]));
+    expect(movedBy(two, grown, sides)).toBe(74);
+  });
+
+  it("stays where it is when the one that holds less grows", () => {
+    expect(movedBy(before, after(/narrow/), sides)).toBe(0);
+  });
+
+  it("is not one column whose row left in the middle: those above keep their place, however few", () => {
+    const one = new Map([...before.keys()].map((name) => [name, [0, 1000] as const]));
+    expect(movedBy(before, after(/wide|whole|narrow 1/), one)).toBe(0);
   });
 });
