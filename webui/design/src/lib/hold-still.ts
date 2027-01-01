@@ -31,9 +31,9 @@ const ROUNDING = 1;
 let numbered = 0;
 
 /** What was on screen in one view and where, when it was read at `readAt`; the view has since been scrolled to `scrolled`. */
-type Place = { readAt: number; scrolled: number; edge: number; tops: Map<string, number> };
+type Place = { readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number> };
 
-/** How much of a view may scroll by before what is on screen is read again. */
+/** How much of a view may scroll by before it is read again: as much is read past its head and its foot. */
 const READ_AGAIN = 0.5;
 
 const places = new WeakMap<Element, Place>();
@@ -104,20 +104,21 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
  * @param view The view.
  * @returns The top of each, by name, and the foot of what is pinned over the head of the view.
  */
-function readIn(view: Element): Pick<Place, "tops" | "edge"> {
+function readIn(view: Element): Pick<Place, "tops" | "edge" | "foot"> {
   const { top: head, bottom: foot } = view.getBoundingClientRect();
   const known = new Map<Element, Element | null>();
   const read = new Map<string, number>();
+  const reach = (foot - head) * READ_AGAIN + ROUNDING;
   let edge = head;
   for (const [name, { node, top }] of controlsOf(view)) {
-    if (top < head - ROUNDING || top >= foot) continue;
+    // AS FAR AS THE VIEW MAY SCROLL before the next reading: what a scroll up uncovers is read too.
+    if (top < head - reach || top >= foot + reach) continue;
     const pin = pinOf(node, view, known);
     if (pin === null) { read.set(name, top); continue; }
     const box = pin.getBoundingClientRect();
     if (box.top <= head + ROUNDING) edge = Math.max(edge, box.bottom);
   }
-  for (const [name, top] of read) if (top < edge - ROUNDING) read.delete(name);
-  return { tops: read, edge };
+  return { tops: read, edge, foot };
 }
 
 /**
@@ -126,9 +127,9 @@ function readIn(view: Element): Pick<Place, "tops" | "edge"> {
  * @param place What was read.
  * @returns The top of each row still on the screen, by name.
  */
-export function carried({ readAt, scrolled, edge, tops }: Place): Map<string, number> {
+export function carried({ readAt, scrolled, edge, foot, tops }: Place): Map<string, number> {
   const by = scrolled - readAt;
-  return new Map([...tops].map(([name, top]) => [name, top - by] as const).filter(([, top]) => top >= edge - ROUNDING));
+  return new Map([...tops].map(([name, top]) => [name, top - by] as const).filter(([, top]) => top >= edge - ROUNDING && top < foot));
 }
 
 /**

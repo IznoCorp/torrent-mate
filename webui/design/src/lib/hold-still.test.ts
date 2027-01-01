@@ -71,8 +71,18 @@ describe("who scrolled the view", () => {
 });
 
 describe("what was read, once scrolled further", () => {
+  const tops = new Map([["above", -66], ["a", 200], ["b", 334], ["c", 468], ["under", 702]]);
+  const read = { readAt: 900, edge: 60, foot: 600, tops };
+
   it("moved by as much, and is no longer read when it left by the top", () => {
-    const place = { readAt: 900, scrolled: 1100, edge: 60, tops: new Map([["a", 200], ["b", 334], ["c", 468]]) };
-    expect([...carried(place)]).toEqual([["b", 134], ["c", 268]]);
+    expect([...carried({ ...read, scrolled: 1100 })]).toEqual([["b", 134], ["c", 268], ["under", 502]]);
+  });
+
+  it("counts what a scroll up uncovered, and no more what went under the foot", () => {
+    expect([...carried({ ...read, scrolled: 750 })]).toEqual([["above", 84], ["a", 350], ["b", 484]]);
+  });
+
+  it("is what is on the screen when nothing was scrolled", () => {
+    expect([...carried({ ...read, scrolled: 900 })].map(([name]) => name)).toEqual(["a", "b", "c"]);
   });
 });
