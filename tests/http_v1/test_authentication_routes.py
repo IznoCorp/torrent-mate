@@ -135,6 +135,7 @@ class TestReadAccount:
             },
             "signInKind": "local",
             "forbiddenWrites": [],
+            "remoteOn": False,
             "language": "en",
         }
 

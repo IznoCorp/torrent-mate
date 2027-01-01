@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-from personalscraper.app.playback.model import Device, Person, Playback, Played
+from personalscraper.app.playback.model import Device, Played
 
 
 class Verb(StrEnum):
@@ -38,7 +38,6 @@ class RemoteDevice:
 
     device: Device
     ready: bool
-    profile: Person | None
     playing: Played | None
     seen_at: float
 
@@ -134,7 +133,7 @@ class Remote:
     Attributes:
         device: It.
         ready: It is listed and answers.
-        playback: What the server says plays on it.
+        played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: What it takes now.
         audio: The audio tracks.
@@ -146,7 +145,7 @@ class Remote:
 
     device: Device
     ready: bool
-    playback: Playback | None
+    played: Played | None
     now: NowPlaying | None
     controls: tuple[Verb, ...]
     audio: tuple[Track, ...]

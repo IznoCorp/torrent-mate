@@ -92,7 +92,7 @@ class TestReadAccounts:
             "id": "account-guest",
             "name": "account-guest",
             "email": "account-guest@example.org",
-            "role": {"id": "local-guest", "kind": "ordinary", "rights": ["library.read", "playback.view"]},
+            "role": {"id": "local-guest", "kind": "ordinary", "rights": ["library.read"]},
             "signInKind": "local",
             "signInAllowed": True,
         }

@@ -12769,9 +12769,9 @@
     "/playback/viewings": {
       "get": {
         "operationId": "readViewings",
-        "x-rights": "playback.history",
+        "x-rights": "playback.view",
         "summary": "The history of viewings, newest first",
-        "description": "A page of the viewings the reader may see: their own; everybody's with `playback.see.all`. A total counts only those. Refreshed on `ViewingRecorded`.",
+        "description": "A page of the viewings, everybody's. Refreshed on `ViewingRecorded`.",
         "tags": [
           "playback"
         ],
@@ -12907,9 +12907,9 @@
     "/playback/viewings/choices": {
       "get": {
         "operationId": "readViewingChoices",
-        "x-rights": "playback.history",
+        "x-rights": "playback.view",
         "summary": "What the history's filters may offer",
-        "description": "The people and devices this reader may filter the history by, and the first instant it holds. Somebody the reader may not see is not offered.",
+        "description": "The people and devices the history may be filtered by, and the first instant it holds.",
         "tags": [
           "playback"
         ],
@@ -12974,9 +12974,9 @@
     "/playback/viewings/{viewingId}/poster": {
       "get": {
         "operationId": "readViewingPoster",
-        "x-rights": "playback.history",
+        "x-rights": "playback.view",
         "summary": "Plex's picture of what a viewing is of",
-        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing the reader may not see, as for one that does not exist.",
+        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing that does not exist.",
         "tags": [
           "playback"
         ],
@@ -13038,9 +13038,9 @@
     "/media/{provider}/{providerId}/viewings": {
       "get": {
         "operationId": "readMediumViewings",
-        "x-rights": "playback.history",
+        "x-rights": "playback.view",
         "summary": "Who saw a film or a show",
-        "description": "The sheet's « seen by »: one entry per person the reader may see, the latest first. `episodes` counts the distinct episodes of a show they finished.",
+        "description": "The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.",
         "tags": [
           "playback"
         ],
@@ -13651,8 +13651,9 @@
                     "now": {
                       "$ref": "#/components/schemas/RemoteNow"
                     },
-                    "playback": {
-                      "$ref": "#/components/schemas/Playback"
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
                     },
                     "queue": {
                       "$ref": "#/components/schemas/RemoteQueue"
@@ -13926,8 +13927,9 @@
                     "now": {
                       "$ref": "#/components/schemas/RemoteNow"
                     },
-                    "playback": {
-                      "$ref": "#/components/schemas/Playback"
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
                     },
                     "queue": {
                       "$ref": "#/components/schemas/RemoteQueue"
@@ -16332,6 +16334,10 @@
               "$ref": "#/components/schemas/Right"
             },
             "description": "THE INSTANCE'S forbidden writes (ruling 23): every write right on today's read-only instance, `library.delete` alone on the future preprod, empty on production. Read from the server, never guessed from an address."
+          },
+          "remoteOn": {
+            "type": "boolean",
+            "description": "Whether this environment commands its players."
           }
         },
         "required": [
@@ -20433,9 +20439,6 @@
           "configuration.write",
           "accounts.manage",
           "playback.view",
-          "playback.see.home",
-          "playback.history",
-          "playback.see.all",
           "playback.command",
           "playback.stop"
         ],
@@ -26513,9 +26516,6 @@
           },
           "playing": {
             "$ref": "#/components/schemas/MediumPlayed"
-          },
-          "profile": {
-            "$ref": "#/components/schemas/Person"
           },
           "seenAt": {
             "type": "number"

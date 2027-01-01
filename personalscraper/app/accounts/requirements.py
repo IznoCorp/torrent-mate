@@ -244,13 +244,12 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "restartWeb": holds(Right.CONFIGURATION_WRITE),
         "readRestartEffects": holds(Right.CONFIGURATION_WRITE),
         "previewRanking": holds(Right.CONFIGURATION_WRITE),
-        # PlexRemote's reads: ``playback.view`` opens what plays, ``playback.history`` what was watched; what each
-        # reader sees of others is cut by the service (``playback.see.home``, ``playback.see.all``).
+        # PlexRemote's reads of who watches what: one right, and no finer grain.
         "readPlaybacks": holds(Right.PLAYBACK_VIEW),
-        "readViewings": holds(Right.PLAYBACK_HISTORY),
-        "readViewingChoices": holds(Right.PLAYBACK_HISTORY),
-        "readViewingPoster": holds(Right.PLAYBACK_HISTORY),
-        "readMediumViewings": holds(Right.PLAYBACK_HISTORY),
+        "readViewings": holds(Right.PLAYBACK_VIEW),
+        "readViewingChoices": holds(Right.PLAYBACK_VIEW),
+        "readViewingPoster": holds(Right.PLAYBACK_VIEW),
+        "readMediumViewings": holds(Right.PLAYBACK_VIEW),
         # The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
         "readRemoteDevices": holds(Right.PLAYBACK_COMMAND),
         "readRemote": holds(Right.PLAYBACK_COMMAND),

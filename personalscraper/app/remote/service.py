@@ -36,7 +36,7 @@ from personalscraper.app.errors import (
 )
 from personalscraper.app.playback.events import RemoteMoved
 from personalscraper.app.playback.history import medium_ref
-from personalscraper.app.playback.model import Device, DeviceKind, DeviceRow, NowRow, Person, Played
+from personalscraper.app.playback.model import Device, DeviceKind, DeviceRow, NowRow, Played
 from personalscraper.app.playback.service import PlaybackView
 from personalscraper.app.remote.model import (
     LastAct,
@@ -168,6 +168,11 @@ class RemoteService:
 
     # -- What a playback may be told ------------------------------------------
 
+    @property
+    def switched_on(self) -> bool:
+        """Whether this environment's players are commanded at all (``playback.remote``)."""
+        return self._remote is not None
+
     def join(self) -> None:
         """Have the playbacks say what may be commanded and ended."""
         self._reads.commandable = self._commandable
@@ -213,11 +218,12 @@ class RemoteService:
 
         Returns:
             The ready ones first, Apple TVs before the others, then the latest heard of; none while the remote is off.
+            A reader without ``playback.view`` is listed only what can be commanded now, at home.
         """
         if self._remote is None:
             return []
         listed = self._listed()
-        people = self._reads.visible(actor, now=True)
+        sees = actor.holds(Right.PLAYBACK_VIEW)
         playing = {now.viewing.device_id: now for now in self._store.playback.now()}
         book = self._reads.titles()
         found = []
@@ -226,15 +232,13 @@ class RemoteService:
             if not self._may(row.machine_id) or not (ready or row.seen_at > self._clock() - _SEEN_S):
                 continue
             now = playing.get(row.id)
-            last = self._store.playback.last_person_on(row.id)
+            if not sees and (not ready or (now is not None and now.viewing.at_home is False)):
+                continue
             found.append(
                 RemoteDevice(
                     device=Device(row.id, row.name, row.kind),
                     ready=ready,
-                    profile=None if last is None else people.get(last),
-                    playing=None
-                    if now is None or now.viewing.person_id not in people
-                    else self._reads.played(now.viewing, book),
+                    playing=None if now is None else self._reads.played(now.viewing, book, relayed=sees),
                     seen_at=row.seen_at,
                 )
             )
@@ -254,10 +258,17 @@ class RemoteService:
         Raises:
             AppConflict: ``remote.off``.
             AppNotFound: ``remote.device_gone``.
-            AppForbidden: ``right.missing`` when somebody the reader may not see is watching on it.
+            AppForbidden: ``remote.not_listed`` for a reader without ``playback.view``, of a device it cannot
+                command.
         """
         self._on()
-        return self._remote_of(actor, self._device(device_id))
+        row = self._device(device_id)
+        if not actor.holds(Right.PLAYBACK_VIEW):
+            self._listed_here(row)
+            there = self._playing_on(row)
+            if row.machine_id not in self._listed() or (there is not None and there.viewing.at_home is False):
+                raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device cannot be commanded.")
+        return self._remote_of(actor, row)
 
     # -- The acts ---------------------------------------------------------------------------
 
@@ -322,7 +333,7 @@ class RemoteService:
             AppForbidden: ``remote.not_listed``.
         """
         remote = self._on()
-        people = self._reads.visible(actor, now=True)
+        people = self._reads.visible(actor)
         now = next(
             (one for one in self._store.playback.now() if one.play_id == play_id and one.viewing.person_id in people),
             None,
@@ -503,24 +514,16 @@ class RemoteService:
         if not self._may(row.machine_id):
             raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device is not commanded here.")
 
-    def _playing_on(self, actor: Actor, row: DeviceRow) -> NowRow | None:
-        """Read what the server says plays on a device, if the reader may see it.
+    def _playing_on(self, row: DeviceRow) -> NowRow | None:
+        """Read what the server says plays on a device.
 
         Args:
-            actor: Who reads.
             row: The device.
 
         Returns:
             It, or ``None``.
-
-        Raises:
-            AppForbidden: ``right.missing`` when somebody the reader may not see is watching on it.
         """
-        there = [one for one in self._store.playback.now() if one.viewing.device_id == row.id]
-        people = self._reads.visible(actor, now=True)
-        if any(one.viewing.person_id not in people for one in there):
-            raise _refusal(AppForbidden, RefusalCode.RIGHT_MISSING, "Somebody you may not see is watching there.")
-        return there[0] if there else None
+        return next((one for one in self._store.playback.now() if one.viewing.device_id == row.id), None)
 
     def _target(self, actor: Actor, device_id: int) -> tuple[PlexRemote, DeviceRow]:
         """Say what an act goes to, refusing what may not be acted on.
@@ -533,12 +536,12 @@ class RemoteService:
             What acts, and the device.
 
         Raises:
-            AppRefusal: ``remote.off``, ``remote.device_gone``, ``remote.not_listed``, ``right.missing``.
+            AppRefusal: ``remote.off``, ``remote.device_gone``, ``remote.not_listed``.
         """
         remote = self._on()
         row = self._device(device_id)
         self._listed_here(row)
-        now = self._playing_on(actor, row)
+        now = self._playing_on(row)
         if now is not None and now.viewing.at_home is False:
             raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device is not at home.")
         return remote, row
@@ -679,16 +682,19 @@ class RemoteService:
         Returns:
             It.
         """
-        now = self._playing_on(actor, row)
-        playback = None if now is None else self._reads.playbacks(actor, [now])[0]
+        sees = actor.holds(Right.PLAYBACK_VIEW)
+        now = self._playing_on(row)
+        played = None if now is None else self._reads.played(now.viewing, self._reads.titles(), relayed=sees)
         last = None
         if row.last_act is not None and row.last_act_at is not None:
             account = None if row.last_act_by is None else self._store.accounts.account(AccountId(row.last_act_by))
-            last = LastAct(row.last_act, None if account is None else account.name, row.last_act_at)
+            # WHO gave it is a person's name: only one who may see who watches is told.
+            by = None if account is None or not sees else account.name
+            last = LastAct(row.last_act, by, row.last_act_at)
         empty = Remote(
             device=Device(row.id, row.name, row.kind),
             ready=False,
-            playback=playback,
+            played=played,
             now=None,
             controls=(),
             audio=(),
@@ -702,8 +708,7 @@ class RemoteService:
         sent, line = self._read_line(self._remote, row.machine_id)
         if sent is not Sent.ACCEPTED:
             return empty
-        # Until the listener knows who is watching, only one who may see everybody is shown what the device says.
-        if line is None or (now is None and not actor.holds(Right.PLAYBACK_SEE_ALL)):
+        if line is None:
             return _replace(empty, ready=True)
         medium = None if self._plex is None else self._plex.medium(line.rating_key)
         queue = None if line.queue_id is None else self._remote.queue(row.machine_id, line.queue_id)
@@ -897,9 +902,9 @@ class RemoteService:
         Raises:
             AppConflict: ``remote.episode_needed`` when the profile is not known, or is not the reader's to see.
         """
-        people: dict[int, Person] = self._reads.visible(actor, now=False)
+        # The profile's next episode is its history: one who sees it, or whose own profile it is.
         last = self._store.playback.last_person_on(row.id)
-        if last is None or last not in people:
+        if last is None or (last not in self._reads.visible(actor) and last not in self._reads.own(actor)):
             raise _refusal(AppConflict, RefusalCode.REMOTE_EPISODE_NEEDED, "Who watches is not known.")
         asked = next(
             (provider, str(one))

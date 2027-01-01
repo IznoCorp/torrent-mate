@@ -277,9 +277,11 @@ def test_each_mapped_type_names_the_reads_its_live_rules_refresh() -> None:
     }
 
 
-def test_a_viewing_written_is_told_to_the_history_s_holders_alone() -> None:
-    """The one who may not read the history is not told it grew."""
-    assert EVENT_RIGHTS["ViewingRecorded"] == AnyOf(frozenset({Right.PLAYBACK_HISTORY}))
+def test_who_watches_what_is_told_to_its_holders_alone() -> None:
+    """One who may not see it is told neither that it moved nor that it grew."""
+    assert EVENT_RIGHTS["ViewingRecorded"] == AnyOf(frozenset({Right.PLAYBACK_VIEW}))
+    assert EVENT_RIGHTS["PlaybackChanged"] == AnyOf(frozenset({Right.PLAYBACK_VIEW}))
+    assert EVENT_RIGHTS["RemoteMoved"] == AnyOf(frozenset({Right.PLAYBACK_COMMAND}))
 
 
 def test_each_right_is_read_from_the_operations_it_follows() -> None:
