@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * Who saw a film or a show
-         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.
          */
         get: operations["readMediumViewings"];
         put?: never;
@@ -3014,7 +3014,7 @@ export interface paths {
         };
         /**
          * The devices that may be commanded here
-         * @description The players Plex lists as controllable, and those heard of in the last 30 days: the ready ones first, Apple TVs before the others. `seen` is a device heard of and not controllable, the normal case of a recent Apple TV. Empty while the remote is off (`playback.remote`). A device the environment does not list (`playback.remote_devices`) is left out. Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
+         * @description The televisions that may be commanded here: those ready, those that were ready within the last 30 days, and those whose Plex application is too old (`outdated`). The ready ones first, Apple TVs before the others. Phones, tablets, browsers, devices away from home and devices the environment does not list (`playback.remote_devices`) are left out. Empty, with `everReady` false, while the remote is off (`playback.remote`). Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
          */
         get: operations["readRemoteDevices"];
         put?: never;
@@ -3034,7 +3034,7 @@ export interface paths {
         };
         /**
          * One device's remote
-         * @description What the device plays and what may be done: only `controls` is drawn. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. Refused 409 `remote.off`, 404 `remote.device_gone`, 403 `right.missing` when somebody the reader may not see is watching on it. Refreshed on `RemoteMoved` and `PlaybackChanged`.
+         * @description What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. Nobody is named. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.
          */
         get: operations["readRemote"];
         put?: never;
@@ -3056,7 +3056,7 @@ export interface paths {
         put?: never;
         /**
          * Send one command
-         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503).
+         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.outdated`, `remote.not_accepted`, `remote.no_answer` (503): an unanswered command is said so, never taken.
          */
         post: operations["commandRemote"];
         delete?: never;
@@ -3096,7 +3096,7 @@ export interface paths {
         put?: never;
         /**
          * Change a device's queue
-         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again.
+         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again. `stopAfter` takes out what follows the item playing and keeps it; `on` false puts it back. `order` puts an order back after a shuffle or a removal.
          */
         post: operations["changeRemoteQueue"];
         delete?: never;
@@ -3119,6 +3119,46 @@ export interface paths {
          * @description The server ends it, with `message` shown on the screen. Refused 404 `playback.ended`, also for a playback the reader may not see.
          */
         post: operations["stopPlayback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What « continue » would start on a device
+         * @description For the profile open on the television, as far as its last playback there says, naming nobody: the episode and the time, or the time left unfinished of a film. Empty when nothing is known: the button then says « continue » alone. Refused 409 `remote.off`, 404 `remote.device_gone` or `media.not_found`, 403 `remote.not_listed`.
+         */
+        get: operations["readRemoteResume"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{provider}/{providerId}/episodes/{season}/{episode}/still": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex's picture of an episode
+         * @description The episode's picture relayed from Plex, the show matched by its provider id. Refused 404 `media.not_found` when Plex holds no picture of it.
+         */
+        get: operations["readEpisodeStill"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4234,6 +4274,8 @@ export interface components {
             airDate?: string | null;
             /** @description minutes, where known */
             duration?: number | null;
+            /** @description the episode's picture, an address of TorrentMate, for a reader of the playback while the remote is on; it may answer 404 */
+            still?: string | null;
         };
         /** @description a season as the PROVIDER knows it — how many episodes, and when it began. `Season` beside it is what the LIBRARY holds of one, which is a different question and a different endpoint. */
         SeasonSummary: {
@@ -6698,6 +6740,8 @@ export interface components {
             showTitle?: string | null;
             title?: string | null;
             year?: number | null;
+            /** @description an episode's picture, an address of TorrentMate; it may answer 404, then the poster stands */
+            still?: string | null;
         };
         /** @description One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand. */
         Viewing: {
@@ -6938,14 +6982,20 @@ export interface components {
             items: components["schemas"]["FollowEstimateItem"][];
             estimate: components["schemas"]["SizeEstimate"];
         };
-        /** @description One device of the remote's list. */
+        /** @description One device of the remote's list. It names nobody. */
         RemoteDevice: {
             device: components["schemas"]["PlaybackDevice"];
             playing?: components["schemas"]["MediumPlayed"];
-            profile?: components["schemas"]["Person"];
             seenAt: number;
-            /** @enum {string} */
-            state: "ready" | "seen";
+            /**
+             * @description `ready`: it takes commands now. `seen`: it has taken them before and does not answer for now (Plex closed, television off). `outdated`: its Plex application is older than the first one that takes commands; `version` and `requiredVersion` say which.
+             * @enum {string}
+             */
+            state: "ready" | "seen" | "outdated";
+            /** @description the application's version, for `outdated` */
+            version?: string | null;
+            /** @description the first version that takes commands, for `outdated` */
+            requiredVersion?: string | null;
         };
         /** @description An audio or subtitle track; `id` counts from 1. */
         RemoteTrack: {
@@ -6954,15 +7004,16 @@ export interface components {
             selected: boolean;
         };
         /**
-         * @description A command a person gives a device.
+         * @description A command a person gives a device. `next` and `previous` are offered whenever the server can honour them, by the device's own command, by the queue or by starting the neighbouring episode; `previous` is always the previous episode, never a restart.
          * @enum {string}
          */
         RemoteVerb: "play" | "pause" | "stop" | "seek" | "next" | "previous" | "jump" | "audio" | "subtitles" | "volume";
-        /** @description The last command the device took, and who gave it. */
+        /** @description The last command the device took. It names nobody: `mine` says whether it was the reader's. */
         RemoteLastAct: {
             at: number;
-            by?: string | null;
             verb: components["schemas"]["RemoteVerb"] | "queue";
+            /** @description whether the reader gave it */
+            mine: boolean;
         };
         /** @description What the device says it plays: what a command expects. */
         RemoteNow: {
@@ -6971,6 +7022,7 @@ export interface components {
             positionMs: number;
             /** @enum {string} */
             state: "playing" | "paused" | "buffering";
+            played?: components["schemas"]["MediumPlayed"];
         };
         /** @description The device's queue. */
         RemoteQueue: {
@@ -6978,6 +7030,10 @@ export interface components {
             mayShuffle: boolean;
             shuffled: boolean;
             version: number;
+            /** @description the playback stops after the item playing: what followed is held by the server until `stopAfter` is put off */
+            stopAfter: boolean;
+            /** @description the queue may be changed; when false draw no handle, no shuffle, no stop-after */
+            editable: boolean;
         };
         /** @description One item of the queue; `item` names its place. */
         RemoteQueueItem: {
@@ -7008,19 +7064,39 @@ export interface components {
             /** @enum {string} */
             scope: "film" | "next" | "show" | "season" | "episode";
             season?: number | null;
+            /** @description where the first item starts. Absent: where the profile open on the television left it, else the beginning */
+            positionMs?: number | null;
         };
         RemoteQueueRequest: {
             /** @enum {string} */
-            act: "add" | "remove" | "move" | "shuffle";
+            act: "add" | "remove" | "move" | "shuffle" | "stopAfter" | "order";
+            /** @description `move`: the place it goes behind, absent for the head. `add`: absent adds at the end, `now.item` makes it the next one */
             after?: string | null;
             episode?: number | null;
             expectsVersion: number;
+            /** @description the place removed or moved */
             item?: string | null;
             medium?: components["schemas"]["MediaRef"];
             season?: number | null;
+            /** @description `order`: what follows the item playing, in order, as `queue.items` named it before a shuffle or a removal; the item playing and those before it are ignored, and what is not listed is taken out */
+            items?: string[] | null;
+            /** @description `stopAfter`: true (default) to stop after the item playing, false to put back what followed */
+            on?: boolean | null;
         };
         StopPlaybackRequest: {
             message: string;
+        };
+        /** @description One chapter of what plays; going to it is a `seek`. */
+        RemoteChapter: {
+            title?: string | null;
+            startMs: number;
+        };
+        /** @description The opening or end credits of what plays, where Plex's analysis found them; skipping them is a `seek` to `endMs`. */
+        RemoteMarker: {
+            /** @enum {string} */
+            kind: "intro" | "credits";
+            startMs: number;
+            endMs: number;
         };
     };
     responses: {
@@ -13717,6 +13793,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         devices: components["schemas"]["RemoteDevice"][];
+                        /** @description whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry */
+                        everReady: boolean;
                     };
                 };
             };
@@ -13751,12 +13829,16 @@ export interface operations {
                         device: components["schemas"]["PlaybackDevice"];
                         lastAct?: components["schemas"]["RemoteLastAct"];
                         now?: components["schemas"]["RemoteNow"];
-                        playback?: components["schemas"]["Playback"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };
@@ -13923,6 +14005,76 @@ export interface operations {
                         /** @constant */
                         taken?: true;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRemoteResume: {
+        parameters: {
+            query: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                kind: "movie" | "show";
+            };
+            header?: never;
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description where it would start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        season?: number | null;
+                        episode?: number | null;
+                        positionMs?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readEpisodeStill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                season: number;
+                episode: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
                 };
             };
             400: components["responses"]["Problem"];
