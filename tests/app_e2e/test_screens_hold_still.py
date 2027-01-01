@@ -514,9 +514,7 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
     button = page.locator("[data-part='sheet/actions'] button[data-del]")
     expect(button).to_be_visible()
     # WHERE A FINGER IS: the button in the lower half of the screen.
-    button.evaluate(
-        "(one) => { document.querySelector('#port').scrollTop += one.getBoundingClientRect().top - 600; }"
-    )
+    button.evaluate("(one) => { document.querySelector('#port').scrollTop += one.getBoundingClientRect().top - 600; }")
     lines = "() => [...document.querySelectorAll('[data-part=season] > summary')].map((one) => one.offsetHeight)"
     tops, heights = {}, {}
     for at, name in enumerate(SHEET_STEPS):
