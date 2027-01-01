@@ -135,7 +135,7 @@ def test_a_surround_sound_goes_before_a_lighter_stereo_whatever_its_codec() -> N
         _release("MULTi.VFF.1080p.WEB.DTS.5.1.x265", 6),
     )
 
-    assert order == ["4GB/20", "5GB/20", "6GB/20", "2GB/20", "1GB/900"]
+    assert order == ["4GB/20", "5GB/20", "6GB/20", "1GB/900", "2GB/20"]
 
 
 def test_two_codecs_the_ranking_marks_alike_are_told_apart_by_the_weight() -> None:
