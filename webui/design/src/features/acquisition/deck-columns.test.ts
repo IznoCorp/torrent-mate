@@ -23,6 +23,7 @@ vi.hoisted(() => {
 
 const { deckCard } = await import("./discover-cards");
 const { DeckColumn, sheetReads } = await import("./deck-columns");
+const { deckColumnRead, deckPoster, deckScroll } = await import("./variants");
 
 /**
  * A suggestion of the deck.
@@ -156,5 +157,39 @@ describe("the card's column", () => {
 
   it("says the sheet could not be read", () => {
     expect(column({ sheet: undefined, error: new Error("no") })).toContain('data-part="surface-error"');
+  });
+});
+
+describe("a sheet that answered with nothing, on a phone", () => {
+  const empty = { title: "Title 1", overview: null, genres: [], cast: [], directors: [], creators: [], trailerVideo: null };
+
+  it("sits at the card's foot when it was known before the card came up", () => {
+    expect(column({ sheet: empty, depth: "1" })).toContain('data-sunk=""');
+  });
+
+  it("stays where it is when the answer reaches the card already on top, or says something", () => {
+    expect(column({ sheet: empty })).not.toContain('data-sunk=""');
+    expect(column({ sheet: { ...empty, overview: "A story." }, depth: "1" })).not.toContain('data-sunk=""');
+    expect(column({ sheet: undefined, pending: true, depth: "1" })).not.toContain('data-sunk=""');
+  });
+});
+
+describe("the poster on a phone", () => {
+  it("is held by its top, where its own title is", () => {
+    expect(deckPoster()).toMatch(/\[&_img\]:object-top\b.*desk:\[&_img\]:object-center/);
+  });
+});
+
+describe("a drag on the card", () => {
+  // THE CARD'S VIEW SCROLLS, so the pile's own `touch-action` no longer reaches the finger: the browser asks the
+  // nearest scroll container, and without its word it takes a sideways drag back and nothing is thrown.
+  it("is the card's to the side and the browser's downwards, on the view and on the cast", () => {
+    expect(deckScroll()).toContain("touch-pan-y");
+    expect(deckColumnRead()).toContain("[&_[data-part=cast]]:[touch-action:pan-y]");
+  });
+
+  it("names the portraits with a selector the stylesheet can read", () => {
+    expect(deckColumnRead()).toContain("[data-part='cast/avatar']");
+    expect(deckColumnRead()).not.toContain("[data-part=cast/avatar]");
   });
 });

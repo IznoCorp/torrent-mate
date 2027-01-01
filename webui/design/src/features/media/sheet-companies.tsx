@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { keyValueRow } from "../../ui/variants";
 import { SheetNameLink, type SheetTarget } from "./sheet-link";
+import { linkNames, linkRow } from "./variants";
 import type { MediaSheet } from "./types";
 
 /**
@@ -17,9 +18,9 @@ import type { MediaSheet } from "./types";
  */
 function Row({ label, named, part }: { label: string; named: { name: string; target: SheetTarget }[]; part: string }): ReactElement {
   return (
-    <div className={`${keyValueRow()} items-center`} data-part={part}>
+    <div className={`${keyValueRow()} ${linkRow()}`} data-part={part}>
       <span>{label}</span>
-      <span className="flex flex-col items-end">
+      <span className={linkNames()}>
         {named.map(({ name, target }) => <SheetNameLink key={target.id} target={target}>{name}</SheetNameLink>)}
       </span>
     </div>

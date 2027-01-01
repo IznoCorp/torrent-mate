@@ -101,6 +101,17 @@ function useSlots(): Slot[] {
 const dataOf = (target: Record<string, unknown>): Record<`data-${string}`, string> =>
   Object.fromEntries(Object.entries(target).map(([name, value]) => [`data-${name}`, String(value)]));
 
+/**
+ * Whether a sheet holds none of the parts a card draws below its facts.
+ *
+ * @param sheet The sheet, as served.
+ * @returns Whether it does.
+ */
+function saysNothing(sheet: Schemas["MediaSheet"]): boolean {
+  return !sheet.overview && !sheet.cast?.length && !sheet.directors?.length && !sheet.creators?.length
+    && !sheet.trailerVideo && sheet.providerRefusal === undefined;
+}
+
 /** How much of the card's height « more » moves by. */
 const PAGE = 0.7;
 
@@ -177,12 +188,17 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
     ? { "data-mediasheet": suggestion.title, ...identityAttributes(suggestion.ids, suggestion.kind) }
     : {};
   const take = followAct(suggestion);
+  // A SHEET THAT ANSWERED WITH NOTHING leaves the words at the card's foot, on a phone — decided while the card is
+  // still under the pile: one already on top stays where it was read.
+  const silent = !!sheet && error === null && length === "" && genres === "" && saysNothing(sheet);
+  const [sunk, setSunk] = useState(false);
+  if (depth !== "0" && sunk !== silent) setSunk(silent);
   const swipes = [
     ["deck-pass", t("discover.skip"), icons.right, "plain"],
     ["deck-drop", t("discover.notInterested"), icons.x, "danger"],
   ] as const;
   return (
-    <div className={deckColumn()} data-part="deck/column" inert={depth !== "0"}>
+    <div className={deckColumn()} data-part="deck/column" data-sunk={sunk ? "" : undefined} inert={depth !== "0"}>
       <div className={deckColumnHead()} {...opener}>
         <h2 className={deckColumnTitle()}>
           {addressed ? (

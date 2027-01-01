@@ -178,7 +178,8 @@ export const deckCardFrame = cva(
  * pile's `touch-pan-y` leaves the second to the browser and the first to the card.
  */
 export const deckScroll = cva(
-  "flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none]! " +
+  // SAID HERE TOO, not only on the pile: a finger asks the nearest view that scrolls, and no further up.
+  "flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y [scrollbar-width:none]! " +
     "desk:flex-row desk:overflow-hidden",
 );
 
@@ -186,7 +187,8 @@ export const deckScroll = cva(
 export const deckPoster = cva(
   "flex-none h-full block w-full [border:0] p-0 bg-muted relative [font-size:var(--text-display)] leading-none " +
     "[&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:block " +
-    "desk:w-1/2",
+    // A PHONE SHORTER THAN THE POSTER cuts its foot, never its top, where the poster's own title is.
+    "[&_img]:object-top desk:[&_img]:object-center desk:w-1/2",
 );
 
 /** The deck card's title. */
@@ -207,7 +209,9 @@ export const deckReason = cva(
  * moves when the sheet arrives, and the poster stays what is seen first.
  */
 export const deckFactsPlace = cva(
-  "relative z-[1] flex flex-col flex-none -mt-[clamp(210px,26dvh,220px)] min-h-[clamp(210px,26dvh,220px)] " +
+  "relative flex flex-col flex-none -mt-[clamp(210px,26dvh,220px)] min-h-[clamp(210px,26dvh,220px)] " +
+    // A SHEET WITH NOTHING TO SAY leaves its words at the card's foot, and the poster the rest.
+    "has-[[data-sunk]]:justify-end desk:has-[[data-sunk]]:justify-start " +
     "desk:mt-0 desk:flex-1 desk:min-w-0 desk:min-h-0 " +
     "[transition:opacity_var(--duration-3)_var(--ease-standard)]",
 );
@@ -217,7 +221,7 @@ export const deckFactsPlace = cva(
  * foot, and are the CONTAINER its wide drawing asks (invariant 12).
  */
 export const deckColumn = cva(
-  "flex grow flex-col text-left pt-[40px] " +
+  "flex grow data-[sunk]:grow-0 flex-col text-left pt-[40px] " +
     "[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-card)_78%,transparent)_24px,var(--color-card)_44px)] " +
     "desk:grow-0 desk:h-full desk:min-h-0 desk:pt-0 desk:[background:none] desk:[container:deck/inline-size]",
 );
@@ -245,17 +249,26 @@ export const deckColumnSheetLine = cva("order-4 mb-0 px-7 desk:order-none desk:p
 
 /** What the sheet says: synopsis, people, trailer. */
 export const deckColumnRead = cva(
-  "order-5 flex flex-col gap-6 px-7 pt-6 pb-4 [&>*]:flex-none " +
-    // THE CAST WRAPS: a strip that slid sideways would answer the drag the card's swipe answers.
-    "[&_[data-part=cast]]:flex-wrap " +
+  "order-5 flex flex-col gap-6 px-7 pt-6 pb-4 [&>*]:flex-none [[data-sunk]_&]:py-3 " +
+    // A PHONE'S CARD SHOWS A LINE OF THE SYNOPSIS at first: its heading is kept for a screen reader alone.
+    "[&_[data-deck-synopsis]_h2]:sr-only desk:[&_[data-deck-synopsis]_h2]:not-sr-only " +
+    // THE CAST IS A GRID OF BALANCED ROWS: a strip that slid sideways would answer the drag the card's swipe answers,
+    // and a wrapped one left one face alone on its last row.
+    "[&_[data-part=cast]]:grid [&_[data-part=cast]]:grid-cols-[repeat(var(--cast-columns),minmax(0,1fr))] " +
+    "[&_[data-part=cast]]:[touch-action:pan-y] " +
+    "[&_figure]:w-full [&_[data-part='cast/avatar']]:w-full! [&_[data-part='cast/avatar']]:h-auto! " +
+    "[&_[data-part='cast/avatar']]:aspect-square [&_[data-part='cast/avatar']]:max-w-[74px] " +
+    // THE NAMES THAT LEAD SOMEWHERE stand close: each is already a 44px target.
+    "[&_[data-part=panel]_a]:text-right " +
     // A desktop scrolls this part alone. Its foot fades, so a text that goes on below is seen to (a scrollbar may
     // not be drawn), and the same room of padding keeps the last line clear at the end.
     "desk:order-none desk:flex-1 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pt-0 desk:pb-8 " +
     "desk:[mask-image:linear-gradient(to_bottom,black_calc(100%-32px),transparent)] " +
     // A WIDE COLUMN reads larger, its portraits too, rather than leaving the room empty.
     "@min-[520px]/deck:gap-7 @min-[520px]/deck:[&_p]:text-6 @min-[520px]/deck:[&_h2]:text-5 " +
-    "@min-[520px]/deck:[&_[data-part=panel]]:text-5 @min-[520px]/deck:[&_figure]:w-[112px] " +
-    "@min-[520px]/deck:[&_[data-part=cast/avatar]]:size-[112px] @min-[520px]/deck:[&_figcaption]:text-4 " +
+    "@min-[520px]/deck:[&_[data-part=panel]]:text-5 @min-[520px]/deck:[&_.kv]:text-5 " +
+    "@min-[520px]/deck:[&_[data-part=cast]]:grid-cols-[repeat(var(--cast-wide-columns),minmax(0,1fr))] " +
+    "@min-[520px]/deck:[&_[data-part='cast/avatar']]:max-w-[112px] @min-[520px]/deck:[&_figcaption]:text-4 " +
     "@min-[520px]/deck:[&_.trailer]:text-5",
 );
 
@@ -276,7 +289,7 @@ export const deckColumnSwipes = cva("flex gap-4");
  * keeps its room once the end is reached, so nothing under the thumb moves.
  */
 export const deckColumnMore = cva(
-  "order-6 sticky bottom-0 flex w-full min-h-[44px] items-center justify-center gap-3 [border:0] p-0 " +
+  "order-6 sticky bottom-0 [[data-sunk]_&]:hidden flex w-full min-h-[44px] items-center justify-center gap-3 [border:0] p-0 " +
     "text-3 font-semibold text-primary-text desk:hidden [&_svg]:size-5 " +
     "[background:linear-gradient(to_bottom,transparent,var(--color-card)_45%)]",
   { variants: { more: { true: "visible", false: "invisible" } }, defaultVariants: { more: false } },
