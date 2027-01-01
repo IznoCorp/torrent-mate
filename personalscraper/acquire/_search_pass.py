@@ -264,9 +264,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     )
                     return "waiting"
 
-        outcome = self._apply_search_verdict(
-            current, verdict, profile=profile, until=current.enqueued_at + cadence.cutoff_s
-        )
+        outcome = self._apply_search_verdict(current, verdict)
         if outcome in ("waiting", "unverified") and self._due_if_profile_moved(current, profile):
             # Its profile changed while it was searched: the verdict answered the old one. Searched again at once.
             again = self._store.wanted.get(wanted_id)
@@ -530,9 +528,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         }
         return SeasonReason(tuple(sorted(starved | {item.episode})), held.aired, held.aired - len(held.missing))
 
-    def _apply_search_verdict(
-        self, item: WantedItem, verdict: SearchVerdict, *, profile: QualityProfile, until: int
-    ) -> _SearchItemOutcome:
+    def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.
 
         Write order is deliberate. Recording the verdict BEFORE the status
@@ -549,8 +545,6 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         Args:
             item: The claimed item (``item.id`` non-None).
             verdict: The orchestrator's verdict for this item.
-            profile: The profile the search ran under.
-            until: When a season's request goes on by episodes by itself, epoch seconds.
 
         Returns:
             The outcome tag for the :class:`SearchRunSummary` bucket.
@@ -586,7 +580,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             # screen can say the size ceiling refused them, or that a tracker did not answer. An outage read nothing.
             refusals=set_aside_of(verdict)
             if verdict.disposition == "available"
-            else self._refusals_with_alone(item, profile, verdict, until=until)
+            else refusals_of(verdict)
             if verdict.disposition == "not_found" or verdict.outcome == "no_seeders"
             else None,
         )

@@ -19,7 +19,6 @@ import {
 } from "./card-markup";
 import { closureCardAct } from "./closure-markup";
 import { episodeSetAsideCardAct } from "./episode-set-aside";
-import { seasonEpisodesCardAct } from "../../lib/season-episodes";
 import { askedOnce, requestDropCardAct } from "./request-drop";
 import { causeOf, opensProfile } from "./todo-order";
 
@@ -137,13 +136,6 @@ export function todoActs(card: QueueCard, rights: Rights): CardAct[] {
     // A FOLLOWED SHOW'S EPISODE has its own act: « Ne plus attendre cet épisode », the follow going on.
     const drop = requestDropCardAct(card, card.title, rights.id) ?? episodeSetAsideCardAct(card, card.title);
     return orSheet(drop === undefined ? [] : offeredActs([drop], card, rights), card);
-  }
-  // NO PACK, EPISODES FOUND ONE BY ONE: taking them, and the way out — the request given up, or the season no longer
-  // awaited where a follow holds it.
-  const episodes = seasonEpisodesCardAct(card);
-  if (episodes !== undefined) {
-    const out = requestDropCardAct(card, card.title, rights.id) ?? episodeSetAsideCardAct(card, card.title);
-    return offeredActs(out === undefined ? [episodes] : [episodes, out], card, rights);
   }
   // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
   // UNLESS A COST LIMIT REFUSED THEM: the profile lifts no ceiling, and the setting is where it is settled.

@@ -18,7 +18,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
-from personalscraper.acquire._search_record import SearchRecordMixin, set_aside_of
+from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
     CHOSEN_RELEASE_GONE,
@@ -296,11 +296,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 wanted_id,
                 outcome.reason or "no_candidates",
                 0,
-                refusals=None
-                if searched is None
-                else self._refusals_with_alone(
-                    current, profile, searched, until=current.enqueued_at + cadence.cutoff_s
-                ),
+                refusals=None if searched is None else refusals_of(searched),
             )
             # This re-search concluded (found = 0), so the stored candidates are stale as the search
             # pass would have cleared them: the release picker must never offer a set the grab found

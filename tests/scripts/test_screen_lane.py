@@ -64,7 +64,6 @@ DESTROYING = frozenset(
         "setEpisodeAside",
         "setJourneyYear",
         "takeRatioCandidate",
-        "takeSeasonEpisodes",
         "undoEpisodeCorrection",
         "unresolveDecision",
         "updateConfigurationFile",

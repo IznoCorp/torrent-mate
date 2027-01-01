@@ -23,6 +23,7 @@ from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.acquire.desired import ProfileOverride, quality_profile_from_json
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, SeasonReason, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
+from personalscraper.acquire.service import fall_back_to_episodes
 from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
@@ -38,6 +39,7 @@ from personalscraper.app.supervisor.model import (
     Settlement,
 )
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
@@ -909,3 +911,15 @@ def test_a_season_tapped_again_once_searched_goes_before_one_that_waits(world: F
     _tap(world, 1)
 
     assert _passes(world) == [(first,), (second,)]
+
+
+def test_a_season_split_by_itself_is_said_by_its_episodes_never_as_a_season(world: FollowWorld) -> None:
+    """A person's season with no pack: each episode is theirs and asked, the season itself no longer awaited."""
+    follow = _followed(world)
+    world.aired(follow, [(1, 1, "2020-01-01"), (1, 2, "2020-01-08")])
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+    (season,) = world.store.wanted.list_for_followed(follow, kind="season")
+
+    fall_back_to_episodes(world.store, season, now=NOW, event_bus=EventBus(), episodes=(1, 2))
+
+    assert {(one.season, one.episode, one.missing) for one in world.facts.asked()} == {(1, 1, False), (1, 2, False)}

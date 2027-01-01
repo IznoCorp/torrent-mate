@@ -20,11 +20,9 @@ How it is read:
 
 How it is read:
 
-- The episodes proposed are those the season's own search read and the one selection of an episode would take (profile,
-  language, ceilings, freeleech). No tracker is asked again.
-- « Prendre les épisodes » (`takeSeasonEpisodes`) turns the request into its episodes: those found are taken, the others
-  are searched one by one, and the engine never asks that season whole again.
-- Without the gesture the season waited for a pack, and went by episodes at the cadence's cutoff (30 days), a date the
-  screens say.
+- Nothing of it remains to tap: a search that finds no pack splits the season by itself, so no proposal is ever made,
+  and « Prendre les épisodes » (its operation, its refusals and its words) is removed whole.
+- A season row the gesture closed keeps its mark (`by_episodes`, in the row's criteria): the engine never asks that
+  season whole again. A stored search that still holds the proposal is read, the proposal ignored.
 - A season's request always leaves a way out: « Abandonner la demande » for a one-off, « Ne plus attendre cette saison »
   on a followed show.
