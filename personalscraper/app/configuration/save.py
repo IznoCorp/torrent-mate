@@ -29,6 +29,7 @@ import contextlib
 import copy
 import datetime
 import json
+import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,7 @@ from personalscraper.conf.loader import (
 )
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.path_forms import fold_text
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 
@@ -90,6 +92,11 @@ BACKUPS_KEPT: Final = 10
 
 #: What a validation failure calls the bound its rule holds a value to.
 _BOUND_NAMES: Final = ("ge", "gt", "le", "lt", "min_length", "max_length")
+
+#: A setting that caps the size of a medium, whichever file holds it, and the most it takes: ten terabytes, in
+#: gigabytes. Above it the ceiling forbids nothing while the settings read as if it did.
+_SIZE_CEILING_KEY: Final = re.compile(r"max(_[a-z]+)?_size(_[a-z]+)?_gb")
+_LARGEST_SIZE_GB: Final = 10_000
 
 #: The master's key listing the overlays.
 _OVERLAYS_KEY: Final = "overlays"
@@ -127,6 +134,101 @@ class _Target:
     stem: str
     path: Path
     declared: bool
+
+
+def _no_single_folder(values: Mapping[str, Any], candidate: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Find the category folders a save writes that are no single folder's name.
+
+    Asked of the save alone, never of the loader: a configuration in place keeps booting.
+
+    Args:
+        values: What the categories file holds.
+        candidate: Its candidate content.
+
+    Returns:
+        Each key and ``folder_name_invalid``.
+    """
+    held = values.get("categories", {})
+    problems = []
+    for category, entry in candidate.get("categories", {}).items():
+        name = entry.get("folder_name") if isinstance(entry, Mapping) else None
+        before = held.get(category, {}).get("folder_name")
+        if not isinstance(name, str) or name == before:
+            continue
+        if not name.strip() or name in (".", "..") or any(mark in name for mark in ("/", "\\")):
+            problems.append((f"categories.{category}.folder_name", "folder_name_invalid"))
+    return problems
+
+
+def _absurd_sizes(value: Any, key: str) -> Iterator[str]:
+    """Find the maximum sizes of an edit that no medium could reach.
+
+    Args:
+        value: The edit's value.
+        key: Its dotted key.
+
+    Yields:
+        The key of each.
+    """
+    if isinstance(value, Mapping):
+        for name, below in value.items():
+            yield from _absurd_sizes(below, f"{key}.{name}")
+    elif isinstance(value, list):
+        for index, below in enumerate(value):
+            yield from _absurd_sizes(below, f"{key}.{index}")
+    elif _SIZE_CEILING_KEY.fullmatch(key.rpartition(".")[2]):
+        if isinstance(value, int | float) and value > _LARGEST_SIZE_GB:
+            yield key
+
+
+def _refuse_unfit(stem: str, values: Mapping[str, Any], candidate: Mapping[str, Any], edits: Mapping[str, Any]) -> None:
+    """Refuse, at the save alone, a category folder that is no folder's name and a maximum size nothing reaches.
+
+    Args:
+        stem: The file saved.
+        values: What it holds.
+        candidate: Its candidate content.
+        edits: Each dotted key and its value.
+
+    Raises:
+        AppValidationError: ``configuration.invalid``.
+    """
+    if stem == "categories" and (wrong := _no_single_folder(values, candidate)):
+        raise _invalid(wrong)
+    if absurd := [one for key, value in edits.items() for one in _absurd_sizes(value, key)]:
+        raise _invalid([(one, "less_than_equal") for one in absurd], [str(_LARGEST_SIZE_GB)] * len(absurd))
+
+
+def _refuse_unusable(before: Config | None, candidate: Config) -> None:
+    """Find what a save would newly make unusable: a folder two categories share, a staging folder that is not there.
+
+    Only what the save CHANGES: a folder shared by hand is meant (``config.example`` says so).
+
+    Args:
+        before: The configuration as it loads now, ``None`` for a directory that does not load.
+        candidate: The configuration that would load.
+
+    Raises:
+        AppValidationError: ``configuration.invalid``.
+    """
+    if before is None:
+        return
+    # Compared as the disks compare two names: whatever the case or the accents' Unicode form.
+    names = {one: fold_text(candidate.category(one).folder_name) for one in candidate.all_category_ids}
+    problems = [
+        (f"categories.{one}.folder_name", "folder_name_taken")
+        for one in sorted(names)
+        if (
+            one not in before.all_category_ids
+            or before.category(one).folder_name != candidate.category(one).folder_name
+        )
+        and list(names.values()).count(names[one]) > 1
+    ]
+    staging = candidate.paths.staging_dir
+    if staging != before.paths.staging_dir and not staging.is_dir():
+        problems.append(("paths.staging_dir", "folder_missing"))
+    if problems:
+        raise _invalid(problems)
 
 
 def _invalid(problems: list[tuple[str, str]], limits: Sequence[str] = ()) -> AppValidationError:
@@ -619,8 +721,10 @@ class ConfigurationSave:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
             if changed:
                 self._refuse_password(candidate_values)
+            _refuse_unfit(stem, values, candidate_values, edits)
             candidate = self._validate(target, candidate_values)
             before = self._loaded()
+            _refuse_unusable(before, candidate)
             answering = self._refuse_failing_trackers(before, candidate, named)
             switched_off = _switched_off(before, candidate) if stop_running_cross_seeds and changed else []
             # Before the write: with the client away the switch is not turned off either.
