@@ -25,6 +25,9 @@ from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesC
 from personalscraper.acquire.events import SeriesUnfollowed
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.plex import PlexItem
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.follow_repository import FollowRepository
+from personalscraper.app.acquisition.model import FollowId, Via
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.events import TunnelDone, identity_of
 from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding
@@ -349,10 +352,74 @@ def test_a_show_whose_status_is_not_said_stays(world: _World, status: str | None
     assert world.said == []
 
 
-def test_a_show_followed_for_its_next_season_stays(world: _World) -> None:
-    """Followed after its last episode, when the library held it whole: it can only be for what comes next."""
+def _joined(world: _World, *, account: str = "account-a", via: Via = Via.FOLLOW, at: int | None = None) -> None:
+    """Follow the show as a person does in the application, the row it had kept."""
+    follows = FollowRepository(world.acquire)
+    follow = follows.get_by_id(FollowId(world.follow))
+    assert follow is not None
+    now = int(time.time()) - 60 if at is None else at
+    owner = AccountId("account-owner")
+    joined = (
+        follow.followed_by(AccountId(account), now, owner=owner)
+        if via is Via.FOLLOW
+        else follow.with_requester(AccountId(account), via, now, owner=owner)
+    )
+    follows.save(joined, joined.in_force(lambda *_: True))
+
+
+def _brought(world: _World, *, at: int) -> None:
+    """An episode was asked for and came."""
+    world.acquire.wanted.add(
+        WantedItem(
+            media_ref=_REF, kind="episode", season=1, episode=1, status="done", enqueued_at=at, followed_id=world.follow
+        )
+    )
+
+
+def test_a_show_followed_again_for_its_next_season_stays(world: _World) -> None:
+    """It left by itself; followed again whole, it can only be for what comes next, and its row is the former one."""
+    _last_aired(world, 40)
+    _joined(world, at=1)
+    _brought(world, at=5)
+    world.detect()
+    assert not world.followed
+
+    _joined(world)
+
+    assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
+    world.detect()
+    assert world.followed
+
+
+def test_a_follow_joined_after_the_last_episode_stays_for_both(world: _World) -> None:
+    """A has followed for years, B has come for the next season: the follow is one."""
+    _last_aired(world, 40)
+    _joined(world, at=1)
+    _joined(world, account="account-b")
+
+    world.detect()
+
+    assert world.followed
+
+
+def test_a_request_turned_into_a_follow_stays(world: _World) -> None:
+    """A season asked once came, then the show was followed: the request's own asks count for nothing."""
     _last_aired(world, 400)
-    world.acquire._ensure_open().execute("UPDATE followed_series SET added_at = ?", (int(time.time()) - 86_400,))
+    world.acquire._ensure_open().execute("UPDATE followed_series SET scope = 'request', added_at = 2")
+    _joined(world, via=Via.REQUEST, at=2)
+    _brought(world, at=5)
+
+    _joined(world)
+    world.detect()
+
+    assert world.followed
+
+
+@pytest.mark.parametrize("undated", [(2,), (1, 2)])
+def test_a_running_season_on_a_break_stays(world: _World, undated: tuple[int, ...]) -> None:
+    """Its last episodes are listed without a date: they are announced."""
+    _last_aired(world, 40)
+    world.undated = undated
 
     assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
     world.detect()

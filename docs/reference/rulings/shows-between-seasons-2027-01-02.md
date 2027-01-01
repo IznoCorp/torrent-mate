@@ -1,0 +1,12 @@
+# Shows between two seasons (the operator, 2027-01-02)
+
+Replaces « a show merely up to date stays followed » (2026-12-29).
+
+- **Departure.** « À un mois après, on peut retirer une série du suivi si elle n'a pas de nouvel épisode annoncé. » On the proofs an
+  ended show leaves on: every aired episode in the library, no open ask, shown by Plex. An episode or a season listed without a date is
+  announced. What is not known keeps the follow.
+- **One followed for its next season stays.** « Au bout d'un an, je la rajoute, bah là, à ce moment-là, je veux qu'elle reste. » It is the one
+  somebody followed after its last episode, with nothing of it left to bring; each follower's own date counts.
+- **Return.** A new season is proposed once: followed, or never proposed again (« il faudrait que je le rajoute manuellement »).
+- **A show that lacks episodes or seasons never asks** because of them, two episodes in one file included. Which seasons already out are
+  worth proposing is judged on examples by the operator; the rule is written here once drawn.

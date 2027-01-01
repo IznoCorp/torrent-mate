@@ -158,7 +158,11 @@ def aired_when_resting(
     dated = {(season, episode): day for season, episode, day in listed if day is not None}
     if not dated or max(dated.values()) > today - REST_AFTER:
         return None
-    return None if season_ahead(undated_seasons, (season for season, _ in dated)) else frozenset(dated)
+    # AN EPISODE WITH NO DATE IN THE SEASON UNDER WAY IS ANNOUNCED TOO, where an ended show's is one forgotten: the
+    # season is on a break (:func:`~personalscraper.acquire.domain.seasons_on_a_break`), its end is still to come.
+    if max(undated_seasons, default=0) >= max(season for season, _ in dated):
+        return None
+    return frozenset(dated)
 
 
 #: Card-level reading of a single-unit state (a followed film). Every value is

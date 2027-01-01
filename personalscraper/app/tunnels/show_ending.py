@@ -103,7 +103,9 @@ def _ids(ref: MediaRef) -> dict[str, int | str]:
 
 
 def _awaits_next(store: AcquireStore, follow: FollowedSeries, episodes: Iterable[tuple[int, int, date | None]]) -> bool:
-    """Whether a show was followed for its next season: after its last episode, with nothing of it to bring.
+    """Whether somebody follows a show for its next season: since after its last episode, with nothing of it to bring.
+
+    EACH FOLLOWER'S OWN DATE COUNTS, beside the row's: a show followed again, or joined, keeps the row it had.
 
     Args:
         store: The open acquire store.
@@ -111,13 +113,17 @@ def _awaits_next(store: AcquireStore, follow: FollowedSeries, episodes: Iterable
         episodes: Its episodes, ``(season, episode, air date)``.
 
     Returns:
-        Whether the follow has neither seen an episode air nor asked for one since it was made.
+        Whether, since one of these dates, no episode aired and none was asked for.
     """
-    last = max((day for _, _, day in episodes if day is not None), default=date.min)
-    if follow.id is None or last >= datetime.fromtimestamp(follow.added_at).date():
+    if follow.id is None:
         return False
-    asked = (row for kind in _ASK_KINDS for row in store.wanted.list_for_followed(follow.id, kind=kind))
-    return all(row.enqueued_at < follow.added_at for row in asked)
+    last = max((day for _, _, day in episodes if day is not None), default=date.min)
+    asked = [row.enqueued_at for kind in _ASK_KINDS for row in store.wanted.list_for_followed(follow.id, kind=kind)]
+    followers = (one.since for one in store.requesters.list_for(follow.id) if one.via == "follow")
+    return any(
+        last < datetime.fromtimestamp(since).date() and all(one < since for one in asked)
+        for since in (follow.added_at, *followers)
+    )
 
 
 class EndedShows:
