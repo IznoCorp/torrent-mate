@@ -7,12 +7,14 @@ import { holdPlace } from "../../lib/hold-place";
 import { useUiState, writeUiState } from "../../lib/store-access";
 import { Icon } from "../../ui/icon";
 import { PillSelect } from "../../ui/pill-select";
+import { SplitView } from "../../ui/split-view";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
-import { actionButton, emptyNote, filterZone, guidance, pillBar, pillScroll, searchField, searchInput } from "../../ui/variants";
+import { actionButton, emptyNote, filterZone, pillBar, pillScroll, searchField, searchInput } from "../../ui/variants";
+import { ViewingDetail } from "./detail";
 import { grouped, instantOf, type Row } from "./grouping";
 import { choicesQuery, filtersOf, viewingsQuery, type Choices, type Filters } from "./queries";
 import { ViewingRow } from "./rows";
-import { dayHeading } from "./variants";
+import { dayHeading, rows as rowList } from "./variants";
 import { dayHeadingOf, nameOf } from "./words";
 
 /** The search and the four pills. A pill with nothing to choose between is not drawn: one's own history has no account to pick. */
@@ -82,7 +84,8 @@ function More({ next, busy }: { next: () => void; busy: boolean }): ReactElement
 /** The tab. */
 export function HistoryTab(): ReactElement {
   const { t } = useTranslation();
-  const filters = filtersOf(useUiState());
+  const state = useUiState();
+  const filters = filtersOf(state);
   const choices = useQuery(choicesQuery);
   const read = useInfiniteQuery(viewingsQuery(filters));
   const list = useRef<HTMLDivElement>(null);
@@ -94,27 +97,41 @@ export function HistoryTab(): ReactElement {
   const total = read.data?.pages[0]?.total;
   const viewings = read.data?.pages.flatMap((page) => page.viewings) ?? [];
   const filtered = Object.values(filters).some((value) => value !== "");
+  const days = byDay(grouped(viewings));
+  // WHAT THE DETAIL SHOWS: the row chosen. The first is chosen for the reader, and kept: a viewing written above it
+  // changes nothing of what they are reading.
+  const shown = viewings.find((one) => one.id === state.playViewing);
+  const first = days[0]?.rows[0]?.viewings[0];
   return (
     <div ref={list} className="flex flex-col gap-4">
       <HistoryFilters filters={filters} choices={choices.data} />
       {read.isError && !read.data ? (
         <SurfaceError subject={t("screens.playback.historySubject")} failure={read.error} onRetry={() => void read.refetch()} />
       ) : total === undefined ? <Reading count={4} /> : (
-        <>
-          <p className="m-0 text-2 text-muted-foreground" data-part="playback/count">{t("screens.playback.count", { count: total })}</p>
-          {total === 0 ? (
-            <div className={emptyNote()} data-part="playback/empty">
-              <b>{t(`screens.playback.${filtered ? "noneMatch" : "none"}`)}</b>
+        <SplitView
+          chooseDefault={() => { if (first) writeUiState({ playViewing: first.id }); }}
+          list={(beside) => (
+            <div className={rowList()}>
+              <p className="m-0 text-2 text-muted-foreground" data-part="playback/count">{t("screens.playback.count", { count: total })}</p>
+              {total === 0 ? (
+                <div className={emptyNote()} data-part="playback/empty">
+                  <b>{t(`screens.playback.${filtered ? "noneMatch" : "none"}`)}</b>
+                </div>
+              ) : null}
+              {days.map(({ day, rows }) => (
+                <section key={day} className="flex flex-col gap-4" data-part="playback/day">
+                  <h2 className={dayHeading()}>{day}</h2>
+                  {rows.map((row) => (
+                    <ViewingRow key={row.viewings[row.viewings.length - 1].id} row={row}
+                      selected={beside && row.viewings.some((one) => one.id === shown?.id)} />
+                  ))}
+                </section>
+              ))}
+              {read.hasNextPage ? <More next={() => void read.fetchNextPage()} busy={read.isFetchingNextPage} /> : null}
             </div>
-          ) : null}
-          {byDay(grouped(viewings)).map(({ day, rows }) => (
-            <section key={day} className="flex flex-col gap-4" data-part="playback/day">
-              <h2 className={dayHeading()}>{day}</h2>
-              {rows.map((row) => <ViewingRow key={row.viewings[row.viewings.length - 1].id} row={row} />)}
-            </section>
-          ))}
-          {read.hasNextPage ? <More next={() => void read.fetchNextPage()} busy={read.isFetchingNextPage} /> : null}
-        </>
+          )}
+          detail={(beside) => beside && shown ? <ViewingDetail key={shown.id} viewing={shown} /> : null}
+        />
       )}
     </div>
   );

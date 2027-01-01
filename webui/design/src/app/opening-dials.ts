@@ -20,4 +20,7 @@ export const OPENING_DIALS = {
   playPeriod: "",
   playKind: "",
   playDevice: "",
+  /* What the detail beside the list shows, on a desktop: no address holds it. */
+  playChosen: "",
+  playViewing: 0,
 } as const;

@@ -11,6 +11,9 @@ export const face = cva(
     "bg-muted text-1 font-bold text-foreground [&_img]:absolute [&_img]:inset-0 [&_img]:w-full [&_img]:h-full [&_img]:object-cover",
 );
 
+/** The rows beside their detail: the one shown is marked. */
+export const rows = cva("flex flex-col gap-4 [&_[aria-current]]:border-primary");
+
 /** The bar of a playback's place and its two times, on one line. */
 export const progressLine = cva("flex items-center gap-3 mt-3 text-1 text-muted-foreground tabular-nums whitespace-nowrap");
 

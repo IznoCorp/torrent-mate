@@ -12,7 +12,15 @@ import { SeenBy } from "./seen-by";
 import { ViewingRow } from "./rows";
 import { latestQuery, playbacksQuery, viewersQuery, type Now } from "./queries";
 
-const ui = vi.hoisted(() => ({ rights: [] as string[] }));
+const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "" }));
+
+vi.mock("../../lib/beside", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/beside")>()),
+  useBeside: () => ui.beside,
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => ({ playChosen: ui.chosen }), writeUiState: () => undefined,
+}));
 
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ known: true, holds: (right: string) => ui.rights.includes(right) }),
@@ -46,6 +54,8 @@ const now = (answer: Partial<Now>) => drawn(createElement(PlayingTab), [
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
   ui.rights = ["playback.view"];
+  ui.beside = false;
+  ui.chosen = "";
 });
 
 describe("a playback", () => {
@@ -66,6 +76,24 @@ describe("a playback", () => {
 
   it("says an unknown device", () => {
     expect(now({ playbacks: [{ ...PLAYBACK, device: undefined, atHome: true }] })).toContain("Théo · Appareil inconnu");
+  });
+});
+
+describe("on a desktop", () => {
+  const two = [PLAYBACK, { ...PLAYBACK, playId: "b", device: { id: 3, name: "Firefox", kind: "browser" as const } }];
+
+  it("stands the chosen playback's detail beside the list, its row marked", () => {
+    ui.beside = true;
+    ui.chosen = "b";
+    const html = now({ playbacks: two });
+    expect(html).toContain('data-part="split/detail"');
+    expect(html).toContain('data-part="playback/on">Firefox<');
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+  });
+
+  it("draws the list alone on a phone, whatever was chosen", () => {
+    ui.chosen = "b";
+    expect(now({ playbacks: two })).not.toContain('data-part="playback/detail"');
   });
 });
 

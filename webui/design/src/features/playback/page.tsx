@@ -25,7 +25,7 @@ export function PlaybackPage(): ReactElement {
         { id: "now", label: t("screens.playback.tabNow"), count: playing },
         { id: "history", label: t("screens.playback.tabHistory") },
       ]} selected={history ? "history" : "now"} attribute="data-playback-tab" />
-      <div className={body({ bounded: true })} data-part="playback">
+      <div className={body()} data-part="playback">
         {history ? <HistoryTab /> : <PlayingTab />}
       </div>
     </>

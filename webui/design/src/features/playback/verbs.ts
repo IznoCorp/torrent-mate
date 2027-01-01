@@ -3,7 +3,7 @@ import { registerVerb } from "../../lib/verbs";
 import { panel, redraw, replaceAddress, screens } from "../../lib/shell-doors";
 import { go } from "../../lib/navigate";
 import { sharedQueryClient } from "../../lib/query-client";
-import { store } from "../../lib/store-access";
+import { store, writeUiState } from "../../lib/store-access";
 import { closeThenApply } from "../../ui/pill-select";
 import { playbacksQuery, type Now } from "./queries";
 import "./panels";
@@ -36,13 +36,20 @@ registerVerb("playback-choose", (chosen) => closeThenApply(() => {
 }));
 
 // A PLAYBACK OPENS ITS DEVICE'S SCREEN; one whose device Plex does not name has none.
-registerVerb("playback-open", (playId) => {
+// Where the detail stands beside the list, a row is shown there; on a phone it opens.
+const beside = (element: Element) => element.closest('[data-split="beside"]') !== null;
+
+registerVerb("playback-open", (playId, element) => {
+  if (beside(element)) return writeUiState({ playChosen: playId });
   const device = sharedQueryClient?.getQueryData<Now>(playbacksQuery.queryKey)
     ?.playbacks.find((one) => one.playId === playId)?.device;
   if (device) go({ to: "/playback/$deviceId", params: { deviceId: String(device.id) } });
 });
 
-registerVerb("playback-viewing", (id) => panel.produce("playback-viewing", id));
+registerVerb("playback-viewing", (id, element) => {
+  if (beside(element)) return writeUiState({ playViewing: Number(id) });
+  panel.produce("playback-viewing", id);
+});
 
 registerVerb("playback-sheet", (address, element) => {
   const [kind, provider, id] = address.split(":");

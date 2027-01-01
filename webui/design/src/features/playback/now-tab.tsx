@@ -3,13 +3,16 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { momentOf } from "../../lib/clock";
+import { useUiState, writeUiState } from "../../lib/store-access";
+import { SplitView } from "../../ui/split-view";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { emptyNote, sectionHeading } from "../../ui/variants";
+import { PlaybackDetail } from "./detail";
 import { grouped } from "./grouping";
 import { useNow } from "./parts";
 import { latestQuery, playbacksQuery } from "./queries";
 import { PlaybackRow, ViewingRow } from "./rows";
-import { headingLine } from "./variants";
+import { headingLine, rows } from "./variants";
 import { useKeptOrder } from "./kept-order";
 
 /** The latest viewings, under an « En cours » with nothing in it. */
@@ -37,6 +40,7 @@ export function PlayingTab(): ReactElement {
   const read = useQuery(playbacksQuery);
   const now = useNow(read.dataUpdatedAt);
   const playbacks = useKeptOrder(read.data?.playbacks ?? [], (one) => one.playId);
+  const chosen = useUiState().playChosen;
   if (read.isError && !read.data) {
     return <SurfaceError subject={t("screens.playback.nowSubject")} failure={read.error} onRetry={() => void read.refetch()} />;
   }
@@ -63,9 +67,19 @@ export function PlayingTab(): ReactElement {
       </>
     );
   }
+  // BESIDE THE LIST, ONE IS ALWAYS SHOWN: the one chosen, or the first once the chosen one has stopped.
+  const shown = playbacks.find((one) => one.playId === chosen);
   return (
-    <div className="flex flex-col gap-4" data-part="playback/list">
-      {playbacks.map((one) => <PlaybackRow key={one.playId} playback={one} now={now} />)}
-    </div>
+    <SplitView
+      chooseDefault={() => writeUiState({ playChosen: playbacks[0].playId })}
+      list={(beside) => (
+        <div className={rows()} data-part="playback/list">
+          {playbacks.map((one) => (
+            <PlaybackRow key={one.playId} playback={one} now={now} selected={beside && one === shown} />
+          ))}
+        </div>
+      )}
+      detail={(beside) => beside && shown ? <PlaybackDetail key={shown.playId} playback={shown} now={now} /> : null}
+    />
   );
 }
