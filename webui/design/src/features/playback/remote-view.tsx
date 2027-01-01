@@ -9,6 +9,7 @@ import { panel } from "../../lib/shell-doors";
 import { Chip } from "../../ui/chip";
 import { Icon } from "../../ui/icon";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
+import { Tabs } from "../../ui/tabs";
 import { actionButton } from "../../ui/variants";
 import { DockFirst, openPanel, RemoteBar, TelevisionChooser, TrackLine, TransportLine } from "./remote-dock";
 import { ChapterList, EpisodeList, QueueList } from "./remote-lists";
@@ -19,7 +20,7 @@ import {
 } from "./remote-session";
 import {
   dockActs, emptyState, head, listScroll, pane, paneLists, panePlayer, paneSplit, plate, plateAct, platePlace,
-  recentTiles, remoteDock, remoteScreen, remoteUpper, tabChoice, tabStrip,
+  recentTiles, remoteDock, remoteScreen, remoteUpper,
 } from "./remote-variants";
 import { useRemote, useTelevisions } from "./use-remote";
 import { placeOf, subOf, titleOf } from "./words";
@@ -33,7 +34,7 @@ type Layout = "screen" | "pane";
 type Empty = { body: ReactNode; acts: ReactNode };
 
 /** One button of the states. */
-function Act({ label, primary = false, onClick, part, ...data }: {
+function StateAct({ label, primary = false, onClick, part, ...data }: {
   label: string;
   primary?: boolean;
   onClick?: () => void;
@@ -55,8 +56,8 @@ function useEmpty(
   const { icons } = useEngineDrawing();
   const id = device.device.id;
   const name = device.device.name;
-  const other = <Act label={t(`${say}panel.other`)} part="remote/other" onClick={() => openPanel("devices", id)} />;
-  const library = <Act label={t(`${say}empty.library`)} primary part="remote/library" data-go="lib" />;
+  const other = <StateAct label={t(`${say}panel.other`)} part="remote/other" onClick={() => openPanel("devices", id)} />;
+  const library = <StateAct label={t(`${say}empty.library`)} primary part="remote/library" data-go="lib" />;
   if (device.state === "outdated" || remote?.state === "outdated") {
     const version = device.version ?? remote?.version;
     const required = device.requiredVersion ?? remote?.requiredVersion;
@@ -100,11 +101,11 @@ function useEmpty(
         ),
         acts: (
           <>
-            <Act label={t(`${say}empty.again`)} primary part="remote/again" onClick={() => {
+            <StateAct label={t(`${say}empty.again`)} primary part="remote/again" onClick={() => {
               cancelStart();
               play(id, starting.request, starting, true);
             }} />
-            <Act label={t(`${say}empty.giveUp`)} part="remote/give-up" onClick={cancelStart} />
+            <StateAct label={t(`${say}empty.giveUp`)} part="remote/give-up" onClick={cancelStart} />
           </>
         ),
       };
@@ -118,7 +119,7 @@ function useEmpty(
           <p>{t(`${say}empty.starting`, { device: name })}</p>
         </div>
       ),
-      acts: <Act label={t(`${say}empty.giveUp`)} part="remote/give-up" onClick={cancelStart} />,
+      acts: <StateAct label={t(`${say}empty.giveUp`)} part="remote/give-up" onClick={cancelStart} />,
     };
   }
   const ended = ui.ended[id];
@@ -153,14 +154,14 @@ function useEmpty(
       acts: (
         <>
           {stopped && played.medium ? (
-            <Act label={t(`${say}empty.resume`, { time: placeOf(positionMs) })} primary part="remote/resume" onClick={() => play(id, {
+            <StateAct label={t(`${say}empty.resume`, { time: placeOf(positionMs) })} primary part="remote/resume" onClick={() => play(id, {
               medium: played.medium!, kind: played.kind === "movie" ? "movie" : "show",
               scope: played.kind === "movie" ? "film" : "episode",
               ...(played.kind === "movie" ? {} : { season: played.season ?? null, episode: played.episode ?? null }),
               positionMs: Math.round(positionMs),
             }, { title: titleOf(played), poster: played.poster }, true)} />
           ) : null}
-          <Act label={t(`${say}empty.another`)} primary={!stopped} part="remote/another" data-go="lib" />
+          <StateAct label={t(`${say}empty.another`)} primary={!stopped} part="remote/another" data-go="lib" />
         </>
       ),
     };
@@ -234,7 +235,7 @@ function MessageLine({ line, remote, ui, at, layout }: {
 }
 
 /** What plays, its name and its state; the whole opens its sheet. */
-function Head({ remote, layout }: { remote: Remote; layout: Layout }): ReactElement {
+function RemoteHead({ remote, layout }: { remote: Remote; layout: Layout }): ReactElement {
   const { t } = useTranslation();
   const played = remote.now!.played;
   const title = played ? titleOf(played) : "";
@@ -267,14 +268,15 @@ function Lists({ remote, at, lost, layout }: { remote: Remote; at: number; lost:
     ? [...(remote.chapters.length ? ["chapters"] : []), "queue"]
     : ["queue", ...(played?.medium && rights.holds("library.read") ? ["episodes"] : [])];
   const tab = chosen && tabs.includes(chosen) ? chosen : !film && !remote.queue && tabs.includes("episodes") ? "episodes" : tabs[0];
+  // THE APPLICATION'S OWN TAB BAR, where it is written: its tap is read here, the choice being this view's alone.
   const strip = (
-    <div className={tabStrip()} role="tablist" aria-label={t(`${say}list.tabs`)}>
-      {tabs.map((name) => (
-        <button type="button" role="tab" key={name} className={tabChoice({ selected: name === tab })}
-          aria-selected={name === tab} data-part="remote/tab" data-tab={name} onClick={() => setTab(name)}>
-          {t(`${say}list.${name}`)}
-        </button>
-      ))}
+    <div role="presentation" className="flex-none"
+      onClick={(event) => {
+        const name = (event.target as Element).closest<HTMLElement>("[data-remote-tab]")?.dataset.remoteTab;
+        if (name) setTab(name);
+      }}>
+      <Tabs tabs={tabs.map((name) => ({ id: name, label: t(`${say}list.${name}`) }))} selected={tab}
+        attribute="data-remote-tab" inPlace />
     </div>
   );
   const list = (
@@ -375,7 +377,7 @@ export function RemoteView({ device, layout }: { device: Device; layout: Layout 
         {player ? (
           <div className={paneSplit()}>
             <div className={panePlayer()}>
-              <Head remote={remote!} layout="pane" />
+              <RemoteHead remote={remote!} layout="pane" />
               <MessageLine line={line!} remote={remote!} ui={ui} at={at} layout="pane" />
               <RemoteBar remote={remote!} at={at} lost={lost} />
               <TransportLine remote={remote!} at={at} lost={lost} />
@@ -399,7 +401,7 @@ export function RemoteView({ device, layout }: { device: Device; layout: Layout 
       <div className={remoteUpper()}>
         {player ? (
           <>
-            <Head remote={remote!} layout="screen" />
+            <RemoteHead remote={remote!} layout="screen" />
             <Lists remote={remote!} at={at} lost={lost} layout="screen" />
           </>
         ) : <div className="flex-1 min-h-0 overflow-y-auto">{empty.body}</div>}

@@ -36,7 +36,7 @@ export function useShowEpisodes(medium: Schemas["MediaRef"] | undefined) {
 }
 
 /** One row: the picture and the words open a panel; what stands at the end acts. */
-function Row({ picture, title, sub, end, current = false, onOpen, style, held = false, index }: {
+function ListRow({ picture, title, sub, end, current = false, onOpen, style, held = false, index }: {
   picture: ReactNode;
   title: string;
   sub: string;
@@ -164,7 +164,7 @@ export function QueueList({ remote, lost }: { remote: Remote; lost: boolean }): 
             one.durationMs ? spokenOf(Math.round(one.durationMs / 60_000) * 60) : "",
           ].filter(Boolean).join(" · ");
           return (
-            <Row key={one.item} index={index} held={drag?.from === index} style={shift(index)}
+            <ListRow key={one.item} index={index} held={drag?.from === index} style={shift(index)}
               picture={<PlayedPicture played={played} size={played.kind === "movie" ? "poster" : "row"}
                 fallback={codeOf(played.season, played.episode)} />}
               title={name} sub={sub} onOpen={() => openPanel("queue", remote.device.id, one.item)}
@@ -225,7 +225,7 @@ export function EpisodeList({ remote, lost, season, onSeason }: {
           const playing = current?.season === shown && current?.episode === episode.number;
           const title = t(`${say}episode`, { number: two(episode.number), title: episode.title ?? "" });
           return (
-            <Row key={episode.number} current={playing}
+            <ListRow key={episode.number} current={playing}
               picture={<Picture size="row" sources={[episode.still]} fallback={codeOf(shown, episode.number)} />}
               title={title} sub={episode.duration ? spokenOf(episode.duration * 60) : ""}
               onOpen={() => openPanel("episode", deviceId, `${shown}.${episode.number}`)}
@@ -255,7 +255,7 @@ export function ChapterList({ remote, at, lost }: { remote: Remote; at: number; 
       {remote.chapters.map((chapter, index) => {
         const name = chapter.title || placeOf(chapter.startMs);
         return (
-          <Row key={chapter.startMs} current={index === here}
+          <ListRow key={chapter.startMs} current={index === here}
             picture={<Picture size="row" sources={[]} fallback={String(index + 1)} />}
             title={name} sub={placeOf(chapter.startMs)}
             onOpen={() => { if (!lost && remote.controls.includes("seek")) seekTo(remote, chapter.startMs, at, name); }}

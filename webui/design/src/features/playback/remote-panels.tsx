@@ -8,6 +8,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { panel, screens } from "../../lib/shell-doors";
 import { CHOICES_STAND, registerBlock, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import { closeThenApply } from "../../ui/pill-select";
+import { Disclosure } from "../../ui/disclosure";
 import { Icon } from "../../ui/icon";
 import { Switch } from "../../ui/switch";
 import { actionButton, option, optionMark } from "../../ui/variants";
@@ -35,7 +36,7 @@ type Device = Schemas["RemoteDevice"];
 const VOLUME_STEP = 5;
 
 /** One act of a panel. */
-function Act({ label, hint, onClick, part, danger = false, disabled = false }: {
+function PanelAct({ label, hint, onClick, part, danger = false, disabled = false }: {
   label: string;
   hint?: string;
   onClick: () => void;
@@ -106,11 +107,10 @@ function Devices({ chosen }: { chosen: number }): ReactElement {
             })} />
         ))}
       </Column>
-      <details className="pt-5 text-4 text-muted-foreground" data-part="remote/missing">
-        <summary className="min-h-[44px] content-center cursor-pointer font-semibold">{t(`${say}missing`)}</summary>
-        <p className="m-0 pb-4 leading-[1.5]">{t(`${say}missingOpen`)}</p>
-        <p className="m-0 leading-[1.5]">{t(`${say}missingPhones`)}</p>
-      </details>
+      <Disclosure summary={t(`${say}missing`)} data-part="remote/missing">
+        <p className="m-0 pt-3 text-4 leading-[1.5] text-muted-foreground">{t(`${say}missingOpen`)}</p>
+        <p className="m-0 pt-3 text-4 leading-[1.5] text-muted-foreground">{t(`${say}missingPhones`)}</p>
+      </Disclosure>
     </>
   );
 }
@@ -133,7 +133,7 @@ function Tracks({ remote, kind, at }: { remote: Remote; kind: "audio" | "subtitl
       </Column>
       {kind === "subtitles" && none && remote.controls.includes("seek") && tracks.length > 0 ? (
         <Column>
-          <Act label={t(`${say}replay`)} part="remote/replay" onClick={() => closeThenApply(() => {
+          <PanelAct label={t(`${say}replay`)} part="remote/replay" onClick={() => closeThenApply(() => {
             seekTo(remote, Math.max(0, at - 10_000), at, t(`${msg}passage`));
             passage(remote, at);
           })} />
@@ -216,7 +216,7 @@ function openSheet(played: Schemas["MediumPlayed"]): void {
 }
 
 /** The other acts on what plays. */
-function More({ remote }: { remote: Remote }): ReactElement {
+function MoreChoices({ remote }: { remote: Remote }): ReactElement {
   const { t } = useTranslation();
   const now = remote.now;
   const played = now?.played;
@@ -224,9 +224,9 @@ function More({ remote }: { remote: Remote }): ReactElement {
   const stopAfter = Boolean(remote.queue?.stopAfter);
   return (
     <Column>
-      {played?.medium ? <Act label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
+      {played?.medium ? <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
       {now && remote.controls.includes("seek") ? (
-        <Act label={t(`${say}restart`)} part="remote/restart" onClick={() => closeThenApply(() =>
+        <PanelAct label={t(`${say}restart`)} part="remote/restart" onClick={() => closeThenApply(() =>
           seekTo(remote, 0, now.positionMs, t(`${msg}fromStart`)))} />
       ) : null}
       {remote.queue?.editable ? (
@@ -237,7 +237,7 @@ function More({ remote }: { remote: Remote }): ReactElement {
       <Awake />
       {remote.controls.includes("stop") ? (
         <div className="mt-4 border-t border-border pt-5">
-          <Act label={t(`${say}stop`)} hint={t(`${say}stopHint`)} danger part="remote/stop"
+          <PanelAct label={t(`${say}stop`)} hint={t(`${say}stopHint`)} danger part="remote/stop"
             onClick={() => closeThenApply(() => command(remote, "stop"))} />
         </div>
       ) : null}
@@ -262,7 +262,7 @@ function QueueItem({ remote, item }: { remote: Remote; item: string }): ReactEle
   return (
     <Column>
       {played.medium ? (
-        <Act label={t(`${say}playNow`)} part="remote/play-now" onClick={() => closeThenApply(() => play(remote.device.id, {
+        <PanelAct label={t(`${say}playNow`)} part="remote/play-now" onClick={() => closeThenApply(() => play(remote.device.id, {
           medium: played.medium!, kind: played.kind === "movie" ? "movie" : "show",
           scope: played.kind === "movie" ? "film" : "episode",
           ...(played.kind === "movie" ? {} : { season: played.season ?? null, episode: played.episode ?? null }),
@@ -271,9 +271,9 @@ function QueueItem({ remote, item }: { remote: Remote; item: string }): ReactEle
       ) : null}
       {editable ? (
         <>
-          <Act label={t(`${say}earlier`)} part="remote/earlier" disabled={index === 0} onClick={() => move(index - 1)} />
-          <Act label={t(`${say}later`)} part="remote/later" disabled={index === order.length - 1} onClick={() => move(index + 1)} />
-          <Act label={t(`${say}remove`)} part="remote/remove" onClick={() => closeThenApply(() => {
+          <PanelAct label={t(`${say}earlier`)} part="remote/earlier" disabled={index === 0} onClick={() => move(index - 1)} />
+          <PanelAct label={t(`${say}later`)} part="remote/later" disabled={index === order.length - 1} onClick={() => move(index + 1)} />
+          <PanelAct label={t(`${say}remove`)} part="remote/remove" onClick={() => closeThenApply(() => {
             const before = followingItems(remote);
             queueAct(remote, "remove", { item }, () => tell(t(`${msg}removed`), {
               act: "order", actText: t(`${msg}cancel`), run: () => queueAct(remote, "order", { items: before }),
@@ -281,7 +281,7 @@ function QueueItem({ remote, item }: { remote: Remote; item: string }): ReactEle
           })} />
         </>
       ) : null}
-      {played.medium ? <Act label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
+      {played.medium ? <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
     </Column>
   );
 }
@@ -301,16 +301,16 @@ function EpisodeChoice({ remote, argument }: { remote: Remote; argument: string 
   return (
     <Column>
       <Picture size="wide" sources={[episode.still, played.poster]} fallback={codeOf(season, number)} />
-      <Act label={t(`${say}playOn`, { device: remote.device.name })} part="remote/play-now" onClick={() => closeThenApply(() =>
+      <PanelAct label={t(`${say}playOn`, { device: remote.device.name })} part="remote/play-now" onClick={() => closeThenApply(() =>
         play(id, { ...request, ...replaces }, describe({ ...played, season, episode: number, still: episode.still })))} />
       {remote.queue?.editable ? (
-        <Act label={t(`${say}addNext`)} part="remote/add-next" onClick={() => closeThenApply(() =>
+        <PanelAct label={t(`${say}addNext`)} part="remote/add-next" onClick={() => closeThenApply(() =>
           addAfter(remote, { request, title: titleOf(played) }))} />
       ) : null}
-      <Act label={t(`${say}randomSeasonN`, { season })} part="remote/random-season" onClick={() => closeThenApply(() =>
+      <PanelAct label={t(`${say}randomSeasonN`, { season })} part="remote/random-season" onClick={() => closeThenApply(() =>
         play(id, { medium, kind: "show", scope: "season", season, order: "random", ...replaces }, { title: titleOf(played) },
           false, t(`${msg}seasonShuffled`, { season })))} />
-      <Act label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} />
+      <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} />
     </Column>
   );
 }
@@ -348,12 +348,12 @@ function Busy({ remote, offer }: { remote: Remote; offer: Offer }): ReactElement
   const id = remote.device.id;
   return (
     <Column>
-      <Act label={t(`${say}replace`, { title: offer.title })} part="remote/replace" onClick={() => closeThenApply(() =>
+      <PanelAct label={t(`${say}replace`, { title: offer.title })} part="remote/replace" onClick={() => closeThenApply(() =>
         launch(id, offer, remote.now?.item))} />
       {remote.queue?.editable ? (
-        <Act label={t(`${say}addWithout`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer))} />
+        <PanelAct label={t(`${say}addWithout`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer))} />
       ) : null}
-      <Act label={t(`${say}other`)} part="remote/other" onClick={() =>
+      <PanelAct label={t(`${say}other`)} part="remote/other" onClick={() =>
         void panel.produce("remote", `playon:${id}:${encodeURIComponent(JSON.stringify(offer))}`)} />
     </Column>
   );
@@ -373,7 +373,7 @@ function RemoteBlock({ view, deviceId, argument }: { view: string; deviceId: num
   if (view === "queue") return <QueueItem remote={remote} item={argument} />;
   if (view === "episode") return <EpisodeChoice remote={remote} argument={argument} />;
   if (view === "busy") return <Busy remote={remote} offer={decodeOffer(argument)} />;
-  return <More remote={remote} />;
+  return <MoreChoices remote={remote} />;
 }
 
 registerBlock("remote", (block) => <RemoteBlock view={block.view} deviceId={block.deviceId} argument={block.argument} />);

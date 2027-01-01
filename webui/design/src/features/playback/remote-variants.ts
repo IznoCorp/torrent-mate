@@ -74,7 +74,7 @@ export const trackButton = cva(
 export const trackHint = cva("col-span-2 col-start-1 m-0 self-center text-center text-2 text-muted-foreground");
 
 /** The message's plate, over the foot of the list: it moves nothing. */
-export const platePlace = cva("relative z-[4] h-0");
+export const platePlace = cva("relative h-0");
 
 export const plate = cva(
   "absolute left-0 right-0 bottom-[54px] flex items-center gap-4 min-h-[46px] py-2 pl-6 pr-2 rounded-4 border "
@@ -108,14 +108,14 @@ export const listScroll = cva(
 
 /** The line of the list: its count and its act, or the seasons; it stays at the foot, beside the tabs. */
 export const listLine = cva(
-  "sticky bottom-0 z-[1] order-last flex flex-none items-center justify-between gap-4 min-h-[48px] -mx-7 px-7 "
+  "sticky bottom-0 order-last flex flex-none items-center justify-between gap-4 min-h-[48px] -mx-7 px-7 "
     + "border-t border-border bg-background text-3 text-muted-foreground",
 );
 
 export const listRows = cva("flex flex-1 flex-col");
 
 export const listRow = cva("flex items-center border-t border-border first:border-t-0 bg-background", {
-  variants: { current: { true: "[&_b]:text-primary-text", false: "" }, held: { true: "relative z-[2] rounded-3 shadow-lg", false: "" } },
+  variants: { current: { true: "[&_b]:text-primary-text", false: "" }, held: { true: "relative rounded-3 shadow-lg", false: "" } },
   defaultVariants: { current: false, held: false },
 });
 
@@ -138,12 +138,6 @@ export const seasonPill = cva(
   "inline-flex min-w-[44px] min-h-[44px] items-center justify-center px-6 rounded-full border text-4 font-semibold",
   { variants: { pressed: { true: "border-primary bg-primary text-primary-foreground", false: "border-border bg-transparent text-muted-foreground" } } },
 );
-
-export const tabStrip = cva("flex flex-none gap-2 p-2 mb-4 rounded-3 bg-muted");
-
-export const tabChoice = cva("flex-1 min-h-[44px] rounded-2 border-0 text-4 font-semibold", {
-  variants: { selected: { true: "bg-background text-foreground shadow-md", false: "bg-transparent text-muted-foreground" } },
-});
 
 export const note = cva("px-2 py-8 text-4 leading-[1.5] text-muted-foreground [&_b]:block [&_b]:text-5 [&_b]:text-foreground");
 
