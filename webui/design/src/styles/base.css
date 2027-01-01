@@ -1111,6 +1111,9 @@ input[type="search"]::-webkit-search-decoration {
   :where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
     filter: brightness(0.88);
   }
+  [data-deck]:active {
+    filter: none;
+  }
 }
 
 /* HOVER IS BEHIND `@media (hover: hover)` — D9 adopts this, and the sticky-hover
