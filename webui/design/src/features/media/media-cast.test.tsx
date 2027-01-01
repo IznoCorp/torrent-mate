@@ -38,3 +38,14 @@ describe("who made a medium", () => {
     expect(unknown).toContain(`|${said.unknown}|`);
   });
 });
+
+describe("the people, where only what is known is drawn", () => {
+  const known = (sheet: Record<string, unknown>) => renderToStaticMarkup(
+    createElement(MediaCast, { sheet: sheet as never, isFilm: true, inFlight: false, failed: false, knownOnly: true }));
+
+  it("draws no credit and no note for what is not known", () => {
+    expect(known({ directors: [], creators: [], cast: [] })).toBe("");
+    expect(known({ directors: ["Ann One"], cast: [] })).not.toContain('data-part="no-info"');
+    expect(known({ directors: [], cast: [{ name: "Bea Two" }] })).not.toContain('data-part="key-value"');
+  });
+});

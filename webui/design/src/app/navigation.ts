@@ -35,7 +35,7 @@ import { AccountPage } from "../features/account/page";
 import { AccountsPage } from "../features/account/accounts-page";
 import { AcquisitionPage } from "../features/acquisition/page";
 import { acquisitionBadge, useAcquisitionBadgeReads } from "../features/acquisition/queries";
-import { DiscoverPage } from "../features/acquisition/discover-page";
+import { DiscoverBody } from "./discover-body";
 import { LibraryPage } from "../features/library/page";
 import { MaintenancePage } from "../features/maintenance/page";
 import { NotFoundPage } from "./not-found";
@@ -193,7 +193,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     id: "discover",
     opens: ["acquisition.request"],
     path: PAGE_PATHS.discover,
-    Body: DiscoverPage,
+    Body: DiscoverBody,
     labelKey: "navigation.pages.discover",
     icon: icons.star,
     group: "supervision",

@@ -311,6 +311,21 @@ export function advanceDeck(position: number, direction: number): void {
 }
 
 /**
+ * Throws the top card off the pile: to the right it is rejected, to the left it goes to the back. The swipe and the
+ * column's buttons make the same act.
+ *
+ * Args:
+ *     position: The card's index into the reserve.
+ *     direction: Positive to the right, negative to the left.
+ */
+export function throwDeckCard(position: number, direction: number): void {
+  // THE CARD IS SPENT FIRST on a rejection, so the pile is fed from the order without it.
+  if (direction > 0) void rejectSuggestion(position, redrawFeed);
+  else passerSug(position);
+  advanceDeck(position, direction);
+}
+
+/**
  * Forgets what was last written, so the next fill really writes.
  *
  * The memo above is what keeps the tiles' identity across a store write. A

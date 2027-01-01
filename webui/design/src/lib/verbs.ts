@@ -219,6 +219,9 @@ export function installVerbs(): void {
         answerTap(verb, node.dataset[key] ?? "", node);
         return;
       }
+      // A FENCE: what holds this place does not answer a tap inside it (Découvrir's column, in a card that opens its
+      // panel on a tap). The tap goes on to its target: a link still leaves, a button's own handler still runs.
+      if (node.dataset.verbFence !== undefined) return;
       node = node.parentElement;
     }
   }, true);
