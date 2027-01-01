@@ -142,7 +142,12 @@ function chosen(body: Schemas["RemotePlayRequest"], show: Show): Schemas["Remote
   })));
   // ONE EPISODE STARTS, AND THOSE AIRED AFTER IT FOLLOW, as on the server.
   const first = all.findIndex((one) => one.season === body.season && one.number === body.episode);
+  // « Continuer » starts where a television left the show.
+  const left = televisions.held.flatMap((held) => held.now?.played ?? [])
+    .find((played) => played.medium?.providerId === body.medium.providerId);
+  const here = all.findIndex((one) => one.season === left?.season && one.number === left?.episode);
   const wanted = body.scope === "episode" ? (first < 0 ? [] : all.slice(first))
+    : body.scope === "next" ? all.slice(Math.max(here, 0))
     : all.filter((one) => body.scope !== "season" || one.season === body.season);
   if (body.order === "random") wanted.reverse();
   return wanted.map((one) => ({

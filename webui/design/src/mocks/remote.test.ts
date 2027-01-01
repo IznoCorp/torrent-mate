@@ -68,6 +68,13 @@ describe("the mocked televisions", () => {
     expect(codes).toHaveLength(10);
   });
 
+  it("continue a show where it was left, as the server does", () => {
+    const body = { medium: { provider: "tvdb", providerId: "990101" }, kind: "show", scope: "next", replaces: "q5" };
+    ask("playOnDevice", body);
+    const codes = ask("readRemote").payload.queue.items.map((one: any) => `${one.played.season}.${one.played.episode}`);
+    expect(codes.slice(0, 2)).toEqual(["2.5", "2.6"]);
+  });
+
   it("say whether each television plays or is paused", () => {
     const listed = () => ask("readRemoteDevices").payload.devices.find((one: any) => one.device.id === 1);
     expect(listed().playingState).toBe("playing");
