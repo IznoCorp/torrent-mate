@@ -243,8 +243,11 @@ function BlockView({ block }: { block: PanelBlock }) {
 
 export function PanelContent({
   descriptor,
+  beside = false,
 }: {
   descriptor: PanelDescriptor;
+  /** Whether it stands beside its list, drawn by itself while nobody touches the page. */
+  beside?: boolean;
 }): JSX.Element {
   // A PICTURE THAT DOES NOT LOAD IS NO PICTURE: the server answers an address,
   // and a Gravatar asked with `d=404` answers no image for an e-mail that has
@@ -252,6 +255,7 @@ export function PanelContent({
   // a descriptor carrying another one is given its own chance.
   const [avatarFailed, failAvatar] = useFailedPicture(descriptor.avatar);
   const avatar = descriptor.avatar && !avatarFailed ? descriptor.avatar : null;
+  const blocks = (descriptor.blocs ?? []).filter((block): block is PanelBlock => Boolean(block));
   const identity = (
     <>
       <h2 className={sheetTitle()} data-part="sheet/title">
@@ -293,8 +297,7 @@ export function PanelContent({
       ) : (
         identity
       )}
-      {(descriptor.blocs ?? [])
-        .filter((block): block is PanelBlock => Boolean(block))
+      {(beside ? [...blocks.filter((block) => !block.grows), ...blocks.filter((block) => block.grows)] : blocks)
         .map((block, index) => (
           <BlockView key={index} block={block} />
         ))}

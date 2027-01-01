@@ -125,3 +125,39 @@ def test_under_1280_a_follow_opens_over_its_list(app_server: AppServer, signed_i
     page.go_back()
     expect(page.locator("#sheet[data-open]")).to_have_count(0)
     assert "/acquisition" in page.url
+
+
+def test_the_acts_beside_the_list_stay_while_the_seasons_are_read(app_server: AppServer, signed_in_page: Page) -> None:
+    """Nobody touches the page: a show's acts went up by 140 px when its seasons landed."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, numbers = signed_in_page, list(range(1, 9))
+    seasons = [{"number": one, "episodes": 8, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
+    follow: dict[str, Any] = {
+        **{"title": "Invented Dunlin", "kind": "show", "ids": {"tvdb": 9004}, "year": 2022, "poster": None},
+        **{"status": "acquiring", "showStatus": "ended", "addedAt": 1790000000, "nextAirDate": None, "searches": 1},
+        **{"owned": 8, "aired": 24, "requesters": []},
+    }
+    answer = {
+        **{"seasons": seasons, "owned": {"1": numbers}, "aired": {"1": 8, "2": 8, "3": 8}, "offCatalogue": {}},
+        **{"tally": {"aired": 24, "owned": 8}, "heldAired": {"1": 8}, "missing": {"2": numbers, "3": numbers}},
+        "onItsWay": {"3": numbers},
+    }
+    held: list[Any] = []
+    page.route("**/api/v1/acquisition/followed", lambda route: route.fulfill(json=[follow]))
+    page.route("**/api/v1/media/tvdb/9004/seasons*", held.append)
+    counted = [{"season": one, "aired": 8, "owned": 0, "episodes": [], "setAside": 0} for one in (1, 2, 3)]
+    page.route("**/api/v1/acquisition/followed/*/completeness", lambda route: route.fulfill(json={"seasons": counted}))
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(app_server.origin + "/acquisition?tab=follows")
+    expect(page.locator(_BESIDE).locator("[data-part='season/awaited']")).to_be_attached()
+    page.wait_for_timeout(500)  # every other read has landed
+    tops = """() => [...document.querySelectorAll("#sheet [data-part='sheet/actions'] button")].map(
+        (one) => [one.textContent.trim(), Math.round(one.getBoundingClientRect().top)])"""
+    before = page.evaluate(tops)
+    assert len(before) > 2
+
+    for route in held:
+        route.fulfill(json=answer)
+    expect(page.locator(_BESIDE).locator("[data-part=season]")).to_have_count(3)
+    assert page.evaluate(tops) == before

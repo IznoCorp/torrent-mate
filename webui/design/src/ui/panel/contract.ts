@@ -108,7 +108,10 @@ export interface PanelBlockMap {
 
 // A BLOCK is `{ type, … }`, never HTML. Order matters and is the caller's.
 export type PanelBlock = {
-  [Kind in keyof PanelBlockMap]: { type: Kind } & PanelBlockMap[Kind];
+  [Kind in keyof PanelBlockMap]: { type: Kind } & PanelBlockMap[Kind] & {
+    /** Its size is known only once a read lands: beside its list the panel draws it last, and nothing else moves. */
+    grows?: boolean;
+  };
 }[keyof PanelBlockMap];
 
 // THE DESCRIPTOR — facts, never markup. `title` is read unconditionally by

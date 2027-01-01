@@ -479,7 +479,7 @@ function followPanel(
       },
       // WHAT IS HELD AND THE FRACTION DOES NOT COUNT, said apart (row 754, § 13): files past the catalogue or with no
       // air date. The sheet's « Hors catalogue ou sans date » line, in the panel's words.
-      !isFilm && facts.apart > 0 ? { type: "note", text: translate("panels.follow.apart", { count: facts.apart }) } : null,
+      !isFilm && facts.apart > 0 ? { type: "note", grows: true, text: translate("panels.follow.apart", { count: facts.apart }) } : null,
       // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
       facts.isFollowed && refused && asks?.includes(refused) !== true ? { type: "note", text: `${refused}.` } : null,
       facts.isFollowed && asks ? { type: "note", text: asks } : null,
@@ -491,10 +491,10 @@ function followPanel(
       isFilm
         ? null
         : seasons.length
-          ? { type: "saisons", follow, seasons }
+          ? { type: "saisons", follow, seasons, grows: true }
           // STILL BEING READ: their room, never « aucune donnée », which an answer alone may say. // french-ok: the UI's words
           : pendingSeasons(target) !== null
-            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache) }
+            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache), grows: true }
           // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
@@ -504,6 +504,7 @@ function followPanel(
           : identified
             ? {
                 type: "note",
+                grows: true,
                 text: facts.catalogue !== null && !facts.seasonsPending
                   ? translate("panels.follow.catalogueAiredUnknown", { catalogue: catalogueWords(facts.catalogue) })
                   : translate("panels.follow.noSeasonData"),

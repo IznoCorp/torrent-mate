@@ -286,7 +286,7 @@ export function Sheet({
                 {t(beside.state === "failed" ? "navigation.detailFailed" : "navigation.detailNone")}
               </p>
             : null)
-            : docked ? <PanelContent key={`docked:${panelIdentity}`} descriptor={descriptor} /> : openedContent(descriptor)}
+            : docked ? <PanelContent key={`docked:${panelIdentity}`} descriptor={descriptor} beside /> : openedContent(descriptor)}
         </div>
       </div>
     </>

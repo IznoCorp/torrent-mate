@@ -11,6 +11,7 @@
 // ASKED AGAIN AT EACH CHANGE OF THE LIST, read off the document: a row comes and goes with the reads, the filters, a
 // fold and the acts of anyone, and the list's markup is the one thing they all end in.
 import type { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 
 import { heldRights } from "../lib/account";
 import { addressOf, addressSeam, isScreenPath } from "../lib/addresses";
@@ -18,7 +19,7 @@ import { panelFitsBeside } from "../lib/beside";
 import { fillDockedDoor, followListBesidePanel, type DockedPanel } from "../lib/docked-list";
 import { panelLeft } from "../lib/panel-opening";
 import { mayRead } from "../lib/rights";
-import { bridge, panel } from "../lib/shell-doors";
+import { bridge, panel, toast } from "../lib/shell-doors";
 import { namedBy, needsFor, producerFor } from "../ui/panel/contract";
 import { addressedProducer } from "./addressed-producers";
 import { reopenAddressedPanel } from "./addressed-panels";
@@ -217,8 +218,6 @@ export function installDockedDetail(store: Store, queryClient: QueryClient): Doc
     redraw: settle,
   });
 
-  // BEFORE THE LADDER READS THE SAME POP: the page it draws again is then settled on the entry landed on.
-
   // A CARD WHOSE BODY OPENS NOTHING shows, beside its list, the detail another of its controls leads to.
   const tapped = (event: Event): void => {
     const body = (event.target as Element | null)?.closest?.(`${BODY}:not([data-panel])`);
@@ -310,14 +309,28 @@ export function installDockedDetail(store: Store, queryClient: QueryClient): Doc
     },
   });
 
+  /** Asks what the detail reads again, a right having moved, and says so when its row left with the right. */
+  const withdraw = async (): Promise<void> => {
+    const shown = drawn;
+    const from = location.pathname;
+    let gone = false;
+    await standAgain(queryClient, {
+      open: () => (drawn === null || now() === null ? null : { ...drawn, drawn: now()?.descriptor }),
+      redraw: settle,
+    }, () => {
+      gone = true;
+      settle();
+    });
+    // THE LIST IS READ AGAIN TOO, and may have let the row go before the panel's own reads were done.
+    gone ||= shown !== null && shown.named !== null && namedBy(shown.kind, shown.subject, { held }) === null;
+    if (gone && location.pathname === from) toast?.show({ message: i18next.t("navigation.panelWithdrawn") });
+  };
+
   return {
     redraw: () => {
       if (list !== null) settle();
     },
-    standAgain: () => void standAgain(queryClient, {
-      open: () => (drawn === null || now() === null ? null : { ...drawn, drawn: now()?.descriptor }),
-      redraw: settle,
-    }, settle),
+    standAgain: () => void withdraw(),
   };
 }
 

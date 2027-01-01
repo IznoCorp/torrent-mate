@@ -201,8 +201,6 @@ def test_a_follow_left_open_closes_when_its_medium_is_hidden(
     _keep(page, f"follow-before-{width}")
 
     member.move(*_MEMBER)
-    if width < 1280:
-        page.get_by_text("Your rights have changed").wait_for(timeout=2_000)
-    # Beside its list nothing is said: no panel closes over the reader, its row left with the list.
+    page.get_by_text("Your rights have changed").wait_for(timeout=2_000)
     shown.wait_for(state="detached")
     _keep(page, f"follow-closed-{width}")
