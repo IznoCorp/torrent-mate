@@ -213,6 +213,7 @@ class TestAcquireMigrations:
                 63,
                 64,
                 65,
+                66,
                 67,
             )
         ]
