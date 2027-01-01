@@ -23,7 +23,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from personalscraper._fs_utils import name_key, name_variants
+from personalscraper._fs_utils import NTFS_QUESTION_MARK, name_key
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
@@ -35,6 +35,7 @@ from personalscraper.indexer.release_linker import relink_after_rename
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_PATH,
     _ATTR_REIDENTIFIED_AT,
+    _like_skeleton,
     _provider_ids,
     dispatch_path_key,
     find_id_by_dispatch_path,
@@ -102,33 +103,38 @@ def _files_of(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[tuple[i
         Each file's id, the row holding it (``None`` when none does) and its path.
     """
     found: list[tuple[int, int | None, str]] = []
-    # In each spelling the index may hold: as the scrape wrote the name, or as the disk lists it.
-    spelt = [one for folder in folders for one in (str(folder), *sorted(name_variants(str(folder))))]
-    for folder in dict.fromkeys(spelt):
+    # THE FOLDED KEY DECIDES: the volume ignores letter case (macFUSE-NTFS records a folder in another case than it
+    # lists) and the index may hold another Unicode form or U+F025 for « ? ». The pattern only narrows.
+    for folder in folders:
+        below = f"{folder}/"
+        key = dispatch_path_key(name_key(below))
+        rows = conn.execute(
+            "SELECT f.id, COALESCE(r.item_id, s.item_id), d.mount_path || '/' || p.rel_path || '/', f.filename"
+            " FROM media_file f"
+            " LEFT JOIN media_release r ON r.id = f.release_id"
+            " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+            " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+            " WHERE f.deleted_at IS NULL"
+            " AND d.mount_path || '/' || p.rel_path || '/' LIKE ? ESCAPE '\\'",
+            (_like_skeleton(below.replace("?", NTFS_QUESTION_MARK)) + "%",),
+        ).fetchall()
         found.extend(
-            conn.execute(
-                "SELECT f.id, COALESCE(r.item_id, s.item_id), d.mount_path || '/' || p.rel_path || '/' || f.filename"
-                " FROM media_file f"
-                " LEFT JOIN media_release r ON r.id = f.release_id"
-                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
-                " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
-                " WHERE f.deleted_at IS NULL"
-                " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, length(:folder)) = :folder",
-                {"folder": f"{folder}/"},
-            ).fetchall()
+            (file_id, owner, directory + filename)
+            for file_id, owner, directory, filename in rows
+            if dispatch_path_key(name_key(directory)).startswith(key)
         )
-    return found
+    return list(dict.fromkeys(found))
 
 
-def videos_unlinked(conn: sqlite3.Connection, folder: Path) -> bool:
-    """Whether the disk has a video below a folder that the index gives to no medium.
+def unlinked_videos(conn: sqlite3.Connection, folder: Path) -> list[str]:
+    """The videos the disk has below a folder that the index gives to no medium.
 
     Args:
         conn: The index.
         folder: The folder.
 
     Returns:
-        ``True`` when one is not indexed, or indexed and linked to nothing.
+        The names of those not indexed, or indexed and linked to nothing.
 
     Raises:
         OSError: The folder is there and cannot be listed.
@@ -138,7 +144,7 @@ def videos_unlinked(conn: sqlite3.Connection, folder: Path) -> bool:
     held = {
         dispatch_path_key(name_key(path)) for _file_id, owner, path in _files_of(conn, [folder]) if owner is not None
     }
-    return any(dispatch_path_key(name_key(video)) not in held for video in videos_below(str(folder)))
+    return [Path(video).name for video in videos_below(str(folder)) if dispatch_path_key(name_key(video)) not in held]
 
 
 def _owners(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[int]:
