@@ -231,7 +231,7 @@
       "category": "Catégorie de ses torrents",
       "download_root": "Dossier de téléchargement",
       "instance_tags": "Étiquettes de l'instance",
-      "ratio_tag": "Étiquette des torrents gardés pour le ratio (RWK)",
+      "ratio_tag": "Marque des torrents gardés pour le ratio (RWK)",
       "disk_ceiling_gb": "Plafond d'espace disque",
       "free_space_floor_gb": "Espace à laisser libre",
       "download_dir": "Dossier d'arrivée",
@@ -831,7 +831,8 @@
       "tagWhy": "propre à cette installation",
       "tagUnsetWhy": "Elle se règle avec le client de torrents : « rwk- » suivi du nom de l'installation.",
       "edit": "Toucher pour changer",
-      "byHand": "se change à la main dans {{file}}",
+      "byHandMode": "RWK ne peut pas changer de mode depuis cette page.",
+      "byHand": "ne se change pas depuis cette page",
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "Sans tracker configuré",
@@ -980,10 +981,10 @@
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} personnes qui partagent",
       "points": {
         "none": "Gain inconnu : ce tracker ne dit pas comment il compte ses points.",
-        "published_one": "Devrait rapporter {{points}} point de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "published_other": "Devrait rapporter {{points}} points de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour pour chaque Gio partagé, selon une estimation non officielle.",
-        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour pour chaque Gio partagé, selon une estimation non officielle."
+        "published_one": "Devrait rapporter {{points}} point de bonus par jour, selon les règles publiées par le tracker.",
+        "published_other": "Devrait rapporter {{points}} points de bonus par jour, selon les règles publiées par le tracker.",
+        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour, selon une estimation non officielle.",
+        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour, selon une estimation non officielle."
       },
       "rank": {
         "points": "Placée selon ce gain : le plus de points d'abord.",
@@ -1518,6 +1519,7 @@
       "followed": "Suivi",
       "add": "Ajouter",
       "followVerb": "Suivre",
+      "relaunchVerb": "Relancer le suivi",
       "sheetSubject": "cette fiche",
       "providerSubject": "les informations du fournisseur de ce média",
       "providerUnknown": "Le fournisseur de métadonnées ne connaît pas ce média : la fiche montre ce que la médiathèque en sait.",
@@ -3804,6 +3806,7 @@
       "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu.",
       "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
       "restartBar": "Redémarrage nécessaire",
+      "restartBarSaved": "ce qui a été enregistré",
       "restartBarFiles": "Pour prendre en compte {{files}}.",
       "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici.",
       "restartRuns": {
@@ -5431,6 +5434,8 @@
       "emptyDropsDefault": "Laisser ce champ vide écarte la valeur par défaut ({{value}}) : ce réglage n'a alors plus aucune valeur.",
       "emptyRemoves": "Laisser ce champ vide retire la valeur enregistrée ({{value}}) : ce réglage n'en a alors plus aucune.",
       "commit": "Valider",
+      "saveNow": "Enregistrer",
+      "savedNow": "« Enregistrer » écrit cette valeur aussitôt.",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",
@@ -5500,7 +5505,9 @@
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
       "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
-      "releaseCost": "Coût ratio de cette release : {{cost}}, fixé à la prise."
+      "takenFree": "Téléchargement gratuit : le tracker ne le compte pas.",
+      "takenCounted": "Le tracker compte {{size}} pour ce téléchargement.",
+      "takenUncounted": "Le tracker ne dit pas s'il compte ce téléchargement."
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
@@ -5560,6 +5567,7 @@
       "leaveShow_one": "{{names}} la suit encore.",
       "leaveShow_other": "{{names}} la suivent encore.",
       "offerFollow": "Suivre",
+      "relaunchFollow": "Relancer le suivi",
       "takeNow": "Récupérer maintenant",
       "complete": "Chercher ce qui manque",
       "searchNow": "Chercher maintenant",
@@ -6516,7 +6524,8 @@
       "library": {
         "read": "voir la médiathèque",
         "delete": "supprimer de la médiathèque",
-        "rescrape": "actualiser les métadonnées d'un média"
+        "rescrape": "actualiser les métadonnées d'un média",
+        "details": "voir les informations avancées d'un média"
       },
       "acquisition": {
         "request": "demander un média",
@@ -6562,7 +6571,8 @@
       "library": {
         "read": "Par défaut, tous les rôles le détiennent.",
         "delete": "Par défaut, seul le rôle Admin le détient.",
-        "rescrape": "Par défaut, seul le rôle Admin le détient."
+        "rescrape": "Par défaut, seul le rôle Admin le détient.",
+        "details": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
         "request": "Par défaut : Admin, Membre du foyer et Demandeur.",
