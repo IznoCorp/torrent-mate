@@ -4902,6 +4902,8 @@
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
     "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
+    "detailNone": "Choose a row of the list: its details show here.",
+    "detailFailed": "These details could not be read.",
     "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelSubjectGone": "This panel closed: what it showed is no longer in progress, or no longer exists.",
     "journeyOver": "This is no longer under way: it reached its end, or somebody settled it.",

@@ -43,7 +43,8 @@ type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknow
  * @returns What tells it, asked once the act ran.
  */
 function leavesWithTap(element: HTMLElement): () => boolean {
-  const inPanel = element.closest?.("#sheet") != null;
+  // BESIDE ITS LIST the panel stays, whatever is tapped in it.
+  const inPanel = element.closest?.("#sheet") != null && element.closest("#sheet[data-docked]") == null;
   const inSwipeRow = element.closest?.('[data-part="swipe/action"]') != null;
   return () => inSwipeRow || (inPanel && panel?.isOpen?.() !== true);
 }

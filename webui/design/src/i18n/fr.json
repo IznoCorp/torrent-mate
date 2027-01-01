@@ -4903,6 +4903,8 @@
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
     "dialogWithdrawn": "Vos droits ont changé : cette confirmation s'est fermée, rien n'a été fait.",
+    "detailNone": "Choisissez une ligne de la liste : son détail s’affiche ici.",
+    "detailFailed": "Ce détail n’a pas pu être lu.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
     "panelSubjectGone": "Ce panneau s’est fermé : ce qu’il montrait n’est plus en cours, ou n’existe plus.",
     "journeyOver": "Ce n’est plus en cours : c’est arrivé au bout, ou quelqu’un l’a réglé.",

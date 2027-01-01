@@ -29,7 +29,7 @@ export type OpenPanel = {
  *
  * @returns True while a field of the panel that was typed in, or a list, holds the focus.
  */
-function isTypingInPanel(): boolean {
+export function isTypingInPanel(): boolean {
   const focused = document.activeElement;
   if (focused === null || focused.closest?.("#sheet") == null) return false;
   if (focused.matches("select")) return true;

@@ -29,6 +29,7 @@ import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
+import type { DockedPanel } from "../../lib/docked-list";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { followFacts, followOf, identityOf, membershipOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
@@ -57,6 +58,18 @@ import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
 import { overrideWords } from "../../lib/profile-override";
 import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence, unansweredOf, unansweredSentence } from "../../lib/follow-outcome";
+
+/**
+ * The panels a reader sees: the one opened over the page, and the one standing beside its list.
+ *
+ * @returns Their addresses; the one beside its list is seen again as soon as the other closes.
+ */
+function shownAddresses(): (string | undefined)[] {
+  const { state } = store.read();
+  const over = panel?.isOpen() === true ? state.panelDescriptor as PanelDescriptor | undefined : undefined;
+  const beside = (state.dockedPanel as DockedPanel | null | undefined)?.descriptor;
+  return [over, beside].filter((one) => one != null).map((one) => one.address);
+}
 
 /* The one wait for an identity in progress, stopped by the next one. */
 let cancelWaiting: (() => void) | null = null;
@@ -88,8 +101,7 @@ function redrawOnIdentityArrival(address: string, target: MediumTarget): void {
   const cancel = sharedQueryClient.getQueryCache().subscribe((event) => {
     // A READ THAT FAILED IS AN END TOO: the room kept for what it would have brought is given back.
     if (event.type !== "updated" || (event.query.state.data === undefined && event.query.state.status !== "error")) return;
-    const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
-    const shownNow = panel?.isOpen() === true && shown?.address === address;
+    const shownNow = shownAddresses().includes(address);
     if (shownNow && identityOf(target) == null) return;
     const pending = shownNow ? pendingSeasons(target) : null;
     if (pending !== null && sharedQueryClient !== undefined) {
@@ -129,14 +141,14 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
   const queue = queueKey("")[0];
   const cancel = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.query.queryKey[0] !== queue) return;
-    const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
+    const shown = shownAddresses();
     // ANOTHER PANEL ON SCREEN: this one is not the reader's any more, and owns no wait.
-    if (panel?.isOpen() === true && shown?.address !== address) {
+    if (shown.length > 0 && !shown.includes(address)) {
       cancel();
       if (cancelClosureWatch === cancel) cancelClosureWatch = null;
       return;
     }
-    if (panel?.isOpen() !== true) return;
+    if (shown.length === 0) return;
     const facts = followFacts(target, { held: (key) => client.getQueryData(key as unknown[]) as never });
     if (facts?.closure == null) return;
     cancel();

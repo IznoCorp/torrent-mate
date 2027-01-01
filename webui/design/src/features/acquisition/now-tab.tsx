@@ -1,6 +1,7 @@
 import { seasonEpisodesFoot } from "../../lib/season-episodes";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
+import { SplitView } from "../../ui/split-view";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
@@ -54,7 +55,7 @@ export function NowTab(): ReactElement {
   // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « nothing is on its way ».
   if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
-      <>
+      <SplitView use="panel" stands={state.phase !== "error" && !queueRefused} list={() => <>
         <NowFilters />
         <div
           className={body()}
@@ -68,7 +69,7 @@ export function NowTab(): ReactElement {
             </div>
           )}
         </div>
-      </>
+      </>} />
     );
   }
 
@@ -110,7 +111,7 @@ export function NowTab(): ReactElement {
   };
 
   return (
-    <>
+    <SplitView use="panel" stands={onTheirWay.length > 0} list={() => <>
       <NowFilters shown={inflight.length} />
       <div
         className={body()}
@@ -154,6 +155,6 @@ export function NowTab(): ReactElement {
           />
         ) : null}
       </div>
-    </>
+    </>} />
   );
 }

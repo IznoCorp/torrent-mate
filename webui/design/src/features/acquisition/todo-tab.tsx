@@ -28,6 +28,7 @@ import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { asksOf, todoList } from "./todo-list";
 import { IndexedRows } from "../../ui/indexed-rows";
+import { SplitView } from "../../ui/split-view";
 import { Disclosure } from "../../ui/disclosure";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
@@ -65,7 +66,7 @@ export function TodoTab(): ReactElement {
   // « Rien n'est bloqué. » and counted 0 until the queue landed — false whenever something was blocked.
   if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
-      <>
+      <SplitView use="panel" stands={state.phase !== "error" && !queueRefused} list={() => <>
         <TodoPills />
         <div
           className={body()}
@@ -79,7 +80,7 @@ export function TodoTab(): ReactElement {
             </div>
           )}
         </div>
-      </>
+      </>} />
     );
   }
   // WHAT THE TAB HOLDS, the one list its badge, its filter's counts and the bar's badge count (`todo-list.ts`).
@@ -97,7 +98,7 @@ export function TodoTab(): ReactElement {
   // THE FOLD UNDER THE LIST HOLDS WHAT IS ASKED FOR, as the list does: its figure is the filter's and the search's.
   const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), search);
   return (
-    <>
+    <SplitView use="panel" stands={total + setAside.length > 0} list={() => <>
       {/* THE ZONE IS THE TAB'S SIBLING, BEFORE ITS BODY — `NowTab`'s reason. */}
       <TodoPills shown={drawn.length} yours={drawn.filter(isYours).length} />
       <div
@@ -185,6 +186,6 @@ export function TodoTab(): ReactElement {
           </section>
         )}
       </div>
-    </>
+    </>} />
   );
 }
