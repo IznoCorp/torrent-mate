@@ -1,0 +1,97 @@
+"""What WebKit and Firefox did otherwise than Chromium, and no more: the rest of the lane plays in Chromium alone.
+
+Found by a reading of every screen in the three engines (2027-01-01).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
+import pytest
+
+from tests.app_e2e.conftest import AppServer
+from tests.app_e2e.test_lists_hold_still import _open, _serve
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page, Playwright
+
+pytestmark = pytest.mark.app_e2e
+
+#: The least a field measures for a finger, in pixels: what the text fields beside the lists of choices measure.
+FIELD_HEIGHT = 39
+#: An invented poster.
+PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300"/></svg>'
+#: The ring of what holds the focus, or of the box drawn around it.
+RING = """() => [document.activeElement, document.activeElement.parentElement]
+  .some((node) => getComputedStyle(node).outlineStyle === 'solid')"""
+
+
+@pytest.fixture(scope="module", params=["webkit", "firefox"])
+def browser(playwright_driver: Playwright, request: pytest.FixtureRequest) -> Iterator[Browser]:
+    """One of the two other engines, in the place of the lane's Chromium.
+
+    Args:
+        playwright_driver: Playwright.
+        request: The engine asked for.
+
+    Yields:
+        The browser.
+    """
+    launched = getattr(playwright_driver, request.param).launch()
+    try:
+        yield launched
+    finally:
+        launched.close()
+
+
+def test_a_row_held_by_its_poster_is_swiped_away(app_server: AppServer, signed_in_page: Page) -> None:
+    """Firefox picked the picture up, and the row stayed; a mouse's click then opened what had just left."""
+    page = signed_in_page
+    page.route("**/kestrel.svg", lambda route: route.fulfill(content_type="image/svg+xml", body=PICTURE))
+    for one in _serve(page):
+        one["poster"] = f"{app_server.origin}/kestrel.svg"
+    _open(app_server, page, "list")
+    page.evaluate("document.querySelector('#port').scrollTop = 0")
+    row = page.locator("#sugitems > :nth-child(2)")
+    title = row.locator("[data-part='card/title']").inner_text()
+    box = row.locator("img").bounding_box()
+    assert box is not None
+    across, down = box["x"] + 20, box["y"] + 40
+    page.mouse.move(across, down)
+    page.mouse.down()
+    page.mouse.move(across + 60, down, steps=4)
+    page.mouse.move(across + 140, down, steps=4)
+    page.mouse.up()
+    # READ WHILE IT LEAVES: WebKit sends the refusal past the route above, to a server that knows no such title.
+    page.locator("#sugitems > .gone", has_text=title).first.wait_for(state="attached")
+    page.wait_for_timeout(300)
+    assert page.url == f"{app_server.origin}/discover"
+
+
+def test_a_list_of_choices_is_as_tall_as_the_fields_beside_it(app_server: AppServer, signed_in_page: Page) -> None:
+    """WebKit gives a list of choices no padding above nor below: it measured 26 px."""
+    page = signed_in_page
+    page.goto(f"{app_server.origin}/acquisition/rules/new")
+    page.locator("#creation-criterion").wait_for()
+    heights = page.evaluate("[...document.querySelectorAll('select')].map((one) => one.getBoundingClientRect().height)")
+    assert heights
+    assert min(heights) >= FIELD_HEIGHT
+
+
+@pytest.mark.parametrize(
+    ("address", "field"), [("/acquisition/rules/new", "#creation-criterion"), ("/media", "#libq")], ids=["form", "search"]
+)
+def test_the_keyboard_s_ring_is_drawn_on_a_field(
+    app_server: AppServer, signed_in_page: Page, address: str, field: str
+) -> None:
+    """A field reached by the keyboard shows it, and one reached by a finger stays as it is drawn."""
+    page = signed_in_page
+    page.goto(f"{app_server.origin}{address}")
+    page.locator(field).wait_for()
+    page.locator(field).dispatch_event("pointerdown")
+    page.locator(field).focus()
+    assert not page.evaluate(RING)
+    page.keyboard.press("Tab")
+    page.locator(field).focus()
+    assert page.evaluate(RING)

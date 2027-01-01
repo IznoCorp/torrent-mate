@@ -362,5 +362,5 @@ export const filmYearForm = cva("flex flex-col gap-2 mt-6 mb-4 text-3 text-muted
 /** The field a film's year is typed in. */
 export const filmYearField = cva(
   "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
-    + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
+    + "[font-family:inherit] outline-none",
 );

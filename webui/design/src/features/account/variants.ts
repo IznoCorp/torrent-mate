@@ -20,7 +20,7 @@ export const accountSaid = cva("account-said min-h-[92px]");
 /** One field of the form. */
 export const accountField = cva(
   "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
-    + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
+    + "[font-family:inherit] outline-none",
 );
 
 /**

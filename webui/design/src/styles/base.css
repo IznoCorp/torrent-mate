@@ -1544,3 +1544,16 @@ input[type="search"]::-webkit-search-decoration {
 :root[data-input="pointer"] :focus-visible:not(input, textarea, select, [contenteditable]) {
   outline: none;
 }
+
+/*
+ * AND THE KEYBOARD READER SEES IT ON A FIELD TOO. The fields take the browser's own outline away, and their ring with
+ * it: reached by Tab, nothing showed where the typing went. A search field wears it on its box, which holds its icon.
+ * After a finger nothing is drawn, the caret says it.
+ */
+:root[data-input="keyboard"] :is(.search:has(> input:focus-visible), :is(input, textarea, select):focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+:root[data-input="keyboard"] .search > input:focus-visible {
+  outline: none;
+}

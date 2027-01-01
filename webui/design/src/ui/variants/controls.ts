@@ -427,10 +427,12 @@ export const formField = cva("form-field flex flex-col gap-2 text-3 text-muted-f
 /**
  * A field's control — a bordered box at the type scale's 16px, so a focused
  * field never zooms iOS; its border says when what it holds is refused.
+ * ITS HEIGHT IS SAID FOR A LIST OF CHOICES, the 41px Chromium gives it: WebKit
+ * drops a `<select>`'s padding and any `min-height`, and drew it 26px tall.
  */
 export const formControl = cva(
   "form-control w-full min-w-0 rounded-3 border bg-background text-foreground text-6 py-4 px-5 "
-    + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
+    + "[font-family:inherit] outline-none [&:is(select)]:h-[41px]",
   {
     variants: { invalid: { true: "border-danger", false: "border-border" } },
     defaultVariants: { invalid: false },
