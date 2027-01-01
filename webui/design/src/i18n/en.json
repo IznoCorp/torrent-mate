@@ -1713,7 +1713,7 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
+      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
     },
     "add": {
       "back": "Back",
@@ -2909,7 +2909,7 @@
       "connectTmdb": "Connect my TMDB account",
       "tmdbBefore": "\n             Without it, two things are missing: your ",
       "tmdbNotes": "ratings",
-      "tmdbMiddle": " — so we cannot know what you have already seen without owning it — and the personalised recommendations TMDB computes for you.\n             ",
+      "tmdbMiddle": " — so we cannot know what you have already seen without having it in the library — and the personalised recommendations TMDB computes for you.\n             ",
       "tmdbAfterBreaks": "The view does not go empty for all that: below, the ",
       "tmdbSimilar": "similar titles",
       "tmdbEnd": " of the library's titles, filtered against the library and your follows. It is less fine-grained, and it says so.\n             ",
@@ -3304,7 +3304,7 @@
         "stillKept_other": "{{count}} files are still kept: they name the former medium. Correct the folder's identity first to have them back.",
         "returnConfirm": {
           "heading": "Give these files back to their folder?",
-          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file of yours is kept here in exchange.",
+          "text": "Each takes its place again, under the name the medium bears today. The image the application had put there is deleted; a file that is not the application's is kept here in exchange.",
           "verticalText": "Each vertical trailer comes back under its own name, or a free one. The files in place do not change.",
           "act": "Give the files back",
           "cancel": "Cancel"
@@ -3380,8 +3380,8 @@
         "given-back_other": "{{count}} files given back to their folder",
         "exchanged-deleted_one": "{{count}} of them in place of the one the application had put there",
         "exchanged-deleted_other": "{{count}} of them in place of those the application had put there",
-        "exchanged_one": "{{count}} file of yours set aside in exchange",
-        "exchanged_other": "{{count}} files of yours set aside in exchange",
+        "exchanged_one": "{{count}} file of the library set aside in exchange",
+        "exchanged_other": "{{count}} files of the library set aside in exchange",
         "renamed_one": "{{count}} file renamed",
         "renamed_other": "{{count}} files renamed",
         "more": "{{sentence}} (the rest is not read yet)",
@@ -3692,7 +3692,7 @@
         "dismiss": {
           "act": "Close the correction",
           "heading": "Close this correction?",
-          "effect": "None of your files is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
+          "effect": "No file is renamed nor deleted; a show folder the correction made and left empty is removed. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
           "formerNfo": "The former sheet (NFO), kept for the undoing, is lost for good."
         },
         "hideForm": "Hide the form",
@@ -4092,7 +4092,7 @@
         "uploadEngineOff": "No torrent is created or published while the engine is off."
       },
       "switch": {
-        "engineOff": "Cross-seed is switched off: your files are no longer offered to other trackers. Those already shared there stay shared.",
+        "engineOff": "Cross-seed is switched off: the files are no longer offered to other trackers. Those already shared there stay shared.",
         "on": "Cross-seed active on this tracker",
         "off": "Cross-seed off on this tracker",
         "onDetail": "The engine searches and injects cross-seeds there.",
@@ -4203,7 +4203,7 @@
       "partOfWords_other": "{{count}} titles read of the {{total}} TMDB finds: use more precise words if one is missing.",
       "unread_one": "{{count}} show could not be read from TMDB and is missing from this list: it will be read again at the next daily refresh.",
       "unread_other": "{{count}} shows could not be read from TMDB and are missing from this list: they will be read again at the next daily refresh.",
-      "possessionUnknown": "The library could not be read: a proposed title may already be yours. Nothing is requested automatically meanwhile.",
+      "possessionUnknown": "The library could not be read: a proposed title may already be there. Nothing is requested automatically meanwhile.",
       "failure": {
         "refused": "TMDB refuses our key: new titles are no longer read. The key must be replaced in Configuration.",
         "unreachable": "TMDB did not answer the last refresh: it will run again tomorrow.",

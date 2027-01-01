@@ -71,7 +71,8 @@ export function DiscoverTab(): ReactElement {
   const { data: sources = [] } = useRecommendationSources();
   // AN EMPTY DECK IS ONE THE READ ANSWERED WITH NO CARD: before the read lands, nothing is known to be empty.
   // THE NOTE NAMES THE DECK'S FEEDER, the source the server serves, never a source that merely answered (row 924).
-  const sourceNote = (
+  // NOR OVER THE READER'S PLEX LIST, which no source feeds: empty, it says nothing of the deck.
+  const sourceNote = kind === "plex" ? null : (
     <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} source={read.data?.source} />
   );
 

@@ -864,3 +864,15 @@ class TestOwnTaste:
         (card,) = service.read(_actor("account-other"), None).items
 
         assert (card.reason, card.seed_key) == ("similar_to_owned", "tmdb:2")
+
+    def test_a_held_title_another_account_follows_still_suggests_to_all(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The seed bears the follow's first id, the library the other one: what it holds is shared."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1, tmdb_id=2), title="Theirs", added_at=1))
+        store.suggestions.replace_deck([_row("tmdb", "f", reason="similar_to_followed", seed_key="tvdb:1")])
+        service, _ = _service(tmp_path, _Library(show_tmdb={2}))
+
+        (card,) = service.read(_actor("account-other"), None).items
+
+        assert card.reason == "similar_to_owned"

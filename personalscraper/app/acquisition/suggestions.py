@@ -695,7 +695,12 @@ class Suggestions:
                 if any(_stands(f) and self._asks(actor, store, f) for f in follows):
                     told[(seed, kind)] = "similar_to_followed"
                 else:
-                    told[(seed, kind)] = "similar_to_owned" if is_held(ownership, ref, kind) else None
+                    # UNDER EVERY ID THE FOLLOW KNOWS: the refresh names a title both followed and held by the follow's
+                    # first id, which the library may not bear.
+                    known = (ref, *(f.media_ref for f in follows))
+                    told[(seed, kind)] = (
+                        "similar_to_owned" if any(is_held(ownership, one, kind) for one in known) else None
+                    )
             return told[(seed, kind)]
 
         left: list[SuggestionRow] = []

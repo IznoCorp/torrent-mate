@@ -149,6 +149,19 @@ describe("what the reader put aside on Plex", () => {
     expect(headerSentence(held as never, new Set([0]), "plex")).toBe(say("headerPlexList", { count: 3 }));
   });
 
+  it("says nothing of a source that refused, empty or not: none feeds it", () => {
+    const refused = [{ provider: "trakt", outcome: "refused", at: 1 }, { provider: "tmdb", outcome: "answered", at: 1 }];
+    // THE FEED UNDER IT IS DRAWN AGAIN when the sources land, and this environment has no document.
+    vi.stubGlobal("document", { querySelector: () => null });
+    client.setQueryData(["/api/v1/acquisition/recommendation-sources"], refused as never);
+    const drawn = () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DiscoverTab)));
+    expect(drawn()).toContain("discover/source-refused");
+
+    state.sugKind = "plex";
+
+    expect(drawn()).not.toContain("discover/source-refused");
+  });
+
   it("is read again by a pull, and sends nothing", async () => {
     state.sugKind = "plex";
     client.setQueryData(suggestionsQuery.queryKey, { ...page, suggestions: [{ id: "a" }] } as never);

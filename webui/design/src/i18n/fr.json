@@ -2909,7 +2909,7 @@
       "connectTmdb": "Connecter mon compte TMDB",
       "tmdbBefore": "\n             Sans lui, deux choses manquent : vos ",
       "tmdbNotes": "notes",
-      "tmdbMiddle": " — donc on ne peut pas savoir ce que vous avez déjà vu sans le posséder — et les recommandations personnalisées que TMDB calcule pour vous.\n             ",
+      "tmdbMiddle": " — donc on ne peut pas savoir ce que vous avez déjà vu sans l'avoir dans la médiathèque — et les recommandations personnalisées que TMDB calcule pour vous.\n             ",
       "tmdbAfterBreaks": "La vue ne se vide pas pour autant : ci-dessous, les ",
       "tmdbSimilar": "similaires",
       "tmdbEnd": " des titres de la médiathèque, filtrés de la médiathèque et de vos suivis. C'est moins fin, et c'est dit.\n             ",
@@ -3304,7 +3304,7 @@
         "stillKept_other": "{{count}} fichiers restent gardés : ils nomment l'ancien média. Corrigez d'abord l'identité du dossier pour les reprendre.",
         "returnConfirm": {
           "heading": "Rendre ces fichiers à leur dossier ?",
-          "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. L'image que l'application avait mise à sa place est supprimée ; un fichier à vous est gardé ici en échange.",
+          "text": "Chacun reprend sa place, sous le nom que le média porte aujourd'hui. L'image que l'application avait mise à sa place est supprimée ; un fichier qui n'est pas de l'application est gardé ici en échange.",
           "verticalText": "Chaque bande-annonce verticale revient sous son nom, ou sous un nom libre. Les fichiers en place ne changent pas.",
           "act": "Rendre les fichiers",
           "cancel": "Annuler"
@@ -3380,8 +3380,8 @@
         "given-back_other": "{{count}} fichiers rendus à leur dossier",
         "exchanged-deleted_one": "dont {{count}} à la place de celui que l'application avait mis",
         "exchanged-deleted_other": "dont {{count}} à la place de ceux que l'application avait mis",
-        "exchanged_one": "{{count}} fichier à vous mis de côté en échange",
-        "exchanged_other": "{{count}} fichiers à vous mis de côté en échange",
+        "exchanged_one": "{{count}} fichier de la médiathèque mis de côté en échange",
+        "exchanged_other": "{{count}} fichiers de la médiathèque mis de côté en échange",
         "renamed_one": "{{count}} fichier renommé",
         "renamed_other": "{{count}} fichiers renommés",
         "more": "{{sentence}} (la suite n'est pas encore lue)",
@@ -3692,7 +3692,7 @@
         "dismiss": {
           "act": "Fermer la correction",
           "heading": "Fermer cette correction ?",
-          "effect": "Aucun de vos fichiers n'est renommé ni supprimé ; un dossier de série créé par la correction et resté vide est retiré. Le fichier garde le nom qu'il a, et la correction ne pourra plus être annulée. Il ne revient dans cette liste que si le catalogue ne connaît pas son numéro.",
+          "effect": "Aucun fichier n'est renommé ni supprimé ; un dossier de série créé par la correction et resté vide est retiré. Le fichier garde le nom qu'il a, et la correction ne pourra plus être annulée. Il ne revient dans cette liste que si le catalogue ne connaît pas son numéro.",
           "formerNfo": "L'ancienne fiche (NFO), gardée pour l'annulation, est perdue pour de bon."
         },
         "hideForm": "Masquer le formulaire",
@@ -4092,7 +4092,7 @@
         "uploadEngineOff": "Aucun torrent n'est créé ni publié tant que le moteur est coupé."
       },
       "switch": {
-        "engineOff": "Le cross-seed est coupé : vos fichiers ne sont plus proposés à d'autres trackers. Ceux qui y sont déjà partagés le restent.",
+        "engineOff": "Le cross-seed est coupé : les fichiers ne sont plus proposés à d'autres trackers. Ceux qui y sont déjà partagés le restent.",
         "on": "Cross-seed actif sur ce tracker",
         "off": "Cross-seed coupé sur ce tracker",
         "onDetail": "Le moteur y cherche et y injecte les cross-seeds.",

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import english from "./en.json";
 import french from "./fr.json";
 
-const FRENCH = /chez (vous|toi|moi|nous)\b|\bmaison\b|\bfoyer\b|\bdomicile\b|\b(votre|ta|ma) médiathèque|vous possédez/i; // french-ok: the words refused
-const ENGLISH = /\bhousehold\b|(at|from|your) home\b(?! screen)|\b(your|my) library\b/i;
+const FRENCH = /chez (vous|toi|moi|nous)\b|\bmaison\b|\bfoyer\b|\bdomicile\b|\b(votre|ta|ma) médiathèque|vous possédez|sans le posséder|vos fichiers|fichiers? à vous/i; // french-ok: the words refused
+const ENGLISH = /\bhousehold\b|(at|from|your) home\b(?! screen)|\b(your|my) (library|files)\b|files? of yours|(already be|better than) yours|owning it/i;
 
 /** Every text of a catalogue, under its key. */
 function texts(words: object, path = ""): [string, string][] {
