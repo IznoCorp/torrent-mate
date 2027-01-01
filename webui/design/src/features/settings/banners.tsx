@@ -178,7 +178,10 @@ export function RestartBar({ status }: { status: ConfigurationStatus }): ReactEl
   const { t } = useTranslation();
   // UNDER WAY FROM THE TAP is a store bump, as in the page's notice.
   useStoreContent((content) => content.version);
-  const files = (status.files ?? []).map(fileName).join(", ");
+  const page = useStoreContent((content) => String(content.state?.page ?? ""));
+  // A FILE'S NAME SPEAKS IN THE SETTINGS ALONE: over another page it would answer a bound saved there by a word of the machine.
+  const files = page === SETTINGS_PAGE ? (status.files ?? []).map(fileName).join(", ")
+    : (status.files ?? []).length === 0 ? "" : t("screens.settings.restartBarSaved");
   const restarting = SETTINGS_STATE.restarting;
   return (
     <div className={saveBar()} data-part="restart/bar" role="region"

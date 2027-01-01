@@ -65,9 +65,6 @@ export type CardSide =
  */
 export type CardMark = { label: string; tone?: ChipTone; dot?: StatusTone; attributes?: MarkupAttributes };
 
-/** One option at a card's foot. */
-export type CardFoot = { label: string; solid?: boolean; attributes: MarkupAttributes };
-
 /** Everything one card shows, each line already in the caller's words. */
 export type CardMarkupContent = {
   title: string;
@@ -104,8 +101,6 @@ export type CardMarkupContent = {
   dense?: 1 | 2;
   /** On such a card, whether its reason keeps its line with nothing to say: what comes and goes moves nothing else. */
   reasonKept?: boolean;
-  /** The one act a section offers at the card's foot. */
-  foot?: CardFoot;
 };
 
 /**
@@ -210,9 +205,6 @@ export function cardMarkup(content: CardMarkupContent): string {
     : "";
   const strip = !ladderFigure ? cells
     : `<span class="${cardStripRow({ dense })}" data-part="card/strip-row">${dense ? progress : ""}${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span></span>`;
-  const act = content.foot;
-  const foot = act === undefined ? ""
-    : `<${openerTag(act.attributes)} class="${actionButton({ kind: "cardFoot", tone: act.solid ? "solid" : "plain" })}" data-part="card/foot"${act.solid ? ' data-solid=""' : ""}${attributesMarkup(act.attributes)}>${escapeMarkup(act.label)}</${openerTag(act.attributes)}>`;
   // ON A DENSE CARD WHO ASKED ENDS THE LINE UNDER THE TITLE: a line of its own made every card taller than its poster.
   const inline = dense && content.requester && content.subtitle ? `<span data-part="card/requester"> · ${escapeMarkup(content.requester)}</span>` : "";
   const requester = content.requester && inline === ""
@@ -229,7 +221,7 @@ export function cardMarkup(content: CardMarkupContent): string {
         <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${breakableMarkup(content.title)}</span>
         ${content.subtitle ? `<span class="${cardSubtitle()}${line}" data-part="card/subtitle">${escapeMarkup(content.subtitle)}${inline}</span>` : ""}
         ${reason}
-        ${content.overview ? `<span class="${cardOverview()}" data-part="card/overview">${escapeMarkup(content.overview)}</span>` : ""}
+        ${content.overview ? `<span class="${cardOverview({ dense })}" data-part="card/overview">${escapeMarkup(content.overview)}</span>` : ""}
         ${meta}
         ${dense && ladderFigure ? "" : progress}
         ${dense ? strip : ""}
@@ -239,7 +231,6 @@ export function cardMarkup(content: CardMarkupContent): string {
       </button>
     </div>
     ${dense ? "" : strip}
-    ${foot}
     </div>
   </div>`;
 }

@@ -11,14 +11,14 @@ export const explorePort = cva(
 
 /** The page: the head beside the list once the port is wide, above it on a phone. */
 export const explorePage = cva(
-  "flex flex-col gap-6 px-7 pt-3 pb-8 @min-[900px]/port:grid @min-[900px]/port:grid-cols-[minmax(0,248px)_minmax(0,1fr)] " +
+  "flex flex-col gap-4 px-7 pb-8 @min-[900px]/port:pt-3 @min-[900px]/port:grid @min-[900px]/port:grid-cols-[minmax(0,248px)_minmax(0,1fr)] " +
     "@min-[900px]/port:gap-9 @min-[900px]/port:items-start",
 );
 
 /** The face beside the name on a phone, above it once the head stands beside the list. */
 export const exploreFace = cva(
   "flex-none overflow-hidden grid place-items-center bg-muted text-6 font-bold text-muted-foreground " +
-    "[&>img]:w-full [&>img]:h-full [&>img]:object-cover w-[76px] h-[76px] " +
+    "[&>img]:w-full [&>img]:h-full [&>img]:object-cover w-[60px] h-[60px] " +
     "@min-[900px]/port:w-full @min-[900px]/port:h-auto @min-[900px]/port:aspect-[4/5]",
   {
     variants: {
@@ -32,17 +32,15 @@ export const exploreFace = cva(
 );
 
 /** The name, whole however long. */
-export const exploreName = cva("m-0 text-7 font-semibold leading-[1.12] tracking-[-0.02em] [overflow-wrap:anywhere]");
+export const exploreName = cva("m-0 text-6 font-semibold leading-[1.12] tracking-[-0.02em] [overflow-wrap:anywhere] @min-[900px]/port:text-7");
 
-/** A fold: its label, its hint and its count. */
-export const foldHead = cva(
-  "flex w-full items-center gap-4 rounded-3 border border-border bg-card px-6 min-h-[52px] text-left text-3",
+/** The row that opens a list set aside: its label, its hint and its count. */
+export const asideRow = cva(
+  "flex w-full items-center gap-4 rounded-3 border border-border bg-card px-6 min-h-[52px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]",
 );
 
-/** A row of « À venir ». */
-export const aheadRow = cva(
-  "grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-5 rounded-3 border border-border bg-card p-4",
-);
+/** The row of « À venir »: one line, whatever its nearest title is called. */
+export const aheadRow = cva("flex w-full items-center gap-4 [border:0] bg-transparent p-0 min-h-[44px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]");
 
 /** The meter's track and its two parts. */
-export const meterTrack = cva("flex h-[6px] gap-[2px] overflow-hidden rounded-full bg-muted");
+export const meterTrack = cva("flex h-[4px] @min-[900px]/port:h-[6px] gap-[2px] overflow-hidden rounded-full bg-muted");

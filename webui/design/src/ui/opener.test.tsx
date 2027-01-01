@@ -12,13 +12,13 @@ const HELD = sheetLinkAttributes({ tmdb: 5548, tvdb: 12 }, "movie");
 const NONE = sheetLinkAttributes({ tmdb: 5548 }, null);
 const tile = (attributes: Record<string, string>) => tileMarkup({ title: "A", subtitle: "", artwork: posterArtwork({}, null, "A", "movie"), attributes });
 const poster = (attributes: Record<string, string>) =>
-  cardMarkup({ title: "A", side: { poster: "", attributes }, body: { "data-panel": "p" }, foot: { label: "B", attributes } });
+  cardMarkup({ title: "A", side: { poster: "", attributes }, body: { "data-panel": "p" } });
 
 describe("what opens a sheet", () => {
   it("links to the address of the medium, its kind said", () => {
     expect(HELD).toMatchObject({ href: "/media/tvdb/12?kind=movie", "data-provider": "tvdb", "data-provider-id": "12", draggable: "false" });
     expect(tile(HELD)).toMatch(/^<a [^]*href="\/media\/tvdb\/12\?kind=movie"[^]*<\/a>$/);
-    expect(poster(HELD)).toMatch(/<a class="poster[^]*<\/a>[^]*<button[^>]*data-part="card\/body"[^]*<a [^>]*data-part="card\/foot"/);
+    expect(poster(HELD)).toMatch(/<a class="poster[^]*<\/a>[^]*<button[^>]*data-part="card\/body"/);
     expect(renderToStaticMarkup(createElement(Opener, HELD, "B"))).toMatch(/^<a href=/);
   });
 

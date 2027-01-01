@@ -7,7 +7,7 @@ import { replacesHeld } from "./add-held";
 import { followedAlready, followedByOthersOnly } from "./followed-already";
 import { followedWith } from "../../lib/co-followers";
 import { heldRights } from "../../lib/account";
-import { requestedAlready, requestUnread } from "./requested-already";
+import { requestedAlready } from "./requested-already";
 import type { Follow, SearchResult } from "./types";
 
 /**
@@ -64,23 +64,14 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
 }
 
 /**
- * One result's card.
+ * One result's card. IT HOLDS NO ACT (the operator, 2027-01-01): its panel leads with it, wherever it was found.
  *
  * @param result The result.
- * @param position Where it stands (`resultAt`): what its panel and its act name it by.
+ * @param position Where it stands (`resultAt`): what its panel names it by.
  * @param follows The follows held, undefined while unread.
- * @param withAct Whether the card carries its act. A list to browse keeps it in the panel, where the facts are; the
- *   media an identifier names were asked for by it, and the act is the one thing left to do. A title others follow
- *   carries « Suivre aussi » in either: who follows it is said there, and the answer belongs beside it. // french-ok: the act's words
  * @returns The card's markup.
  */
-export function resultCard(
-  result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
-): string {
-  // A FILM THE LIBRARY HOLDS is followed again by nobody, whoever asked for it.
-  const joins = !identifying() && !replacesHeld(result) && othersFollow(result, follows) !== null;
-  const spent = isAdded(result) || isAsking(result)
-    || (!identifying() && !joins && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null || requestUnread(result)));
+export function resultCard(result: SearchResult, position: string, follows: readonly Follow[] | undefined): string {
   return mediumCardMarkup({
     title: result.title,
     k: result.kind,
@@ -90,5 +81,5 @@ export function resultCard(
     panel: `add:${position}`,
     poster: result.poster,
     ids: result.ids,
-  }, (withAct || joins) && !spent ? { foot: { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } } : {});
+  }, { list: "proposed" });
 }

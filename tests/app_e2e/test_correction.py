@@ -970,6 +970,7 @@ def test_a_folder_the_scan_could_not_index_is_identified_from_the_library(
 
     page.locator('[data-part="library/unidentified"]').get_by_text("Home Video").first.wait_for(state="attached")
     page.locator('[data-part="library/unidentified"] summary').click()
+    page.locator(f'[data-panel="unidentified:{nameless}"]').click()
     page.locator(f'[data-library-identify="{nameless}"]').click()
     candidate = page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]')
     candidate.wait_for()

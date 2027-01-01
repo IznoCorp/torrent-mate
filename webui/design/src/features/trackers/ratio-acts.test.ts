@@ -176,20 +176,20 @@ describe("« Chercher maintenant »", () => {
 
 describe("« Prendre »", () => {
   it("asks first, naming the size and the seeding owed, and sends once", async () => {
-    tap("rwk-take", "c411-amber-lantern");
+    tap("rwk-take", "c411-quiet-orchard");
     await settle();
     expect(world.sent).toEqual([]);
     const text = world.dialogs[0].body[0].runs[0].text;
-    expect(text).toContain("The.Amber.Lantern");
+    expect(text).toContain("Quiet.Orchard");
     expect(text).toContain(trackerName("c411"));
     expect(text).toContain("1,1");
-    expect(text).toContain(sizeOf(4 * 1024 ** 3));
+    expect(text).toContain(sizeOf(6 * 1024 ** 3));
     expect(text).toMatch(/3\D?jours|72/);
     world.dialogs[0].actions[0].run!();
     world.dialogs[0].actions[0].run!();
     await settle();
     expect(world.sent.map((one) => one.call))
-      .toEqual(["POST /api/v1/trackers/ratio-keeper/candidates/c411-amber-lantern/take"]);
+      .toEqual(["POST /api/v1/trackers/ratio-keeper/candidates/c411-quiet-orchard/take"]);
     await answer({ runUid: "r" });
   });
 
@@ -200,7 +200,7 @@ describe("« Prendre »", () => {
   };
 
   it("says what the server did with it, once it has", async () => {
-    tap("rwk-take", "c411-amber-lantern");
+    tap("rwk-take", "c411-quiet-orchard");
     await settle();
     world.dialogs[0].actions[0].run!();
     await settle();
@@ -215,7 +215,7 @@ describe("« Prendre »", () => {
 
   // PLAYED ON THE BUILT APP: the tab, re-read first, said « Pris » and the act then said « En file » over it.
   it("never says queued over an outcome the tab has already said", async () => {
-    tap("rwk-take", "c411-amber-lantern");
+    tap("rwk-take", "c411-quiet-orchard");
     await settle();
     world.dialogs[0].actions[0].run!();
     await settle();
@@ -229,7 +229,7 @@ describe("« Prendre »", () => {
   });
 
   it("says taken at once when the server already has", async () => {
-    tap("rwk-take", "c411-amber-lantern");
+    tap("rwk-take", "c411-quiet-orchard");
     await settle();
     world.dialogs[0].actions[0].run!();
     await settle();

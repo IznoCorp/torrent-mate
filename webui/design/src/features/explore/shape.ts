@@ -1,6 +1,11 @@
 // WHAT A LIST SHOWS OF ITS TITLES, decided in one place: where each stands, what is kept, what is counted.
-import type { PosterMark } from "../../ui/marked-poster";
+import { searched } from "../../lib/title-search";
+import { inOrder } from "./order";
 import type { ExploreTitle } from "./types";
+import type { ExploreView } from "./view";
+
+/** Where a title stands, as its badge says it. */
+export type Mark = "held" | "followed" | "partial" | "missing" | "unknown";
 
 /** Which titles the reader keeps: all, the ones he lacks, the ones he holds. */
 export type Only = "all" | "missing" | "held";
@@ -26,7 +31,7 @@ export const titleKey = (title: Pick<ExploreTitle, "kind" | "tmdbId">): string =
  * @param followed This account's follows, undefined while unread.
  * @returns Its mark.
  */
-export function markOf(title: ExploreTitle, followed: FollowedKeys): PosterMark {
+export function markOf(title: ExploreTitle, followed: FollowedKeys): Mark {
   if (title.state === "held" || title.state === "partial" || title.state === "unknown") return title.state;
   const mine = followed === undefined ? title.followed || title.state === "followed" : followed.has(titleKey(title));
   return mine ? "followed" : "missing";
@@ -50,23 +55,34 @@ export function kept(titles: readonly ExploreTitle[], only: Only, followed: Foll
 }
 
 /** The head's figures. */
-export type Tally = { held: number; followed: number; missing: number };
+export type Tally = { held: number; followed: number; missing: number; unknown: number };
 
 /**
- * The server's count, moved by what was followed or given back since it was read.
+ * How the titles of a list stand, counted from the titles themselves: a figure is what the reader can scroll to.
+ * One in doubt is counted as such, so that the figures add up to the list.
  *
- * @param tally The count served.
- * @param titles The titles loaded, each as it was served.
+ * @param titles The titles the list holds.
  * @param followed This account's follows.
- * @returns The count to draw.
+ * @returns The figures.
  */
-export function tallied(tally: Tally, titles: readonly ExploreTitle[], followed: FollowedKeys): Tally {
-  let moved = 0;
+export function tallied(titles: readonly ExploreTitle[], followed: FollowedKeys): Tally {
+  const tally = { held: 0, followed: 0, missing: 0, unknown: 0 };
   for (const title of titles) {
-    const served = markOf(title, undefined);
-    const now = markOf(title, followed);
-    if (served === "missing" && now === "followed") moved += 1;
-    if (served === "followed" && now === "missing") moved -= 1;
+    const mark = markOf(title, followed);
+    tally[mark === "partial" ? "held" : mark] += 1;
   }
-  return { held: tally.held, followed: tally.followed + moved, missing: tally.missing - moved };
+  return tally;
+}
+
+/**
+ * What a view keeps of a list, in its order.
+ *
+ * @param titles The titles, newest first.
+ * @param view The view.
+ * @param followed This account's follows.
+ * @returns The titles; under a search the best answers first, as in every list.
+ */
+export function viewed(titles: readonly ExploreTitle[], view: ExploreView, followed: FollowedKeys): ExploreTitle[] {
+  const ofKind = view.kind === undefined ? titles : titles.filter((title) => title.kind === view.kind);
+  return searched(inOrder(kept(ofKind, view.only ?? "all", followed), view.sort), (title) => [title.title], view.q ?? "");
 }

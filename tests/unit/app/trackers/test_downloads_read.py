@@ -763,6 +763,63 @@ def test_a_stored_date_already_past_is_never_served_for_seeding_still_owed(
     assert (read.deadline_state, read.deadline) == ("dated", NOW + 3_600)
 
 
+def _deadline_at(
+    config: Config, stores: Stores, tunnels: TunnelRepository, client: FakeClient, clock: int
+) -> int | None:
+    """Read the one entry's deadline at an instant."""
+    read = DownloadsRead(
+        config,
+        stores.open,
+        tunnels,
+        Session(client),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+        clock=lambda: float(clock),
+    )
+    return read.read().downloads[0].deadline
+
+
+def test_before_the_first_sweep_the_deadline_stands_while_the_clients_counter_does(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Replay of 2027-01-01: complete, idle, the counter at 3 s; the date moved by a minute at each read."""
+    stores.seeding.seed.set_seeding_since(stores.obligation(HASH_B), NOW)
+    row = stores.obligation(HASH_A)
+    added = next(one.added_at for one in stores.seeding.seed.list_unreleased() if one.id == row)
+    ended = added + 60
+    client = FakeClient([entry(HASH_A, state="stalledUP", seeding_time_s=3, completion_on=ended)])
+
+    said = [_deadline_at(config, stores, tunnels, client, ended + later) for later in (60, 360, 1_200)]
+
+    assert said == [ended + FLOOR_S] * 3
+
+
+@pytest.mark.parametrize(("state", "ended"), [("pausedUP", 60), ("stalledUP", -60)])
+def test_a_paused_torrent_or_one_the_client_already_held_is_never_dated_too_early(
+    config: Config, stores: Stores, tunnels: TunnelRepository, state: str, ended: int
+) -> None:
+    """Neither seeded since its download ended, as far as anyone knows: the live figure dates it."""
+    row = stores.obligation(HASH_A)
+    added = next(one.added_at for one in stores.seeding.seed.list_unreleased() if one.id == row)
+    client = FakeClient([entry(HASH_A, state=state, seeding_time_s=3, completion_on=added + ended)])
+
+    assert _deadline_at(config, stores, tunnels, client, added + 600) == added + 600 + FLOOR_S - 3
+
+
+def test_a_stored_date_past_leaves_the_last_sweeps_reading_to_date_it(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The stored date passes between two sweeps, a day still owed: the date said stands until the next one."""
+    row = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(row, 0.2, FLOOR_S - 86_400, NOW - 600)
+    stores.seeding.seed.set_seeding_since(row, NOW - 60 - FLOOR_S)
+    client = FakeClient([entry(HASH_A, seeding_time_s=FLOOR_S - 86_400)])
+
+    said = [_deadline_at(config, stores, tunnels, client, NOW + later) for later in (0, 900)]
+
+    assert said == [NOW - 600 + 86_400] * 2
+
+
 def test_a_row_only_read_while_downloading_keeps_the_live_estimate(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:
