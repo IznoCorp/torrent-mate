@@ -62,6 +62,8 @@ function leave(write: SentWrite): void {
   for (const [identifier, value] of write.values) {
     SETTINGS_STATE.refused.delete(identifier);
     if (sameValue(SETTINGS_STATE.modifs.get(identifier), value)) SETTINGS_STATE.modifs.delete(identifier);
+    // A VALUE RETYPED SINCE is now an edit over the one just written: this interface's, never another writer's.
+    else SETTINGS_STATE.bases.set(identifier, value);
   }
 }
 
