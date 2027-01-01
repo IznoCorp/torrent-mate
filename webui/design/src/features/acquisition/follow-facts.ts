@@ -245,7 +245,7 @@ export type MediumTarget = {
   /** The medium's own identity, where the address names it by its ids (`medium-address.ts`). */
   identity?: { ids: Record<string, string | number> | null; kind: string; poster?: string | null };
   /**
-   * A library folder named by its title (`dossier:<title>`, until row 704), with what its own listing row
+   * A library folder nothing opens a sheet for (`dossier:`, `folderSubject`), with what its own listing row
    * serves: the panel withholds every act addressed by the title alone, and says only what that row says.
    */
   libraryFolder?: LibraryFolderRow;
