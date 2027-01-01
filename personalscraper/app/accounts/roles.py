@@ -5,9 +5,12 @@ Every method is authorised by ``@requires`` before it reads a row.
 
 from __future__ import annotations
 
+import functools
+import json
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
@@ -23,13 +26,51 @@ from personalscraper.logger import get_logger
 log = get_logger("app.accounts.roles")
 
 
+#: The interface's own catalogues: a seeded role never renamed is shown by their words (``roles.seed.<id>``), which
+#: are kept there alone.
+_INTERFACE_CATALOGUES = Path(__file__).resolve().parents[3] / "webui" / "design" / "src" / "i18n"
+
+
+@functools.cache
+def _seed_words() -> tuple[dict[str, str], ...]:
+    """Read the words the interface shows each seeded role under, in each language it ships.
+
+    Returns:
+        Per catalogue, each seeded role's words by its id; none where the application runs without its
+        interface's sources, which is logged.
+    """
+    words = []
+    for catalogue in sorted(_INTERFACE_CATALOGUES.glob("*.json")):
+        try:
+            words.append(json.loads(catalogue.read_text(encoding="utf-8"))["roles"]["seed"])
+        except (OSError, ValueError, KeyError):
+            log.warning("role_seed_words_unread", catalogue=catalogue.name, exc_info=True)
+    if not words:
+        log.warning("role_seed_words_absent", directory=str(_INTERFACE_CATALOGUES))
+    return tuple(words)
+
+
+def _shown_names(role: Role) -> set[str]:
+    """Name a role as the interface shows it.
+
+    Args:
+        role: The role.
+
+    Returns:
+        The text an Admin gave it; for a seeded role never renamed, its words in each language.
+    """
+    if role.name is not None:
+        return {role.name.strip()}
+    return {words[role.id] for words in _seed_words() if role.id in words}
+
+
 def _refuse_name_taken(store: AppStore, name: str, *, except_id: RoleId | None) -> None:
     """Refuse a role name another role carries, compared trimmed and regardless of case.
 
     Case is folded by ``str.lower`` — Unicode's default lowercase mapping, the very one
     the maquette's ``toLowerCase`` applies — never ``casefold``, which would make
     « STRASSE » and « straße » one name here and two there. A seeded role never renamed
-    carries no name (its words are the interface's), so it takes none.
+    takes the words it is shown under, in each language.
 
     Args:
         store: The ``app`` store.
@@ -41,7 +82,7 @@ def _refuse_name_taken(store: AppStore, name: str, *, except_id: RoleId | None) 
     """
     wanted = name.lower()
     for role in store.roles.roles():
-        if role.id != except_id and role.name is not None and role.name.strip().lower() == wanted:
+        if role.id != except_id and any(shown.lower() == wanted for shown in _shown_names(role)):
             raise AppConflict("Another role already carries this name.", code=RefusalCode.ROLE_NAME_TAKEN)
 
 
