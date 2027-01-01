@@ -37,6 +37,18 @@
 # (SIGCONT). One run is stopped at a time. Each run's own watcher decides and
 # acts only on its own run: nothing this script did not launch is touched.
 #
+# THE OPERATOR'S SCREEN COMES FIRST (2027-01-01: at 13:03 he could not click,
+# two runs admitted, 6 to 11 % idle, load about 8). While a Parsec session is
+# active, PARSEC_SESSION_CORES are kept for him (four are left to runs: two test
+# runs, or one play at HEAVY_COST=4) and the load ceiling drops to capacity − 3
+# (two past starts in three were at that load or below). A run admitted before
+# he arrived is not lost: while the runs admitted before it and itself hold more
+# than what is left, it is stopped, as for Plex, and continued after. The oldest
+# never is. A stopped test can fail on its wall clock when continued (vitest
+# gives a test 5 s, a Playwright page wait 15 s). Every run, at any hour,
+# starts at `nice -n 15` and, on macOS, in the utility class (measured: 7 % on
+# a 2 s loop; the background class took 4 times as long, so it is not used).
+#
 # A run that drops the machine under HARD_FLOOR_MB for 45 s is stopped: only
 # what this script started is ever touched. `HEAVY_HOME` moves the script's
 # directory; every signal can be fixed by a variable, for the tests.
@@ -104,7 +116,7 @@ PLEX_DIRECT_CORES=0.3
 PLEX_HOLD_SPEED=1.5
 # Under this speed a transcode stops the most recent run of this script's.
 PLEX_SUSPEND_SPEED=1.1
-PARSEC_SESSION_CORES=1
+PARSEC_SESSION_CORES=3
 QBIT_DOWNLOAD_CORES=0.5
 # qBittorrent downloads when more than this comes in per second.
 QBIT_DOWNLOAD_BYTES_PER_SECOND=1048576
@@ -242,8 +254,13 @@ plex_decision() {
 }
 
 parsec_active() {
+    # The tests' switch: 1 or 0, or a file saying it, so that a session arrives under a run.
     if [ -n "${HEAVY_PARSEC:-}" ]; then
-        [ "$HEAVY_PARSEC" = 1 ]
+        if [ -f "$HEAVY_PARSEC" ]; then
+            [ "$(cat "$HEAVY_PARSEC")" = 1 ]
+        else
+            [ "$HEAVY_PARSEC" = 1 ]
+        fi
         return
     fi
     encoder=$(ps -Ao pcpu,comm | awk '/VTEncoderXPCService$/ { print $1; exit }')
@@ -301,7 +318,9 @@ admitted() {
         fi
         admitted_cores=$(add "$admitted_cores" "$(sed -n 3p "$other")")
         since=$(sed -n 4p "$other")
-        if [ "${other##*/}" != "$stopped_run" ] && [ "${since:-0}" -ge "$latest_since" ]; then
+        # A run already stopped for the operator would give Plex nothing.
+        if [ "${other##*/}" != "$stopped_run" ] && [ ! -f "$HOME_DIR/yielded/${other##*/}" ] &&
+            [ "${since:-0}" -ge "$latest_since" ]; then
             latest_since=${since:-0}
             latest_run=${other##*/}
         fi
@@ -428,6 +447,7 @@ ASKED=$(date +%s)
 COST=${HEAVY_COST:-$CLASS_COST}
 FREE_FLOOR_MB=${HEAVY_FREE_FLOOR_MB:-$CLASS_FLOOR_MB}
 LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$CAPACITY_CORES" -1)}
+PARSEC_LOAD_CEILING=${HEAVY_PARSEC_LOAD_CEILING:-$(add "$CAPACITY_CORES" -3)}
 PASS_SECONDS=${HEAVY_PASS_SECONDS:-300}
 MAX_WAIT_SECONDS=${HEAVY_MAX_WAIT_SECONDS:-3600}
 MAX_RUN_SECONDS=${HEAVY_MAX_RUN_SECONDS:-3600}
@@ -473,8 +493,10 @@ room_fits() {
     [ "$level" != normal ] && refuse pressure "memory pressure $level"
     [ -n "$free" ] && [ "$(at_least "$free" "$FREE_FLOOR_MB")" = 0 ] &&
         refuse memory "${free}MB free, wants $FREE_FLOOR_MB"
-    [ -n "$load" ] && [ "$(at_least "$LOAD_CEILING" "$load")" = 0 ] &&
-        refuse load "load $load, wants $LOAD_CEILING or below"
+    ceiling=$LOAD_CEILING
+    [ "$parsec_cores" != 0 ] && [ "$(at_least "$PARSEC_LOAD_CEILING" "$ceiling")" = 0 ] && ceiling=$PARSEC_LOAD_CEILING
+    [ -n "$load" ] && [ "$(at_least "$ceiling" "$load")" = 0 ] &&
+        refuse load "load $load, wants $ceiling or below"
     [ -z "$refused_by" ]
 }
 
@@ -493,6 +515,8 @@ demand=""
 key=""
 
 marker="$SUSPENDED/$$"
+# Stopped for the operator: apart from the Plex loop's marker, which continues only its own.
+yielded="$HOME_DIR/yielded/$$"
 tree="$HOME_DIR/tree/$$"
 RUN_TAG="HEAVY_RUN_$$=$ASKED"
 child=""
@@ -671,7 +695,7 @@ watch_run() {
 
 release() {
     reap_run
-    rm -f "$ticket" "$entry" "$marker"
+    rm -f "$ticket" "$entry" "$marker" "$yielded"
     [ -n "$demand" ] && rm -f "$demand"
     [ "$(cat "$ADMIT/pid" 2>/dev/null)" = "$$" ] && rm -rf "$ADMIT"
 }
@@ -818,10 +842,13 @@ say "$WHO starts after $(( $(date +%s) - ASKED )) s waiting ($left of $CAPACITY_
 mkdir -p "${tree%/*}" 2>/dev/null
 : > "$tree"
 set -m
+# Each of these replaces itself with the next: the run's pid is the command's.
+low="nice -n 15"
+command -v taskpolicy > /dev/null 2>&1 && low="$low taskpolicy -c utility"
 if [ -n "$CALLER_LC_ALL" ]; then
-    env "$RUN_TAG" "LC_ALL=$CALLER_LC_ALL" "$@" &
+    $low env "$RUN_TAG" "LC_ALL=$CALLER_LC_ALL" "$@" &
 else
-    env -u LC_ALL "$RUN_TAG" "$@" &
+    $low env -u LC_ALL "$RUN_TAG" "$@" &
 fi
 child=$!
 set +m
@@ -840,11 +867,46 @@ follow_plex() {
             say "suspending $WHO's run — Plex transcodes at $(printf '%s' "$plex_status" | plex_slowest), under $PLEX_SUSPEND_SPEED"
             ;;
         "resume $$")
-            kill -CONT -"$child" 2>/dev/null || kill -CONT "$child" 2>/dev/null
+            [ -f "$yielded" ] || kill -CONT -"$child" 2>/dev/null || kill -CONT "$child" 2>/dev/null
             rm -f "$marker"
             say "resuming $WHO's run — Plex keeps up again"
             ;;
     esac
+}
+
+# 0 while a session is active and the runs admitted before this one, with this
+# one, hold more cores than are left. Never for the oldest.
+must_yield() {
+    parsec_active || return 1
+    reserves
+    room=$(add "$CAPACITY_CORES" "-$reserved_cores")
+    mine=$(sed -n 4p "$entry" 2>/dev/null)
+    before=0
+    older=0
+    for other in "$RUNNING"/*; do
+        [ -f "$other" ] && [ "$other" != "$entry" ] && kill -0 "${other##*/}" 2>/dev/null || continue
+        since=$(sed -n 4p "$other")
+        if [ "${since:-0}" -lt "${mine:-0}" ] || { [ "${since:-0}" -eq "${mine:-0}" ] && [ "${other##*/}" -lt "$$" ]; }; then
+            before=$(add "$before" "$(sed -n 3p "$other")")
+            older=1
+        fi
+    done
+    [ "$older" -eq 1 ] && [ "$(at_least "$room" "$(add "$before" "$COST")")" = 0 ]
+}
+
+# Stops the run, browsers that left its group included, while it must yield; continues it after.
+follow_operator() {
+    if must_yield; then
+        [ -f "$yielded" ] && return
+        mkdir -p "${yielded%/*}" 2>/dev/null && : > "$yielded" || return
+        record_run
+        signal_run STOP
+        say "suspending $WHO's run — the operator is at the screen ($room cores left to runs, $before held before it)"
+    elif [ -f "$yielded" ]; then
+        rm -f "$yielded"
+        [ -f "$marker" ] || signal_run CONT
+        say "resuming $WHO's run — its cores are free again"
+    fi
 }
 
 strikes=0
@@ -855,8 +917,8 @@ while kill -0 "$child" 2>/dev/null; do
     sleep 1
     ticks=$((ticks + 1))
     now=$(date +%s)
-    # A run stopped for Plex is not running.
-    [ -f "$marker" ] || ran=$((ran + now - looked))
+    # A run stopped for Plex or for the operator is not running.
+    [ -f "$marker" ] || [ -f "$yielded" ] || ran=$((ran + now - looked))
     looked=$now
     if [ "$ran" -ge "$MAX_RUN_SECONDS" ]; then
         say "STOPPING $WHO's run — it has run $ran s, the limit is $MAX_RUN_SECONDS s"
@@ -866,6 +928,7 @@ while kill -0 "$child" 2>/dev/null; do
     [ "$((ticks % GUARD_SECONDS))" -eq 0 ] && watch_run
     [ "$((ticks % WATCH_SECONDS))" -eq 0 ] || continue
     follow_plex
+    follow_operator
     free=$(free_megabytes)
     [ -z "$free" ] && continue
     if [ "$(at_least "$free" "$HARD_FLOOR_MB")" = 0 ]; then

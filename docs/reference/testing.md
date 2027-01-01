@@ -168,6 +168,12 @@ run's junit artefacts.
   lasts one hour at most, its suspensions for Plex aside (`HEAVY_MAX_WAIT_SECONDS`, `HEAVY_MAX_RUN_SECONDS`);
   past either it ends with exit 75 and says so. A waiting demand whose launcher is gone leaves the queue:
   a demand left behind with `nohup` is not waited for.
+- **The operator's screen comes first.** While a Parsec session is active, three cores are kept (two test
+  runs at most, or one play at `HEAVY_COST=4`), the load ceiling drops from 7 to 5, and a run admitted
+  earlier that no longer fits is stopped, then continued when it does (the oldest never is). A test
+  stopped in flight can fail on its wall clock when continued (vitest 5 s a test, a Playwright page wait
+  15 s): such a red is played again before it is read. Every run starts at `nice -n 15`, in the utility
+  class on macOS.
 - **One demand plays once.** A demand identical to an older one still waiting or running (same checkout,
   working tree, folder, command and check variables) waits for it and, when that run is green and the
   tree has not moved, exits 0 without playing; its output stays with the first caller. Only a pure check
