@@ -532,3 +532,71 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
         drawn[f"{at} {name}"] = page.evaluate(parts)
     assert len({tuple(all_) for all_ in heights.values()}) == 1, heights
     assert max(tops.values()) - min(tops.values()) <= 1, (tops, drawn)
+
+
+def _playback(at: int, **said: object) -> dict[str, Any]:
+    """One playback of an invented film, by an invented person.
+
+    Args:
+        at: What tells it apart.
+        said: What it says beside.
+
+    Returns:
+        The playback.
+    """
+    return {
+        "playId": f"p{at}",
+        "person": {"id": at, "name": f"Person {at}", "avatar": None, "circle": "home", "me": False},
+        "device": {"id": at, "name": f"Screen {at}", "kind": "television"},
+        "played": {"kind": "movie", "title": f"Kestrel {at}", "year": 2022, "poster": None},
+        **{"state": "playing", "positionMs": 60_000, "positionAt": time.time(), "durationMs": 6_000_000},
+        **{"startedAt": SINCE, "atHome": True, "delivery": "direct", "kbps": 8000},
+        **{"commandable": False, "stoppable": False},
+        **said,
+    }
+
+
+def test_the_rows_of_what_plays_hold_still(app_server: AppServer, signed_in_page: Page) -> None:
+    """A pause, a wait and a newcomer move no row already drawn, and the account filter opens from the history."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, streams = signed_in_page, []
+    now: dict[str, Any] = {"plex": "heard", "heardAt": SINCE, "playbacks": [_playback(1), _playback(2)]}
+    people = [_playback(at)["person"] for at in (1, 2)]
+    _answer(
+        page,
+        {
+            "/playback/now": now,
+            "/playback/viewings": {"total": 0, "viewings": []},
+            "/playback/viewings/choices": {"people": people, "devices": [], "since": SINCE},
+        },
+    )
+
+    def stream(socket: WebSocketRoute) -> None:
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    page.goto(f"{app_server.origin}/playback")
+    rows = page.locator("[data-play]")
+    expect(rows).to_have_count(2)
+    boxes = """() => [...document.querySelectorAll("[data-play]")].map((one) => {
+        const box = one.getBoundingClientRect();
+        return [one.dataset.play, Math.round(box.top), Math.round(box.height)];
+    })"""
+    before = page.evaluate(boxes)
+    steps = (
+        [_playback(1, state="paused"), _playback(2)],
+        [_playback(1, state="buffering"), _playback(2, positionMs=3_000_000)],
+        # THE SERVER LISTS THE NEWCOMER FIRST; it is drawn last.
+        [_playback(3), _playback(1), _playback(2, state="paused")],
+    )
+    for at, playbacks in enumerate(steps):
+        now["playbacks"] = playbacks
+        streams[-1].send(json.dumps({"type": "PlaybackChanged", "id": f"1-{at + 1}", "data": {}}))
+        page.wait_for_timeout(2600)  # past the figures' spacing, and the read
+        assert page.evaluate(boxes)[:2] == before, at
+    expect(rows).to_have_count(3)
+    page.get_by_role("tab", name="Historique").or_(page.get_by_role("tab", name="History")).click()
+    page.locator("[data-playback-filter=person]").click()
+    expect(page.get_by_role("radio")).to_have_count(3)

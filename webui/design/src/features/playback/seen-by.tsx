@@ -58,13 +58,13 @@ function Viewers({ provider, id, kind, total }: {
       ) : (
         <ol className={factList()}>
           {read.data.people.map((one) => (
-            <li className={`${factRow({})} flex items-center pl-5`} data-part="playback/viewer" key={one.person.id}>
+            <li className={`${factRow({})} flex items-center px-5 [&>:last-child]:whitespace-nowrap`} data-part="playback/viewer" key={one.person.id}>
               <Face person={one.person} />
               <span className={factRowBody()}>
                 <span className={factName()}>{nameOf(one.person)}</span>
                 <span className={factDetail()}>{whereOf(one, film, t)}</span>
               </span>
-              <span className={factValue({})} data-part="playback/seen">
+              <span className={`${factValue({})} flex-none whitespace-nowrap`} data-part="playback/seen">
                 {film
                   ? t(`screens.playback.${one.finished ? "seenFilm" : "startedFilm"}`)
                   : total && total >= (one.episodes ?? 0)

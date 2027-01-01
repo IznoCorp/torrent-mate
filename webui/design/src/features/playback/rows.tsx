@@ -16,7 +16,7 @@ export function PlaybackRow({ playback, now, selected }: { playback: Schemas["Pl
   const { t } = useTranslation();
   const converted = isConverted(playback.delivery);
   return (
-    <Card data-part="playback/row" data-play={playback.playId} aria-current={selected || undefined}>
+    <Card data-play={playback.playId} aria-current={selected || undefined}>
       <CardPoster><Artwork played={playback.played} /></CardPoster>
       <CardContent>
         <CardTop>
@@ -66,7 +66,7 @@ export function ViewingRow({ row, selected }: { row: Row; selected?: boolean }):
   const watched = row.viewings.reduce((sum, one) => sum + (one.watchedSeconds ?? 0), 0);
   const unfinished = row.viewings.length === 1 && !first.finished && !row.marked;
   return (
-    <Card data-part="playback/viewing" data-viewing={first.id} aria-current={selected || undefined}>
+    <Card data-viewing={first.id} aria-current={selected || undefined}>
       <CardPoster><Artwork played={first.played} /></CardPoster>
       <CardContent>
         <CardTop>

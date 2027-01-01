@@ -101,7 +101,7 @@ export function HistoryTab(): ReactElement {
         <SurfaceError subject={t("screens.playback.historySubject")} failure={read.error} onRetry={() => void read.refetch()} />
       ) : total === undefined ? <Reading count={4} /> : (
         <>
-          <p className={guidance()} data-part="playback/count">{t("screens.playback.count", { count: total })}</p>
+          <p className="m-0 text-2 text-muted-foreground" data-part="playback/count">{t("screens.playback.count", { count: total })}</p>
           {total === 0 ? (
             <div className={emptyNote()} data-part="playback/empty">
               <b>{t(`screens.playback.${filtered ? "noneMatch" : "none"}`)}</b>
