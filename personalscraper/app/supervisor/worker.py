@@ -771,9 +771,16 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
         if job.kind is JobKind.RATIO:
             from personalscraper.app.supervisor.ratio_execution import run_ratio  # noqa: PLC0415 — a pass only
 
-            with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]):
+            with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
                 by_hand = request.trigger is not RunTrigger.SCHEDULE
-                code = run_ratio(config, settings, run_uid=request.uid, candidate=job.candidate, by_hand=by_hand)
+                code = run_ratio(
+                    config,
+                    settings,
+                    run_uid=request.uid,
+                    candidate=job.candidate,
+                    by_hand=by_hand,
+                    record=None if recorder is None else recorder.record_counts,
+                )
                 if code:
                     raise _PassFailed(f"the pass exited {code}", params={"code": code})
             return code

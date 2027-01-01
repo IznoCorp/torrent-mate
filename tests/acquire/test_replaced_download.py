@@ -194,7 +194,7 @@ def test_followers_are_told_once_what_stopped_and_what_replaced_it(store: Concre
 
 
 @pytest.mark.parametrize(("hour", "minute", "rings"), [(22, 0, 0), (3, 0, 0), (8, 29, 0), (8, 30, 1), (21, 59, 1)])
-def test_no_phone_rings_between_22_and_0830_paris(
+def test_no_phone_rings_between_22_and_0830_local(
     store: ConcreteAcquireStore, hour: int, minute: int, rings: int
 ) -> None:
     """At night the notice alone is kept."""

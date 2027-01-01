@@ -22416,6 +22416,7 @@
           "step.trailers.state_write_failed",
           "step.grab.replaced",
           "step.grab.stopped",
+          "step.ratio.took",
           "step.follow.film_ended",
           "step.follow.show_ended",
           "step.dispatch.moved",
@@ -24471,11 +24472,16 @@
               "$ref": "#/components/schemas/RwkCandidate"
             },
             "description": "the releases to take, best first: each tracker's in its own order, the trackers taking turns"
+          },
+          "candidatesLeftOut": {
+            "type": "integer",
+            "description": "the releases that could be taken and are not listed, the list being full"
           }
         },
         "required": [
           "byHand",
           "candidates",
+          "candidatesLeftOut",
           "endedAt",
           "mode",
           "runUid",

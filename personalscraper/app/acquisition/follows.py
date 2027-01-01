@@ -2630,7 +2630,9 @@ class FollowService:
         # the library holds is done whatever row it left behind: its status is the film's own derivation.
         if row.kind == "show" and asks is not None and status in _SETTLED_STATUSES:
             status = _PENDING_STATUS if asks.found_nothing + asks.all_filtered > 0 else _UNVERIFIED_STATUS
-        added_at = own.since if own is not None and own.since > 0 else row.added_at
+        # THE READER'S OWN ASK DATES ITS FOLLOW (row 586). Who sees a follow it does not hold is told when those
+        # who hold it asked: the row keeps the date of a first follow left long ago.
+        added_at = own.since if own is not None and own.since > 0 else asked_since
         # SAID ONLY WHILE THE CARD READS « ANNONCÉ » (row 813): a release a person's own search found or took
         # before the date is on its way, and the card then says that. A PAUSE CHANGES NOTHING OF THE FILM: its
         # date is said wherever the same follow, not paused, would read « annoncé ».

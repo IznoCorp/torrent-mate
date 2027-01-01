@@ -188,6 +188,9 @@
       "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
       "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
     },
+    "ratio": {
+      "took": "Taken: {{name}} ({{tracker}})."
+    },
     "grab": {
       "replaced": "“{{name}}”: download stopped and replaced. Stopped: {{stopped}}. Taken instead: {{release}}.",
       "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."

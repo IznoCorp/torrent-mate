@@ -154,7 +154,7 @@ _STOPPED: Final = "acquisition.arrived.stopped"
 #: When a push about a switch may ring, Europe/Paris: from 08:30 to 22:00. Outside it the notice alone is kept.
 _RING_FROM: Final = clock_time(8, 30)
 _RING_UNTIL: Final = clock_time(22, 0)
-_PARIS: Final = ZoneInfo("Europe/Paris")
+_HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
 #: Where the replaced download's card lies.
 _IN_PROGRESS_LINK: Final = "/acquisition"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
@@ -886,7 +886,7 @@ class PushRelay:
         Args:
             replaced: The switches, each told once: its dead release is never taken again.
         """
-        now = datetime.fromtimestamp(self._clock(), _PARIS).time()
+        now = datetime.fromtimestamp(self._clock(), _HOUSEHOLD_ZONE).time()
         rings = _RING_FROM <= now < _RING_UNTIL
         for one in replaced:
             params: dict[str, str | float | None] = {"title": one.title, "stopped": one.stopped}

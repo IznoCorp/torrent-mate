@@ -11849,6 +11849,10 @@
             "title": "Candidates",
             "type": "array"
           },
+          "candidatesLeftOut": {
+            "title": "Candidatesleftout",
+            "type": "integer"
+          },
           "endedAt": {
             "anyOf": [
               {
@@ -11936,7 +11940,8 @@
           "endedAt",
           "stoppedReason",
           "trackers",
-          "candidates"
+          "candidates",
+          "candidatesLeftOut"
         ],
         "title": "RatioPassModel",
         "type": "object"
@@ -16390,6 +16395,7 @@
           "step.trailers.state_write_failed",
           "step.grab.replaced",
           "step.grab.stopped",
+          "step.ratio.took",
           "step.follow.film_ended",
           "step.follow.show_ended",
           "step.dispatch.moved",

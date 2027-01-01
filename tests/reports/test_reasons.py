@@ -29,6 +29,7 @@ _ANY_STEP = {
     "step.follow.show_ended",
     "step.grab.replaced",
     "step.grab.stopped",
+    "step.ratio.took",
 }
 
 

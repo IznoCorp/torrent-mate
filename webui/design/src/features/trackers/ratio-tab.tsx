@@ -4,7 +4,8 @@
 // « Torrents », not in a follow — and each environment lists its own. THE CEILING IS ONE FOR ALL: every tracker and
 // every environment sharing the disk, so what the others take is said as one figure.
 //
-// WHAT IT DOES NOW COMES FIRST, then its room, its trackers, its last pass and the torrents it keeps.
+// WHAT IT IS FOR AND DOES NOW COMES FIRST, then its room, its trackers, the torrents it keeps and its last pass: the
+// pass lists many releases, and what RWK holds is what one comes to see.
 // UNKNOWN IS SAID, never drawn as 0: « 0 » would read as room left.
 import { useEffect, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,7 @@ import { toast } from "../../lib/shell-doors";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { emptyNote, factList, qualityHint, section, sectionHeading } from "../../ui/variants";
+import { emptyNote, factList, guidance, qualityHint, section, sectionHeading } from "../../ui/variants";
 import {
   alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Download, type Setting,
 } from "./queries";
@@ -160,6 +161,7 @@ export function RatioTab(): ReactElement {
   const rest = entries.filter((entry) => !done.includes(entry) && !arriving.includes(entry));
   return (
     <>
+      <p className={guidance()} data-part="rwk/about">{say("about")}</p>
       <RatioMode keeper={keeper} pass={pass} settings={settings} pilot={pilot} writer={writer} />
       <section className={section()}>
         <h2 className={sectionHeading()}>{t("screens.rwk.roomTitle")}</h2>
@@ -169,16 +171,6 @@ export function RatioTab(): ReactElement {
         <h2 className={sectionHeading()}>{t("screens.rwk.trackersTitle")}</h2>
         <RatioTrackers keeper={keeper} entries={downloads.clientAvailable ? entries : null} yields={yields}
           settings={settings} pilot={pilot} writer={writer} />
-      </section>
-      <section className={section()}>
-        <h2 className={sectionHeading()}>{t("screens.rwk.lastTitle")}</h2>
-        {passRead.isError ? (
-          <div data-part="rwk/last-error">
-            <SurfaceError subject={t("screens.rwk.lastErrorSubject")} failure={passRead.error ?? undefined}
-              onRetry={() => void passRead.refetch()} />
-          </div>
-        ) : pass === undefined ? <Skeletons count={2} shape="card" />
-          : <RatioPassView keeper={keeper} state={pass} pilot={pilot} />}
       </section>
       {!downloads.clientAvailable ? <ClientAway off={downloads.clientOff} />
         : entries.length === 0 ? (
@@ -214,6 +206,16 @@ export function RatioTab(): ReactElement {
             )}
           </>
         )}
+      <section className={section()}>
+        <h2 className={sectionHeading()}>{t("screens.rwk.lastTitle")}</h2>
+        {passRead.isError ? (
+          <div data-part="rwk/last-error">
+            <SurfaceError subject={t("screens.rwk.lastErrorSubject")} failure={passRead.error ?? undefined}
+              onRetry={() => void passRead.refetch()} />
+          </div>
+        ) : pass === undefined ? <Skeletons count={2} shape="card" />
+          : <RatioPassView keeper={keeper} state={pass} pilot={pilot} />}
+      </section>
     </>
   );
 }
