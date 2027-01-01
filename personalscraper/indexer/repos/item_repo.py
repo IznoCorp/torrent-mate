@@ -20,7 +20,7 @@ from typing import Literal
 from personalscraper._fs_utils import name_key, name_variants
 from personalscraper.core.identity import keys_of
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.same_medium import Medium
+from personalscraper.core.same_medium import Medium, the_same
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from personalscraper.logger import get_logger
@@ -634,8 +634,8 @@ def medium_of(row: MediaItemRow) -> Medium:
 def _same_work(owner: MediaItemRow, row: MediaItemRow) -> bool:
     """Return whether *row* may update *owner*: same kind, year-compatible, no conflicting id.
 
-    Year-compatible is the rule of :func:`get_by_title_kind_year`: equal, or
-    either side unknown. A provider naming one id on *owner* and another on
+    Year-compatible here is: equal, or either side unknown (the folder is what
+    makes them one, not a title). A provider naming one id on *owner* and another on
     *row* means two works sharing a folder, whatever the kind and year say.
 
     Args:
@@ -742,12 +742,10 @@ def match_existing(
             matched_by = "folder_owner"
     if existing is None:
         matched_by = "title"
-        existing = get_by_title_kind_year(conn, canonical, row.kind, row.year)
+        existing = get_alike(conn, row)
         if existing is not None and existing.id != existing_id and not _same_work(existing, row):
-            # The same title, kind and year, and a provider naming another id on each side, in another
-            # folder than the row's own: two films (a remake sharing its original's year, a homonym) that
-            # nothing but their ids tells apart (K2). The folder's own row is not concerned: one folder
-            # holds one film, so another id on it is the NFO's correction and updates that row.
+            # Another folder's row, and a provider naming another id on each side: two films (a remake sharing its
+            # original's year, a homonym) that nothing but their ids tells apart (K2).
             log.info(
                 "indexer.item.title_match_id_conflict",
                 owner_id=existing.id,
@@ -756,6 +754,17 @@ def match_existing(
                 year=row.year,
             )
             existing = None
+        if existing is None and existing_id is not None:
+            # The folder's own row under another id is the NFO's correction: one folder holds one medium. What makes
+            # them one is the folder; the title only says it still holds that medium.
+            owner = get_by_id(conn, existing_id)
+            if (
+                owner is not None
+                and owner.kind == row.kind
+                and (owner.year is None or row.year is None or owner.year == row.year)
+                and medium_of(owner).names & medium_of(row).names
+            ):
+                existing = owner
     return ItemMatch(existing, matched_by)
 
 
@@ -790,16 +799,12 @@ def upsert(
     on each side (:func:`_same_work`): two films of the same title, kind and year are two rows, told apart by their ids
     (K2, ``UNIQUE(title, kind, year)`` went with the baseline).
 
-    The title path performs a SELECT-then-UPDATE-or-INSERT keyed by the canonicalised title
-    (:func:`_canonical_title` strips a trailing `` (YYYY)``), the kind, and a
-    *year-compatible* match (see :func:`get_by_title_kind_year`).  A remake and
-    its original share a base title but carry *different explicit* years, so they
-    stay distinct rows — preventing the dispatch_path collision where the revival
-    (e.g. ``"Scrubs (2026)"``) would otherwise collapse into the original
-    (``"Scrubs (2001)"``) and inherit its on-disk folder.  The DEV #53 case
-    (``"Inception (2010)"`` vs ``"Inception"``, one side year-less) still merges.
+    The title path (:func:`get_alike`) takes a row of the canonical title only by
+    the identity rule: an id both name, else one row alone to agree in title, year
+    and kind. A year one side does not say is not known: a re-scan of a folder
+    finds its row by the folder it owns, never by its title.
 
-    When a year-compatible row already exists, ``category_id`` and
+    When a row is found, ``category_id`` and
     ``date_modified`` are refreshed, and ``date_metadata_refreshed`` is updated
     via ``COALESCE(?, date_metadata_refreshed)`` — a non-None value (a scanner
     valid-NFO re-scan carrying the scan epoch) overwrites it, while a None value
@@ -842,32 +847,12 @@ def upsert(
     if match is None:
         match = match_existing(conn, row, existing_id=existing_id, dispatch_path=dispatch_path)
     existing, matched_by = match.row, match.matched_by
-    matched_by_id = existing is not None and matched_by in ("provider_id", "dispatch_path")
     if existing is not None and existing.id == existing_id and existing.title != canonical:
         # The folder's own row is healed to the canonical title, whichever
         # lookup found it; a row found by id outside the folder keeps its
         # stored title.
         conn.execute("UPDATE media_item SET title = ? WHERE id = ?", (canonical, existing.id))
     if existing is not None:
-        # A year-less incoming item is ambiguous only when it matched an
-        # *explicit*-year row (no year-less row existed to absorb it) while
-        # several explicit-year remakes share its canonical title — then it
-        # could belong to any of them. When a year-less row exists it merges
-        # into that one deterministically (unambiguous), so no warning fires.
-        # A match by provider id is not a guess: no warning either.
-        if not matched_by_id and row.year is None and existing.year is not None:
-            siblings: int = conn.execute(
-                "SELECT COUNT(*) FROM media_item WHERE title = ? AND kind = ?",
-                (canonical, row.kind),
-            ).fetchone()[0]
-            if siblings > 1:
-                log.warning(
-                    "indexer.item.ambiguous_yearless_match",
-                    title=canonical,
-                    kind=row.kind,
-                    candidates=siblings,
-                    merged_into=existing.id,
-                )
         # ``artwork_json`` / ``nfo_status`` refresh on every re-scan (COALESCE:
         # a caller that does not compute them — e.g. the dispatch media-index
         # path — passes None and PRESERVES the stored value). They used to be
@@ -972,57 +957,38 @@ def upsert(
     return rowid
 
 
-def get_by_title_kind_year(
-    conn: sqlite3.Connection,
-    title: str,
-    kind: str,
-    year: int | None,
-) -> MediaItemRow | None:
-    """Fetch a media item by ``(title, kind)`` with *year-compatible* matching.
+def get_alike(conn: sqlite3.Connection, row: MediaItemRow) -> MediaItemRow | None:
+    """Fetch the stored row of the medium *row* names, among those bearing its title (canonical, same kind).
 
-    Canonicalises *title* (strips a trailing `` (YYYY)``) then matches a row of
-    the same ``(canonical_title, kind)`` whose ``year`` is **compatible** with
-    *year*: equal, or either side ``NULL``.  A remake and its original share a
-    base title but carry *different explicit* years, so they never match each
-    other here — this is what keeps ``"Scrubs (2026)"`` (tvdb 465690) from
-    collapsing into ``"Scrubs (2001)"`` (tvdb 76156) and inheriting the wrong
-    dispatch folder.  The DEV #53 case (``"Inception (2010)"`` vs ``"Inception"``,
-    one side ``NULL``) still merges.  On ties the exact-year row wins, then a
-    year-less row, then the most-recently-modified.
+    The identity rule decides (:mod:`~personalscraper.core.same_medium`): an id both name, else one row alone to
+    agree in title, year and kind. A year one side does not say is not known, never a match. A row of another
+    explicit year is never taken, even by an id: its year and folder would contradict each other.
 
     Args:
         conn: Open SQLite connection.
-        title: Display title, possibly with a trailing `` (YYYY)`` suffix.
-        kind: ``'movie'`` or ``'show'``.
-        year: Release year of the item being looked up, or ``None`` when unknown.
+        row: The incoming row.
 
     Returns:
-        :class:`MediaItemRow` if a year-compatible row exists, ``None`` otherwise.
+        The row, or ``None``.
     """
-    canonical = _canonical_title(title)
-    spellings = sorted(name_variants(canonical))
+    spellings = sorted(name_variants(_canonical_title(row.title)))
     placeholders = ", ".join("?" * len(spellings))
     _set_row_factory(conn)
-    row = conn.execute(
+    rows = conn.execute(
         "SELECT id, kind, title, title_sort, original_title, year, category_id, "
         "external_ids_json, ratings_json, canonical_provider, nfo_status, artwork_json, "
         "date_created, date_modified, date_metadata_refreshed, is_locked, preferred_lang, "
         "overview, poster_url, date_provider_read "
-        "FROM media_item "
-        # Rows stored before the U+F025 fold keep the private-use spelling: match both.
-        f"WHERE title IN ({placeholders}) AND kind = ? "
-        # Year-compatible: the incoming year is unknown, the stored year is
-        # unknown, or they match exactly.  Two *different explicit* years never
-        # match — that is the remake / revival split.
-        "AND (? IS NULL OR year IS NULL OR year = ?) "
-        # Prefer an exact-year row, then a year-less row, then the newest.
-        "ORDER BY (year IS NOT ?), date_modified DESC "
-        "LIMIT 1",
-        (*spellings, kind, year, year, year),
-    ).fetchone()
-    if row is None:
-        return None
-    return _row_to_item(row)
+        # A prefilter only: rows stored before the U+F025 fold keep the private-use spelling.
+        f"FROM media_item WHERE title IN ({placeholders}) AND kind = ? ORDER BY date_modified DESC",
+        (*spellings, row.kind),
+    ).fetchall()
+    stored = [_row_to_item(one) for one in rows]
+    found = the_same(
+        medium_of(row),
+        [(one, medium_of(one)) for one in stored if row.year is None or one.year is None or one.year == row.year],
+    )
+    return found[0] if found else None
 
 
 def dispatch_path_key(path: str) -> str:

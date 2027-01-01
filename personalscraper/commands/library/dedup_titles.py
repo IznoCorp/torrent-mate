@@ -70,7 +70,7 @@ def _canonical_key(title: str) -> str:
 
     Strips a trailing `` (YYYY)`` suffix, NFC-normalizes, then lowercases.
 
-    The real indexer dedup (``item_repo.get_by_title_kind_year``) is
+    The real indexer dedup (``item_repo.get_alike``) is
     case-SENSITIVE (``WHERE title = ?``, no ``lower()``).  The ``.lower()``
     here is an **intentionally broader** grouping — it can merge case-variant
     titles that the indexer would keep separate.  Since every group is guarded
