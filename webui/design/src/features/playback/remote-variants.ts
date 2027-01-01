@@ -18,8 +18,8 @@ export const remoteUpper = cva(
 /** The dock, under the thumb. */
 export const remoteDock = cva(
   "flex-none flex flex-col border-t border-border bg-popover pt-2 "
-    + "pb-[env(safe-area-inset-bottom)] pl-[calc(var(--spacing-7)+env(safe-area-inset-left))] "
-    + "pr-[calc(var(--spacing-7)+env(safe-area-inset-right))] min-h-[calc(254px+env(safe-area-inset-bottom))] "
+    + "pb-[calc(env(safe-area-inset-bottom)+8px)] pl-[calc(var(--spacing-7)+env(safe-area-inset-left))] "
+    + "pr-[calc(var(--spacing-7)+env(safe-area-inset-right))] min-h-[calc(262px+env(safe-area-inset-bottom))] "
     + "lying:border-t-0 lying:border-l lying:justify-end lying:pl-7 lying:min-h-0",
 );
 
@@ -61,17 +61,29 @@ export const takenRing = cva(
   "absolute inset-[-4px] rounded-full border-2 border-transparent border-t-primary motion-safe:animate-spin",
 );
 
-/** The tracks: four places, always the same, so that one television taking more moves no button. */
-export const trackLine = cva("grid flex-none grid-cols-4 gap-1 mt-4 min-h-[52px]");
+/**
+ * The tracks: the language and the subtitles share the width, and the volume, where taken, stands in the narrow middle
+ * place, kept either way — so that one television taking more moves no button.
+ */
+export const trackLine = cva("grid flex-none grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-1 mt-4 min-h-[52px] "
+  + "desk:w-full desk:max-w-[520px] desk:mx-auto");
 
 export const trackButton = cva(
-  "flex min-w-0 min-h-[52px] flex-col items-center justify-center gap-1 rounded-3 border-0 bg-transparent text-center "
-    + "disabled:opacity-40 active:bg-muted [&_svg]:w-[19px] [&_svg]:h-[19px] [&_svg]:text-muted-foreground "
-    + "[&_b]:text-3 [&_b]:font-semibold [&_small]:max-w-full [&_small]:truncate [&_small]:text-2 [&_small]:text-muted-foreground",
-  { variants: { place: { audio: "col-start-1", subtitles: "col-start-2", volume: "col-start-3" } } },
+  "flex min-w-0 min-h-[52px] items-center justify-center rounded-3 border-0 bg-transparent "
+    + "disabled:opacity-40 active:bg-muted [&_svg]:w-[19px] [&_svg]:h-[19px] [&_svg]:flex-none [&_svg]:text-muted-foreground "
+    + "[&_b]:block [&_b]:text-3 [&_b]:font-semibold [&_small]:block [&_small]:max-w-full [&_small]:truncate [&_small]:text-2 "
+    + "[&_small]:text-muted-foreground",
+  {
+    variants: {
+      place: {
+        audio: "col-start-1 gap-5 text-left", subtitles: "col-start-3 gap-5 text-left",
+        volume: "col-start-2 flex-col gap-1 text-center",
+      },
+    },
+  },
 );
 
-export const trackHint = cva("col-span-2 col-start-1 m-0 self-center text-center text-2 text-muted-foreground");
+export const trackHint = cva("col-span-3 col-start-1 m-0 self-center text-center text-2 text-muted-foreground");
 
 /** The message's plate, over the foot of the list: it moves nothing. */
 export const platePlace = cva("relative h-0");

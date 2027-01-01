@@ -139,8 +139,10 @@ export function TrackLine({ remote, lost }: { remote: Remote; lost: boolean }): 
     <button type="button" className={trackButton({ place })} data-part={`remote/${place}`} disabled={lost}
       onClick={() => openPanel(view, id)}>
       <Icon paths={icon} />
-      <b>{words}</b>
-      <small>{value}</small>
+      <span className="min-w-0 max-w-full">
+        <b>{words}</b>
+        <small>{value}</small>
+      </span>
     </button>
   );
   const audio = remote.controls.includes("audio") && remote.audio.length > 0;

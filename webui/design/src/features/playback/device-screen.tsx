@@ -37,7 +37,8 @@ export function DeviceScreen(): ReactElement {
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`playback:${deviceId}`}
       aria-label={name || t("navigation.pages.play")}>
-      <div className={screenBar()} data-part="screen/bar">
+      {/* Over a television's pane the bar keeps the pane's own edge: « Retour » above what it leaves. */}
+      <div className={screenBar(television && beside ? { over: "page" } : {})} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
           <Icon paths={icons.left} />
           {t("screens.playback.back")}

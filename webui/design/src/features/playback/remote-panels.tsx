@@ -376,7 +376,11 @@ function RemoteBlock({ view, deviceId, argument }: { view: string; deviceId: num
   return <MoreChoices remote={remote} />;
 }
 
-registerBlock("remote", (block) => <RemoteBlock view={block.view} deviceId={block.deviceId} argument={block.argument} />);
+// ABOVE THE SHEET'S DRAG BAND: these panels are short, and the band's 88 px lay over their first choice, which no tap
+// reached on a phone. The sheet is still dragged by its handle and its title.
+registerBlock("remote", (block) => (
+  <div className="relative z-[2]"><RemoteBlock view={block.view} deviceId={block.deviceId} argument={block.argument} /></div>
+));
 
 registerProducer("remote", {
   followsEvents: false, because: CHOICES_STAND,

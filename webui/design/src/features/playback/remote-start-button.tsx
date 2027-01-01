@@ -55,8 +55,9 @@ export function PlayOnTelevision({ provider, providerId, kind, title, poster }: 
   // so and the remote asks for an episode.
   const main = offer(film ? { scope: "film" } : { scope: "next" });
   const from = resume?.positionMs ? resumeWords(code, placeOf(resume.positionMs)) : "";
+  // On a desktop the poster hangs 40 px under the hero: the acts start below it.
   return (
-    <div className="flex flex-col gap-4 py-4" data-part="remote/play-on">
+    <div className="flex flex-col gap-4 py-4 desk:pt-[48px]" data-part="remote/play-on">
       <div className={startSplit()}>
         <button type="button" className={startButton()} data-part="remote/start"
           aria-label={t(`${say}${from ? "nameAt" : "name"}`, { word, device: television.device.name, time: placeOf(resume?.positionMs ?? 0) })}

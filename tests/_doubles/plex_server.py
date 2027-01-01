@@ -56,13 +56,14 @@ class FakePlex:
     url: str = ""
     requests: list[Request] = field(default_factory=list)
     _answers: dict[tuple[str, str], _Answer] = field(default_factory=dict)
-    _serving: list[Callable[[Request], dict[str, Any] | None]] = field(default_factory=list)
+    _serving: list[Callable[[Request], dict[str, Any] | tuple[int, bytes] | None]] = field(default_factory=list)
 
-    def serve(self, answer: Callable[[Request], dict[str, Any] | None]) -> None:
+    def serve(self, answer: Callable[[Request], dict[str, Any] | tuple[int, bytes] | None]) -> None:
         """Have some requests answered by a function, for what changes as it is written to.
 
         Args:
-            answer: Gives the ``MediaContainer`` of a request, or ``None`` to leave it to what was told.
+            answer: Gives the ``MediaContainer`` of a request, or a status with XML bytes, or ``None`` to leave it
+                to what was told.
         """
         self._serving.append(answer)
 
@@ -144,6 +145,9 @@ def fake_plex() -> Iterator[FakePlex]:
             answer = fake._answers.get((self.command, parts.path), _Answer(404, b"", "text/plain"))
             for serving in fake._serving:
                 made = serving(fake.requests[-1])
+                if isinstance(made, tuple):
+                    answer = _Answer(made[0], made[1], "text/xml")
+                    break
                 if made is not None:
                     answer = _Answer(200, json.dumps({"MediaContainer": made}).encode(), "application/json")
                     break
