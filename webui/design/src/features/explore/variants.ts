@@ -24,9 +24,10 @@ export const exploreFace = cva(
     variants: {
       shape: {
         person: "rounded-full @min-[900px]/port:rounded-4",
-        // A LOGO IS DRAWN DARK ON NOTHING: it stands on white in both themes.
-        studio: "rounded-3 bg-white [&>img]:object-contain [&>img]:p-3 @min-[900px]/port:aspect-[2/1]",
+        studio: "rounded-3 [&>img]:object-contain [&>img]:p-3 @min-[900px]/port:aspect-[2/1]",
       },
+      // A LOGO IS DRAWN DARK ON NOTHING: it stands on white in both themes. With none, the theme's own ground.
+      logo: { true: "bg-white", false: "" },
     },
   },
 );

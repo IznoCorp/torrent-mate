@@ -584,7 +584,7 @@ function followPanel(
   // EACH SENTENCE ONCE: what a note above already says in the same words is not said again.
   const said = (descriptor.blocs ?? []).flatMap((one) => (one?.type === "note" && typeof one.text === "string" ? [one.text] : []));
   // AND WHY ITS FOLLOW WAITS, whole: its row cuts it after a line.
-  const reasons = facts.isFollowed ? followReasons(facts.follow as Follow, nextSearchAt) : [];
+  const reasons = facts.isFollowed ? followReasons(facts.follow as Follow, nextSearchAt, facts.toTake) : [];
   const missing = [...new Set([...standingNotes(facts, cache), ...reasons])].filter((text) => !said.some((one) => one.includes(text)));
   return { ...descriptor, blocs: [...missing.map((text) => ({ type: "note" as const, text })), ...(descriptor.blocs ?? [])] };
 }
