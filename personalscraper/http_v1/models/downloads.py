@@ -285,7 +285,15 @@ class DownloadModel(ContractModel):
     ratio: float
     deadline: float | None
     deadline_state: Literal[
-        "dated", "owedUndated", "rulesUnwritten", "rulesUnknown", "met", "breached", "released", "seedTimeUnknown"
+        "dated",
+        "owedUndated",
+        "rulesUnwritten",
+        "rulesUnknown",
+        "met",
+        "breached",
+        "released",
+        "seedTimeUnknown",
+        "nothingOwed",
     ]
     rules_tracker: str | None
     deferral: DownloadDeferralModel | None
@@ -420,11 +428,13 @@ class CrossSeedOriginModel(ContractModel):
         info_hash: The origin's hash.
         title: The origin's medium title.
         media: The origin's provider ids, ``None`` when unidentified.
+        tracker: The origin's tracker, ``None`` when none is known.
     """
 
     info_hash: str
     title: str
     media: ProviderIdsOrNull
+    tracker: str | None
 
     @classmethod
     def from_origin(cls, origin: CrossSeedOrigin) -> CrossSeedOriginModel:
@@ -436,7 +446,7 @@ class CrossSeedOriginModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(info_hash=origin.info_hash, title=origin.title, media=ids_of(origin.media))
+        return cls(info_hash=origin.info_hash, title=origin.title, media=ids_of(origin.media), tracker=origin.tracker)
 
 
 class ObligationRuleModel(ContractModel):

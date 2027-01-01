@@ -43,7 +43,9 @@ class AcquireLostSeeds:
             rows = [
                 (row, row.breached_at, stage is Loss.BACK)
                 for row in store.seed.list_unreleased()
-                if (stage := marks.stage_of(row)) in (Loss.BROKEN, Loss.BACK) and row.breached_at is not None
+                if row.cross_seed_of is None
+                and (stage := marks.stage_of(row)) in (Loss.BROKEN, Loss.BACK)
+                and row.breached_at is not None
             ]
             wanted = wanted_by_hash(store, [row.info_hash for row, _, _ in rows])
             held = (

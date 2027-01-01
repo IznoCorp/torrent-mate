@@ -31,7 +31,7 @@ from personalscraper.acquire.obligations import (
     SeedHold,
     binding_rule,
     deadline_of,
-    judge,
+    files_hold,
     leaving_of,
     rules_unwritten,
     seed_hold,
@@ -139,7 +139,9 @@ def obligation_state(
     positively known fact: every unreleased obligation row of the torrent is met under its binding rule
     (:func:`~personalscraper.acquire.obligations.judge`, row 960), or its obligation
     was released in this torrent's life, and no running cross-seed (the torrent its origin or its
-    entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
+    entry) nor open publication keeps its files. A cross-seed's own row owes nothing and keeps its files as
+    SHARED for as long as it would have held them (:func:`~personalscraper.acquire.obligations.files_hold`).
+    OWED: any unmet obligation row ([d95a32] point 8),
     the ``unknown`` row a grab writes for a tracker whose economy block is not written included (met by
     nothing, operator ruling O-3 B, row 1015), a running cross-seed, an open publication. Everything
     else is UNKNOWN — no row (a failed grab-time write leaves none, a torrent added by hand has none
@@ -172,26 +174,30 @@ def obligation_state(
         # « Met » is the one judge's (row 960): a stamp written under a looser rule than today's is owed
         # again unless the sweep's fresh reading meets the stricter one.
         rows = store.seed.list_active_by_hash(info_hash)
-        verdicts = [(row, judge(row, economies)) for row in rows]
-        unmet: SeedObligation | None = next((row for row, verdict in verdicts if not verdict.met), None)
+        verdicts = [(row, files_hold(row, economies)) for row in rows]
+        held = [row for row, verdict in verdicts if not verdict.met]
+        unmet: SeedObligation | None = next((row for row in held if row.cross_seed_of is None), None)
+        crossed: SeedObligation | None = next((row for row in held if row.cross_seed_of is not None), None)
         # Every row is judged, as ``_decide`` does: one row whose rules are unwritten makes the torrent
         # UNKNOWN whichever row the store would list first.
         unwritten = next((row for row, verdict in verdicts if verdict.unwritten), None)
-        active: SeedObligation | None = unmet or unwritten or store.seed.find_active_by_hash(info_hash)
+        active: SeedObligation | None = unmet or crossed or unwritten or store.seed.find_active_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
     try:
         pairs = store.cross_seed_pairs
         shared = any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
-        shared = shared or store.publications.keeps_files(info_hash)
+        shared = shared or store.publications.keeps_files(info_hash) or crossed is not None
         obligation = active if active is not None else store.seed.find_released_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — as above
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
-        if unmet is not None:
+        if unmet is not None or crossed is not None:
             # Owed whatever else the store could not say, but a reader that deletes on OWED alone must
             # see that « shared » could not be read.
-            return FilesReading(ObligationState.OWED, obligation=unmet, unreadable=True)
+            return FilesReading(
+                ObligationState.OWED, obligation=unmet or crossed, shared=crossed is not None, unreadable=True
+            )
         return FilesReading(ObligationState.UNKNOWN, obligation=active, unreadable=True)
     if unmet is not None:
         # An unmet obligation is owed, and the files a running cross-seed or an open publication keeps are
@@ -1123,7 +1129,8 @@ def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConf
     ruling O-3 B). Else the sweep's stamp holds only under a rule no looser than today's, a stale
     reading keeps the row owed, and a row the sweep has not judged yet falls back to the wall clock on
     the binding seed floor (K5 O-13). The veto (:func:`_decide`) and the wait a filing takes on it
-    (:meth:`DeleteAuthority.filing_break`) read the same answer.
+    (:meth:`DeleteAuthority.filing_break`) read the same answer. A cross-seed's row, which owes nothing, keeps
+    the files it shares as long as it would have held them (:func:`~.obligations.files_hold`).
 
     Args:
         obligation: The row.
@@ -1133,7 +1140,7 @@ def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConf
     Returns:
         ``True`` when the row is unmet or its rules are not written.
     """
-    verdict = judge(obligation, economies, now=now)
+    verdict = files_hold(obligation, economies, now=now)
     return verdict.unwritten or not verdict.met
 
 
@@ -1204,10 +1211,12 @@ def _decide(
         )
     # The seed floor owed is the binding one: today's where it is stricter than the written (row 960).
     owed_s = {id(one): binding_rule(one, economies).binding.min_seed_time_s for one in unmet}
-    first = unmet[0]
+    # A debt is named before a cross-seed's shared files, which owe nothing.
+    first = next((one for one in unmet if one.cross_seed_of is None), unmet[0])
     seed_time_elapsed = now - first.added_at
+    why = "seeding obligation not met" if first.cross_seed_of is None else "files shared with a cross-seed"
     reason = (
-        f"seeding obligation not met: tracker={first.source_tracker} "
+        f"{why}: tracker={first.source_tracker} "
         f"info_hash={first.info_hash[:8]}... "
         f"elapsed={seed_time_elapsed}s < required={owed_s[id(first)]}s"
     )

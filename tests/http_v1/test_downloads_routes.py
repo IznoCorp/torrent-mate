@@ -572,7 +572,7 @@ class TestReadObligations:
                     "breachedAt": None,
                     "releasedAt": None,
                     "releasedBy": None,
-                    "crossSeedOf": {"infoHash": HASH_A, "title": HASH_A, "media": None},
+                    "crossSeedOf": {"infoHash": HASH_A, "title": HASH_A, "media": None, "tracker": None},
                 }
             ]
         }
@@ -894,7 +894,9 @@ class TestServedWhole:
             breached_at=NOW - 400,
             released_at=NOW - 300,
             released_by="removedHere",
-            cross_seed_of=CrossSeedOrigin(info_hash=HASH_A, title="Show", media=MediaRef(tvdb_id=81189)),
+            cross_seed_of=CrossSeedOrigin(
+                info_hash=HASH_A, title="Show", media=MediaRef(tvdb_id=81189), tracker="c411"
+            ),
         )
         monkeypatch.setattr(DownloadService, "read_obligations", lambda self, actor: (obligation,))
 
@@ -929,7 +931,7 @@ class TestServedWhole:
                     "breachedAt": NOW - 400,
                     "releasedAt": NOW - 300,
                     "releasedBy": "removedHere",
-                    "crossSeedOf": {"infoHash": HASH_A, "title": "Show", "media": {"tvdb": 81189}},
+                    "crossSeedOf": {"infoHash": HASH_A, "title": "Show", "media": {"tvdb": 81189}, "tracker": "c411"},
                 }
             ]
         }

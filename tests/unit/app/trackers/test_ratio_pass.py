@@ -631,3 +631,24 @@ def test_a_pass_says_to_history_what_it_read_and_what_it_took(world: World) -> N
     assert [(one.code.value, one.params) for one in took] == [
         ("step.ratio.took", {"name": "Invented.Lantern.1.1080p", "tracker": "v3x"})
     ]
+
+
+def test_a_cross_seeds_old_stamp_holds_no_taking_back(world: World) -> None:
+    """A cross-seed owes nothing (ruling 2027-01-01): its broken stamp pauses nothing."""
+    world.trackers["v3x"] = Listing([release(1)])
+    world.store.seed.add(
+        SeedObligation(
+            info_hash="f" * 40,
+            source_tracker="v3x",
+            min_seed_time_s=1,
+            min_ratio=1.0,
+            added_at=NOW - 10,
+            dispatched_path=None,
+            breached_at=NOW - 5,
+            cross_seed_of="e" * 40,
+        )
+    )
+
+    world.runner().run("r1", by_hand=False)
+
+    assert "tracker_breached" not in reasons(world)

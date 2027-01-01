@@ -714,8 +714,9 @@ adds no grace to the seed time (`acquire/obligations.py`). The commented example
 - A C411 release name may differ from the same files' name elsewhere (see « Naming »): the site
   asks for the French exploitation title and strips special characters from team tags.
 - A torrent made by hand for C411 uses the unsigned announce URL (see « Hosts ») and is private.
-- Whether a cross-seed carries a seeding obligation if hit and run returns, and whether C411 writes
-  its own `source` field in its torrents, are not documented.
+- TorrentMate holds that a cross-seed owes nothing (`docs/reference/rulings/cross-seed-owes-nothing-2027-01-01.md`);
+  what C411 would ask of one if hit and run returned is not documented.
+- Whether C411 writes its own `source` field in its torrents is not documented.
 
 ---
 

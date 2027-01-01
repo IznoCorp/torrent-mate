@@ -228,6 +228,7 @@ def _release_unsafe(
                     source_tracker=obligation.source_tracker,
                     released_by=_REMOVED_HERE,
                     breached=broken,
+                    cross_seed=obligation.cross_seed_of is not None,
                 )
             )
     return released

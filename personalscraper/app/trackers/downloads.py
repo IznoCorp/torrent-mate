@@ -76,10 +76,19 @@ type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "ratio", "publi
 
 #: What an entry's deadline is (the contract's ``Download.deadlineState``): dated; owed with no
 #: obligation recorded yet; a tracker's seeding rules not written, or not known (no configured
-#: tracker to read them from); met; broken; released; owed but the client reports no seed time.
-#: Unknown is never free: only ``met`` and ``released`` read as nothing owed.
+#: tracker to read them from); met; broken; released; owed but the client reports no seed time;
+#: nothing owed, a cross-seed's. Unknown is never free: only ``met``, ``released`` and
+#: ``nothingOwed`` read as nothing owed.
 type DeadlineState = Literal[
-    "dated", "owedUndated", "rulesUnwritten", "rulesUnknown", "met", "breached", "released", "seedTimeUnknown"
+    "dated",
+    "owedUndated",
+    "rulesUnwritten",
+    "rulesUnknown",
+    "met",
+    "breached",
+    "released",
+    "seedTimeUnknown",
+    "nothingOwed",
 ]
 
 
@@ -830,6 +839,9 @@ class DownloadsRead:
                 return "rulesUnknown", None
             return ("owedUndated", None) if tracker in economies else ("rulesUnwritten", tracker)
         judged = list(zip(obligations, _verdicts(obligations, economies), strict=True))
+        if all(verdict.nothing_owed for _row, verdict in judged):
+            return "nothingOwed", None
+        judged = [(row, verdict) for row, verdict in judged if not verdict.nothing_owed]
         # An open row whose rules are not written is unmet whatever its stamp says: nothing is known to meet it.
         unmet = [
             (row, verdict)
