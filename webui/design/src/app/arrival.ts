@@ -33,6 +33,8 @@ const INITIAL_STATE = {
   maintTopic: null,
   /* Système: which section is open; its index where none is. */
   sysSection: "",
+  /* Réglages: which rubric is open; their list where none is. */
+  cfgTopic: "",
   /* Shows the SIMULATED fault on Système. Everything on this machine is green,
      and a screen that can only be green cannot be judged. */
   fault: false,

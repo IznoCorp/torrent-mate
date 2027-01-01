@@ -4,6 +4,7 @@
 // ONE OF THE THREE FILES `ui/variants.ts` RE-EXPORTS. They were one module
 // until it reached 518 lines against a ceiling of 400 (invariant 6). The split
 // follows a SUBJECT, and the barrel keeps every call site unchanged.
+import { CURRENT_PLACE } from "./controls";
 import { cva } from "../cva";
 
 /**
@@ -492,13 +493,24 @@ export const loadFooterAction = cva(
  *
  * (was: A topic: a rubric of settings, or of maintenance actions.) */
 export const topicRow = cva(
-  "topic flex items-center gap-6 w-full text-left border border-border " +
-    "rounded-3 bg-card hover:bg-muted p-6 mb-4 text-foreground " +
+  "topic flex items-center gap-6 w-full text-left border rounded-3 " +
     "[&_.rt]:block [&_.rt]:text-5 [&_.rt]:font-semibold " +
     "[&_.rs]:block [&_.rs]:mt-1 [&_.rs]:text-3 [&_.rs]:text-muted-foreground [&_.rs]:leading-[1.4] " +
     "[&_.rn]:flex-none [&_.rn]:text-3 [&_.rn]:font-semibold [&_.rn]:text-muted-foreground",
   // NO WIDER THAN ITS WORDS on a desktop, at the end of its line: a door, never a card across the window.
-  { variants: { fit: { true: "desk:w-max desk:self-end desk:mb-0 desk:py-4 desk:[&_.rt]:inline desk:[&_.rs]:inline desk:[&_.rs]:ml-4", false: "" } }, defaultVariants: { fit: false } },
+  {
+    variants: {
+      fit: { true: "desk:w-max desk:self-end desk:mb-0 desk:py-4 desk:[&_.rt]:inline desk:[&_.rs]:inline desk:[&_.rs]:ml-4", false: "" },
+      // A CARD ON ITS OWN, or a row of an index standing beside what it opens: flat there, the one shown marked
+      // as the menu marks its page.
+      place: {
+        card: "border-border bg-card hover:bg-muted p-6 mb-4 text-foreground",
+        pane: "border-transparent bg-transparent hover:bg-muted p-6 mb-1 text-foreground",
+        current: `border-transparent p-6 mb-1 [&_.rs]:font-normal ${CURRENT_PLACE}`,
+      },
+    },
+    defaultVariants: { fit: false, place: "card" },
+  },
 );
 
 /**

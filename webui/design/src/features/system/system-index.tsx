@@ -74,9 +74,11 @@ function LineEnd({ count }: { count: number }): ReactElement {
 /**
  * The lines of the index.
  *
+ * @param props.beside Whether the section shown stands beside the index.
+ * @param props.opened The section shown there.
  * @returns One line a section, then Maintenance's and Réglages'.
  */
-export function SystemIndex(): ReactElement {
+export function SystemIndex({ beside, opened }: { beside?: boolean; opened?: string }): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   useSystemBadgeReads();
@@ -85,16 +87,17 @@ export function SystemIndex(): ReactElement {
   // WHAT NO SECTION HOLDS IS MAINTENANCE'S: what a crash left, a lock whose process is gone.
   const countIn = (section: string | null): number => attention.filter((one) => one.section === section).length;
   return (
-    <div className="mt-7" data-part="system/index">
+    <div className={beside ? undefined : "mt-7"} data-part="system/index">
       {SYSTEM_SECTIONS.filter((section) => section !== "acts" || saysActs).map((section) => (
         <TopicRow key={section} title={t(TITLES[section])} value={<LineEnd count={countIn(section)} />}
+          pane={beside} current={section === opened}
           target={{ "data-system-section": section }} />
       ))}
       {rights.holds("system.view") ? (
-        <TopicRow title={t("navigation.pages.maint")} value={<LineEnd count={countIn(null)} />} target={{ "data-page": "maint" }} />
+        <TopicRow pane={beside} title={t("navigation.pages.maint")} value={<LineEnd count={countIn(null)} />} target={{ "data-page": "maint" }} />
       ) : null}
       {rights.holds("configuration.view") ? (
-        <TopicRow title={t("screens.system.settings")} subtitle={t("screens.system.settingsSubtitle")}
+        <TopicRow pane={beside} title={t("screens.system.settings")} subtitle={t("screens.system.settingsSubtitle")}
           value={<LineEnd count={0} />} target={{ "data-page": "cfg" }} />
       ) : null}
     </div>

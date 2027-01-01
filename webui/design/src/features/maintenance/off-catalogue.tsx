@@ -326,16 +326,18 @@ function UnplacedFiles({ show, open }: { show: UnplacedShow; open: boolean }): R
 /**
  * The rubric's row among Maintenance's, with how many files wait.
  *
+ * @param props.pane Whether the rubrics stand beside the one shown.
+ * @param props.current Whether this is the one shown.
  * @returns The row.
  */
-export function OffCatalogueRow(): ReactElement {
+export function OffCatalogueRow({ pane, current }: { pane?: boolean; current?: boolean }): ReactElement {
   const { t } = useTranslation();
   const queue = useOffCatalogue().data;
   const waiting = queue === undefined
     ? undefined : [...queue.shows, ...queue.unplaced].reduce((sum, show) => sum + show.files.length, 0);
   const count = waiting === undefined ? "" : say("count", { count: waiting });
   return (
-    <TopicRow title={say("title")} subtitle={say("explanation")} value={`${count}${t("screens.maintenance.arrow")}`}
+    <TopicRow pane={pane} current={current} title={say("title")} subtitle={say("explanation")} value={`${count}${t("screens.maintenance.arrow")}`}
       target={{ "data-maintopic": OFF_CATALOGUE }} />
   );
 }

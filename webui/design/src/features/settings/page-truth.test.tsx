@@ -19,7 +19,7 @@ const TOPICS = [{
 }];
 
 /** How the settings' read stands: answered, still out, or refused. */
-const read = vi.hoisted(() => ({ out: false, failure: undefined as unknown }));
+const read = vi.hoisted(() => ({ out: false, failure: undefined as unknown, topic: "" }));
 
 vi.mock("./queries", () => ({
   useSettings: () => read.failure !== undefined ? { data: undefined, isError: true, error: read.failure, refetch: vi.fn() }
@@ -33,7 +33,10 @@ vi.mock("../../lib/recommendation-sources", async (importOriginal) => ({
   useRecommendationSources: () => ({ data: [] }),
 }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (select: (content: unknown) => unknown) => select({ version: 0, state: { cfgTopic: read.topic } }),
+}));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() }, redraw: vi.fn(), panel: { close: vi.fn(), produce: vi.fn() }, dialog: undefined,
   icons: {}, bridge: {}, screens: {},
@@ -52,7 +55,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "
 beforeEach(() => {
   read.out = false;
   read.failure = undefined;
-  SETTINGS_STATE.topic = null;
+  read.topic = "";
   SETTINGS_STATE.q = "";
   SETTINGS_STATE.modifs.clear();
 });
@@ -77,12 +80,12 @@ describe("the settings not read yet", () => {
 
   it("are no topic that does not exist, nor a search that found nothing", async () => {
     read.out = true;
-    SETTINGS_STATE.topic = "identite";
+    read.topic = "identite";
     const topic = await page();
     expect(topic).toContain('data-part="surface/reading"');
     expect(topic).not.toContain('data-part="empty-state"');
 
-    SETTINGS_STATE.topic = null;
+    read.topic = "";
     SETTINGS_STATE.q = "tmdb";
     const search = await page();
     expect(search).toContain('data-part="surface/reading"');
