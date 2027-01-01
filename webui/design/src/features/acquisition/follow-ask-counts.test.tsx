@@ -119,9 +119,8 @@ describe("the Suivis card of a follow with no catalogue and concluded searches",
     expect(await tabText([unknownSerialKillers], FIRE)).toContain("Prochaine recherche à 15 h 40."); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
-  // THE SAME WORDS ON EVERY ROW said nothing of one: the line over the list says it, and each sheet.
-  it("leaves it to its sheet, where the server schedules none", async () => {
-    expect(await tabText([unknownSerialKillers], null)).not.toContain(i18next.t("screens.acquisition.nextSearchNone"));
+  it("says none is scheduled, where the server schedules none", async () => {
+    expect(await tabText([unknownSerialKillers], null)).toContain(i18next.t("screens.acquisition.nextSearchNone"));
   });
 
   it("says nothing of asks for a follow the server serves no counts of", async () => {

@@ -57,8 +57,6 @@ export function FollowsTab(): ReactElement {
   // The next search is the server's statement alone, null when it schedules none.
   // Never derived from the cadence: dev answers prod's cadence with no next search.
   const { data: nextSearchAt } = useGrabNextSearch();
-  // NONE SCHEDULED IS SAID ONCE, over the list and in each panel: on every row it cut what the row alone says.
-  const scheduled = nextSearchAt ?? undefined;
   // WHAT THE SWIPE OFFERS IS WHAT THE PANEL OFFERS (§ 17): one table, keyed by
   // the act's verb, gates both — never an act drawn here the server refuses.
   const rights = useRights();
@@ -114,7 +112,7 @@ export function FollowsTab(): ReactElement {
     ]
       .filter(Boolean)
       .join(" · "),
-    reason: followReasons(follow, scheduled).join(" ") || undefined,
+    reason: followReasons(follow, nextSearchAt).join(" ") || undefined,
     f: followFigures(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said
