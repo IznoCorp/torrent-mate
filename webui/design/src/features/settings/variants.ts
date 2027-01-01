@@ -200,7 +200,10 @@ export const saveBar = cva(
     "[&>button]:w-auto " +
     // SPANNING THE COLUMN ONLY on a desktop, as the selection bar does (DECIDED 1 = C, 7 = B): what
     // it will write and « Enregistrer » within one glance, beside the pinned menu, never across the window.
-    "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4",
+    "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4 " +
+    // UNDER THE RUBRIC where an index stands beside it: never across the index and half the rubric.
+    "desk:[.device:has([data-split=beside])_&]:left-[calc(var(--tm-rail-w)+var(--spacing-7)+var(--tm-split-list-w)+var(--tm-split-gap))] " +
+    "desk:[.device:has([data-split=beside])_&]:right-[var(--spacing-7)] desk:[.device:has([data-split=beside])_&]:mx-0",
 );
 
 /** A notice the save bar carries: a line of its own, over the sentence and « Enregistrer ». */

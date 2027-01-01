@@ -107,6 +107,9 @@
   :root {
     --tm-rail-w: 288px;
     --tm-column-w: 760px;
+    /* An index beside its section (`ui/split-view.tsx`): the index's width, and what parts the two. */
+    --tm-split-list-w: 320px;
+    --tm-split-gap: 24px;
     --tm-desk: 0;
     /*
      * The head's height, read by the pinned menu's head and by the top bar alike, so their bottom

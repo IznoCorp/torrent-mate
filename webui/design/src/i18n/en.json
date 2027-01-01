@@ -3215,6 +3215,7 @@
     "maintenance": {
       "errorSubject": "the maintenance commands",
       "allCommands": "All commands",
+      "overview": "Log and quarantine",
       "mayBeLong": " · can be long",
       "deletesOne": " · {{count}} that deletes",
       "deletesMany": " · {{count}} that delete",

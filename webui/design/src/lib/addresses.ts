@@ -189,6 +189,7 @@ const DIALS = [
   { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES, former: { anime: "anim" } },
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
   { parameter: "section", field: "sysSection", default: "", of: "sys", values: SYSTEM_SECTIONS },
+  { parameter: "rubric", field: "cfgTopic", default: "", of: "cfg" },
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
   { parameter: "tracker", field: "trackersFilter", default: "", of: "trackers" },
   { parameter: "obligation", field: "trackersObligation", default: "", of: "trackers", values: ["done", "open"] },

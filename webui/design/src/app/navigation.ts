@@ -92,6 +92,8 @@ export type NavigationRow = {
    * « Tunnels en parallèle › Régler » files one into `pipeline.json5`.
    */
   holdsEdits?: boolean;
+  /** An index that stands beside its section on a desktop (`ui/split-view.tsx`): the page takes the whole width. */
+  split?: boolean;
   /**
    * What awaits the operator on this page, or nothing.
    *
@@ -212,6 +214,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: SystemPage,
     root: "body",
     labelKey: "navigation.pages.sys",
+    split: true,
     icon: icons.wrench,
     group: "system",
     inBar: false,
@@ -227,6 +230,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: MaintenancePage,
     root: "body",
     labelKey: "navigation.pages.maint",
+    split: true,
     icon: icons.refresh,
     group: "system",
     inBar: false,
@@ -238,6 +242,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: SettingsPage,
     root: "body",
     labelKey: "navigation.pages.cfg",
+    split: true,
     icon: icons.sort,
     group: "configuration",
     inBar: false,
