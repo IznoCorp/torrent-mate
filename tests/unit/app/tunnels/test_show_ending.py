@@ -255,7 +255,7 @@ def test_a_dry_run_says_the_show_would_leave_and_ends_nothing(world: _World) -> 
 def test_a_dry_run_and_the_pass_after_it_keep_the_same_shows(world: _World, reason: str) -> None:
     """What keeps a show at the real pass keeps it in the preview."""
     if reason == "not over":
-        world.status = "Continuing"
+        _last_aired(world, 3)
     elif reason == "not in Plex":
         world.plex = _Plex(set())
     elif reason == "a file gone":
@@ -298,15 +298,88 @@ def test_an_ask_the_library_answered_hides_nothing_in_a_dry_run(world: _World) -
     assert DetectOutcome.SHOW_ENDED in world.detect()
 
 
-@pytest.mark.parametrize("status", ["Continuing", "Returning Series", "Upcoming", None, ""])
-def test_a_show_only_up_to_date_stays(world: _World, status: str | None) -> None:
-    """Everything owned and in Plex, nothing announced for years: a provider that does not say « ended » keeps it."""
+def _last_aired(world: _World, days: int) -> None:
+    """Make the show a running one whose last episode aired some days ago (ahead when negative)."""
+    world.status = "Continuing"
+    world.episodes[-1] = (2, 2, _TODAY - timedelta(days=days))
+
+
+@pytest.mark.parametrize("status", ["Continuing", "Returning Series"])
+def test_a_show_between_two_seasons_leaves_after_a_month(world: _World, status: str) -> None:
+    """A month with no episode, and none announced (the operator, 2027-01-02)."""
+    _last_aired(world, 30)
+    world.status = status
+
+    assert DetectOutcome.SHOW_ENDED in world.detect(dry_run=True)
+    assert DetectOutcome.SHOW_ENDED in world.detect()
+
+    assert not world.followed
+    assert len(world.said) == 1
+
+
+@pytest.mark.parametrize("days", [29, 0, -1, -200])
+def test_a_show_that_aired_lately_or_is_announced_stays(world: _World, days: int) -> None:
+    """Less than a month of silence, or an episode dated ahead."""
+    _last_aired(world, days)
+
+    assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
+    world.detect()
+
+    assert world.followed
+
+
+def test_a_running_show_whose_next_season_has_no_date_stays(world: _World) -> None:
+    """A season listed without a date is announced."""
+    _last_aired(world, 400)
+    world.undated = (3,)
+
+    world.detect()
+
+    assert world.followed
+
+
+@pytest.mark.parametrize("status", [None, ""])
+def test_a_show_whose_status_is_not_said_stays(world: _World, status: str | None) -> None:
+    """Everything owned and in Plex, nothing announced for years: what the provider does not say proves nothing."""
     world.status = status
 
     assert DetectOutcome.SHOW_ENDED not in world.detect()
 
     assert world.followed
     assert world.said == []
+
+
+def test_a_show_followed_for_its_next_season_stays(world: _World) -> None:
+    """Followed after its last episode, when the library held it whole: it can only be for what comes next."""
+    _last_aired(world, 400)
+    world.acquire._ensure_open().execute("UPDATE followed_series SET added_at = ?", (int(time.time()) - 86_400,))
+
+    assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
+    world.detect()
+
+    assert world.followed
+
+
+def test_a_show_followed_for_its_past_seasons_leaves_once_they_are_there(world: _World) -> None:
+    """Followed after its last episode too, but to bring what was missing: it was brought."""
+    _last_aired(world, 400)
+    since = int(time.time()) - 86_400
+    world.acquire._ensure_open().execute("UPDATE followed_series SET added_at = ?", (since,))
+    world.acquire.wanted.add(
+        WantedItem(
+            media_ref=_REF,
+            kind="episode",
+            season=1,
+            episode=1,
+            status="done",
+            enqueued_at=since + 60,
+            followed_id=world.follow,
+        )
+    )
+
+    world.detect()
+
+    assert not world.followed
 
 
 def test_a_status_the_provider_no_longer_says_keeps_the_show(world: _World) -> None:
@@ -533,7 +606,7 @@ def test_a_journey_ends_no_show_on_an_old_catalogue(world: _World) -> None:
 
 def test_a_running_show_stays_at_the_end_of_its_journey(world: _World) -> None:
     """Up to date is not over, at the end of a journey either."""
-    world.status = "Continuing"
+    _last_aired(world, 3)
     world.known()
 
     world.end(world.journey())
@@ -597,7 +670,7 @@ def test_a_journey_that_ended_a_show_s_follow_keeps_it_to_say(world: _World) -> 
 
 def test_a_journey_that_ends_no_follow_has_nothing_to_say(world: _World) -> None:
     """A running show stays: saying it left would be false."""
-    world.status = "Continuing"
+    _last_aired(world, 3)
     world.known()
 
     world.end(world.journey())

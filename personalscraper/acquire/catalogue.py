@@ -27,7 +27,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from math import ceil
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
@@ -70,6 +70,28 @@ _READ_TIMEOUT_S = 5.0
 
 # What SQLite says of a file that is not a database (the writable open path matches the same).
 _CORRUPT_SIGNALS = ("malformed", "file is not a database", "not a database")
+
+
+#: How many days with no episode part two seasons (the operator, 2027-01-02): a show leaves the follows after them, and
+#: an episode that follows them is its return.
+SILENCE_DAYS = 30
+
+
+@dataclass(frozen=True)
+class ShowReturn:
+    """A show whose episodes come back after a silence.
+
+    Attributes:
+        provider: The provider that announced it.
+        provider_id: The show's id there.
+        season: The season that comes back.
+        airs_on: The day of its first episode.
+    """
+
+    provider: str
+    provider_id: str
+    season: int
+    airs_on: date
 
 
 @dataclass(frozen=True)
@@ -598,6 +620,32 @@ class CatalogueStore:
             key,
         ).fetchall()
         return [CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows]
+
+    def returning(self, today: date) -> list[ShowReturn]:
+        """List the shows that come back: an episode announced, or aired this last month, after a month of none.
+
+        ONLY WHAT IS NEW: an episode the library lacks has aired long ago, and is no return, whatever is missing.
+
+        Args:
+            today: The reference date.
+
+        Returns:
+            Each show once, the soonest first.
+        """
+        since = (today - timedelta(days=SILENCE_DAYS)).isoformat()
+        rows = self._ensure_open().execute(
+            "SELECT n.provider, n.provider_id, n.season, MIN(n.air_date), "
+            "(SELECT MAX(b.air_date) FROM catalogue_episode b WHERE b.provider = n.provider "
+            " AND b.provider_id = n.provider_id AND b.season > 0 AND b.air_date < ?) "
+            "FROM catalogue_episode n WHERE n.season > 0 AND n.air_date >= ? GROUP BY n.provider, n.provider_id",
+            (since, since),
+        )
+        back = [
+            ShowReturn(provider, provider_id, season, date.fromisoformat(first))
+            for provider, provider_id, season, first, before in rows
+            if before and date.fromisoformat(first) - date.fromisoformat(before) >= timedelta(days=SILENCE_DAYS)
+        ]
+        return sorted(back, key=lambda one: (one.airs_on, one.provider, one.provider_id))
 
     def record_failure(self, provider: str, provider_id: str, attempted_at: float) -> None:
         """Record a failed attempt on a show, keeping any rows it already has.
