@@ -278,7 +278,9 @@ class PlexPlayback(PlexClient):
         found = [_session(one) for one in _entries(container, "Metadata")]
         return [one for one in found if one is not None]
 
-    def history(self, *, since: float | None = None, start: int = 0, size: int = HISTORY_PAGE) -> PlexHistoryPage | None:
+    def history(
+        self, *, since: float | None = None, start: int = 0, size: int = HISTORY_PAGE
+    ) -> PlexHistoryPage | None:
         """Read one page of the history, oldest first, so that a row added meanwhile moves no page already read.
 
         Args:

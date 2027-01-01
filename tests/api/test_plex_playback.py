@@ -131,7 +131,8 @@ def test_a_field_plex_leaves_out_is_left_unknown(server: FakePlex) -> None:
 
     assert playing is not None
     [one] = playing
-    assert (one.account_id, one.player_id, one.state, one.position_ms, one.duration_ms) == (None, "", "playing", 0, None)
+    assert (one.account_id, one.player_id, one.state) == (None, "", "playing")
+    assert (one.position_ms, one.duration_ms) == (0, None)
     assert (one.session_id, one.local, one.delivery, one.kbps, one.kind) == ("", None, "direct", None, "")
 
 
