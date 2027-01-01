@@ -1000,10 +1000,12 @@
               "type": "string",
               "enum": [
                 "az",
+                "year",
+                "kind",
                 "missing"
               ]
             },
-            "description": "the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first"
+            "description": "the order: `az` alphabetical, `year` the newest year first and a title without one last, `kind` the films then the shows, `missing` the most incomplete first; the titles one year or one kind shares stand alphabetically; ABSENT, the most recently added first"
           },
           {
             "name": "reversed",
@@ -1217,10 +1219,12 @@
               "type": "string",
               "enum": [
                 "az",
+                "year",
+                "kind",
                 "missing"
               ]
             },
-            "description": "the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first"
+            "description": "the order: `az` alphabetical, `year` the newest year first and a title without one last, `kind` the films then the shows, `missing` the most incomplete first; the titles one year or one kind shares stand alphabetically; ABSENT, the most recently added first"
           },
           {
             "name": "reversed",
@@ -1245,7 +1249,7 @@
           }
         ],
         "x-unseeded": "derived from the seeded library, in the order the listing itself is asked in: never a fixture of its own.",
-        "description": "The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `missing` marks nothing (`by` null). 503 `library.unavailable` when the library index cannot be read."
+        "description": "The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `year`, `kind` and `missing` mark nothing (`by` null). 503 `library.unavailable` when the library index cannot be read."
       }
     },
     "/acts": {

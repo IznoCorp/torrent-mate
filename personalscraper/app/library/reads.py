@@ -55,6 +55,7 @@ from personalscraper.core.sqlite import is_mounted
 from personalscraper.core.title_search import says_something
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
+    MARKED_ORDERS,
     IndexItem,
     LibraryIndex,
     ListingIndex,
@@ -454,13 +455,13 @@ class LibraryReads:
             query: The search text; ``None`` or blank matches every entry.
 
         Returns:
-            The marks, or ``None`` for the « missing » order and for a search: neither a count of episodes nor
-            the best answers first is a landmark a reader looks a title up by.
+            The marks, or ``None`` for a search and for an order no landmark runs through (« missing », the year,
+            the kind): none of them is something a reader looks a title up by.
 
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
-        if sort is LibrarySort.MISSING or says_something(query):
+        if sort is LibrarySort.MISSING or says_something(query) or ListingOrder(sort.value) not in MARKED_ORDERS:
             return None
         with open_reader(self._index) as reader:
             return reader.index(

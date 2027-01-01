@@ -46,7 +46,7 @@ router = APIRouter()
 _DELETE_RESPONSES = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 
 #: The orders ``sort`` names on the wire; absent, the most recently added first.
-_WireSort = Literal["az", "missing"]
+_WireSort = Literal["az", "year", "kind", "missing"]
 
 _QUERY_TEXT = (
     "the search text: accents, case, punctuation and the order of the words do not count, and the best answers"
@@ -76,7 +76,7 @@ def read_library_items(
         signed_in: The signed-in actor.
         app_services: The application services.
         category: The leaf categories to keep, repeated; absent, every one.
-        sort: ``az`` or ``missing``; absent, the most recently added first.
+        sort: ``az``, ``year``, ``kind`` or ``missing``; absent, the most recently added first.
         reversed_: ``"1"`` to run the order the other way.
         query: The search text.
         page: The page, zero based.
@@ -123,12 +123,12 @@ def read_library_index(
         signed_in: The signed-in actor.
         app_services: The application services.
         category: The leaf categories to keep, repeated; absent, every one.
-        sort: ``az`` or ``missing``; absent, the most recently added first.
+        sort: ``az``, ``year``, ``kind`` or ``missing``; absent, the most recently added first.
         reversed_: ``"1"`` to run the order the other way.
         query: The search text.
 
     Returns:
-        The marks, in the listing's order; none for ``missing``.
+        The marks, in the listing's order; none for an order no landmark runs through.
 
     Raises:
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
