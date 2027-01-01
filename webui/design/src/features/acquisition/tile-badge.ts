@@ -7,7 +7,8 @@
 // property no stylesheet declared, so it painted none (B-498).
 import type { TileBadgeTone } from "../../ui/variants";
 import type { LegendEntry } from "../../ui/legend";
-import { followStatusLabel, gridBadge, STATUS_TONE, type FollowSubject } from "./follow-vocabulary";
+import type { FollowSubject } from "./types";
+import { followStatusLabel, gridBadge, STATUS_TONE } from "./follow-vocabulary";
 
 /* The tones the tile draws; a status naming another is drawn neutral. */
 const DRAWN: readonly TileBadgeTone[] = ["warning", "info", "waiting", "neutral"];
