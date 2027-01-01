@@ -32,7 +32,11 @@ vi.mock("../../lib/account", async (importOriginal) => ({
   useRights: () => ({ forbidden: [], holds: () => true }),
   heldRights: () => ({ forbidden: [], holds: () => true }),
 }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+const shown = vi.hoisted(() => ({ page: "cfg" }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (read: (content: unknown) => unknown) => read({ version: 0, state: { page: shown.page } }),
+}));
 
 const FREE_SPACE = "thresholds:thresholds.min_free_space_staging_gb";
 const SWITCH = "tracker:tracker.providers.c411.enabled";
@@ -137,6 +141,17 @@ describe("the page's notices", () => {
     }
     expect(renderToStaticMarkup(createElement(RestartBar, { status: { ...status, restartAvailable: true } })))
       .toContain('data-restart="1"');
+  });
+
+  it("names no file over another page than the settings", async () => {
+    await i18next.changeLanguage("fr");
+    const { RestartBar } = await import("./banners");
+    shown.page = "ratio";
+    const bar = renderToStaticMarkup(createElement(RestartBar, {
+      status: { restartRequired: true, processes: ["web" as const], files: ["watch_seed"], restartAvailable: true } }));
+    shown.page = "cfg";
+    expect(bar).toContain("Pour prendre en compte ce qui a été enregistré."); // french-ok: the rendered words
+    expect(bar).not.toContain("watch_seed");
   });
 
   it.each(["key_refused", "circuit_open", "api_error", "no_answer", "no_credential", "no_client", "unprobeable"])(
