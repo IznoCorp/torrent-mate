@@ -302,6 +302,8 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   // NEVER SHOWN THEN TAKEN AWAY: what is not in the staging is corrected where the library holds it, known once read.
   const awaited = correctOffered && subject.unread === true && subject.owned === undefined && decision.mediaId == null &&
     correctable(decision, subject);
+  // A HEADING OVER NOTHING is not drawn: neither the facts nor an act.
+  if (!told && !awaited && !(medium !== null && decision.mediaId == null) && !correctable(decision, subject)) return null;
   const state = decisionState(decision.state);
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
