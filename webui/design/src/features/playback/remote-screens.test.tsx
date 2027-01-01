@@ -12,7 +12,7 @@ import { PlayingTab } from "./now-tab";
 import { latestQuery, playbacksQuery } from "./queries";
 import { remoteDevicesQuery, remoteQuery, type Devices } from "./remote-queries";
 import { resetRemoteSession } from "./remote-session";
-import { PlayOnTelevision } from "./remote-start-button";
+import { EpisodeOnTelevision, PlayOnTelevision } from "./remote-start-button";
 import { RemoteStrip } from "./remote-strip";
 import { RemoteView } from "./remote-view";
 
@@ -133,6 +133,27 @@ describe("while a television is ready", () => {
     const html = drawn(createElement(RemoteView, { device: old, layout: "screen" }), read(devices));
     for (const said of ["2026.24.1", "2027.0", "elle apparaîtra d&#x27;elle-même"]) expect(html).toContain(said);
     expect(html).not.toContain('data-part="remote/transport"');
+  });
+});
+
+describe("the triangle of an episode on its sheet", () => {
+  const triangle = createElement(EpisodeOnTelevision, {
+    provider: "tvdb", providerId: "990101", title: "Les Veilleurs de brume", season: 2, episode: 6,
+  });
+
+  it("is drawn for who may command, once a television was ready, and named", () => {
+    const html = drawn(triangle, read(ON));
+    expect(html).toContain('data-part="remote/episode-play"');
+    expect(html).toContain("Apple TV du salon");
+    expect(html).toContain("S02E06");
+  });
+
+  it("stays when that television is off, and is absent before any was ready or without the right", () => {
+    const off: Devices = { devices: [{ ...LIVING, state: "seen", playing: undefined }], everReady: true };
+    expect(drawn(triangle, read(off))).toContain('data-part="remote/episode-play"');
+    expect(drawn(triangle, read(OFF))).toBe("");
+    ui.rights = ["playback.view"];
+    expect(drawn(triangle, read(ON))).toBe("");
   });
 });
 

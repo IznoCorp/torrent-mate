@@ -14,7 +14,7 @@ import { rootRoute } from "../app/root-route";
 import { offeredPauses } from "../features/acquisition/follow-pause";
 import { followActions, useFollows } from "../features/acquisition/queries";
 import { MediaScreen } from "../features/media/media-screen";
-import { PlayOnTelevision } from "../features/playback/remote-start-button";
+import { EpisodeOnTelevision, PlayOnTelevision } from "../features/playback/remote-start-button";
 import { SeenBy } from "../features/playback/seen-by";
 import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
 import { useRights } from "../lib/account";
@@ -41,6 +41,7 @@ function MediaRouteScreen() {
       crossSeed={(provider, id, kind) => <MediaCrossSeed provider={provider} identifier={id} kind={kind} />}
       seenBy={(provider, id, kind, aired) => <SeenBy provider={provider} id={id} kind={kind} total={aired} />}
       playOn={(medium) => <PlayOnTelevision {...medium} />}
+      playEpisode={(medium, season, episode) => <EpisodeOnTelevision {...medium} season={season} episode={episode} />}
     />
   );
 }

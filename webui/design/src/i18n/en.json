@@ -802,6 +802,7 @@
           "other": "Choose another television"
         },
         "sheet": {
+          "episodeName": "Play {{code}} on {{device}}",
           "continueEpisode": "Continue · {{code}}",
           "continue": "Continue",
           "fromStart": "From the start",

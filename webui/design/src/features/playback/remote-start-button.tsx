@@ -10,8 +10,8 @@ import { actionButton } from "../../ui/variants";
 import type { Schemas } from "../../lib/contract-schemas";
 import { resumeQuery } from "./remote-queries";
 import { useRemoteState } from "./remote-session";
-import { addAfter, encodeOffer, resumeWords, startOn, type Offer } from "./remote-start";
-import { startButton, startCaret, startSplit } from "./remote-variants";
+import { addAfter, encodeOffer, openRemote, resumeWords, startOn, type Offer } from "./remote-start";
+import { rowAct, startButton, startCaret, startSplit } from "./remote-variants";
 import { televisionOf, useRemote, useTelevisions } from "./use-remote";
 import { codeOf, placeOf } from "./words";
 
@@ -96,5 +96,35 @@ export function PlayOnTelevision({ provider, providerId, kind, title, poster }: 
       </div>
       <p className="m-0 text-center text-2 text-muted-foreground">{t(`${say}${film ? "filmResume" : "showResume"}`)}</p>
     </div>
+  );
+}
+
+/**
+ * The triangle of one held episode on its sheet: a row proposes, the triangle starts. Drawn for who may command, once a
+ * television was ready; where none is now, it leads to the remote, which says what to do.
+ *
+ * @param props The show, and the episode.
+ * @returns It, or nothing.
+ */
+export function EpisodeOnTelevision({ provider, providerId, title, poster, season, episode }: Omit<Sheet, "kind"> & {
+  season: number;
+  episode: number;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  const stored = useRemoteState().deviceId;
+  const { everReady, devices } = useTelevisions();
+  const television = televisionOf(devices, stored);
+  if (!everReady || !television) return null;
+  const code = codeOf(season, episode);
+  const medium = { provider, providerId } as Schemas["MediaRef"];
+  return (
+    <button type="button" className={`${rowAct({ kind: "play" })} self-center -my-4 !h-[44px]`} data-part="remote/episode-play"
+      aria-label={t(`${say}episodeName`, { code, device: television.device.name })}
+      onClick={() => (television.state === "ready"
+        ? startOn(television, { request: { medium, kind: "show", scope: "episode", season, episode }, title, sub: code, poster })
+        : openRemote(television.device.id))}>
+      <Icon paths={icons.play} />
+    </button>
   );
 }

@@ -36,6 +36,7 @@ import { MediaCast } from "./media-cast";
 import { MediaHero } from "./media-hero";
 import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
+import { EpisodeAct } from "./episode-row";
 import { servedEpisodeStates } from "./episode-states";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
 import { useRights } from "../../lib/account";
@@ -71,6 +72,8 @@ export type MediaScreenProperties = {
   seenBy?: (provider: string, id: string, kind: "movie" | "show" | null, aired: number | null) => ReactNode;
   /** The acts that play the medium on a television: the route's to compose, as the two above. */
   playOn?: (medium: { provider: string; providerId: string; kind: "movie" | "show"; title: string; poster: string | null }) => ReactNode;
+  /** The triangle that starts one held episode on a television, composed by the route as `playOn` is. */
+  playEpisode?: (medium: { provider: string; providerId: string; title: string; poster: string | null }, season: number, episode: number) => ReactNode;
   /**
    * What the address says the medium is, when it says (`?kind=`, row 533): a
    * film and a show can share one provider number, and every read the screen
@@ -103,7 +106,7 @@ function SheetWaits() {
   );
 }
 
-export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, playOn, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, playOn, playEpisode, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -422,6 +425,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               onRetry={() => void seasonsRead.refetch()}
             />
           ) : null}
+          <EpisodeAct.Provider value={(season, episode) => playEpisode?.({ provider, providerId: id, title, poster }, season, episode)}>
           <MediaLibraryFacts
             failed={failed}
             ownershipKnown={ownershipKnown}
@@ -460,6 +464,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             servedStates={servedStates}
             servedPending={followedTitle !== null && servedStates === undefined}
           />
+          </EpisodeAct.Provider>
 
           {/* ON A DESKTOP, who watched it stands under what the library holds, and is laid out with it: drawn
               before, the block pushed it down. */}

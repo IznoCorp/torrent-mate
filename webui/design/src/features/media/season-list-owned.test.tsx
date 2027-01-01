@@ -94,3 +94,22 @@ describe("SeasonList's season take on an owned show whose aired count is unknown
     expect(await offeredTakes([...EIGHTEEN.slice(0, 17), 19])).toEqual(["The Rookie Le Flic de Los Angeles|8"]); // french-ok: a media title
   });
 });
+
+describe("the play triangle of an episode's row", () => {
+  it("is drawn on the episodes the library holds, and on no other", async () => {
+    const { SeasonList } = await import("./season-list");
+    const { EpisodeAct } = await import("./episode-row");
+    const act = (season: number, episode: number) => createElement("button", { "data-triangle": `${season}.${episode}` });
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(EpisodeAct.Provider, { value: act }, createElement(SeasonList, {
+        followed: false, followTitle: "Show", title: "Show",
+        sheet: {
+          kind: "show", ids: { tvdb: 1 }, seasons: [{ number: 1, episodes: 2, airDate: null }],
+          episodes: { "1": [1, 2].map((number) => ({ number, title: null, airDate: "1959-10-02" })) },
+        },
+        sheetInFlight: false, failed: false, ownershipKnown: true, seasons: [[1, 2, 1]], owned: { "1": [2] },
+        offCatalogue: {}, missing: { "1": [1] }, owns: true, catalog: [{ number: 1, episodes: 2, airDate: null }],
+      }))));
+    expect([...html.matchAll(/data-triangle="([^"]*)"/g)].map((match) => match[1])).toEqual(["1.2"]);
+  });
+});
