@@ -31,7 +31,13 @@ def _playing(rating_key: str = "901", at: int = 0, state: str = "playing") -> di
         "viewOffset": at,
         "duration": 1_000_000,
         "User": {"id": "7", "title": "someone"},
-        "Player": {"machineIdentifier": "tv-1", "title": "Living room", "platform": "tvOS", "state": state, "local": True},
+        "Player": {
+            "machineIdentifier": "tv-1",
+            "title": "Living room",
+            "platform": "tvOS",
+            "state": state,
+            "local": True,
+        },
         "Session": {"id": "abc"},
     }
 
@@ -45,7 +51,9 @@ def server(plex: FakePlex) -> FakePlex:
     plex.json("/devices", {"Device": []})
     plex.json("/status/sessions/history/all", {"totalSize": 0})
     for key in ("901", "902"):
-        plex.json(f"/library/metadata/{key}", {"Metadata": [{"ratingKey": key, "Media": [{"videoResolution": "1080"}]}]})
+        plex.json(
+            f"/library/metadata/{key}", {"Metadata": [{"ratingKey": key, "Media": [{"videoResolution": "1080"}]}]}
+        )
     plex.json("/library/metadata/900", {"Metadata": [{"ratingKey": "900", "Guid": [{"id": "tvdb://77"}]}]})
     return plex
 

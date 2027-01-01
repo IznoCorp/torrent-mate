@@ -188,9 +188,7 @@ def test_plex_not_heard_for_long_is_said_away_and_shows_nothing_playing(
     assert service.read_now(_actor(Right.PLAYBACK_VIEW)) == (_NOW - 400, "away", [])
 
 
-def test_the_library_s_title_and_poster_are_shown_for_what_it_holds(
-    store: AppStore, filled: dict[str, int]
-) -> None:
+def test_the_library_s_title_and_poster_are_shown_for_what_it_holds(store: AppStore, filled: dict[str, int]) -> None:
     """One title on every screen."""
     book = TitleBook({("movie", "tmdb", "42"): "Held"}, {("movie", "tmdb", "42"): "/api/v1/media/tmdb/42/poster"})
     service = PlaybackService(store, book=lambda: book, link_of=lambda account: (700, False, "u"), clock=lambda: _NOW)

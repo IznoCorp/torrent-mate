@@ -35,12 +35,18 @@ def _row(key: int, at: int, **changed: Any) -> dict[str, Any]:
 @pytest.fixture
 def server(plex: FakePlex) -> FakePlex:
     """A server with two accounts besides its owner, one device and one show."""
-    plex.json("/accounts", {"Account": [{"id": 1, "name": "owner"}, {"id": 7, "name": "at home"}, {"id": 8, "name": "f"}]})
+    plex.json(
+        "/accounts", {"Account": [{"id": 1, "name": "owner"}, {"id": 7, "name": "at home"}, {"id": 8, "name": "f"}]}
+    )
     plex.json(
         "/devices", {"Device": [{"id": 3, "name": "Living room", "platform": "tvOS", "clientIdentifier": "tv-1"}]}
     )
-    plex.json("/library/metadata/900", {"Metadata": [{"ratingKey": "900", "Guid": [{"id": "tmdb://5"}, {"id": "tvdb://77"}]}]})
-    plex.json("/library/metadata/50", {"Metadata": [{"ratingKey": "50", "Guid": [{"id": "tvdb://2"}, {"id": "tmdb://42"}]}]})
+    plex.json(
+        "/library/metadata/900", {"Metadata": [{"ratingKey": "900", "Guid": [{"id": "tmdb://5"}, {"id": "tvdb://77"}]}]}
+    )
+    plex.json(
+        "/library/metadata/50", {"Metadata": [{"ratingKey": "50", "Guid": [{"id": "tvdb://2"}, {"id": "tmdb://42"}]}]}
+    )
     return plex
 
 
