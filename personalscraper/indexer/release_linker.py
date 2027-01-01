@@ -101,19 +101,14 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
     """Locate the owning ``media_item`` for a file given its parent directory.
 
     Walks parents of ``abs_dir`` upward, peeling off any ``Saison NN``
-    segment along the way. Three matching strategies are attempted at
+    segment along the way. Two matching strategies are attempted at
     each parent level, in order:
 
     1. ``item_attribute.dispatch_path`` exact match — fastest and
        primary; works for items registered via dispatch.
-    2. ``media_item.title`` exact match against the folder name —
-       catches items where dispatch indexed the folder as the title.
-       Post-migration 007 the lookup uses ``_canonical_title()`` so
-       on-disk ``"Inception (2010)"`` matches stored ``"Inception"``
-       (year suffix stripped), unless the row holds another year.
-    3. ``media_item.(title, year)`` match after parsing ``Title (Year)``
-       from the folder name — catches items registered via the
-       library scanner (``parse_title_year`` strips the year suffix).
+    2. ``media_item.(title, year)`` against the folder's ``Title (Year)``,
+       when one item alone bears both (a show's, inside a season folder).
+       A folder saying no year is never matched by its title.
 
     A folder recorded as a second folder of an item
     (:func:`~personalscraper.indexer.repos.item_repo.record_second_folder`)
@@ -165,38 +160,22 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
             kind_row = conn.execute("SELECT kind FROM media_item WHERE id = ?", (second,)).fetchone()
             return second, str(kind_row[0]), season_num
 
-        # Strategy 2: title equals the folder name (dispatch-style title).
-        # Case-insensitive: a re-scrape may have rewritten the canonical
-        # title with different casing (``Les Griffes de la Nuit`` vs
-        # ``Les Griffes de la nuit``) without us renaming the on-disk
-        # folder. Without NOCASE the linker leaves every file orphan.
-        #
-        # After migration 007 stored titles are canonicalised (no year
-        # suffix), so "Inception (2010)" on disk won't match stored
-        # "Inception".  Canonicalise before lookup.
-        #
-        # A folder naming its year never takes a homonym of another year: a
-        # folder the index refused (no provider id) has no row of its own, and
-        # its files would be given to the other work. A row without a year may
-        # still match, after the row of that very year.
-        canonical = _canonical_title(current.name)
-        parsed_title, parsed_year = _parse_title_year(current.name)
-        row = conn.execute(
-            "SELECT id, kind FROM media_item WHERE title = ? COLLATE NOCASE "
-            "AND (? IS NULL OR year IS NULL OR year = ?) ORDER BY year IS ? DESC, id LIMIT 1",
-            (canonical, parsed_year, parsed_year, parsed_year),
-        ).fetchone()
-        if row is not None:
-            return int(row[0]), str(row[1]), season_num
-
-        # Strategy 3: parsed (title, year) match.
-        if parsed_year is not None:
-            row = conn.execute(
-                "SELECT id, kind FROM media_item WHERE title = ? COLLATE NOCASE AND year = ? LIMIT 1",
-                (parsed_title, parsed_year),
-            ).fetchone()
-            if row is not None:
-                return int(row[0]), str(row[1]), season_num
+        # Strategy 2: title AND year, borne by one item alone. A folder's files are
+        # what its item's deletion removes, so a title is never enough: a folder
+        # saying no year, a year two items bear the title in, and (outside a season's
+        # folder) a film and a show of one title are all NOT KNOWN, and the files stay
+        # unlinked (:mod:`~personalscraper.core.same_medium`).
+        title, year = _parse_title_year(current.name)
+        if year is not None:
+            # Case-insensitive: a re-scrape may have rewritten the title's casing
+            # without renaming the folder. Stored titles are canonical (no year).
+            rows = conn.execute(
+                "SELECT id, kind FROM media_item WHERE title = ? COLLATE NOCASE AND year = ? "
+                "AND (? IS NULL OR kind = 'show') LIMIT 2",
+                (_canonical_title(title), year, season_num),
+            ).fetchall()
+            if len(rows) == 1:
+                return int(rows[0][0]), str(rows[0][1]), season_num
 
         parent = current.parent
         if parent == current:

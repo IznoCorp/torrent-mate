@@ -257,7 +257,7 @@ def test_find_item_for_path_falls_back_to_title_match(conn: sqlite3.Connection) 
     via ``_canonical_title``.  Dispatch-style items inserted through a path
     other than ``dispatch.MediaIndex`` are still found.
     """
-    item_id = _seed_movie(conn, title="Inception", dispatch_path=None)
+    item_id = _dated(conn, _seed_movie(conn, title="Inception", dispatch_path=None), 2010)
 
     result = find_item_for_path(conn, "/Volumes/D/films/Inception (2010)")
     assert result == (item_id, "movie", None)
@@ -291,16 +291,16 @@ def test_find_item_for_path_title_canonicalised(conn: sqlite3.Connection) -> Non
 def test_find_item_for_path_never_takes_a_homonym_of_another_year(
     conn: sqlite3.Connection, folder: str, season: int | None
 ) -> None:
-    """A folder no row owns is not given to a row of the same title and another year; its own year's row takes it."""
-    other = _seed_movie(conn, title="Dune", dispatch_path="/Volumes/D/films/Dune (1984)")
-    conn.execute("UPDATE media_item SET year = 1984 WHERE id = ?", (other,))
+    """A folder no row owns is not given to a row of the same title and another year, nor to one of no year."""
+    kind = "movie" if season is None else "show"
+    seed = _seed_movie if season is None else _seed_show
+    _dated(conn, seed(conn, title="Dune", dispatch_path="/Volumes/D/films/Dune (1984)"), 1984)
+    seed(conn, title="Dune", dispatch_path="/Volumes/D/films/Dune")
     assert find_item_for_path(conn, f"/Volumes/D/{folder}") is None
 
-    _seed_movie(conn, title="Dune", dispatch_path=None)
-    own = _seed_movie(conn, title="Dune", dispatch_path=None)
-    conn.execute("UPDATE media_item SET year = 2021 WHERE id = ?", (own,))
+    own = _dated(conn, seed(conn, title="Dune", dispatch_path="/Volumes/D/elsewhere"), 2021)
 
-    assert find_item_for_path(conn, f"/Volumes/D/{folder}") == (own, "movie", season)
+    assert find_item_for_path(conn, f"/Volumes/D/{folder}") == (own, kind, season)
 
 
 def test_find_item_for_path_falls_back_to_title_year_pair(conn: sqlite3.Connection) -> None:
@@ -705,3 +705,38 @@ def test_a_span_another_file_wrote_is_settled_from_the_name(conn: sqlite3.Connec
 
     assert _spans(conn) == _SPANS
     assert settle_spans(conn) == 0
+
+
+# ---------------------------------------------------------------------------
+# a title alone is no identity
+# ---------------------------------------------------------------------------
+
+
+def _dated(conn: sqlite3.Connection, item_id: int, year: int | None) -> int:
+    """Give a seeded item its year."""
+    conn.execute("UPDATE media_item SET year = ? WHERE id = ?", (year, item_id))
+    return item_id
+
+
+def test_a_folder_without_a_year_takes_no_item_by_its_title(conn: sqlite3.Connection) -> None:
+    """Two films of one title: a folder saying no year is neither's."""
+    _dated(conn, _seed_movie(conn, title="Amber Tide", dispatch_path="/Volumes/D/films/Amber Tide (1980)"), 1980)
+
+    assert find_item_for_path(conn, "/Volumes/E/films/Amber Tide") is None
+
+
+def test_two_items_of_one_title_and_year_give_a_folder_neither(conn: sqlite3.Connection) -> None:
+    """Title and year two items bear: not known, the files stay unlinked."""
+    _dated(conn, _seed_movie(conn, title="Amber Tide", dispatch_path="/Volumes/D/films/a"), 2001)
+    _dated(conn, _seed_movie(conn, title="Amber Tide", dispatch_path="/Volumes/D/films/b"), 2001)
+
+    assert find_item_for_path(conn, "/Volumes/E/films/Amber Tide (2001)") is None
+
+
+def test_a_film_and_a_show_of_one_title_and_year(conn: sqlite3.Connection) -> None:
+    """A season's folder is a show's; outside one, a film and a show of one title are not told apart."""
+    _dated(conn, _seed_movie(conn, title="Amber Tide", dispatch_path="/Volumes/D/films/a"), 2001)
+    show = _dated(conn, _seed_show(conn, title="Amber Tide", dispatch_path="/Volumes/D/series/b"), 2001)
+
+    assert find_item_for_path(conn, "/Volumes/E/x/Amber Tide (2001)/Saison 01") == (show, "show", 1)
+    assert find_item_for_path(conn, "/Volumes/E/x/Amber Tide (2001)") is None
