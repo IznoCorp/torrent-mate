@@ -94,6 +94,15 @@ export const tileBadge = cva(
   },
 );
 
+/**
+ * THE TICK OF A MEDIUM THE LIBRARY HOLDS: small and quiet, in the poster's corner (the operator, 2027-01-01: « juste une
+ * coche dans un coin du poster »). White on the dark scrim, so that it reads on a light picture as on a dark one.
+ */
+export const heldTick = cva(
+  "pointer-events-none absolute top-[5px] right-[5px] grid place-items-center w-[18px] h-[18px] rounded-full " +
+    "[background:var(--color-tile-overlay)] text-white [&>svg]:w-[11px] [&>svg]:h-[11px]",
+);
+
 /** Which tone a badge is drawn in. */
 export type TileBadgeTone = "overlay" | "warning" | "info" | "waiting" | "neutral";
 

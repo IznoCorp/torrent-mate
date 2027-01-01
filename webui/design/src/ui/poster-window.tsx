@@ -20,8 +20,8 @@ const FIRST_LANES = 3;
 const FIRST_VIEW = { width: 390, height: 844 };
 
 const heightsKept = new Map<string, Map<number, number>>();
-// THE COLUMNS LAST MEASURED: a list come back to draws them from its first frame.
-let lastLanes = FIRST_LANES;
+// THE COLUMNS LAST MEASURED, by grid: a list come back to draws them from its first frame.
+const lastLanes = new Map<string, number>();
 
 /**
  * The windowed gallery.
@@ -30,17 +30,19 @@ let lastLanes = FIRST_LANES;
  * @param props.tile Draws one, by its place.
  * @param props.tileKey The key of one.
  * @param props.question What the gallery shows: its line heights are kept under it.
+ * @param props.grid The classes of one line: the poster grid, or the columns of a list of cards.
  * @returns The gallery.
  */
-export function PosterWindow({ count, tile, tileKey, question }: {
+export function PosterWindow({ count, tile, tileKey, question, grid = posterGrid() }: {
   count: number;
   tile: (index: number) => ReactNode;
   tileKey: (index: number) => string;
   question: string;
+  grid?: string;
 }): ReactElement {
   const container = useRef<HTMLDivElement | null>(null);
   const probe = useRef<HTMLDivElement | null>(null);
-  const [lanes, setLanes] = useState(lastLanes);
+  const [lanes, setLanes] = useState(lastLanes.get(grid) ?? FIRST_LANES);
   const [margin, setMargin] = useState(0);
   const port = () => container.current?.closest<HTMLElement>('[data-part="viewport"]') ?? null;
 
@@ -48,7 +50,7 @@ export function PosterWindow({ count, tile, tileKey, question }: {
     const read = () => {
       const columns = probe.current && getComputedStyle(probe.current).gridTemplateColumns.split(" ").length;
       if (columns) {
-        lastLanes = columns;
+        lastLanes.set(grid, columns);
         setLanes(columns);
       }
     };
@@ -57,7 +59,7 @@ export function PosterWindow({ count, tile, tileKey, question }: {
     const observer = new ResizeObserver(read);
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, []);
+  }, [grid]);
   // WHERE THE GALLERY STARTS IN THE PORT moves with what stands above it (a disclosure opened, a banner).
   useLayoutEffect(() => {
     const scroller = port();
@@ -81,7 +83,7 @@ export function PosterWindow({ count, tile, tileKey, question }: {
 
   return (
     <div ref={container} data-part="poster-window">
-      <div ref={probe} className={posterGrid()} aria-hidden="true" />
+      <div ref={probe} className={grid} aria-hidden="true" />
       <div className="relative" style={{ height: lines.getTotalSize() }}>
         {lines.getVirtualItems().map((line) => (
           <div key={line.key} data-index={line.index} className="absolute left-0 top-0 w-full pb-5"
@@ -91,7 +93,7 @@ export function PosterWindow({ count, tile, tileKey, question }: {
               lines.measureElement(node);
               if (node.offsetHeight) kept.set(line.index, node.offsetHeight);
             }}>
-            <div className={posterGrid()} data-part="grid">
+            <div className={grid} data-part="grid">
               {Array.from({ length: Math.min(lanes, count - line.index * lanes) }, (_, place) => {
                 const index = line.index * lanes + place;
                 return <div key={tileKey(index)} className="min-w-0">{tile(index)}</div>;

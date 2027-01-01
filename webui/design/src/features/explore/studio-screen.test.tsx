@@ -9,6 +9,7 @@ import { studioQuery, studioTitlesQuery, type StudioOf } from "./queries";
 import { sagaTitles } from "./saga-screen";
 import { StudioScreen } from "./studio-screen";
 import { aTitle } from "./title-sample";
+import type { ExploreView } from "./view";
 
 const ui = vi.hoisted(() => ({ rights: [] as string[] }));
 
@@ -20,19 +21,23 @@ vi.mock("../../lib/account", () => ({
 }));
 
 /** The page drawn over what the server answered. */
-function drawn(of: StudioOf): string {
+function drawn(of: StudioOf, view: ExploreView = {}, shows = 2): string {
   const client = new QueryClient();
   client.setQueryData(studioQuery("4", of).queryKey,
-    { id: 4, of, name: "Grand Large", logo: null, country: "FR", headquarters: "", parent: null, movies: 3, shows: 2 } as never);
-  const kind = of === "network" ? "show" : "movie";
-  const released = studioTitlesQuery({ id: "4", of, kind, section: "released", all: false, year: null });
-  client.setQueryData(released.queryKey, {
-    pageParams: [1],
-    pages: [{ kind, section: "released", all: false, year: null, items: [aTitle({ kind, tmdbId: 1, state: "held" }),
-      aTitle({ kind, tmdbId: 2 })], page: 1, pageCount: 2, total: 40, complete: true, possessionUnknown: false }],
-  } as never);
+    { id: 4, of, name: "Grand Large", logo: null, country: "FR", headquarters: "", parent: null, movies: 3000, shows } as never);
+  for (const kind of ["movie", "show"] as const) {
+    client.setQueryData(studioTitlesQuery({ id: "4", of, kind, section: "released", all: false, year: null }).queryKey, {
+      pageParams: [1],
+      pages: [{
+        kind, section: "released", all: false, year: null, page: 1, pageCount: kind === "movie" ? 2 : 1, total: kind === "movie" ? 40 : 2,
+        items: kind === "movie" ? [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2, releaseDate: "2015-01-01" })]
+          : [aTitle({ kind, tmdbId: 3, releaseDate: "2018-01-01" }), aTitle({ kind, tmdbId: 4, releaseDate: "2009-01-01" })],
+        complete: true, possessionUnknown: false,
+      }],
+    } as never);
+  }
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-    createElement(StudioScreen, { id: "4", of, view: {}, onView: () => {}, follows: [] })));
+    createElement(StudioScreen, { id: "4", of, view, onView: () => {}, follows: [] })));
 }
 
 beforeEach(async () => {
@@ -41,16 +46,28 @@ beforeEach(async () => {
 });
 
 describe("a studio and a network", () => {
-  it("a studio offers its tabs, and says there is more to read", () => {
+  it("a large studio draws films and shows as far as their order is known, and says there is more to read", () => {
     const html = drawn("studio");
-    expect(html).toContain('data-explore-tab="show"');
+    expect([...html.matchAll(/data-mediasheet="Les Marées (\d)"/g)].map((found) => found[1])).toEqual(["1", "3", "2"]); // french-ok: the invented titles' own name
     expect(html).toContain('data-part="explore/more"');
   });
 
-  it("a network is called a channel, with no tabs", () => {
+  it("offers neither a search nor another order of what is not read whole", () => {
+    expect(drawn("studio")).not.toContain("exploreq");
+    expect(drawn("studio")).not.toContain("explore-sort-pill");
+    expect(drawn("network", {}, 2)).not.toContain("exploreq");
+  });
+
+  it("reads on the kind filtered alone", () => {
+    const html = drawn("studio", { kind: "show" });
+    expect([...html.matchAll(/data-mediasheet="Les Marées (\d)"/g)].map((found) => found[1])).toEqual(["3", "4"]); // french-ok: the invented titles' own name
+    expect(html).not.toContain('data-part="explore/more"');
+  });
+
+  it("a network is called a channel, and holds shows alone", () => {
     const html = drawn("network");
     expect(html).toContain("Chaîne · FR");
-    expect(html).not.toContain('data-part="view/tabs"');
+    expect(html).not.toContain("media:movie:");
   });
 
   it("shows held titles only to an account that may not ask", () => {
@@ -58,7 +75,6 @@ describe("a studio and a network", () => {
     const html = drawn("studio");
     expect(html).toContain("Les Marées 1");
     expect(html).not.toContain("Les Marées 2");
-    expect(html).not.toContain("explore/filters");
   });
 });
 

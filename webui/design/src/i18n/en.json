@@ -4314,10 +4314,7 @@
       "network": "Network",
       "saga": "Saga",
       "reading": "Reading the catalogue…",
-      "sorted": "Newest first",
-      "shown": "{{shown}} shown of {{total}}, newest first",
       "more": "Show more",
-      "seeAll": "Show all",
       "allYears": "All years",
       "year": "Year",
       "undated": "no date",
@@ -4326,15 +4323,7 @@
       "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
       "filtered": "No title in this filter.",
       "noneSaid": "The catalogue names none here.",
-      "none": {
-        "movie": "No known film.",
-        "show": "No known show.",
-        "any": "No known title."
-      },
-      "tab": {
-        "movie": "Films",
-        "show": "Shows"
-      },
+      "none": "No known title.",
       "only": {
         "all": "All",
         "missing": "Not held",
@@ -4390,7 +4379,43 @@
         "followed_other": "{{count}} followed",
         "missing": "{{count}} to discover"
       },
-      "fold": {
+      "ahead_one": "Coming · {{count}}",
+      "ahead_other": "Coming · {{count}}",
+      "notFound": "No title answers this search.",
+      "search": "Search for a title",
+      "clear": "Clear",
+      "list": "List",
+      "grid": "Grid",
+      "filterTitle": "Show",
+      "filterMeta": "What the list keeps.",
+      "yearsMeta": "One year at a time.",
+      "sortTitle": "Sort the list",
+      "sortMeta": "Films and shows together.",
+      "ask": {
+        "kind": "Films and shows",
+        "only": "In the library",
+        "job": "Job",
+        "year": "Year",
+        "all": "Extent"
+      },
+      "kind": {
+        "all": "All",
+        "movie": "Films",
+        "show": "Shows"
+      },
+      "width": {
+        "known": "Known titles",
+        "all": "The whole catalogue"
+      },
+      "pickYear": "Pick a year…",
+      "count_one": "{{count}} title",
+      "count_other": "{{count}} titles",
+      "sort": {
+        "newest": "Newest",
+        "oldest": "Oldest",
+        "title": "A → Z"
+      },
+      "aside": {
         "own": {
           "label": "As themselves",
           "hint": "Documentaries, ceremonies, interviews"
@@ -4399,9 +4424,7 @@
           "label": "Small roles and voices",
           "hint": "Appearances, dubbing"
         }
-      },
-      "ahead_one": "Coming · {{count}}",
-      "ahead_other": "Coming · {{count}}"
+      }
     }
   },
   "surfaces": {

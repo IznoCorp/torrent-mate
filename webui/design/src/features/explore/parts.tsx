@@ -1,17 +1,15 @@
-// The parts every exploration page is made of: its frame, its head, its figures, its filters and what stands folded.
+// The parts every exploration page is made of: its frame, its head, its figures and the rows that open another list.
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { bridge } from "../../lib/shell-doors";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
-import { Tabs } from "../../ui/tabs";
 import { PosterArtwork } from "../../ui/poster";
 import { initials } from "../../lib/titles";
-import { backAction, filterPill, screen, screenBar } from "../../ui/variants";
-import { exploreFace, exploreName, explorePage, explorePort, foldHead, meterTrack } from "./variants";
-import type { Only, Tally } from "./shape";
-import type { Kind } from "./types";
+import { backAction, screen, screenBar } from "../../ui/variants";
+import { exploreFace, exploreName, explorePage, explorePort, asideRow, meterTrack } from "./variants";
+import type { Tally } from "./shape";
 
 /**
  * The screen: its bar with « Retour », and its port.
@@ -39,7 +37,7 @@ export function ExploreFrame({ screenKey, head, children }: {
       <div className={explorePort()} data-part="viewport">
         <div className={explorePage()}>
           <div className="min-w-0 flex flex-col gap-5">{head}</div>
-          <div className="min-w-0 flex flex-col gap-5">{children}</div>
+          <div className="min-w-0 flex flex-col gap-4">{children}</div>
         </div>
       </div>
     </section>
@@ -47,28 +45,31 @@ export function ExploreFrame({ screenKey, head, children }: {
 }
 
 /**
- * The face, the name and the line under it.
+ * The face, and beside it the name, the line under it and the figures: one block on a phone.
  *
  * @param props.name The name.
  * @param props.line What says who or what it is.
  * @param props.picture Its picture, if there is one.
  * @param props.shape A person's or a studio's.
+ * @param props.children The figures.
  * @returns The head.
  */
-export function Head({ name, line, picture, shape }: {
+export function Head({ name, line, picture, shape, children }: {
   name: string;
   line: string;
   picture: string | null | undefined;
   shape: "person" | "studio";
+  children?: ReactNode;
 }): ReactElement {
   return (
-    <div className="flex items-center gap-6 @min-[900px]/port:block" data-part="explore/head">
+    <div className="flex items-center gap-5 @min-[900px]/port:block" data-part="explore/head">
       <span className={exploreFace({ shape })} aria-hidden="true">
         {picture ? <PosterArtwork artwork={{ source: picture, icon: "", label: initials(name) }} /> : initials(name)}
       </span>
-      <div className="min-w-0 @min-[900px]/port:mt-6">
+      <div className="min-w-0 flex-1 @min-[900px]/port:mt-6">
         <h1 className={exploreName()}>{name}</h1>
-        {line === "" ? null : <p className="m-0 mt-2 text-3 text-muted-foreground">{line}</p>}
+        {line === "" ? null : <p className="m-0 mt-1 text-3 text-muted-foreground @min-[900px]/port:mt-2">{line}</p>}
+        {children}
       </div>
     </div>
   );
@@ -85,12 +86,12 @@ export function Meter({ tally }: { tally: Tally }): ReactElement | null {
   const total = tally.held + tally.followed + tally.missing;
   if (total <= 0) return null;
   return (
-    <div data-part="explore/meter">
+    <div className="flex flex-col-reverse gap-2 mt-1 @min-[900px]/port:mt-5 @min-[900px]/port:flex-col @min-[900px]/port:gap-3" data-part="explore/meter">
       <div className={meterTrack()} aria-hidden="true">
         <span style={{ width: `${(tally.held / total) * 100}%`, background: "var(--color-success)" }} />
         <span style={{ width: `${(tally.followed / total) * 100}%`, background: "var(--color-info)" }} />
       </div>
-      <p className="m-0 mt-3 text-3 text-muted-foreground">
+      <p className="m-0 text-3 text-muted-foreground">
         <b className="text-success-text">{t("screens.explore.tally.held", { count: tally.held })}</b>
         {tally.followed > 0 ? <> · <b className="text-info-text">{t("screens.explore.tally.followed", { count: tally.followed })}</b></> : null}
         {" · "}{t("screens.explore.tally.missing", { count: tally.missing })}
@@ -100,101 +101,33 @@ export function Meter({ tally }: { tally: Tally }): ReactElement | null {
 }
 
 /**
- * The tabs of films and shows. Nothing where one kind is empty.
+ * The row at the foot of a list that opens what it sets aside, as a list of its own.
  *
- * @param props.kind The tab open.
- * @param props.movies How many films, if known.
- * @param props.shows How many shows, if known.
- * @param props.onKind Opens a tab.
- * @returns The tabs, or nothing.
- */
-export function KindTabs({ kind, movies, shows, onKind }: {
-  kind: Kind;
-  movies: number | undefined;
-  shows: number | undefined;
-  onKind: (kind: Kind) => void;
-}): ReactElement | null {
-  const { t } = useTranslation();
-  if (movies === 0 || shows === 0) return null;
-  const kinds = [["movie", movies], ["show", shows]] as const;
-  return (
-    <div onClick={(event) => {
-      const tapped = (event.target as Element).closest("[data-explore-tab]")?.getAttribute("data-explore-tab");
-      if (tapped === "movie" || tapped === "show") onKind(tapped);
-    }}>
-      <Tabs inPlace selected={kind} attribute="data-explore-tab"
-        tabs={kinds.map(([id, count]) => ({ id, label: t(`screens.explore.tab.${id}`), count }))} />
-    </div>
-  );
-}
-
-/**
- * « Tout », « Pas chez vous », « Chez vous ».
- *
- * @param props.only The one kept.
- * @param props.onOnly Keeps another.
- * @param props.children The other pills of the page.
- * @returns The pills.
- */
-export function Filters({ only, onOnly, children }: { only: Only; onOnly: (only: Only) => void; children?: ReactNode }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-wrap gap-3" data-part="explore/filters">
-      {(["all", "missing", "held"] as const).map((one) => (
-        <button key={one} type="button" className={`${filterPill()} min-h-[36px]`} aria-pressed={only === one}
-          data-part={`explore/only/${one}`} onClick={() => onOnly(one)}>
-          {t(`screens.explore.only.${one}`)}
-        </button>
-      ))}
-      {children}
-    </div>
-  );
-}
-
-/**
- * A block folded at its head.
- *
+ * @param props.part Its name in the page.
  * @param props.label Its label.
- * @param props.count What it holds.
  * @param props.hint What it is, under the label.
- * @param props.open Whether it stands open.
- * @param props.onToggle Opens or folds it.
- * @param props.children What it holds.
- * @returns The fold.
+ * @param props.count How many titles that list holds.
+ * @param props.onOpen Opens it.
+ * @returns The row.
  */
-export function ExploreFold({ label, count, hint, open, onToggle, children, part }: {
-  label: string;
-  count: number;
-  hint: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
+export function AsideRow({ part, label, hint, count, onOpen }: {
   part: string;
+  label: string;
+  hint: string;
+  count: number;
+  onOpen: () => void;
 }): ReactElement {
   const { icons } = useEngineDrawing();
   return (
-    <div className="flex flex-col gap-4" data-part={part}>
-      <button type="button" className={foldHead()} aria-expanded={open} onClick={onToggle}>
-        <span className="flex-1 min-w-0">
-          <b className="font-semibold">{label}</b>
-          <span className="mt-1 block text-2 text-muted-foreground">{hint}</span>
-        </span>
-        <span className="text-2 font-bold text-muted-foreground">{count}</span>
-        <span className={open ? "rotate-90" : undefined}><Icon paths={icons.right} /></span>
-      </button>
-      {open ? children : null}
-    </div>
+    <button type="button" className={asideRow()} data-part={part} onClick={onOpen}>
+      <span className="flex-1 min-w-0">
+        <b className="font-semibold">{label}</b>
+        <span className="mt-1 block text-2 text-muted-foreground">{hint}</span>
+      </span>
+      <span className="text-2 font-bold text-muted-foreground">{count}</span>
+      <Icon paths={icons.right} />
+    </button>
   );
-}
-
-/**
- * The line over a list: how it is ordered.
- *
- * @param props.children What the line says.
- * @returns The line.
- */
-export function SortLine({ children }: { children: ReactNode }): ReactElement {
-  return <p className="m-0 text-2 text-muted-foreground" data-part="explore/sort">{children}</p>;
 }
 
 /**
@@ -206,4 +139,3 @@ export function SortLine({ children }: { children: ReactNode }): ReactElement {
 export function Note({ children, part }: { children: ReactNode; part: string }): ReactElement {
   return <p className="m-0 rounded-3 border border-border bg-muted px-5 py-4 text-3" role="status" data-part={part}>{children}</p>;
 }
-
