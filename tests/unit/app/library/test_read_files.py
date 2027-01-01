@@ -268,6 +268,7 @@ def test_a_subtitle_no_episode_is_known_to_go_with_is_said(world: World, tmp_pat
     _write(season / "Silo.S01E01.mkv", 100)
     _write(season / "Silo.S01E01.en.srt", 5)
     _write(season / "sous-titres.fr.srt", 5)  # french-ok: a file's own name
+    _write(season / "Subs" / "Silo.S01E01.sdh.en.srt", 5)
 
     files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
 

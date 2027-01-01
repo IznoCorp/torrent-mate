@@ -37,7 +37,7 @@ from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.sidecar_subtitles import Subtitle as _Subtitle
 from personalscraper.core.sidecar_subtitles import owner_of as _owner
 from personalscraper.core.sidecar_subtitles import read_name as _sidecar
-from personalscraper.core.sidecar_subtitles import subtitles_of
+from personalscraper.core.sidecar_subtitles import subtitles_of, unplaced
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
@@ -996,9 +996,7 @@ def unplaced_subtitles(content: FolderContent, kind: str) -> tuple[SubtitleTrack
     """
     if kind == "movie":
         return ()
-    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
-    stems = [str(PurePosixPath(one).with_suffix("")) for one in content.subtitles]
-    read = [_sidecar(PurePosixPath(stem).name, attached=False) for stem in stems if _owner(stem, videos) is None]
+    read = unplaced(content.videos, content.subtitles)
     return tuple(SubtitleTrack(language, forced, external=True) for language, forced in read)
 
 

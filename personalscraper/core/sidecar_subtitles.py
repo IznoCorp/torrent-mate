@@ -65,6 +65,31 @@ def owner_of(stem: str, videos: Mapping[str, str]) -> str | None:
     return max(fitting, key=len, default=None)
 
 
+def _named_after(subtitle: str, stems: Mapping[str, str]) -> tuple[str, str] | None:
+    """The video a subtitle file is named after, beside it or in its ``Subs/`` folder, and what follows its name."""
+    path = PurePosixPath(subtitle).with_suffix("")
+    for stem in (str(path), str(path.parent.parent / path.name)):
+        if stem != str(path) and path.parent.name.casefold() not in _SUBTITLE_FOLDERS:
+            break
+        if (owner := owner_of(stem, stems)) is not None:
+            return stems[owner], after_prefix(stem, owner) or ""
+    return None
+
+
+def unplaced(videos: Collection[str], subtitles: Collection[str]) -> list[tuple[str | None, bool]]:
+    """The subtitle files named after no video, by :func:`subtitles_of`'s own reading.
+
+    Args:
+        videos: Each video's path below the folder.
+        subtitles: Each subtitle file's path below the folder.
+
+    Returns:
+        Each one's ``(language, forced)``.
+    """
+    stems = {str(PurePosixPath(video).with_suffix("")): video for video in videos}
+    return [read_name(PurePosixPath(one).stem, attached=False) for one in subtitles if _named_after(one, stems) is None]
+
+
 def subtitles_of(videos: Collection[str], subtitles: Collection[str], kind: str) -> dict[str, list[Subtitle]]:
     """The subtitle files that go with each video of a folder.
 
@@ -83,16 +108,12 @@ def subtitles_of(videos: Collection[str], subtitles: Collection[str], kind: str)
     found: dict[str, list[Subtitle]] = {video: [] for video in videos}
     strays: list[Subtitle] = []
     for subtitle in subtitles:
-        stem = str(PurePosixPath(subtitle).with_suffix(""))
-        path = PurePosixPath(stem)
-        # One bearing a video's name in the subtitles folder beside it is read as if it lay beside it.
-        if owner_of(stem, stems) is None and path.parent.name.casefold() in _SUBTITLE_FOLDERS:
-            stem = str(path.parent.parent / path.name)
-        owner = owner_of(stem, stems)
-        if owner is not None:
-            language, forced = read_name(after_prefix(stem, owner) or "", attached=True)
-            found[stems[owner]].append(Subtitle(language, forced, certain=True))
+        named = _named_after(subtitle, stems)
+        if named is not None:
+            video, tail = named
+            language, forced = read_name(tail, attached=True)
+            found[video].append(Subtitle(language, forced, certain=True))
         else:
-            language, forced = read_name(path.name, attached=False)
+            language, forced = read_name(PurePosixPath(subtitle).stem, attached=False)
             strays.append(Subtitle(language, forced, certain=kind == "movie"))
     return {video: [*own, *strays] for video, own in found.items()}
