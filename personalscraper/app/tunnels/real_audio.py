@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -38,6 +39,7 @@ from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers, surely_brought
 from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, file_words, language_code
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.track_titles import may_be_french
 from personalscraper.core.video_length import NO_WORK_SECONDS, Damage, damage_of_arrival, video_minutes
 from personalscraper.episode_names import episode_span
@@ -336,9 +338,9 @@ def _subtitled_beside(video: Path) -> bool:
     except OSError:
         return False
     return any(
-        name.startswith(video.stem)
+        (after := after_prefix(name, video.stem)) is not None
         and Path(name).suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS
-        and not FRENCH_SUBTITLE_WORDS.isdisjoint(words := file_words(Path(name).stem[len(video.stem) :]))
+        and not FRENCH_SUBTITLE_WORDS.isdisjoint(words := file_words(Path(after).stem))
         and "forced" not in words
         for name in names
     )
@@ -731,8 +733,7 @@ def with_companions(folder: Path, video: Path) -> tuple[Path, ...]:
         for one in sorted(beside.iterdir())
         if one.is_file()
         and one.name != video.name
-        and one.name.startswith(video.stem)
-        and one.name[len(video.stem)] in ".-"
+        and (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
         and one.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS
     ]
     return (*found, video)
@@ -787,9 +788,13 @@ def own_files(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> OwnFile
         near = [
             video for video in videos if one.parent == video.parent or (one.parent == Path() and video not in placed)
         ]
-        bearing = [video for video in near if one.name.startswith((f"{video.stem}.", f"{video.stem}-"))]
-        longest = max((len(video.stem) for video in bearing), default=0)
-        bearers = {video for video in bearing if len(video.stem) == longest}
+        bearing = {
+            video: len(unicodedata.normalize("NFC", video.stem))
+            for video in near
+            if (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
+        }
+        longest = max(bearing.values(), default=0)
+        bearers = {video for video, length in bearing.items() if length == longest}
         if bearers & own:
             (going if bearers <= own else staying).add(one)
     for home in _release_folders(folder, mine, journeys):

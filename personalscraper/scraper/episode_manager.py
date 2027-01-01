@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
-from personalscraper.core.path_forms import fold_text
+from personalscraper.core.path_forms import after_prefix, fold_text
 from personalscraper.episode_names import covered_episodes, episode_span, episodes_read, first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
@@ -1242,14 +1242,13 @@ def _rename_subtitles(
         # Check if this subtitle belongs to the video file
         # Handles: video.srt, video.en.srt, video.fra.srt. « Show.1x10.en » is no subtitle of « Show.1x1 ».
         sub_stem = sub_file.stem
-        if not sub_stem.startswith(video_stem) or sub_stem[len(video_stem) :][:1].isalnum():
+        lang_suffix = after_prefix(sub_stem, video_stem)  # the language suffix it bears (« .en », « .fra »)
+        if lang_suffix is None or lang_suffix[:1].isalnum():
             continue
         # « Show.S01E01 & E02.fr » is no subtitle of « Show.S01E01 »: the scrape says it (``_loose_subtitles``).
         if not same_episodes(sub_stem, video_stem):
             continue
 
-        # Preserve language suffix if present (e.g. ".en", ".fra")
-        lang_suffix = sub_stem[len(video_stem) :]
         new_sub_name = f"{new_stem}{lang_suffix}.{ext}"
         dest = dest_dir / new_sub_name
 

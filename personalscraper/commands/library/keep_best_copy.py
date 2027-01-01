@@ -271,7 +271,8 @@ def _group_lines(group: GroupReport, *, for_page: bool = False) -> list[str | di
         lines.append(t("cli_library.keep_best_copy.why_deleted"))
     else:
         reason = t_code("cli_library.keep_best_copy.reason", group.reason)
-        lines.append(t("cli_library.keep_best_copy.kept_whole", reason=reason))
+        detail = f" ({group.detail})" if group.detail else ""
+        lines.append(t("cli_library.keep_best_copy.kept_whole", reason=reason) + detail)
     if group.plex is not None:
         outcome = t_code("cli_maintenance.keep_best_copy.plex_outcome", group.plex)
         lines.append(t("cli_library.keep_best_copy.plex", outcome=outcome))

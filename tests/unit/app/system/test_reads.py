@@ -15,7 +15,9 @@ from typing import Any
 
 import pytest
 
+from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.model import Account
 from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.app.store.schedule_repository import ScheduleState
@@ -40,6 +42,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.http_v1.models.maintenance import DeletionJournal
+from personalscraper.i18n import Language
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
@@ -1127,7 +1130,9 @@ def test_an_entry_names_its_disk_and_its_medium(
 # --- the journal of deletions -------------------------------------------------
 
 
-def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: str = "delete") -> None:
+def _journal(
+    config: Config, at: float, path: str, actor: str = "dispatch", op: str = "delete", run_uid: str | None = None
+) -> None:
     """Append one ``destructive_op`` row.
 
     Args:
@@ -1136,15 +1141,17 @@ def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: 
         path: What.
         actor: By what.
         op: Which operation.
+        run_uid: The run it was done under.
     """
     _sql(
         config,
-        "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, NULL)",
+        "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
         at,
         op,
         path,
         actor,
         "a French sentence",
+        run_uid,
         app=True,
     )
 
@@ -1960,6 +1967,67 @@ def test_the_journal_names_the_engine_s_own_actors_never_the_command_line(
         "web",
         "cli",
     ]
+
+
+def _account(store: AppStore, name: str) -> AccountId:
+    """Write one account.
+
+    Args:
+        store: The environment's store.
+        name: Its name.
+
+    Returns:
+        Its key.
+    """
+    account = AccountId("account-invented")
+    store.accounts.insert_account(
+        Account(
+            id=account,
+            name=name,
+            email="invented@example.org",
+            avatar="",
+            role_id=SYSTEM_ROLE_ID,
+            password_hash=None,
+            created_at=1.0,
+            updated_at=1.0,
+            language=Language.EN,
+        )
+    )
+    return account
+
+
+@pytest.mark.parametrize("stored", ["cli:account-system", "disk-clean", "maintenance"])
+def test_a_deletion_launched_from_the_page_names_who_launched_it(
+    config: Config, store: AppStore, clock: _Clock, stored: str
+) -> None:
+    """The maintenance command ran by the worker signed « cli »: the page said « en ligne de commande ».
+
+    Who asked is on the request the line's run names, whatever the command signs with.
+    """
+    asker = _account(store, "Invented Person")
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), asker, clock.now
+    )
+    store.runs.insert(request)
+    _journal(config, 10.0, "/a/gone", actor=stored, run_uid=request.uid)
+    _journal(config, 9.0, "/a/hand", actor="cli:account-system")
+
+    asked, typed = _reads(config, store, clock).deletion_journal().rows
+
+    assert (asked.actor, asked.asked_by) == ("web" if stored.startswith("cli") else stored, "Invented Person")
+    assert (typed.actor, typed.asked_by) == ("cli", None)
+
+
+def test_a_deletion_made_on_a_screen_names_the_account_its_line_bears(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """« web:<account> » names the person, with or without a run."""
+    asker = _account(store, "Invented Person")
+    _journal(config, 10.0, "/a/web", actor=f"web:{asker}")
+
+    [row] = _reads(config, store, clock).deletion_journal().rows
+
+    assert (row.actor, row.asked_by) == ("web", "Invented Person")
 
 
 def test_the_latest_failure_carries_its_own_code(config: Config, store: AppStore, clock: _Clock) -> None:

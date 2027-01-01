@@ -99,7 +99,7 @@ _BOUND_NAMES: Final = ("ge", "gt", "le", "lt", "min_length", "max_length")
 _SIZE_CEILING_KEY: Final = re.compile(r"max(_[a-z]+)?_size(_[a-z]+)?_gb")
 _LARGEST_SIZE_GB: Final = 10_000
 # A minimum of free space above the same bound would refuse everything, for ever.
-_FREE_SPACE_KEY: Final = re.compile(r"min_free_space_[a-z]+_gb")
+_FREE_SPACE_KEY: Final = re.compile(r"min_free_space_[a-z]+_gb|free_space_floor_gb")
 # What a category's folder holds, by the category: the dispatch replaces a film's folder and merges a show's. A custom
 # category names no kind of its own.
 _FOLDER_KINDS: Final = (MOVIE_CATEGORY_IDS, TV_CATEGORY_IDS, NON_VIDEO_CATEGORY_IDS)

@@ -512,6 +512,18 @@ def test_an_absurd_minimum_of_free_space_is_refused(rig: Rig, writer: Actor, key
     assert rig.snapshot() == before
 
 
+def test_an_absurd_free_space_floor_is_refused(rig: Rig, writer: Actor) -> None:
+    """The floor kept on a disk takes the same bound."""
+    before = rig.snapshot()
+    key = "rwk.free_space_floor_gb"
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "watch_seed", {key: 1e20}, rig.digest("watch_seed"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["less_than_equal"], "limits": ["10000"]}
+    assert rig.snapshot() == before
+
+
 def test_two_categories_already_sharing_a_folder_keep_saving(rig: Rig, writer: Actor) -> None:
     """A share written by hand is meant: only a save that makes one is refused."""
     path = rig.config_dir / "categories.json5"

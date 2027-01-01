@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES
 from personalscraper.core.letters import without_accents
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.whole_work import parts_said
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -516,8 +517,9 @@ def _marks_of(stem: str, film: _Film) -> _Marks | None:
     stem = unicodedata.normalize("NFC", stem)
     release = _after_title(_words(film.former), film)
     # A release's own name, not a bare title: « Alien.Resurrection » starts by « Alien » and is another film.
-    if release != [] and re.match(re.escape(film.former) + r"(?![^\W_])", stem, re.IGNORECASE):
-        said = _words(stem[len(film.former) :])
+    after = after_prefix(stem, film.former, any_case=True)
+    if release != [] and after is not None and not after[:1].isalnum():
+        said = _words(after)
         rest, marks = _read_marks(said)
         if _cuts(said) or any(_YEAR.fullmatch(word) or _fold(word) in _NOT_THE_FEATURE for word in rest):
             return None
@@ -595,11 +597,12 @@ def _is_named(stem: str, video: str) -> bool:
     Returns:
         Whether it is: the video's name, then nothing but codes, marks and a number, a dot before each.
     """
-    if _key(stem) == _key(video):
+    after = after_prefix(stem, video, any_case=True)
+    if after == "":
         return True
-    if not _key(stem).startswith(_key(video) + "."):
+    if after is None or not after.startswith("."):
         return False
-    marks = _key(stem)[len(_key(video)) + 1 :].split(".")
+    marks = _key(after[1:]).split(".")
     return all(
         one.split("-")[0] in _CODES or one in _FLAGS or one == _HEARING or (one.isdigit() and len(one) <= 2)
         for one in marks
@@ -668,8 +671,9 @@ def _name_after(stem: str, video: str, marks: _Marks, film: _Film, taken: set[st
     Returns:
         It.
     """
-    if to_the_letter and _is_given(stem, film.former, marks):
-        kept = video + unicodedata.normalize("NFC", stem)[len(film.former) :]
+    after = after_prefix(stem, film.former, any_case=True)
+    if to_the_letter and after is not None and _is_given(stem, film.former, marks):
+        kept = video + after
         if _key(kept) not in taken:
             return kept
     number = 1
@@ -759,7 +763,9 @@ def name_film_subtitles(
     """
     folder = former.parent
     try:
-        others = [one for one in root_feature_videos(folder) if one.name not in (video.name, former.name)]
+        # In one spelling: a disk may list decomposed the name the scrape builds composed.
+        own = {unicodedata.normalize("NFC", one.name) for one in (video, former)}
+        others = [one for one in root_feature_videos(folder) if unicodedata.normalize("NFC", one.name) not in own]
         groups = _groups(folder)
         there = groups if folder == movie_dir else _groups(movie_dir)
     except OSError as exc:
@@ -775,7 +781,8 @@ def name_film_subtitles(
     # THE SHORTEST NAME FIRST: « Film.fr » stays before « Film.2.fr » when an identity is corrected.
     for stem, files in sorted(groups.items(), key=lambda one: (len(one[0]), one[0])):
         named = folder == movie_dir and _is_named(stem, video.stem)
-        marks = _read_marks(_words(stem[len(video.stem) :]))[1] if named else _marks_of(stem, film)
+        after = after_prefix(stem, video.stem, any_case=True) if named else None
+        marks = _marks_of(stem, film) if after is None else _read_marks(_words(after))[1]
         if named and (filed is not None or marks is None or marks.languages):
             continue
         if marks is None:
