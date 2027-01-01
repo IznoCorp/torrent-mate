@@ -4,20 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
 
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
-from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
-from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from tests._real_archives import damaged_at
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
@@ -48,6 +43,21 @@ def context(browser: Browser) -> Iterator[BrowserContext]:
         opened.close()
 
 
+def _open(page: Page) -> Locator:
+    """Open the panel of the journey's card, which leads with its relaunch.
+
+    Args:
+        page: The page, on « To handle ».
+
+    Returns:
+        The relaunch, ready.
+    """
+    page.locator('[data-part="card/body"]').filter(has_text="Harbour").first.tap()
+    relaunch = page.locator(_RELAUNCH + _READY)
+    relaunch.wait_for()
+    return relaunch
+
+
 @pytest.fixture
 def stops_again(app_server: AppServer, signed_in_page: Page, test_config: Config) -> Iterator[Callable[[], None]]:
     """« To handle » open on a journey its archive stops; called, the journey runs, stops again and its card returns."""
@@ -71,7 +81,9 @@ def stops_again(app_server: AppServer, signed_in_page: Page, test_config: Config
         page.goto(app_server.origin + "/acquisition")
         tab = re.compile("^To handle")
         page.get_by_role("tab", name=tab).or_(page.get_by_role("button", name=tab)).click()
-        page.locator(_RELAUNCH).wait_for()
+        page.locator('[data-part="card/body"]').wait_for()
+        page.wait_for_timeout(_AT_REST_MS)
+        _open(page)
         page.wait_for_timeout(_AT_REST_MS)
 
         def again() -> None:
@@ -80,23 +92,6 @@ def stops_again(app_server: AppServer, signed_in_page: Page, test_config: Config
             streams[-1].send(json.dumps({"id": "1-0", "type": "TunnelBlocked", "data": {}}))
 
         yield again
-
-
-def _a_refused_search(config: Config) -> None:
-    """Have « To handle » hold another card: a film whose every release is too large.
-
-    Args:
-        config: The server's configuration.
-    """
-    now = int(time.time())
-    ref = MediaRef(tmdb_id=9100)
-    refused = SearchRefusals(raw=1, causes={RefusalCause.OVER_SIZE: 1}, max_release_size_gb=15)
-    with closing(build_acquire_store(config.acquire)) as store:
-        followed = store.follow.add(FollowedSeries(media_ref=ref, title="Quiet Harbour", added_at=now, kind="movie"))
-        wanted = store.wanted.add(
-            WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=now, followed_id=followed)
-        )
-        store.wanted.record_search_outcome(wanted, "all_filtered", 0, refusals=refused)
 
 
 def _sent(page: Page, method: str, end: str) -> list[str]:
@@ -127,7 +122,7 @@ def _tap(page: Page, control: Locator) -> tuple[float, float]:
     return at
 
 
-@pytest.mark.parametrize("after", [40, 500, 1_000])
+@pytest.mark.parametrize("after", [0, 40, 500, 1_000])
 def test_a_relaunch_is_taken_as_soon_as_its_card_is_back(
     signed_in_page: Page, stops_again: Callable[[], None], after: int
 ) -> None:
@@ -145,48 +140,6 @@ def test_a_relaunch_is_taken_as_soon_as_its_card_is_back(
     page.touchscreen.tap(*at)
 
     page.wait_for_timeout(300)
-    assert len(sent) == 2
-
-
-def test_a_relaunch_back_where_another_card_had_been_looks_held_until_it_takes_a_tap(
-    signed_in_page: Page, test_config: Config, stops_again: Callable[[], None]
-) -> None:
-    """It stood at full strength and dropped a tap for 450 ms: the other card had its place (dev, 2026-12-30)."""
-    page = signed_in_page
-    _a_refused_search(test_config)
-    page.reload()
-    page.get_by_role("tab", name=re.compile("^To handle")).or_(
-        page.get_by_role("button", name=re.compile("^To handle"))
-    ).click()
-    relaunch = page.locator(_RELAUNCH)
-    relaunch.wait_for()
-    page.wait_for_timeout(_AT_REST_MS)
-    sent = _sent(page, "POST", "/requeue")
-    at = _tap(page, relaunch)
-    relaunch.wait_for(state="detached")
-    page.wait_for_timeout(_AT_REST_MS)
-    under = page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.closest('[data-part=\"card\"]')?.innerText", at)
-    assert "Quiet Harbour" in (under or ""), "the other card took the place"
-
-    # WHAT IS PAINTED, frame by frame, from the button's return.
-    page.evaluate(
-        """([selector, ready]) => {
-            window.frames_seen = [];
-            const look = () => {
-                const button = document.querySelector(selector);
-                if (button !== null) window.frames_seen.push(button.matches(ready));
-                requestAnimationFrame(look);
-            };
-            requestAnimationFrame(look);
-        }""",
-        [_RELAUNCH, _READY],
-    )
-    stops_again()
-    page.locator(_RELAUNCH + _READY).wait_for()
-    assert page.evaluate("window.frames_seen[0]") is False, "never ready before it takes a tap"
-    page.touchscreen.tap(*at)
-    page.wait_for_timeout(300)
-
     assert len(sent) == 2
 
 

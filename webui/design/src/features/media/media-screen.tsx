@@ -469,7 +469,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
               S1, § 13): found here by the medium's provider ids and its kind. BELOW THE FACTS AND THE ACTS: the engine
               settles it while the sheet is open, and above them it pushed what was being read or tapped by 245 px. */}
-          <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
+          {rights.holds("library.details") ? <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} /> : null}
 
           {/* ON A PHONE, AFTER THE ACTS, who watched it. */}
           {desktop ? null : watched}

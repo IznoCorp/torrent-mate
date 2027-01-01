@@ -48,7 +48,7 @@ import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
-import { costInWords } from "../../lib/ratio-cost";
+import { takenInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
@@ -595,9 +595,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         .map((text) => ({ type: "note" as const, text })),
       // WHAT ITS SCRAPE LEFT FOR A PERSON, each in its whole sentence: the files are named here.
       ...(own?.remarks ?? []).map((one) => ({ type: "note" as const, text: reasonInWords(one) })),
-      // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
-      ...(own?.releaseCost === undefined ? [] : [{
-        type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),
+      // WHAT THE TRACKER COUNTS FOR IT, in everyday words: « ratio cost, fixed at the take » was not understood.
+      // FOR WHO HOLDS THE ADVANCED INFORMATION: the others have no use for it.
+      ...(own?.releaseCost === undefined || !heldRights().holds("library.details") ? [] : [{
+        type: "note" as const, text: takenInWords(own.releaseCost),
       }]),
       // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.
       ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),

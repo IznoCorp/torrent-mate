@@ -61,9 +61,11 @@ describe("the next search a follow names", () => {
     vi.useRealTimers();
   });
 
-  it("names no search when the server schedules none", async () => {
+  // NOTHING OVER THE LIST SAYS IT (the operator, 2027-01-01): the row does.
+  it("says that none is scheduled when the server schedules none", async () => {
     const text = await textWithSchedule(null);
     expect(text).toContain(i18next.t("screens.acquisition.noConformRelease"));
+    expect(text).toContain(i18next.t("screens.acquisition.nextSearchNone"));
     expect(text).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "15 h 20" }));
     expect(text).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "3 h 20" }));
   });

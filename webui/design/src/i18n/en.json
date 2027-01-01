@@ -1518,6 +1518,7 @@
       "followed": "Followed",
       "add": "Add",
       "followVerb": "Follow",
+      "relaunchVerb": "Follow it again",
       "sheetSubject": "this sheet",
       "providerSubject": "this medium's provider information",
       "providerUnknown": "The metadata provider does not know this medium: the sheet shows what the library knows of it.",
@@ -5524,7 +5525,9 @@
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
       "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
-      "releaseCost": "Ratio cost of this release: {{cost}}, fixed when it was taken."
+      "takenFree": "Free download: the tracker does not count it.",
+      "takenCounted": "The tracker counts {{size}} for this download.",
+      "takenUncounted": "The tracker does not say whether it counts this download."
     },
     "notMedia": {
       "title": "This is not a title",
@@ -5584,6 +5587,7 @@
       "leaveShow_one": "{{names}} still follows it.",
       "leaveShow_other": "{{names}} still follow it.",
       "offerFollow": "Follow",
+      "relaunchFollow": "Follow it again",
       "takeNow": "Grab now",
       "complete": "Search for what is missing",
       "searchNow": "Search now",
@@ -6540,7 +6544,8 @@
       "library": {
         "read": "view the library",
         "delete": "delete from the library",
-        "rescrape": "refresh a title's metadata"
+        "rescrape": "refresh a title's metadata",
+        "details": "see the advanced information of a medium"
       },
       "acquisition": {
         "request": "request a title",
@@ -6586,7 +6591,8 @@
       "library": {
         "read": "By default, every role holds it.",
         "delete": "By default, only the Admin role holds it.",
-        "rescrape": "By default, only the Admin role holds it."
+        "rescrape": "By default, only the Admin role holds it.",
+        "details": "By default, only the Admin role holds it."
       },
       "acquisition": {
         "request": "By default: Admin, Household member and Requester.",

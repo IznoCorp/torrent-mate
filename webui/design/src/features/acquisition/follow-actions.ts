@@ -112,10 +112,13 @@ export const SEARCH_NOT_OFFERED = "not-offered";
  * @param isFilm Whether it is a film: one is added, a series is followed (§ 5).
  * @returns The act, or null where no identity names the medium — the server follows an identity, never a title.
  */
-function followAct(title: string, ids: Record<string, unknown> | null | undefined, isFilm = false): Action | null {
+function followAct(
+  title: string, ids: Record<string, unknown> | null | undefined, { isFilm = false, held = false } = {},
+): Action | null {
   if (ids == null || Object.keys(ids).length === 0) return null;
   return {
-    text: isFilm ? i18next.t("panels.suggestion.addFilm") : say("offerFollow"), icone: icons.plus, ton: "primary",
+    text: isFilm ? i18next.t("panels.suggestion.addFilm") : say(held ? "relaunchFollow" : "offerFollow"),
+    icone: held ? icons.refresh : icons.plus, ton: "primary",
     target: { follow: title, "follow-ids": JSON.stringify(ids), ...(isFilm ? { fkind: "movie" } : {}) },
   };
 }
@@ -218,13 +221,13 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // A TITLE THE LIBRARY LACKS AND NOBODY ASKED FOR, out of a catalogue's list: asked for here, never from the list.
   if (facts.absent !== null && (rights === undefined || actOffered("follow", follow, rights))) {
-    const offer = followAct(follow.title, facts.absent, facts.isFilm);
+    const offer = followAct(follow.title, facts.absent, { isFilm: facts.isFilm });
     if (offer !== null) return offer;
   }
   // AN INCOMPLETE SERIES NOBODY FOLLOWS HAS NO SEARCH TO ASK: « Compléter » opened an empty Acquisition and advised a
   // « Suivre » nothing offered (preprod reading, 2026-12-27). Following it IS what searches for what is missing.
   if (facts.incomplete && !facts.isFollowed) {
-    const offer = followAct(follow.title, follow.ids);
+    const offer = followAct(follow.title, follow.ids, { held: facts.inLibrary });
     if (offer !== null) return offer;
   }
   // A FOLLOWED INCOMPLETE SERIES CARRIES ITS FOLLOW'S KEY: the act searches it (row 836, L1) — where the account is
@@ -307,7 +310,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     // NOT TWICE: an incomplete series nobody follows already leads with it.
-    facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
+    facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer, { held: facts.inLibrary }) : null,
     // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ADDED, as a search result's panel offers it.
     facts.absent === null ? null : profileDoor({ title: follow.title, kind: isFilm ? "movie" : "show", ids: follow.ids }, rights),
     // The second answer « À traiter » offers at the card's foot.

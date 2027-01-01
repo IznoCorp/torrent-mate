@@ -82,10 +82,10 @@ export function followedNote(follow: Follow, rights: Rights): string | undefined
  * Why a follow stands where it does: one line of its row, and whole in its panel.
  *
  * @param follow The follow.
- * @param scheduled The scheduler's next fire, undefined where it is unread or none is scheduled.
+ * @param scheduled The scheduler's next fire, null where none is scheduled, undefined where it is unread.
  * @returns The sentences, in the order the row says them.
  */
-export function followReasons(follow: Follow, scheduled: string | undefined): string[] {
+export function followReasons(follow: Follow, scheduled: string | null | undefined): string[] {
   const t = i18next.t.bind(i18next);
   // ANOTHER FILM CAME FOR IT: nothing else is said, since it is no longer searched.
   if (follow.answeredBy !== undefined) return [t("screens.acquisition.answeredBy", { other: follow.answeredBy })];

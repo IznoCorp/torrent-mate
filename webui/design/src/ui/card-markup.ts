@@ -102,6 +102,8 @@ export type CardMarkupContent = {
    * each, and the whole of it one control that opens its panel. How many lines its reason may take.
    */
   dense?: 1 | 2;
+  /** On such a card, whether its reason keeps its line with nothing to say: what comes and goes moves nothing else. */
+  reasonKept?: boolean;
   /** The one act a section offers at the card's foot. */
   foot?: CardFoot;
 };
@@ -216,10 +218,10 @@ export function cardMarkup(content: CardMarkupContent): string {
   const requester = content.requester && inline === ""
     ? `<span class="${cardCaption()}${line}" data-part="card/requester" title="${escapeMarkup(content.requester)}">${escapeMarkup(content.requester)}</span>`
     : "";
-  const reason = content.reason
-    ? `<span class="${content.dense === undefined ? cardReason() : cardReasonLines({ lines: content.dense })}" data-part="card/reason">${content.reason}</span>` : "";
+  const reason = content.reason || content.reasonKept
+    ? `<span class="${content.dense === undefined ? cardReason() : cardReasonLines({ lines: content.dense })}" data-part="card/reason">${content.reason ?? ""}</span>` : "";
   const meta = state || (dense && fresh) ? `<span class="${cardMeta({ dense })}" data-part="card/meta">${state}${dense ? fresh : ""}</span>` : "";
-  return `<div class="${card({ dense })}${content.fresh ? " fresh" : ""}" data-part="card"${attributesMarkup(content.attributes ?? {})}>
+  return `<div class="${card()}${content.fresh ? " fresh" : ""}" data-part="card"${attributesMarkup(content.attributes ?? {})}>
     ${sideMarkup(content.side)}
     <div class="${cardContent({ centred: content.centred === true, dense })}">
     <div class="${cardTop()}" data-part="card/top">

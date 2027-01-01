@@ -1020,5 +1020,7 @@ export function mediumCardMarkup(medium: MediumCard, { list, foot }: { list?: Ca
     progress: medium.closure || awaited ? undefined : onLadder?.progress,
     foot: foot === undefined ? undefined : { label: foot.label, solid: foot.solid, attributes: foot.attributes ?? {} },
     dense: list === undefined ? undefined : REASON_LINES[list],
+    // ITS CARDS MOVE WHILE THEY ARE READ: the state and the steps stay put when a sentence comes or goes.
+    reasonKept: steady,
   });
 }
