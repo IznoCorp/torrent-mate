@@ -117,7 +117,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   return {
     address: "setting:" + identifier,
     title: settingLabels.label(setting),
-    meta: [{ m: `${setting.file}.json5 · ${setting.key}` }],
+    // RWK's bounds are tapped from its own page: a file and a key name would say nothing there.
+    meta: setting.key.startsWith("rwk.") ? [] : [{ m: `${setting.file}.json5 · ${setting.key}` }],
     ...(changed ? { puce: ["info", translate("panels.setting.edited")] } : {}),
     blocs: [
       // An edit waiting draws a chip just above: the note then keeps the panel's block gap from it.

@@ -342,3 +342,47 @@ describe("when the ceiling is reached", () => {
     expect(drawn()).not.toContain('data-part="rwk/full"');
   });
 });
+
+describe("what the replay of wave 9 found on the page", () => {
+  const withLast = (over: Partial<Schemas["RatioPass"]>) => {
+    const state = pass();
+    state.last = { ...state.last!, ...over };
+    world.pass = state;
+  };
+
+  it("concludes nothing while the pass is still taking", () => {
+    withLast({ endedAt: null, stoppedReason: null });
+    const html = drawn();
+    expect(html).not.toContain('data-part="rwk/conclusion"');
+    withLast({ endedAt: null, stoppedReason: null, candidates: [] });
+    expect(drawn()).not.toContain(words("noCandidates"));
+  });
+
+  it("shows the torrents it keeps before the releases it saw", () => {
+    const html = drawn();
+    expect(html.indexOf('data-part="rwk/torrents"')).toBeGreaterThan(-1);
+    expect(html.indexOf('data-part="rwk/torrents"')).toBeLessThan(html.indexOf('data-part="rwk/candidates"'));
+  });
+
+  it("says when the list is cut, and by how many", () => {
+    expect(drawn()).not.toContain('data-part="rwk/left-out"');
+    withLast({ candidatesLeftOut: 12 });
+    expect(drawn()).toContain(words("leftOut", { count: 12 }));
+  });
+
+  it("offers no take on a tracker whose number for 24 hours is reached, and says why", () => {
+    world.keeper = { ...KEEPER, trackers: KEEPER.trackers.map((one) => ({ ...one, takenToday: one.batch })) };
+    const html = drawn();
+    expect(html).not.toContain("data-rwk-take");
+    expect(html).toContain(words("notTakenWhy", { why: words("reason.batch_reached") }));
+  });
+
+  it("says what it is for, and that a number is counted over 24 hours", () => {
+    const html = drawn();
+    expect(html).toContain(words("about"));
+    for (const text of [words("batch", { count: 10 }), words("takenToday", { count: 2 }), words("reason.batch_reached")]) {
+      expect(text).toContain("24 h");
+    }
+    expect(words("candidatesTitle").toLowerCase()).not.toContain("version");
+  });
+});

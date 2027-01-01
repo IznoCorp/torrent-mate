@@ -15,7 +15,8 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
 import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
-import { tileBadgeOf } from "./tile-badge";
+import { badgeLegend, tileBadgeOf } from "./tile-badge";
+import { Legend } from "../../ui/legend";
 import { cadence, followRows } from "./variants";
 import { useDesktop } from "../../lib/desktop";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
@@ -172,7 +173,9 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         // THE DATE IS READ OFF `addedAt`, an epoch the server serves, through the
         // frame's own day formatting — never a string it pre-formatted (K3-G10).
         follow.addedAt
-          ? t("screens.acquisition.followedSince") + dayOf(follow.addedAt)
+          // HELD WITH OTHERS, the date is the reader's own ask and says so: each reads its own.
+          ? t(together === null ? "screens.acquisition.followedSince" : "screens.acquisition.followedSinceYou")
+            + dayOf(follow.addedAt)
           : null,
         // A COUNT IS PRINTED ONLY WHERE A SEARCH RAN: a zero is not a fact — a follow with no wanted row has nothing
         // to search (the reprise carries none), and « never searched » has its own chip (row 615, finding 6).
@@ -352,12 +355,15 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     );
   } else if (state.followMode === "grid") {
     content = (
-      <IndexedRows index={marks} total={visible.length}>
-        <Markup
-          className={posterGrid()} data-part="grid"
-          html={visible.map(tileOf).join("")}
-        />
-      </IndexedRows>
+      <>
+        <Legend entries={badgeLegend(visible)} />
+        <IndexedRows index={marks} total={visible.length}>
+          <Markup
+            className={posterGrid()} data-part="grid"
+            html={visible.map(tileOf).join("")}
+          />
+        </IndexedRows>
+      </>
     );
   } else if (state.followMode === "group") {
     content = (

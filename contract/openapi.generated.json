@@ -8280,6 +8280,8 @@
             "enum": [
               "account.sign_in.device",
               "account.sign_in.unknown_device",
+              "acquisition.arrived.replaced",
+              "acquisition.arrived.stopped",
               "system.supervisor.boot_refused",
               "system.run_failed",
               "system.run_failed.job",
@@ -12314,6 +12316,10 @@
             "title": "Candidates",
             "type": "array"
           },
+          "candidatesLeftOut": {
+            "title": "Candidatesleftout",
+            "type": "integer"
+          },
           "endedAt": {
             "anyOf": [
               {
@@ -12401,7 +12407,8 @@
           "endedAt",
           "stoppedReason",
           "trackers",
-          "candidates"
+          "candidates",
+          "candidatesLeftOut"
         ],
         "title": "RatioPassModel",
         "type": "object"
@@ -17455,6 +17462,9 @@
           "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
+          "step.grab.replaced",
+          "step.grab.stopped",
+          "step.ratio.took",
           "step.follow.film_ended",
           "step.follow.show_ended",
           "step.dispatch.moved",
