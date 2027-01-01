@@ -938,3 +938,25 @@ def test_a_pass_counts_what_stopped_each_search_that_did_not_conclude(store: Con
     assert (summary.unverified, summary.unverified_causes) == (3, {"no_seeders": 2, "key_refused": 1})
     counts = search_counts(summary, ReconcileSummary())
     assert (counts["unverified_no_seeders"], counts["unverified_key_refused"]) == (2, 1)
+
+
+@pytest.mark.parametrize(("whole_queue", "expected"), [(False, [5, 1, 3, 4]), (True, [1, 3, 4, 5])])
+def test_the_season_a_person_asked_is_searched_before_the_others_of_its_show(
+    store: ConcreteAcquireStore, whole_queue: bool, expected: list[int]
+) -> None:
+    """« Récupérer la saison 5 » searched every other waiting season of the show first.
+
+    Args:
+        store: The acquire store.
+        whole_queue: Whether the pass takes every follow, whose order stays the queue's.
+        expected: The seasons, in the order searched.
+    """
+    fid = _follow(store)
+    rows = {number: _season_row(store, fid, number) for number in (1, 3, 4, 5)}
+    store.wanted.ask_by_person([rows[5]])
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+
+    _service(store, orchestrator).run_search(followed_id=None if whole_queue else fid)
+
+    assert [call.args[0].season for call in orchestrator.search.call_args_list] == expected

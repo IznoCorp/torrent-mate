@@ -1010,6 +1010,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # whatever their order) and before the limit so `limit` caps the series.
         if followed_id is not None:
             queue = [item for item in queue if item.followed_id == followed_id]
+            # What a person asked comes before what the follow waits for by itself: the season tapped was searched
+            # after every other. Stable: each keeps its own order. Never over the whole queue, where a `limit`
+            # would leave the follows' own rows out at every pass.
+            queue.sort(key=lambda item: item.trigger != "manual")
         if wanted_ids is not None:
             queue = [item for item in queue if item.id in wanted_ids]
 
