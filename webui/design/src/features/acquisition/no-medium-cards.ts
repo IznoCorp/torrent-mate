@@ -41,7 +41,7 @@ export function outageCardAct(outage: TrackerOutage, rights: Rights): CardDoor |
  *
  * @returns Its tone and its words.
  */
-export const outageChip = () => ({ tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") });
+const outageChip = () => ({ tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") });
 
 /**
  * Why an outage's searches wait, then what lifts it.
@@ -157,7 +157,7 @@ export function triggerHoldCardAct(hold: TriggerHold, rights: Rights): CardDoor 
  *
  * @returns Its tone and its words.
  */
-export const triggerHoldChip = () => ({ tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") });
+const triggerHoldChip = () => ({ tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") });
 
 /**
  * What the trigger's hold is called, and how much it holds.

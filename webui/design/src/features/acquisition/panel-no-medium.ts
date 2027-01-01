@@ -12,17 +12,9 @@ import { registerProducer, type PanelBlock, type PanelCache, type PanelDescripto
 import { asPanelAct } from "./card-acts";
 import type { CardAct } from "./card-markup";
 import {
-  outageCardAct, outageChip, outageNamed, outageSaid, triggerHoldCardAct, triggerHoldChip, triggerHoldNamed, triggerHoldSaid,
+  outageCardAct, outageNamed, outageSaid, triggerHoldCardAct, triggerHoldNamed, triggerHoldSaid,
 } from "./no-medium-cards";
 import { triggerHolds, triggerOff, type PipelineStatus, type TriggerHold } from "./trigger-wait";
-
-/**
- * A card's chip, as a panel draws it.
- *
- * @param chip Its tone and its words.
- * @returns The two.
- */
-const asChip = (chip: { tone: string; label: string }): [string, string] => [chip.tone, chip.label];
 
 /**
  * What either panel holds: its sentences, then its door, where the account is offered one.
@@ -69,7 +61,7 @@ registerProducer("outage", {
     if (outage === undefined) return null;
     const { title, held } = outageNamed(outage);
     return {
-      address: `outage:${tracker}`, title, meta: held, puce: asChip(outageChip()),
+      address: `outage:${tracker}`, title, meta: held,
       blocs: blocksOf(outageSaid(outage), outageCardAct(outage, heldRights())),
     };
   },
@@ -84,7 +76,7 @@ registerProducer("trigger-hold", {
     if (hold === undefined) return null;
     const { title, held } = triggerHoldNamed(hold);
     return {
-      address: `trigger-hold:${reason}`, title, meta: held, puce: asChip(triggerHoldChip()),
+      address: `trigger-hold:${reason}`, title, meta: held,
       blocs: blocksOf(triggerHoldSaid(hold), triggerHoldCardAct(hold, heldRights())),
     };
   },

@@ -377,6 +377,9 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     assert reopened == 200
     page.reload()
 
+    page.locator('[data-part="card/body"]').first.click()
+    page.locator("[data-resolution]").first.wait_for()
+    page.wait_for_timeout(700)
     page.locator("[data-resolution]").first.click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
     _search_by_hand(page)
