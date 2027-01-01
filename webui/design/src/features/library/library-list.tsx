@@ -18,8 +18,10 @@ import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton, cardColumns } from "../../ui/variants";
+import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton, cardColumns, tableAwaited } from "../../ui/variants";
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
+import { useDesktop } from "../../lib/desktop";
+import { LibraryTable, libraryTableRowMarkup, tableRowPlaceholder, TABLE_WINDOW } from "./library-table";
 import { UnidentifiedFolders } from "./unidentified-folders";
 
 /**
@@ -30,6 +32,16 @@ import { UnidentifiedFolders } from "./unidentified-folders";
  */
 function rowPlaceholder(grid: boolean): string {
   return `<div class="${skeleton({ shape: grid ? "awaitedTile" : "awaitedCard" })}" data-skeleton="" aria-hidden="true"></div>`;
+}
+
+/**
+ * The places of rows still being read, in the table.
+ *
+ * @param props.count How many.
+ * @returns The places.
+ */
+function AwaitedRows({ count }: { count: number }): ReactElement {
+  return <>{Array.from({ length: count }, (_, rank) => <div key={rank} className={tableAwaited()} data-skeleton="" />)}</>;
 }
 
 // The list, its footer, and the sentinel that loads the next page. The FOOTER
@@ -46,6 +58,8 @@ export function LibraryList(): ReactElement {
   const reference = useEngineDrawing();
   const footRef = useRef<HTMLDivElement | null>(null);
   const grid = state.libMode === "grid";
+  // THE LIST IS A TABLE ON A DESKTOP, and the phone's cards below it.
+  const table = useDesktop() && !grid;
   // FROM THE CACHE, PAGE BY PAGE (invariant 4). Four keys leave the interface's
   // own store with this: `libCount` was a page cursor, `libLoading` and
   // `libErr` were query state, and `libFailedOnce` remembered whether the
@@ -111,7 +125,8 @@ export function LibraryList(): ReactElement {
   // not a card, and a list in selection mode is not the same list. Whether the
   // ROWS changed is asked per row, against the markup each was built from, by
   // `ui/virtual-rows.tsx` — the exact question, where the answer lives.
-  const drawKey = `${grid ? "grid" : "list"}:${state.selMode ? "select" : "browse"}`;
+  // THE TABLE HAS NO SELECTION DRAWING: its ticks are always there.
+  const drawKey = table ? "table" : `${grid ? "grid" : "list"}:${state.selMode ? "select" : "browse"}`;
   // WHAT THE END MARK SAYS is what the source HOLDS, never what the library
   // claims and never the size of a filtered answer.
   const loaded = listing.data?.pages[0]?.loaded ?? 0;
@@ -187,13 +202,15 @@ export function LibraryList(): ReactElement {
   });
 
   // THE LIBRARY'S TWO SHAPES: posters, or cards in columns — the window measures the columns it is given.
-  const listClass = grid ? posterGrid() : `${section()} ${cardColumns()}`;
+  const listClass = grid ? posterGrid() : table ? "" : `${section()} ${cardColumns()}`;
+  const framed = (rowsDrawn: ReactElement): ReactElement =>
+    table ? <LibraryTable total={total} ordered={!recent}>{rowsDrawn}</LibraryTable> : rowsDrawn;
   let items: ReactElement;
   if (phase === "loading") {
-    items = (
+    items = framed(
       <div id="libitems" className={listClass} data-part={grid ? "grid" : "section"}>
-        <Skeletons count={grid ? 9 : 5} shape={grid ? "tile" : "card"} />
-      </div>
+        {table ? <AwaitedRows count={9} /> : <Skeletons count={grid ? 9 : 5} shape={grid ? "tile" : "card"} />}
+      </div>,
     );
   } else if (phase === "error") {
     // THE ENGINE'S LAST COMPONENT READER, and it is gone. This branch used to
@@ -224,27 +241,32 @@ export function LibraryList(): ReactElement {
     // rewrote this container on every `render()`; a key that moved with the
     // store's version reproduced that, and reproduced the tap it loses.
     // WINDOWED (P24) — `ui/virtual-rows.tsx` carries the whole reasoning.
+    // THE TABLE'S HEADER STANDS INSIDE THE INDEX'S BOX: the rail takes its room from the header as from the rows.
     items = (
       <ScrollIndexed index={index} total={total} inView={inView} onGo={goTo} awaited={awaited}>
-        <VirtualRows
-          inView={inView}
-          jump={jump}
-          drawKey={drawKey}
-          question={JSON.stringify(question)}
-          count={count}
-          {...(grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list)}
-          scrollElement={() => document.querySelector("#port")}
-          className={listClass}
-          part={grid ? "grid" : "section"}
-          renderRow={(rank) => {
-            const row = rows[rank] ?? far.rowAt(rank);
-            // A ROW STILL READ KEEPS THE PLACE OF ONE: the list has its whole length before its rows.
-            if (row === undefined) return rowPlaceholder(grid);
-            return grid
-              ? libraryTileMarkup(reference, row, rank)
-              : libraryRowMarkup(reference, row, rank, t("screens.library.swipeRemove"));
-          }}
-        />
+        {framed(
+          <VirtualRows
+            inView={inView}
+            jump={jump}
+            drawKey={drawKey}
+            question={JSON.stringify(question)}
+            count={count}
+            {...(grid ? LIBRARY_WINDOW.gallery : table ? TABLE_WINDOW : LIBRARY_WINDOW.list)}
+            role={table ? "rowgroup" : undefined}
+            scrollElement={() => document.querySelector("#port")}
+            className={listClass}
+            part={grid ? "grid" : "section"}
+            renderRow={(rank) => {
+              const row = rows[rank] ?? far.rowAt(rank);
+              // A ROW STILL READ KEEPS THE PLACE OF ONE: the list has its whole length before its rows.
+              if (row === undefined) return table ? tableRowPlaceholder() : rowPlaceholder(grid);
+              if (table) return libraryTableRowMarkup(reference, row, rank);
+              return grid
+                ? libraryTileMarkup(reference, row, rank)
+                : libraryRowMarkup(reference, row, rank, t("screens.library.swipeRemove"));
+            }}
+          />,
+        )}
         {reached && far.failed ? (
           <div className={farLoadError()} data-part="load-error">
             <b>{t("screens.library.farLoadError")}</b>
@@ -297,6 +319,8 @@ export function LibraryList(): ReactElement {
         <div className={posterGrid()} data-part="grid">
           <Skeletons count={3} shape="tile" />
         </div>
+      ) : table ? (
+        <AwaitedRows count={2} />
       ) : (
         <div className={`${section()} ${cardColumns()}`} data-part="section">
           {Array.from({ length: 2 }, (_, index) => (

@@ -92,6 +92,8 @@ function restorePage(patch: Record<string, unknown>): void {
     libLens: patch.libLens,
     libMode: patch.libMode,
     libCat: patch.libCat,
+    sortKey: patch.sortKey,
+    sortReversed: patch.sortReversed,
     maintTopic: patch.maintTopic,
     sysSection: patch.sysSection,
     cfgTopic: patch.cfgTopic,

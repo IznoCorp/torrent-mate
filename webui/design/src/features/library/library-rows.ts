@@ -29,7 +29,7 @@ import { mediumAddress } from "../../lib/medium-address";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
 /** A row of the listing: the title, the line under it and, where the medium has one, its synopsis. */
-type Row = LibraryRow & { k?: string };
+export type Row = LibraryRow & { k?: string };
 
 /**
  * The key a row's medium is ticked and removed under.
@@ -37,7 +37,7 @@ type Row = LibraryRow & { k?: string };
  * @param row The row.
  * @returns Its identity's key, or undefined for a row nothing identifies.
  */
-function keyOf(row: Row): string | undefined {
+export function keyOf(row: Row): string | undefined {
   const ref = mediaRefOf(row.ids as Record<string, string | number> | null, row.kind);
   return ref === null ? undefined : refKey(ref);
 }

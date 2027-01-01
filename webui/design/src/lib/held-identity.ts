@@ -163,6 +163,21 @@ export function identityAttributes(
 }
 
 /**
+ * The address of a medium's sheet, as a link carries it: what a new tab opens.
+ *
+ * @param ids The provider identifiers, when there are any.
+ * @param kind What the medium is.
+ * @returns The path and its kind, or null where the medium has no sheet.
+ */
+export function sheetHref(
+  ids: Record<string, number | string> | null | undefined, kind: string | null | undefined,
+): string | null {
+  const address = providerAddress(ids, kind);
+  return address === null ? null
+    : `/media/${encodeURIComponent(address.provider)}/${encodeURIComponent(address.id)}?kind=${address.kind}`;
+}
+
+/**
  * The identity an element carries, as `identityAttributes` wrote it.
  *
  * @param element The element tapped.

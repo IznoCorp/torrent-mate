@@ -26,7 +26,7 @@ import { store } from "../../lib/store-access";
 import { openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
 import { asMediaKind } from "../../lib/held-identity";
-import { rememberSort } from "./sorting";
+import { columnReversed, rememberSort } from "./sorting";
 import { closeThenApply } from "../../ui/pill-select";
 
 /** Starts the listing again from its top. */
@@ -69,12 +69,23 @@ registerVerb("lmode", (mode) => {
 });
 
 registerVerb("sort", () => panel.produce("sort"));
+/** Puts the list in an order: the store, this device's memory and the address say it. */
+function sortBy(key: string, reversed: boolean): void {
+  store.write({ sortKey: key, sortReversed: reversed });
+  rememberSort(key, reversed);
+  redraw();
+  replaceAddress?.();
+}
+
+// A COLUMN'S HEADER: its own arrow says the order, so no message does. Another order starts from its top.
+registerVerb("sort-column", (key) => {
+  sortBy(key, columnReversed(key, store.read().state));
+  backToTheTop();
+});
 registerVerb("setsort", (key, element) => {
   const reversed = element.dataset.reversed === "1";
   closeThenApply(() => {
-    store.write({ sortKey: key, sortReversed: reversed });
-    rememberSort(key, reversed);
-    redraw();
+    sortBy(key, reversed);
     // THE WAY AS THE SENTENCE WRITES IT, from the catalogue: lower-casing the pill's label lower-cased
     // the alphabet's two letters with it. The message is about this list, and leaves when a sheet opens.
     const way = i18next.t(`verbs.library.sortedWays.${key}.${reversed ? "inverse" : "normal"}`);
@@ -100,19 +111,40 @@ registerVerb("selmode", (value) => {
 // media may share.
 registerVerb("delsel", (_value, element) => void openDeleteDialog([...ticked().values()], element));
 
+/**
+ * Ticks the medium a control names, or takes its tick off.
+ *
+ * @param title Its title, which the dialog says.
+ * @param element The control, carrying its identity and its kind.
+ * @returns Whether it is ticked now; null where the control names no medium.
+ */
+function toggleTick(title: string, element: HTMLElement): boolean | null {
+  const key = element.dataset.selectedRef;
+  const ref = refOfKey(key);
+  if (key === undefined || ref === null) return null;
+  const selection = ticked();
+  if (selection.has(key)) selection.delete(key);
+  else selection.set(key, { title, ref, kind: asMediaKind(element.dataset.kind) ?? undefined });
+  store.write({ selectedMedia: selection.size });
+  return selection.has(key);
+}
+
 /* THE BAR COUNTS MEDIA, as the dialog does: one identity is one medium, however
    many folders hold it. Written rather than touched: a write bumps the store too, which is what
    tells the components the selection changed. */
 registerVerb("selected-title", (title, element) => {
   if (!store.read().state.selMode) return;
-  const key = element.dataset.selectedRef;
-  const ref = refOfKey(key);
-  if (key === undefined || ref === null) return;
-  const selection = ticked();
-  if (selection.has(key)) selection.delete(key);
-  else selection.set(key, { title, ref });
-  store.write({ selectedMedia: selection.size });
-  element.setAttribute("aria-pressed", String(selection.has(key)));
+  const now = toggleTick(title, element);
+  if (now !== null) element.setAttribute("aria-pressed", String(now));
+});
+
+/* THE TABLE'S TICK NEEDS NO MODE FIRST: its box is always there, so the first one ticked opens the selection and the
+   last one taken off closes it. */
+registerVerb("tick", (title, element) => {
+  const now = toggleTick(title, element);
+  if (now === null) return;
+  store.write({ selMode: ticked().size > 0 });
+  element.setAttribute("aria-checked", String(now));
 });
 
 registerVerb("del", (title, element) => {

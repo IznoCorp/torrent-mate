@@ -196,6 +196,13 @@ describe("destinationOf", () => {
     expect(landed.ignored).toBeUndefined();
   });
 
+  it("carries the library's sort and its direction, the opening one unsaid", () => {
+    expect(addressOf("lib", { sortKey: "year", sortReversed: true })).toBe("/media?sort=year&reversed=true");
+    expect(addressOf("lib", { sortKey: "recent", sortReversed: false })).toBe("/media");
+    expect(destinationOf("/media", "?sort=year&reversed=true").dials).toEqual({ sortKey: "year", sortReversed: "true" });
+    expect(destinationOf("/media", "?sort=colour").ignored).toBe(true);
+  });
+
   it("round-trips a page through addressOf and back", () => {
     for (const page of Object.keys(PAGE_PATHS)) {
       expect(destinationOf(addressOf(page, {}), "").page).toBe(page);

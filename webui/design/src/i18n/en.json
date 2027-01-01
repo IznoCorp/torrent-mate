@@ -2476,7 +2476,16 @@
       },
       "farLoadError": "These titles could not be loaded.",
       "unidentifiedAct": "Identify",
-      "unidentifiedActOf": "Identify {{title}}"
+      "unidentifiedActOf": "Identify {{title}}",
+      "table": {
+        "label": "Titles",
+        "tick": "Select “{{title}}”",
+        "tickColumn": "Selection",
+        "title": "Title",
+        "year": "Year",
+        "kind": "Kind",
+        "overview": "Synopsis"
+      }
     },
     "acquisition": {
       "tabNow": "In progress",
@@ -5136,7 +5145,7 @@
           "corrected": "Titles fixed",
           "problems": "Titles to fix",
           "copies_deleted": "Copies deleted",
-"media_to_move": "Media to move",
+          "media_to_move": "Media to move",
           "media_moved": "Media moved",
           "media_refused": "Refused",
           "media_not_judged": "Not judged",
@@ -5386,6 +5395,14 @@
           "normal": "A → Z",
           "inverse": "Z → A"
         },
+        "year": {
+          "normal": "Newest year",
+          "inverse": "Oldest year"
+        },
+        "kind": {
+          "normal": "Movies, then series",
+          "inverse": "Series, then movies"
+        },
         "missing": {
           "normal": "Most incomplete",
           "inverse": "Most complete"
@@ -5564,6 +5581,14 @@
         "az": {
           "normal": "A → Z",
           "inverse": "Z → A"
+        },
+        "year": {
+          "normal": "newest year",
+          "inverse": "oldest year"
+        },
+        "kind": {
+          "normal": "movies, then series",
+          "inverse": "series, then movies"
         },
         "missing": {
           "normal": "most incomplete",
@@ -6337,7 +6362,11 @@
     "cancelRefused": "The cancellation was refused."
   },
   "discover": {
-    "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
+    "standing": {
+      "held": "In the library",
+      "followed": "Followed",
+      "requested": "Requested"
+    },
     "notInterested": "Not interested",
     "skip": "Skip",
     "more": "Read on",

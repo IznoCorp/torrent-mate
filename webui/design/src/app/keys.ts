@@ -17,7 +17,7 @@
 
 /** The openers a list holds: a card's body, a tile, a topic, a fact row, a setting, a tracker. */
 const ITEM =
-  'button:is([data-part="card/body"], [data-part="tile"], [data-part="topic"], [data-part="flux/row-body"], ' +
+  ':is(button, a):is([data-part="card/body"], [data-part="table/open"], [data-part="tile"], [data-part="topic"], [data-part="flux/row-body"], ' +
   '[data-part="setting/row"], [data-part="trackers/body"])';
 
 /** A page's search: the field `/` reaches. */

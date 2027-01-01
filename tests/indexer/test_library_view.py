@@ -35,7 +35,8 @@ from tests.unit.app.library.world import FixtureIndex
 
 # The listing's query before it moved: every live row, the most recently added first.
 _ORACLE_SQL = (
-    "SELECT m.id, m.title, m.title_sort, m.original_title, m.category_id, m.external_ids_json, m.kind, m.year FROM media_item m"
+    "SELECT m.id, m.title, m.title_sort, m.original_title, m.category_id, m.external_ids_json, m.kind, m.year"
+    " FROM media_item m"
     " WHERE (EXISTS (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
     " WHERE r.item_id = m.id AND f.deleted_at IS NULL)"
     " OR EXISTS (SELECT 1 FROM season s JOIN episode e ON e.season_id = s.id"
@@ -48,13 +49,13 @@ _Row = tuple[int, str, str, str | None, str, str, int | None]
 
 
 def _oracle_rows(conn: sqlite3.Connection) -> list[_Row]:
-    """Every live, identified row as the Python listing read it: ``(id, title, sort title, original, category, kind, year)``.
+    """Every live, identified row as the Python listing read it.
 
     Args:
         conn: The index.
 
     Returns:
-        The rows, most recently added first.
+        ``(id, title, sort title, original, category, kind, year)`` a row, most recently added first.
     """
     return [
         (item_id, title, title_sort or title, original, category, kind, year)

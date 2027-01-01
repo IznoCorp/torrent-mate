@@ -10,5 +10,6 @@
  * @returns The height, in pixels; 0 on a page without one.
  */
 export function stickyHead(port: HTMLElement | null): number {
-  return port?.querySelector<HTMLElement>('[data-part="view/tabs"]')?.offsetHeight ?? 0;
+  const tabs = port?.querySelector<HTMLElement>('[data-part="view/tabs"]')?.offsetHeight ?? 0;
+  return tabs + (port?.querySelector<HTMLElement>('[data-part="table/head"]')?.offsetHeight ?? 0);
 }

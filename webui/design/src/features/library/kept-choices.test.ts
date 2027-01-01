@@ -79,6 +79,46 @@ describe("a sort chosen", () => {
   });
 });
 
+describe("the sort and the address", () => {
+  it("writes the address from the panel and from a column alike", () => {
+    verbs.get("setsort")?.("missing", { dataset: {} });
+    verbs.get("sort-column")?.("year", { dataset: {} });
+    expect(addressWrites).toBe(2);
+  });
+
+  it("orders by a column pressed, turns it round at the next press, and starts another from its own side", () => {
+    const pressed = (column: string) => {
+      verbs.get("sort-column")?.(column, { dataset: {} });
+      return [state.sortKey, state.sortReversed];
+    };
+    expect(pressed("year")).toEqual(["year", false]);
+    expect(pressed("year")).toEqual(["year", true]);
+    expect(pressed("az")).toEqual(["az", false]);
+    expect(rememberedSort()).toEqual({ sortKey: "az", sortReversed: false });
+  });
+});
+
+describe("a row's tick in the table", () => {
+  const box = (ref: string) => {
+    const said: Record<string, string> = {};
+    return { said, dataset: { selectedRef: ref, kind: "movie" }, setAttribute: (name: string, value: string) => void (said[name] = value) };
+  };
+
+  it("opens the selection with the first and closes it with the last, the kind handed to the deletion", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    const [one, other] = [box("tmdb:5548"), box("tmdb:97020")];
+    verbs.get("tick")?.("RoboCop", one);
+    verbs.get("tick")?.("RoboCop", other);
+    expect([state.selMode, state.selectedMedia, one.said["aria-checked"]]).toEqual([true, 2, "true"]);
+    expect(selected.get("tmdb:5548")).toEqual({ title: "RoboCop", ref: { provider: "tmdb", providerId: "5548" }, kind: "movie" });
+    verbs.get("tick")?.("RoboCop", one);
+    expect(state.selMode).toBe(true);
+    verbs.get("tick")?.("RoboCop", other);
+    expect([state.selMode, state.selectedMedia, other.said["aria-checked"]]).toEqual([false, 0, "false"]);
+  });
+});
+
 describe("the sentence a sort chosen is confirmed with", () => {
   // french-ok: the sentences as rendered, written out so the test cannot agree with the catalogue
   const SAID = { az: "Trié par A → Z.", reversed: "Trié par Z → A.", missing: "Trié par les plus incomplets." };

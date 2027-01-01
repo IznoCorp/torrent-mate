@@ -52,6 +52,29 @@ def test_the_end_of_the_listing_speaks_of_no_sample(app_server: AppServer, signe
     assert page.locator('[data-selmode="1"]').is_visible()
 
 
+def test_a_column_of_the_desktop_table_orders_the_library_by_the_server(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """On a desktop the list is a table: a header asks v1 for its order, the address says it, a reload keeps it."""
+    from playwright.sync_api import expect  # noqa: PLC0415
+
+    page = signed_in_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(app_server.origin + "/media?mode=list")
+    rows = page.locator('[data-part="table/title"]')
+    rows.first.wait_for()
+    for asked, order in (("sort=kind", 0), ("sort=kind&reversed=1", 1)):
+        with page.expect_response(lambda one, asked=asked: f"/library/items?{asked}&" in one.url) as answered:
+            page.locator('[data-sort-column="kind"]').click()
+        assert answered.value.status == 200
+        names = [app_server.library.movie, app_server.library.show]
+        expect(rows.first).to_have_text(names[order])
+    page.reload()
+    rows.first.wait_for()
+    assert "sort=kind&reversed=true" in page.url
+    assert rows.first.text_content() == app_server.library.show
+
+
 def test_an_empty_library_says_so_across_the_listing(
     app_server: AppServer, signed_in_page: Page, test_config: Config
 ) -> None:

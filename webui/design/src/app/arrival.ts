@@ -101,7 +101,9 @@ export function installArrival(store: Store): void {
   const arrivalSearch = location.search;
   const arrival = addressSeam.parse(location.pathname, arrivalSearch);
   const state = store.read().state;
-  Object.assign(state, { page: arrival.page }, arrival.dials);
+  // AN ADDRESS THAT NAMES A SORT NAMES THE WHOLE OF IT: the half it leaves out is its opening, never the device's.
+  const sortNamed = arrival.dials.sortKey !== undefined || arrival.dials.sortReversed !== undefined;
+  Object.assign(state, { page: arrival.page }, sortNamed ? { sortKey: "recent", sortReversed: false } : {}, arrival.dials);
   /* The address as asked, PANEL PARAMETER EXCEPTED — and it is taken off for
      exactly the reason the arrival address below takes it off: a panel the
      interface declined is not part of the address one is left on. This field
@@ -141,8 +143,12 @@ export function installArrival(store: Store): void {
   const typedSearch = addressSeam.withoutPanel(arrivalSearch);
   const settled = addressSeam.compose(store.read().state);
   const plain = !arrival.notFound && typedSearch === "" && settled.split("?")[0] === location.pathname;
+  // AND THE DEVICE'S SORT IS SAID where the address named another dial and not it: a Back onto the entry reads it there.
+  const settledQuery = new URLSearchParams(settled.split("?")[1] ?? "");
+  const sortUnsaid = !sortNamed && !arrival.screen && !arrival.notFound && !arrival.signIn
+    && (settledQuery.has("sort") || settledQuery.has("reversed"));
   const arrivalAddress =
-    location.pathname === "/" || plain || arrival.ignored
+    location.pathname === "/" || plain || arrival.ignored || sortUnsaid
       ? settled
       : location.pathname + typedSearch;
   /* TWO WAYS AN ADDRESSED PANEL IS DROPPED BEFORE ANYTHING CAN DECLINE IT: an
