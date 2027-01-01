@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.api.plex_account import PlexAccountClient
 from personalscraper.api.plex_playback import PlexPlayback
 from tests._doubles.plex_server import FakePlex, fake_plex
 
@@ -334,3 +336,14 @@ def test_a_section_s_ids_are_read_in_one_listing(server: FakePlex) -> None:
 
     assert _client(server).library_ids("2") == {"900": ("tvdb://77",)}
     assert server.requests[0].query == {"includeGuids": "1"}
+
+
+def test_the_home_s_members_are_read_and_nothing_else_of_them(server: FakePlex) -> None:
+    """plex.tv's list holds e-mails and PINs: the ids and who administers are all that is kept."""
+    users = [{"id": 1000, "admin": True, "email": "a@example.org", "pin": "x"}, {"id": 7}, {"title": "no id"}]
+    session = MagicMock()
+    session.request.return_value = MagicMock(status_code=200, **{"json.return_value": {"users": users}})
+    client = PlexAccountClient(product="t", client_identifier="c", session=session)
+
+    assert client.home_users(_TOKEN) == {1000: True, 7: False}
+    assert session.request.call_args.args == ("GET", "https://plex.tv/api/v2/home/users")

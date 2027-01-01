@@ -384,6 +384,34 @@ class PlexAccountClient:
                 break
         raise self._unreachable("GET", label, 200)
 
+    def home_users(self, token: str) -> dict[int, bool]:
+        """Read who is in the Plex Home of the account behind a token: ``GET /api/v2/home/users``. Reads only.
+
+        Nothing else of each user is kept: the answer also holds their e-mail and PIN.
+
+        Args:
+            token: The owner's Plex token.
+
+        Returns:
+            plex.tv id → whether the user administers the Home.
+
+        Raises:
+            PlexTokenRefused: plex.tv answered 401.
+            PlexAccountUnreachable: Any other failure.
+        """
+        label = "/api/v2/home/users"
+        status, body = self._call("GET", label, label=label, token=token)
+        if status == 401:
+            raise PlexTokenRefused("plex.tv refused the token")
+        users = body.get("users") if status == 200 and isinstance(body, dict) else None
+        if not isinstance(users, list):
+            raise self._unreachable("GET", label, status)
+        return {
+            user["id"]: user.get("admin") is True
+            for user in users
+            if isinstance(user, dict) and isinstance(user.get("id"), int)
+        }
+
     def server_access(self, token: str, machine_identifier: str) -> PlexServerAccess:
         """Tell what the account is to this server: ``GET /api/v2/resources?includeHttps=1``.
 

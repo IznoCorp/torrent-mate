@@ -238,6 +238,13 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "restartWeb": holds(Right.CONFIGURATION_WRITE),
         "readRestartEffects": holds(Right.CONFIGURATION_WRITE),
         "previewRanking": holds(Right.CONFIGURATION_WRITE),
+        # PlexRemote's reads: one right opens the module; what each reader sees of others is cut by the
+        # service (``playback.see.home``, ``playback.see.all``).
+        "readPlaybacks": holds(Right.PLAYBACK_VIEW),
+        "readViewings": holds(Right.PLAYBACK_VIEW),
+        "readViewingChoices": holds(Right.PLAYBACK_VIEW),
+        "readViewingPoster": holds(Right.PLAYBACK_VIEW),
+        "readMediumViewings": holds(Right.PLAYBACK_VIEW),
     }
 )
 

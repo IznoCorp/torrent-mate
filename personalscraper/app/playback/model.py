@@ -210,3 +210,125 @@ class ViewingQuery:
     typed: str | None = None
     limit: int = 50
     offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    """One who watches, as a reader is told of them.
+
+    Attributes:
+        id: TorrentMate's number.
+        name: The name.
+        avatar: The address of their picture, when an account here is linked to them.
+        circle: Who they are to the server.
+        me: Whether they are the reader.
+    """
+
+    id: int
+    name: str
+    avatar: str | None
+    circle: Circle
+    me: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+    """One device, as a reader is told of it.
+
+    Attributes:
+        id: TorrentMate's number.
+        name: Its name.
+        kind: What it is.
+    """
+
+    id: int
+    name: str
+    kind: DeviceKind
+
+
+@dataclass(frozen=True, slots=True)
+class Played:
+    """What was or is watched.
+
+    Attributes:
+        provider: The provider of the film's or the show's id; ``None`` when no longer known.
+        provider_id: The id there.
+        kind: ``movie`` or ``episode``.
+        title: The film's or the episode's; ``None`` when Plex lost it.
+        show_title: The show's.
+        season: Season number.
+        episode: Episode number.
+        year: Year.
+        poster: An address of TorrentMate's, never Plex's.
+    """
+
+    provider: str | None
+    provider_id: str | None
+    kind: str
+    title: str | None
+    show_title: str | None
+    season: int | None
+    episode: int | None
+    year: int | None
+    poster: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Viewing:
+    """One viewing, as a reader is told of it.
+
+    Attributes:
+        row: The viewing.
+        person: Who.
+        device: On what.
+        played: What.
+    """
+
+    row: ViewingRow
+    person: Person
+    device: Device | None
+    played: Played
+
+
+@dataclass(frozen=True, slots=True)
+class Playback:
+    """One playback now, as a reader is told of it.
+
+    Attributes:
+        now: Where it is.
+        person: Who.
+        device: On what.
+        played: What.
+        commandable: Whether the reader may command the device.
+        stoppable: Whether the reader may end it.
+    """
+
+    now: NowRow
+    person: Person
+    device: Device | None
+    played: Played
+    commandable: bool
+    stoppable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MediumPerson:
+    """What one person saw of one film or show.
+
+    Attributes:
+        person: Who.
+        finished: Whether they finished the film, or an episode.
+        episodes: How many distinct episodes they finished; ``None`` for a film.
+        last_at: When they last watched it.
+        last_season: The season of the episode they last watched.
+        last_episode: Its number.
+        playing: Whether they are watching it now.
+    """
+
+    person: Person
+    finished: bool
+    episodes: int | None
+    last_at: float
+    last_season: int | None
+    last_episode: int | None
+    playing: bool

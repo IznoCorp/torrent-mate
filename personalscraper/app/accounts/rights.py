@@ -37,6 +37,9 @@ class Right(StrEnum):
     CONFIGURATION_VIEW = "configuration.view"
     CONFIGURATION_WRITE = "configuration.write"
     ACCOUNTS_MANAGE = "accounts.manage"
+    PLAYBACK_VIEW = "playback.view"
+    PLAYBACK_SEE_HOME = "playback.see.home"
+    PLAYBACK_SEE_ALL = "playback.see.all"
 
 
 #: Every WRITE right — what an instance's forbidden-writes list may name (ruling 23).
