@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.acquisition._deck_order import in_turn
+from personalscraper.app.acquisition._deck_order import cursor_was_shown, in_turn, was_shown, watched_place
 from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -517,19 +517,33 @@ class Suggestions:
                 offered = [one for one in offered if one[0].kind == kind]
                 standing = [one for one in standing if one[0].kind == kind]
                 left = [row for row in left if row.kind == kind]
-            served: list[_Served] = []
+            seen = store.suggestions.seen(actor.account_id)
+            # THE WATCHLIST LEADS, AMONG WHAT WAS NOT SHOWN AS AMONG WHAT WAS: never a shown card before a new one.
+            watch = sorted(
+                (((row, f"w{watched_place(row, seen)}", None) for row, _, _ in offered)),
+                key=_at,
+            )
+            new_watch = [one for one in watch if not was_shown(_at(one))]
+            old_watch = [one for one in watch if was_shown(_at(one))]
             deck_place: str | None = None
-            if cursor is None:
-                served = list(offered)
-            elif cursor.startswith("w"):
-                served = [one for one in offered if _place(one) > int(cursor[1:])]
-            elif cursor.startswith("t"):
-                standing = [one for one in standing if _place(one) > int(cursor[1:])]
-            elif cursor.startswith("d"):
+            if cursor is not None and cursor.startswith("d"):
                 deck_place = cursor
-            served += [
-                (row, place, None) for row, place in in_turn(left, deck_place, store.suggestions.seen(actor.account_id))
-            ]
+                new_watch = []
+                if cursor_was_shown(cursor):
+                    old_watch = []
+            elif cursor is not None and cursor.startswith("w"):
+                place = int(cursor[1:])
+                new_watch = [one for one in new_watch if _at(one) > place]
+                old_watch = [one for one in old_watch if _at(one) > place]
+            elif cursor is not None:
+                new_watch, old_watch = [], []
+                standing = [one for one in standing if _place(one) > int(cursor[1:])]
+            deck: list[_Served] = [(row, place, None) for row, place in in_turn(left, deck_place, seen)]
+            # A watchlist cursor past what was not shown has passed the deck's new cards too.
+            passed = cursor is not None and cursor.startswith("w") and was_shown(int(cursor[1:]))
+            new_deck = [] if passed else [one for one in deck if _key_of(one[0]) not in seen]
+            served: list[_Served] = new_watch + new_deck + old_watch
+            served += [one for one in deck if _key_of(one[0]) in seen]
             served += standing
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served])
@@ -685,8 +699,13 @@ class Suggestions:
         keys = [_keyed_by(one) for one in shown]
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             store.suggestions.mark_seen(actor.account_id, keys)
-            left = self._left(actor, store, ownership, _whole(store))
-            read = [_key_of(row) for row in left if kind is None or row.kind == kind]
+            # THE SAME CARDS AS A PAGE SERVES: the watchlist's offered ones, and the deck's it does not stand for.
+            watched = [] if self._watchlist is None else list(self._watchlist(actor))
+            offered, _ = self._watched(actor, store, ownership, watched)
+            on_watchlist = {one for row in watched for one in _every_key(row)}
+            left = self._left(actor, store, ownership, _whole(store), on_watchlist)
+            cards = [row for row, _, _ in offered] + left
+            read = [_key_of(row) for row in cards if kind is None or row.kind == kind]
             marked = store.suggestions.seen(actor.account_id)
             restarted = bool(read) and all(key in marked for key in read)
             if restarted:
@@ -881,6 +900,18 @@ def _place(served: _Served) -> int:
         The place.
     """
     return served[0].id or 0
+
+
+def _at(served: _Served) -> int:
+    """Return the place a watchlist card's key names: what its cursor is compared with.
+
+    Args:
+        served: The card.
+
+    Returns:
+        The place.
+    """
+    return int(served[1][1:])
 
 
 def _medium_of(

@@ -263,6 +263,7 @@ class PlexPlayback(PlexClient):
                 platform=_text(one, "platform"),
                 version=_text(one, "version"),
                 capabilities=frozenset(filter(None, _text(one, "protocolCapabilities").split(","))),
+                address=_text(one, "address"),
             )
             for one in _entries(container, "Server")
             if one.get("machineIdentifier")

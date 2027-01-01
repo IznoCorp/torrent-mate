@@ -177,20 +177,28 @@ class PlaybackListener:
                 self._moved()
             return bool(self._recorder.live)
         back = self._store.settings.setting(PLEX_SETTING) == "away"
-        tick = self._recorder.tick(now, sessions)
-        # What asks the server is asked before the writing holds the store.
-        opened = [(live, *self._item_of(live)) for live in tick.opened]
-        with self._store.immediate():
-            for live in tick.closed:
-                self._close(live)
-            for live, ref, resolution in opened:
-                self._open(live, ref, resolution, now)
-            for live in tick.saved:
-                self._save(live)
-            for live in self._recorder.live.values():
-                self._show(live, now)
-            self._store.settings.set_setting(HEARD_AT_SETTING, str(now))
-            self._store.settings.set_setting(PLEX_SETTING, "heard")
+        # WHAT MEMORY HOLDS IS WHAT THE STORE HOLDS: a write that fails is rolled back, so what this tick changed in
+        # memory is undone with it, and the next reading starts from before it.
+        before, rates = self._recorder.snapshot(), dict(self._rates)
+        try:
+            tick = self._recorder.tick(now, sessions)
+            # What asks the server is asked before the writing holds the store.
+            opened = [(live, *self._item_of(live)) for live in tick.opened]
+            with self._store.immediate():
+                for live in tick.closed:
+                    self._close(live)
+                for live, ref, resolution in opened:
+                    self._open(live, ref, resolution, now)
+                for live in tick.saved:
+                    self._save(live)
+                for live in self._recorder.live.values():
+                    self._show(live, now)
+                self._store.settings.set_setting(HEARD_AT_SETTING, str(now))
+                self._store.settings.set_setting(PLEX_SETTING, "heard")
+        except BaseException:
+            self._recorder.restore(before)
+            self._rates = rates
+            raise
         if tick.changed or back:
             self._moved()
         if tick.closed:

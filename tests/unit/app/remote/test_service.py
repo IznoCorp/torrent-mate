@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.api import plex_remote
 from personalscraper.api.plex_playback import PlexPlayback
 from personalscraper.api.plex_remote import PlexRemote
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -63,8 +64,10 @@ def _item(rating_key: str, season: int, episode: int, **more: Any) -> dict[str, 
 
 
 @pytest.fixture
-def server() -> Iterator[FakePlex]:
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlex]:
     """A fake Plex with one television playing and one queue of two episodes."""
+    # The route to a television is the machine's network: no test opens it.
+    monkeypatch.setattr(plex_remote, "_own_address", lambda device: None)
     with fake_plex() as fake:
         fake.json(
             "/clients",
@@ -513,3 +516,28 @@ def test_a_device_s_state_is_asked_once_a_second_at_most_and_again_after_a_comma
     service.read_remote(actor, device)
 
     assert len(server.asked(_POLL)) == 3
+
+
+def test_a_player_is_read_with_its_address_and_told_a_server_it_can_reach(
+    server: FakePlex, store: AppStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the server on localhost, a television told « 127.0.0.1 » would ask itself."""
+    server.json(
+        "/clients",
+        {"Server": [{"machineIdentifier": "atv-1", "name": "Apple TV", "address": "192.0.2.6"}]},
+    )
+    [player] = PlexPlayback(server.url, "t").players() or []
+    assert player.address == "192.0.2.6"
+
+    asked: list[str] = []
+
+    def reached(device: str) -> str:
+        asked.append(device)
+        return "192.0.2.9"
+
+    monkeypatch.setattr(plex_remote, "_own_address", reached)
+    client = PlexRemote(server.url, "t", identifier="tm-1", may_command=lambda device: True, timeout=(1.0, 0.5))
+    client.play_media("atv-1", device_address=player.address, rating_key="901", queue_id=1)
+
+    assert asked == ["192.0.2.6"]
+    assert server.asked(f"{_PLAYER}/playMedia")[0].query["address"] == "192.0.2.9"
