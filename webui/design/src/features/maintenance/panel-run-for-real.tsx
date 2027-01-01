@@ -93,7 +93,8 @@ export function RealRunView({ state, refusal, asking, unavailable = null, onRun 
           title={open ? undefined : (words ?? unavailable ?? undefined)}
           onClick={onRun}
         >
-          {i18next.t("panels.maintenance.runForReal")}
+          {/* SAID ON THE BUTTON THAT ASKED IT: greyed alone, over the rehearsal's words, it read as a tap not taken. */}
+          {i18next.t(asking ? "panels.maintenance.asked" : "panels.maintenance.runForReal")}
           {AWAITING_TRIAL.includes(state.kind) ? (
             <span className={comingSoon({ beside: true })}>{i18next.t("panels.maintenance.runForRealMention")}</span>
           ) : null}

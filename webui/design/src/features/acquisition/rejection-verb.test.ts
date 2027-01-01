@@ -69,10 +69,11 @@ describe("« Rejeter »", () => {
     expect(toasts[0].undo).toBeTypeOf("function");
   });
 
-  it("says the same of a rejection the outbox holds", async () => {
+  it("says a rejection the outbox holds is kept, never done, and still offers « Annuler »", async () => {
     answers = [{ kind: "held" }];
     await rejectSuggestion(1, redraw);
-    expect(toasts.map((one) => one.message)).toEqual(["« Deux » écarté."]); // french-ok: the rendered words this test asserts
+    expect(toasts.map((one) => one.message)).toEqual([FRENCH.verbs.acquisition.held]);
+    expect(toasts[0].undo).toBeTypeOf("function");
     expect([...state.sugGone]).toEqual([1]);
   });
 

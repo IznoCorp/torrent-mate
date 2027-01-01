@@ -47,6 +47,15 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
+ * Asks to hear every move of the drafts.
+ *
+ * @param listener What to call.
+ */
+export function onDraftsMoved(listener: () => void): void {
+  listeners.add(listener);
+}
+
+/**
  * Keeps a screen's draft.
  *
  * @param address The screen's address.
@@ -65,7 +74,10 @@ export function keepDraft(address: string, value: unknown): void {
  */
 export function sayDrawn(address: string, screen: Held): void {
   lastDrawn = address;
+  const before = held.get(address)?.waiting ?? 0;
   held.set(address, screen);
+  // A COUNT THAT MOVED IS SAID: the guard of a reload reads it (`app/unload-guard.ts`).
+  if (before !== screen.waiting) moved();
 }
 
 /**

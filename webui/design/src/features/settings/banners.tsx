@@ -20,7 +20,8 @@ import type { ReactElement } from "react";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { useConfigurationStatus, useSettings, type ConfigurationStatus } from "./queries";
 import { flattenSettings, settingIdentifier } from "./catalog";
-import { settingLabel } from "./labels";
+import { changedElsewhere } from "./pending-edits";
+import { saidWithUnit, settingLabel, settingSaid } from "./labels";
 import { writeRefusalWords } from "../../lib/refusal";
 import { actionButton, loadErrorAction } from "../../ui/variants";
 import { SurfaceError } from "../../ui/state-surfaces";
@@ -44,6 +45,23 @@ function ConflictNotice(): ReactElement {
       <button className={loadErrorAction()} data-reloadsettings="1">
         {t("screens.settings.conflictReload")}
       </button>
+    </SurfaceError>
+  );
+}
+
+// WHAT BOTH CHANGED, each with the value now in place: « Enregistrer » writes this person's over it, said first.
+function ChangedElsewhere(): ReactElement | null {
+  const { t } = useTranslation();
+  const both = changedElsewhere();
+  if (both.length === 0) return null;
+  return (
+    <SurfaceError tone="warning" part="notice">
+      <b>{t("screens.settings.changedElsewhereLead")}</b>{" "}
+      {both.map((setting) => t("screens.settings.changedElsewhereItem", {
+        setting: settingLabel(setting),
+        value: saidWithUnit(setting, setting.raw, settingSaid(setting, setting.raw, true)),
+      })).join(" ")}{" "}
+      {t("screens.settings.changedElsewhereRest")}
     </SurfaceError>
   );
 }
@@ -97,6 +115,7 @@ export function SettingsBanners(): ReactElement {
           surprise would be the second loss, and reloading is offered as a
           decision rather than taken as one. */}
       {SETTINGS_STATE.conflict ? <div data-part="settings/notice"><ConflictNotice /></div> : null}
+      {changedElsewhere().length > 0 ? <div data-part="settings/notice"><ChangedElsewhere /></div> : null}
       {[...refusals].map(([words, labels]) => (
         <div data-part="settings/notice" data-refused="" key={words}>
           <SurfaceError tone="warning" part="notice">
@@ -208,6 +227,9 @@ export function SaveBar(): ReactElement | null {
     >
       {SETTINGS_STATE.conflict && page !== SETTINGS_PAGE ? (
         <div className={saveBarNotice()} data-part="save-bar/conflict"><ConflictNotice /></div>
+      ) : null}
+      {page !== SETTINGS_PAGE && changedElsewhere().length > 0 ? (
+        <div className={saveBarNotice()} data-part="save-bar/changed-elsewhere"><ChangedElsewhere /></div>
       ) : null}
       <span className="sn" data-part="save-bar/pending">
         <b>

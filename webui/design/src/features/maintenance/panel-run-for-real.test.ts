@@ -107,3 +107,12 @@ describe("the panel of a command", () => {
     expect(kindsOf("write")).not.toContain("runForReal");
   });
 });
+
+describe("the real run asked, not answered yet", () => {
+  it("says so on the button that asked it", async () => {
+    await i18next.changeLanguage("fr");
+    const html = renderToStaticMarkup(createElement(RealRunView, { state: OPEN, refusal: null, asking: true, onRun: () => {} }));
+    expect(html).toContain(i18next.t("panels.maintenance.asked"));
+    expect(drawn(OPEN)).not.toContain(i18next.t("panels.maintenance.asked"));
+  });
+});

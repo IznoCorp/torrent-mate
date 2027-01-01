@@ -38,6 +38,7 @@ import { useSecrets, useSettings } from "./queries";
 import { saidWithUnit, settingLabel, settingNote, settingSaid } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
+import { changedElsewhere } from "./pending-edits";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
 import { saveWaitsWith, useWaitingSaves } from "./held-save";
 import { missingKeyOf, refusingProvider, refusingSecret } from "./provider-keys";
@@ -110,6 +111,14 @@ function SettingRow({
         {/* SAVED, AND STILL ON THIS DEVICE: the value drawn is not the file's yet. */}
         {saveWaitsWith(identity) ? (
           <span className={cannotRunNote()} data-part="setting/waiting">{t("screens.settings.waitingToLeave")}</span>
+        ) : null}
+        {/* BOTH CHANGED IT: the value drawn is this person's, the one now in place is said beside it. */}
+        {changedElsewhere().some((one) => settingIdentifier(one) === identity) ? (
+          <span className={keyRefusedNote()} data-part="setting/in-place">
+            {t("screens.settings.inPlaceNow", {
+              value: saidWithUnit(setting, setting.raw, settingSaid(setting, setting.raw, true)),
+            })}
+          </span>
         ) : null}
         {/* THE LAST SAVE DID NOT TAKE IT: said here too, the page's own notice standing far above the row. */}
         {notSaved === null ? null : (

@@ -18,6 +18,7 @@ export const SETTINGS_STATE: SettingsState = {
   conflict: false,
   conflictFiles: [],
   digests: new Map(),
+  bases: new Map(),
   refused: new Map(),
   sent: new Map(),
   saving: null,

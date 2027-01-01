@@ -40,6 +40,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: releases.data }) }));
+vi.mock("./taken-below-read", () => ({ useTakenBelow: () => () => false }));
 vi.mock("../../lib/engine-drawing", () => ({
   useEngineDrawing: () => ({ icons: {} }),
 }));

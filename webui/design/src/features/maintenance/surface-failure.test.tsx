@@ -33,6 +33,8 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
         : options.queryKey[0] === "/api/v1/maintenance/owed" ? { ...refused, data: { media: [], stillInPlex: [] } }
         : { ...refused, data: options.queryKey[0] === JOURNAL_ADDRESS ? { pages: [{ total: 0, rows: [] }] } : [] }
         : refused
+      // THE PAGE IS DRAWN OVER ACTIONS THAT WERE READ; where only the journal is refused, they were.
+      : reads.onlyRefused === JOURNAL_ADDRESS && options.queryKey[0] === "/api/v1/maintenance/actions" ? { ...answered, data: [] }
       : answered;
   return {
     ...(await importOriginal<typeof import("@tanstack/react-query")>()),
@@ -117,6 +119,21 @@ describe("MaintenancePage over a real refused read (the phase is not \"error\")"
       expect(textOf(createElement(MaintenancePage) as ReactElement)).not.toContain(REFUSAL);
     } finally {
       reads.holdsData = false;
+      screen.phase = "error";
+    }
+  });
+});
+
+describe("MaintenancePage while its actions are on their way", () => {
+  it("counts no rubric before the list is read", async () => {
+    reads.onlyRefused = "/nowhere";
+    screen.phase = "ready";
+    try {
+      const { MaintenancePage } = await import("./page");
+      const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MaintenancePage)));
+      expect(html).not.toContain("data-maintopic");
+    } finally {
+      reads.onlyRefused = undefined;
       screen.phase = "error";
     }
   });
