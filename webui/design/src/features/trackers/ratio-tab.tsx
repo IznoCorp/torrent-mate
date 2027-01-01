@@ -4,31 +4,31 @@
 // « Torrents », not in a follow — and each environment lists its own. THE CEILING IS ONE FOR ALL: every tracker and
 // every environment sharing the disk, so what the others take is said as one figure.
 //
-// NOTHING DOWNLOADS YET, and the tab says so first: no switch is drawn that would start nothing.
+// WHAT IT DOES NOW COMES FIRST, then its room, its trackers, its last pass and the torrents it keeps.
 // UNKNOWN IS SAID, never drawn as 0: « 0 » would read as room left.
-import type { ReactElement } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { sizeOf } from "../../lib/byte-size";
 import { useRights } from "../../lib/account";
-import type { Schemas } from "../../lib/contract-schemas";
-import { read } from "../../lib/query-client";
-import { RATIO_KEEPER_KEY, YIELDS_KEY } from "../../lib/query-keys";
 import { fileName, savedFile } from "../../lib/setting-files";
-import { trackerName } from "../../lib/tracker-name";
+import { toast } from "../../lib/shell-doors";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { emptyNote, factList, guidance } from "../../ui/variants";
+import { emptyNote, factList, qualityHint, section, sectionHeading } from "../../ui/variants";
 import {
   alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Download, type Setting,
 } from "./queries";
 import type { TorrentYield } from "./ratio-measures";
+import { RatioMode } from "./ratio-mode";
+import { RatioPassView } from "./ratio-pass";
+import { useRatioKeeper, useRatioPass, useYields, type RatioKeeper } from "./ratio-reads";
+import { RatioTrackers } from "./ratio-trackers";
+import { settledTake } from "./ratio-verbs";
 import { ClientAway, TorrentCards } from "./torrents-tab";
 import { ratioTorrents } from "./torrents-in-view";
 
-/** The room RWK takes, and its bounds. */
-export type RatioKeeper = Schemas["RatioKeeper"];
+export type { RatioKeeper };
 
 type Say = (key: string, values?: Record<string, unknown>) => string;
 
@@ -97,49 +97,44 @@ export function roomRows(
 }
 
 /**
- * What RWK holds on each tracker: how many torrents, their size, what they sent lately and what is still owed.
+ * The torrents whose obligation is met, those that sent the least first: what can go when the room is full.
  *
- * @param entries Its torrents.
+ * @param entries RWK's torrents.
  * @param yields What each torrent gave back, or undefined while unread.
- * @param say The tab's words.
- * @returns One row per tracker, by name; a torrent on no configured tracker is under the last.
+ * @returns They, an unmeasured one after every measured one: unmeasured is not « sent nothing ».
  */
-export function trackerRows(entries: readonly Download[], yields: readonly TorrentYield[] | undefined, say: Say): FactRow[] {
-  const names = [...new Set(entries.map((entry) => entry.tracker))]
-    .sort((one, other) => (one === null ? 1 : other === null ? -1 : one.localeCompare(other)));
-  return names.map((name) => {
-    const own = entries.filter((entry) => entry.tracker === name);
-    const measured = own.flatMap((entry) => yields?.find((one) => one.infoHash === entry.infoHash)?.recent ?? []);
-    const over = own.filter((entry) => entry.deadlineState === "met" || entry.deadlineState === "released").length;
-    return {
-      fact: `tracker:${name ?? ""}`,
-      label: name === null ? say("noTracker") : trackerName(name),
-      value: say("held", { count: own.length, size: sizeOf(own.reduce((sum, entry) => sum + entry.sizeBytes, 0)) }),
-      secondaryLine: [
-        measured.length === 0 ? say("sentUnknown")
-          : say("sent", { count: measured.length, size: sizeOf(measured.reduce((sum, one) => sum + one.uploadedBytes, 0)) }),
-        over === own.length ? say("nothingOwed") : say("owed", { count: own.length - over }),
-      ].join(" · "),
-    };
-  });
+export function removable(entries: readonly Download[], yields: readonly TorrentYield[] | undefined): Download[] {
+  const sent = (entry: Download) =>
+    yields?.find((one) => one.infoHash === entry.infoHash)?.recent?.uploadedBytes ?? Number.POSITIVE_INFINITY;
+  return entries.filter((entry) => entry.deadlineState === "met" || entry.deadlineState === "released")
+    .sort((one, other) => sent(one) - sent(other) || 0);
 }
 
 /**
  * The « RWK » tab.
  *
- * @returns The room, what each tracker holds and the torrents; while the reads are in flight, their skeletons; when one
- *     failed, the failure.
+ * @returns The mode, the room, the trackers, the last pass and the torrents; while the reads are in flight, their
+ *     skeletons; when one failed, the failure.
  */
 export function RatioTab(): ReactElement {
   const { t } = useTranslation();
   const say: Say = (key, values = {}) => t(`screens.rwk.${key}`, values);
-  const keeperRead = useQuery({ queryKey: RATIO_KEEPER_KEY, queryFn: async () => read<RatioKeeper>(RATIO_KEEPER_KEY[0]) });
-  const { data: yields } = useQuery({ queryKey: YIELDS_KEY, queryFn: async () => read<TorrentYield[]>(YIELDS_KEY[0]) });
+  const keeperRead = useRatioKeeper();
+  const passRead = useRatioPass();
+  const { data: yields } = useYields();
   const downloadsRead = useDownloads();
   const obligationsRead = useObligations();
   const { data: trackers } = useTrackers();
   const { settings } = useSettingsCatalogue();
-  const writable = useRights().holds("configuration.write");
+  const rights = useRights();
+  const pilot = rights.holds("trackers.control");
+  const writer = rights.holds("configuration.write");
+  const pass = passRead.data;
+  // A TAKE ASKED FROM HERE says its outcome when the engine has settled it.
+  useEffect(() => {
+    const outcome = pass === undefined ? null : settledTake(pass);
+    if (outcome !== null) toast?.show({ message: outcome });
+  }, [pass]);
   const reads = [keeperRead, downloadsRead, obligationsRead];
   const failed = reads.find((one) => one.isError);
   if (failed !== undefined) {
@@ -154,18 +149,58 @@ export function RatioTab(): ReactElement {
   const obligations = obligationsRead.data;
   if (!keeper || !downloads || !obligations) return <Skeletons count={3} shape="card" />;
   const entries = ratioTorrents(downloads.downloads);
+  const full = keeper.usedBytes !== null && keeper.usedBytes >= keeper.ceilingBytes;
+  const done = full ? removable(entries, yields) : [];
+  const alert = alertOf(trackers ?? [], downloads.downloads, obligations.items);
+  const cards = (list: Download[]) => (
+    <TorrentCards entries={list} obligations={obligations.items} trackers={trackers ?? []} alert={alert} />
+  );
+  const rest = entries.filter((entry) => !done.includes(entry));
   return (
     <>
-      <p className={guidance()} data-part="rwk/state">{say("notDownloading")}</p>
-      <ol className={factList()} data-part="rwk/room"><FactRows rows={roomRows(keeper, settings, writable, say)} /></ol>
+      <RatioMode keeper={keeper} pass={pass} settings={settings} pilot={pilot} writer={writer} />
+      <section className={section()}>
+        <h2 className={sectionHeading()}>{t("screens.rwk.roomTitle")}</h2>
+        <ol className={factList()} data-part="rwk/room"><FactRows rows={roomRows(keeper, settings, writer, say)} /></ol>
+      </section>
+      <section className={section()}>
+        <h2 className={sectionHeading()}>{t("screens.rwk.trackersTitle")}</h2>
+        <RatioTrackers keeper={keeper} entries={downloads.clientAvailable ? entries : null} yields={yields}
+          settings={settings} pilot={pilot} writer={writer} />
+      </section>
+      <section className={section()}>
+        <h2 className={sectionHeading()}>{t("screens.rwk.lastTitle")}</h2>
+        {passRead.isError ? (
+          <div data-part="rwk/last-error">
+            <SurfaceError subject={t("screens.rwk.lastErrorSubject")} failure={passRead.error ?? undefined}
+              onRetry={() => void passRead.refetch()} />
+          </div>
+        ) : pass === undefined ? <Skeletons count={2} shape="card" />
+          : <RatioPassView keeper={keeper} state={pass} pilot={pilot} />}
+      </section>
       {!downloads.clientAvailable ? <ClientAway off={downloads.clientOff} />
         : entries.length === 0 ? (
           <Markup className={emptyNote()} data-part="empty-state" html={emptyNoteMarkup(say("empty"), say("emptyBody"))} />
         ) : (
           <>
-            <ol className={factList()} data-part="rwk/trackers"><FactRows rows={trackerRows(entries, yields, say)} /></ol>
-            <TorrentCards entries={entries} obligations={obligations.items} trackers={trackers ?? []}
-              alert={alertOf(trackers ?? [], downloads.downloads, obligations.items)} />
+            {!full ? null : (
+              <section className={section()} data-part="rwk/full">
+                <h2 className={sectionHeading()}>{t("screens.rwk.fullTitle")}</h2>
+                <p className={qualityHint()}>
+                  {done.length === 0 ? t("screens.rwk.fullNone")
+                    : [t("screens.rwk.fullBody"), ...(pilot ? [t("screens.rwk.removeHint")] : [])].join(" ")}
+                </p>
+                {done.length === 0 ? null : cards(done)}
+              </section>
+            )}
+            {rest.length === 0 ? null : (
+              <section className={section()} data-part="rwk/torrents">
+                <h2 className={sectionHeading()}>
+                  {t(done.length === 0 ? "screens.rwk.keptTitle" : "screens.rwk.fullOthers")}
+                </h2>
+                {cards(rest)}
+              </section>
+            )}
           </>
         )}
     </>

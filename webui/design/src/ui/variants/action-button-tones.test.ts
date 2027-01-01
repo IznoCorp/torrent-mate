@@ -15,7 +15,7 @@ type Asked = NonNullable<Parameters<typeof actionButton>[0]>;
 const PAIRS = [
   ...new Set(
     Object.values(SOURCES).flatMap((source) =>
-      [...source.matchAll(/actionButton\(\{ kind: "(\w+)"(?:, tone: ([^}]*))? \}\)/g)].flatMap(([, kind, tone]) =>
+      [...source.matchAll(/actionButton\(\{ kind: "(\w+)"(?:, tone: ([^,}]*))?(?:, size: "\w+")? \}\)/g)].flatMap(([, kind, tone]) =>
         [...(tone ?? '"plain"').matchAll(/"(\w+)"/g)].map(([, one]) => `${kind} ${one}`),
       ),
     ),
