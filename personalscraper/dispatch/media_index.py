@@ -14,7 +14,7 @@ IndexEntry.category and IndexEntry.disk always store canonical IDs
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING
 from personalscraper._fs_utils import name_key
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS, NON_VIDEO_CATEGORY_IDS
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import keys_of
+from personalscraper.core.same_medium import Medium, Sameness, compare
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.db import ensure_library_schema, open_db
 from personalscraper.indexer.own_folder import own_folder_keys
@@ -42,13 +44,12 @@ from personalscraper.indexer.scanner._modes._item_stage import (
 )
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemKind, MediaItemRow
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import parse_title_year
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES, parse_title_year
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.categories import CategoryConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.disks import DiskConfig
-    from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 
 log = get_logger("media_index")
 
@@ -175,7 +176,7 @@ class MediaIndex:
     """Indexer-backed dispatcher cache of all media across storage disks.
 
     Wraps ``personalscraper.indexer`` SQLite repositories.  Provides the
-    same exact-and-fuzzy lookup API as the former JSON-file implementation,
+    lookup the former JSON-file implementation gave, by identity,
     delegating storage to ``media_item`` + ``item_attribute`` rows.
 
     ``load()`` and ``save()`` are intentional no-ops: the DB has its own
@@ -308,244 +309,116 @@ class MediaIndex:
         self._conn.execute("ROLLBACK TO SAVEPOINT media_index_preview")
         self._conn.execute("RELEASE SAVEPOINT media_index_preview")
 
-    def find(
-        self,
-        name: str,
-        media_type: str,
-        fuzzy_config: FuzzyMatchConfig | None = None,
-        media_dir: Path | None = None,
-    ) -> IndexEntry | None:
-        """Find a media entry by name, then by canonical provider id.
+    def find(self, name: str, media_type: str, media_dir: Path | None = None) -> IndexEntry | None:
+        """Find the indexed folder of a medium, by its identity (:mod:`~personalscraper.core.same_medium`).
 
-        Strategy, in order: (1) exact normalized lookup via the stored
-        ``dispatch_normalized_title`` attribute; (2) **provider-id** lookup —
-        when ``media_dir`` is supplied and the name missed, match an existing
-        on-disk entry by the staging item's canonical provider id (parsed from
-        ``media_dir``'s NFO), which recognises a show/movie already on disk
-        under a different folder name (localized title, wrong year) as the same
-        item; (3) fuzzy name matching with anti-false-positive guards (year,
-        length ratio, adaptive threshold via ``fuzzy_match_score``). The
-        provider-id pass sits between exact and fuzzy so it rescues a name miss
-        with the reliable canonical identity before resorting to fuzzy guessing,
-        and never overrides an exact-name hit.
+        A film found is REPLACED and a show is MERGED into, so a namesake is never one. In order: (1) a row sharing a
+        provider id with the staged folder's NFO and agreeing on every provider both name, whatever its title; (2)
+        the one row whose folder bears the very same name, unless an id or the year says it is another medium (the
+        dispatch's identity guard then judges the two NFOs); (3) the one row whose kind, year and title agree, no
+        provider being common. Anything else is not known: ``None``.
 
         Args:
             name: Media directory name to search.
             media_type: ``"movie"`` or ``"tvshow"`` to filter results.
-            fuzzy_config: Optional thresholds from ``Config.fuzzy_match``.
-                Defaults applied when None.
-            media_dir: Optional staging directory of the item being dispatched.
-                When provided, its NFO is parsed for provider ids to enable the
-                provider-id pass. ``None`` (or a folder with no usable id) skips
-                that pass and behaves exactly as the prior name-only lookup.
+            media_dir: Optional staging directory of the item being dispatched, whose NFO gives its ids.
 
         Returns:
             Matching IndexEntry, or None if not found.
         """
-        key = _normalize_key(name)
         kind = _media_type_to_kind(media_type)
+        wanted = self._wanted(name, kind, media_dir)
+        key = _normalize_key(name)
 
-        # Exact lookup via stored normalized-title attribute.
-        result = item_repo.find_by_normalized_name(self._conn, key, kind)
-        if result is not None:
-            item_row, dispatch_disk, dispatch_path = result
-            if _target_year_matches(dispatch_path, item_row.year):
-                log.info(
-                    "indexer.dispatch.lookup_hit",
-                    name=name,
-                    media_type=media_type,
-                    match_type="exact",
-                    title=item_row.title,
-                    disk=dispatch_disk,
-                    category=item_row.category_id,
-                )
-                return IndexEntry(
-                    name=item_row.title,
-                    disk=dispatch_disk,
-                    category=item_row.category_id,
-                    path=dispatch_path,
-                    media_type=media_type,
-                    last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
-                )
-            # Stale denormalized target: the stored path's folder year
-            # contradicts the matched item's year. Reject and fall through to
-            # the provider-id / fuzzy passes (or a fresh placement) rather than
-            # merge into a different-year folder (dispatch_path collision guard).
-            log.warning(
-                "indexer.dispatch.stale_target_rejected",
-                name=name,
-                media_type=media_type,
-                match_type="exact",
-                title=item_row.title,
-                dispatch_path=dispatch_path,
-                item_year=item_row.year,
-            )
-
-        # Provider-id fallback: a staging item already on disk under a
-        # different folder name (localized title, wrong year) shares its
-        # canonical provider id with the on-disk entry. Match on that id before
-        # fuzzy guessing to avoid splitting the same show across two folders.
-        if media_dir is not None:
-            id_entry = self._find_by_provider_id(media_dir, kind, media_type)
-            if id_entry is not None:
-                return id_entry
-
-        # Fuzzy fallback with anti-false-positive guards.
-        try:
-            from personalscraper.text_utils import fuzzy_match_score
-
-            # Use the trailing ``(YYYY)`` release year (matching ``add()`` and
-            # the dispatch guard) — NOT a first-4-digit-anywhere scan — so a
-            # body-year title like "Blade Runner 2049 (2017)" contributes 2017,
-            # keeping the year guard consistent with ``media_item.year``.
-            name_year = parse_title_year(name)[1]
-            best_score = 0.0
-            best_entry: IndexEntry | None = None
-
-            all_items = item_repo.list_all_dispatch_items(self._conn)
-            for item_row, dispatch_disk, dispatch_path in all_items:
-                if item_row.kind != kind:
-                    continue
-                if not _target_year_matches(dispatch_path, item_row.year):
-                    # Skip rows whose stored target folder year contradicts the
-                    # row's own year (stale dispatch_path collision guard).
-                    continue
-                # The candidate year is the row's stored release year, NOT a
-                # scan of its (already year-stripped) canonical title — which
-                # returns None for normal titles and the wrong body-year for
-                # titles like "Blade Runner 2049", silently disabling or
-                # corrupting the fuzzy year guard.
-                entry_year = item_row.year
-                score = fuzzy_match_score(
-                    name,
-                    item_row.title,
-                    query_year=name_year,
-                    candidate_year=entry_year,
-                    config=fuzzy_config,
-                )
-                if score is not None and score > best_score:
-                    best_score = score
-                    best_entry = IndexEntry(
-                        name=item_row.title,
-                        disk=dispatch_disk,
-                        category=item_row.category_id,
-                        path=dispatch_path,
-                        media_type=_kind_to_media_type(item_row.kind),
-                        last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
-                    )
-
-            if best_entry is not None:
-                log.info(
-                    "indexer.dispatch.lookup_hit",
-                    name=name,
-                    media_type=media_type,
-                    match_type="fuzzy",
-                    title=best_entry.name,
-                    disk=best_entry.disk,
-                    score=best_score,
-                )
-            else:
-                log.info(
-                    "indexer.dispatch.lookup_miss",
-                    name=name,
-                    media_type=media_type,
-                    candidates_scanned=len(all_items),
-                )
-            return best_entry
-        except ImportError:
-            log.warning("fuzzy_match_disabled", reason="rapidfuzz_not_available")
-            return None
-
-    def _find_by_provider_id(
-        self,
-        media_dir: Path,
-        kind: MediaItemKind,
-        media_type: str,
-    ) -> IndexEntry | None:
-        """Resolve an existing entry by the staging item's canonical provider id.
-
-        Parses ``media_dir``'s NFO with the same primitive :meth:`add` uses
-        (``_nfo_metadata_for_dir``) to obtain the item's provider ids, then
-        queries :func:`item_repo.find_by_external_id` for an on-disk entry of
-        the same ``kind`` sharing one of them. The canonical provider is tried
-        first (TVDB for shows, TMDB for movies — the strict provider-family
-        separation), then any other present id as a fallback. Each query keys a
-        provider id against that *same* provider's column, so families never
-        cross-contaminate.
-
-        Args:
-            media_dir: Staging directory of the item being dispatched.
-            kind: Indexer kind (``"movie"`` or ``"show"``).
-            media_type: Dispatch media_type (``"movie"`` or ``"tvshow"``) for
-                the returned entry and the lookup log.
-
-        Returns:
-            The matching IndexEntry, or ``None`` when the staging folder carries
-            no usable id or no on-disk entry shares one.
-        """
-        if not media_dir.is_dir():
-            return None
-        nfo_title, _year = parse_title_year(media_dir.name)
-        meta, _status = _nfo_metadata_for_dir(media_dir, nfo_title, kind == "show")
-
-        # Build provider→id candidates, canonical provider first then the rest.
-        ordered = ["tvdb", "tmdb", "imdb"]
-        canonical = meta.get("canonical_provider")
-        if canonical in ordered:
-            ordered.remove(canonical)
-            ordered.insert(0, canonical)
-        candidates = [(p, str(meta[f"{p}_id"])) for p in ordered if meta.get(f"{p}_id")]
-
-        for provider, series_id in candidates:
-            result = item_repo.find_by_external_id(self._conn, provider, series_id, kind)
-            if result is None:
+        proven: list[tuple[int, IndexEntry]] = []
+        named: list[tuple[int, IndexEntry]] = []
+        alike: list[tuple[int, IndexEntry]] = []
+        for row, disk, path in item_repo.list_all_dispatch_items(self._conn):
+            if row.kind != kind:
                 continue
-            item_row, dispatch_disk, dispatch_path = result
-            if not _target_year_matches(dispatch_path, item_row.year):
-                # Identity matched by provider id, but the row's stored target
-                # folder is a different-year show — a stale attribute from the
-                # year-blind dedup era. Skip it (dispatch_path collision guard).
+            held = item_repo.medium_of(row)
+            if held.year is None:
+                held = replace(held, year=parse_title_year(Path(path).name)[1])
+            verdict = compare(wanted, held)
+            same_folder = _normalize_key(Path(path).name) == key
+            if verdict is Sameness.OTHER or not (verdict is not Sameness.UNKNOWN or same_folder):
+                continue
+            if not _target_year_matches(path, row.year):
+                # A stored target folder of another year than its row is a stale attribute: never merged into.
                 log.warning(
                     "indexer.dispatch.stale_target_rejected",
-                    name=media_dir.name,
+                    name=name,
                     media_type=media_type,
-                    match_type="external_id",
-                    provider=provider,
-                    title=item_row.title,
-                    dispatch_path=dispatch_path,
-                    item_year=item_row.year,
+                    match_type="external_id" if verdict is Sameness.SAME else "exact",
+                    title=row.title,
+                    dispatch_path=path,
+                    item_year=row.year,
                 )
                 continue
-            log.info(
-                "indexer.dispatch.lookup_hit",
-                name=media_dir.name,
+            entry = IndexEntry(
+                name=row.title,
+                disk=disk,
+                category=row.category_id,
+                path=path,
                 media_type=media_type,
-                match_type="external_id",
-                provider=provider,
-                title=item_row.title,
-                disk=dispatch_disk,
-                category=item_row.category_id,
+                last_updated=datetime.fromtimestamp(row.date_modified, tz=UTC).isoformat(),
             )
-            return IndexEntry(
-                name=item_row.title,
-                disk=dispatch_disk,
-                category=item_row.category_id,
-                path=dispatch_path,
-                media_type=media_type,
-                last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
+            bucket = proven if verdict is Sameness.SAME else named if same_folder else alike
+            bucket.append((row.date_modified, entry))
+
+        if proven:
+            # Several rows recording one id are one medium in two folders: the newest is filed into.
+            found, how = max(proven, key=lambda one: one[0])[1], "external_id"
+        elif len(named) == 1:
+            found, how = named[0][1], "exact"
+        elif len(alike) == 1 and not named:
+            found, how = alike[0][1], "title_year"
+        else:
+            log.info("indexer.dispatch.lookup_miss", name=name, media_type=media_type, alike=len(named) + len(alike))
+            return None
+        log.info(
+            "indexer.dispatch.lookup_hit",
+            name=name,
+            media_type=media_type,
+            match_type=how,
+            title=found.name,
+            disk=found.disk,
+            category=found.category,
+        )
+        return found
+
+    def _wanted(self, name: str, kind: MediaItemKind, media_dir: Path | None) -> Medium:
+        """Say which medium a folder being filed holds: its name's title and year, its NFO's ids.
+
+        Args:
+            name: The folder's name.
+            kind: Indexer kind (``"movie"`` or ``"show"``).
+            media_dir: The staging folder, or ``None``.
+
+        Returns:
+            The medium.
+        """
+        title, year = parse_title_year(name)
+        ids: frozenset[str] = frozenset()
+        if media_dir is not None and media_dir.is_dir():
+            meta, _status = _nfo_metadata_for_dir(media_dir, parse_title_year(media_dir.name)[0], kind == "show")
+            ids = keys_of(
+                {
+                    provider: value
+                    for provider in ("tvdb", "tmdb", "imdb")
+                    # A placeholder id (« 0 », « None ») would join every unrelated row carrying it.
+                    if (value := meta.get(f"{provider}_id"))
+                    and str(value).strip().lower() not in INVALID_UNIQUEID_VALUES
+                }
             )
-        return None
+        return Medium(kind, ids, (title,), year)
 
     def add(self, entry: IndexEntry) -> None:
         """Add or update an entry in the index.
 
-        First checks for an existing row with the same NFC-normalized name and
-        kind via :func:`item_repo.find_by_normalized_name`.  If found, updates
-        the existing ``media_item`` row in place (preserving its ``id``) so
-        that NFC and NFD spellings of the same title converge to a single row.
-        If not found, the item already carrying ``entry.path`` as its
-        ``dispatch_path`` is updated when it is the same work; otherwise a new
-        row is inserted (or merged by title).
+        The row updated is the one :func:`item_repo.upsert` finds for it: by its
+        provider id, by the folder it already owns, or alike in title, year and
+        kind; otherwise a new row is inserted. A namesake's row is never taken.
 
         Writes three ``item_attribute`` rows:
         ``dispatch_normalized_title``, ``dispatch_disk``, and ``dispatch_path``; and the title and
@@ -560,97 +433,73 @@ class MediaIndex:
         kind = _media_type_to_kind(entry.media_type)
         norm_key = _normalize_key(entry.name)
 
-        # Check for an existing entry under the same normalized name to handle
-        # NFC/NFD deduplication (e.g. storing NFD form then NFC form of the same
-        # title must result in exactly one DB row).
-        existing = item_repo.find_by_normalized_name(self._conn, norm_key, kind)
-        if existing is not None:
-            existing_row, _disk, _path = existing
-            item_id = existing_row.id
-            self._conn.execute(
-                "UPDATE media_item SET category_id = ?, date_modified = ? WHERE id = ?",
-                (entry.category, now_ts, item_id),
-            )
-            # The stored title is the year-stripped canonical one (what every
-            # scan upserts on). Writing the folder name with its year here made
-            # the next scan of that folder miss this row and insert a second item
-            # on the same dispatch_path. OR IGNORE: should the canonical
-            # (title, kind, year) already belong to another row, that duplicate
-            # is the merge command's to resolve, not the dispatch's to crash on.
-            self._conn.execute(
-                "UPDATE OR IGNORE media_item SET title = ? WHERE id = ?",
-                (item_repo._canonical_title(entry.name), item_id),
-            )
+        # Insert a *rich* row via the shared :mod:`_item_stage` primitives
+        # so dispatch never re-introduces the NULL-canonical-provider
+        # degradation (lib-fold Phase 3, single-creator decision #4): the
+        # provider is derived deterministically from the on-disk NFO's
+        # provider IDs, not hard-coded NULL. When the destination directory
+        # exists (the production run path, where ``entry.path`` is a real
+        # post-move folder) its NFO is read; otherwise blank metadata yields
+        # a deterministic ``canonical_provider`` of ``None`` *only when no ID
+        # is present* — the correct rich-row result, not the prior bug.
+        media_dir = Path(entry.path)
+        is_tvshow = kind == "show"
+        if media_dir.is_dir():
+            # Resolve the NFO basename the same way ``scan_and_stage_dir``
+            # does: the movie NFO is ``<year-stripped-title>.nfo``, so the
+            # lookup title must be the parsed folder title (``parse_title_year``)
+            # — NOT ``entry.name`` (which still carries the `` (YYYY)`` suffix
+            # and would miss the on-disk ``The Godfather.nfo`` file, yielding a
+            # spurious ``nfo_status="missing"`` + NULL canonical_provider).
+            # (lib-fold PR#31 review M5.)
+            nfo_title, _nfo_year = parse_title_year(media_dir.name)
+            meta, nfo_status = _nfo_metadata_for_dir(media_dir, nfo_title, is_tvshow)
         else:
-            # Insert a *rich* row via the shared :mod:`_item_stage` primitives
-            # so dispatch never re-introduces the NULL-canonical-provider
-            # degradation (lib-fold Phase 3, single-creator decision #4): the
-            # provider is derived deterministically from the on-disk NFO's
-            # provider IDs, not hard-coded NULL. When the destination directory
-            # exists (the production run path, where ``entry.path`` is a real
-            # post-move folder) its NFO is read; otherwise blank metadata yields
-            # a deterministic ``canonical_provider`` of ``None`` *only when no ID
-            # is present* — the correct rich-row result, not the prior bug.
-            media_dir = Path(entry.path)
-            is_tvshow = kind == "show"
-            if media_dir.is_dir():
-                # Resolve the NFO basename the same way ``scan_and_stage_dir``
-                # does: the movie NFO is ``<year-stripped-title>.nfo``, so the
-                # lookup title must be the parsed folder title (``parse_title_year``)
-                # — NOT ``entry.name`` (which still carries the `` (YYYY)`` suffix
-                # and would miss the on-disk ``The Godfather.nfo`` file, yielding a
-                # spurious ``nfo_status="missing"`` + NULL canonical_provider).
-                # (lib-fold PR#31 review M5.)
-                nfo_title, _nfo_year = parse_title_year(media_dir.name)
-                meta, nfo_status = _nfo_metadata_for_dir(media_dir, nfo_title, is_tvshow)
-            else:
-                meta = {
-                    "tmdb_id": None,
-                    "imdb_id": None,
-                    "tvdb_id": None,
-                    "canonical_provider": None,
-                    "ratings": [],
-                    "overview": None,
-                    "poster_url": None,
-                    "date_provider_read": None,
-                }
-                nfo_status = "missing"
-            row = build_item_row(
-                title=entry.name,
-                kind=kind,
-                # Parse the trailing ``(YYYY)`` (matching the scanner's
-                # ``scan_and_stage_dir``) rather than a first-4-digit-anywhere
-                # scan: a title with a year in its body (e.g. "Blade Runner 2049
-                # (2017)") must store the release year 2017, not 2049, so
-                # ``media_item.year`` stays consistent with the year the dispatch
-                # guard parses from the folder name.
-                year=parse_title_year(entry.name)[1],
-                category_id=entry.category,
-                tvdb_id=meta["tvdb_id"],
-                tmdb_id=meta["tmdb_id"],
-                imdb_id=meta["imdb_id"],
-                nfo_default=meta["canonical_provider"],
-                nfo_status=nfo_status,
-                ratings=meta["ratings"],
-                overview=meta["overview"],
-                poster_url=meta["poster_url"],
-                date_provider_read=meta["date_provider_read"],
-            )
-            row["date_created"] = now_ts
-            row["date_modified"] = now_ts
-            # The item already carrying this folder owns it, whatever its stored
-            # title, once no provider id has matched: a title-only upsert missed
-            # a drifted row and inserted a second item on the same dispatch_path.
-            # ``upsert`` reuses the owner only when it is the same work (kind,
-            # compatible year, no conflicting provider id).
-            owner_id = item_repo.find_id_by_dispatch_path(self._conn, entry.path)
-            try:
-                item_id = item_repo.upsert(
-                    self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path
-                )
-            except item_repo.MissingProviderIdError:
-                note_unidentified(self._conn, media_dir, entry.disk, kind, idless_reason(nfo_status), now_ts)
-                return
+            meta = {
+                "tmdb_id": None,
+                "imdb_id": None,
+                "tvdb_id": None,
+                "canonical_provider": None,
+                "ratings": [],
+                "overview": None,
+                "poster_url": None,
+                "date_provider_read": None,
+            }
+            nfo_status = "missing"
+        row = build_item_row(
+            title=entry.name,
+            kind=kind,
+            # Parse the trailing ``(YYYY)`` (matching the scanner's
+            # ``scan_and_stage_dir``) rather than a first-4-digit-anywhere
+            # scan: a title with a year in its body (e.g. "Blade Runner 2049
+            # (2017)") must store the release year 2017, not 2049, so
+            # ``media_item.year`` stays consistent with the year the dispatch
+            # guard parses from the folder name.
+            year=parse_title_year(entry.name)[1],
+            category_id=entry.category,
+            tvdb_id=meta["tvdb_id"],
+            tmdb_id=meta["tmdb_id"],
+            imdb_id=meta["imdb_id"],
+            nfo_default=meta["canonical_provider"],
+            nfo_status=nfo_status,
+            ratings=meta["ratings"],
+            overview=meta["overview"],
+            poster_url=meta["poster_url"],
+            date_provider_read=meta["date_provider_read"],
+        )
+        row["date_created"] = now_ts
+        row["date_modified"] = now_ts
+        # The item already carrying this folder owns it, whatever its stored
+        # title, once no provider id has matched: a title-only upsert missed
+        # a drifted row and inserted a second item on the same dispatch_path.
+        # ``upsert`` reuses the owner only when it is the same work (kind,
+        # compatible year, no conflicting provider id).
+        owner_id = item_repo.find_id_by_dispatch_path(self._conn, entry.path)
+        try:
+            item_id = item_repo.upsert(self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path)
+        except item_repo.MissingProviderIdError:
+            note_unidentified(self._conn, media_dir, entry.disk, kind, idless_reason(nfo_status), now_ts)
+            return
         unidentified_repo.forget(self._conn, entry.path)
 
         # Write dispatch-specific attributes (upsert replaces on conflict).

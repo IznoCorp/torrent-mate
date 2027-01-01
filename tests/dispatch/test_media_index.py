@@ -858,11 +858,11 @@ class TestProviderIdMatch:
         assert result.path == str(disk_dir)
 
     def test_stale_dispatch_target_rejection_is_logged(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        """The exact-pass stale-target rejection emits ``indexer.dispatch.stale_target_rejected``.
+        """The stale-target rejection emits ``indexer.dispatch.stale_target_rejected``.
 
         Pins the observability of the dispatch_path collision guard: when the
         stored target's folder year contradicts the matched item's year, the
-        resolver must log the rejection (with ``match_type="exact"`` and the
+        resolver must log the rejection (with how the row matched and the
         item's own year) before falling through to a safe placement.
         """
         import logging
@@ -892,8 +892,8 @@ class TestProviderIdMatch:
             for r in caplog.records
             if isinstance(r.msg, dict) and r.msg.get("event") == "indexer.dispatch.stale_target_rejected"
         ]
-        exact = [e for e in events if e.get("match_type") == "exact"]
-        assert exact, f"expected an exact-pass stale_target_rejected warning; got {[r.msg for r in caplog.records]}"
+        exact = [e for e in events if e.get("match_type") == "external_id"]
+        assert exact, f"expected a stale_target_rejected warning; got {[r.msg for r in caplog.records]}"
         assert exact[0]["item_year"] == 2026
 
 

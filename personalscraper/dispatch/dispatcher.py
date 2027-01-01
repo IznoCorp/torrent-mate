@@ -241,7 +241,6 @@ class Dispatcher:
         entry = self.index.find(
             name,
             media_type,
-            fuzzy_config=self.config.fuzzy_match,
             media_dir=media_dir,
         )
         if entry is not None and Path(entry.path).exists():

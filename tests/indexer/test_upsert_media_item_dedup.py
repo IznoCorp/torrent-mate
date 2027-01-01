@@ -173,12 +173,12 @@ def test_upsert_same_title_different_year_no_collision(conn: sqlite3.Connection)
 
 
 def test_upsert_same_title_year_none_still_merges(conn: sqlite3.Connection) -> None:
-    """DEV #53 preserved: same title where one side has no year still merges (no split)."""
+    """DEV #53: a year-less re-scan of the movie's own folder updates its row (no split)."""
     first = item_repo.upsert(
         conn, _make_item(title="Inception (2010)", kind="movie", year=2010, external_ids_json=fixture_ids("Inception"))
     )
     # A later scan that could not parse a year (year=None) must MERGE, not split.
-    second = item_repo.upsert(conn, _make_item(title="Inception", kind="movie", year=None))
+    second = item_repo.upsert(conn, _make_item(title="Inception", kind="movie", year=None), existing_id=first)
 
     assert first == second, "a year-less re-scan of the same movie must merge (DEV #53)"
     count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'movie'").fetchone()[0]
@@ -198,16 +198,11 @@ def test_upsert_same_title_same_year_merges(conn: sqlite3.Connection) -> None:
 
 
 def test_upsert_same_title_both_years_none_still_merges(conn: sqlite3.Connection) -> None:
-    """Two year-less upserts of the same title merge.
-
-    The ``UNIQUE(title, kind, year)`` index cannot enforce this (SQLite treats
-    NULL years as distinct), so the upsert SELECT-first path is the only
-    safeguard against duplicate year-less rows — this pins it.
-    """
+    """A year-less row is found again by the folder it owns, which is what makes the two one."""
     first = item_repo.upsert(
         conn, _make_item(title="NoYearMovie", kind="movie", year=None, external_ids_json=fixture_ids("NoYear"))
     )
-    second = item_repo.upsert(conn, _make_item(title="NoYearMovie", kind="movie", year=None))
+    second = item_repo.upsert(conn, _make_item(title="NoYearMovie", kind="movie", year=None), existing_id=first)
 
     assert first == second
     count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'movie'").fetchone()[0]
@@ -230,7 +225,7 @@ def test_upsert_year_none_first_then_two_explicit_years_split(conn: sqlite3.Conn
     )
     # First explicit year heals the year-less row in place (backfills year=2001).
     first_explicit = item_repo.upsert(
-        conn, _make_item(title="Scrubs (2001)", kind="show", year=2001, category_id="tv_shows")
+        conn, _make_item(title="Scrubs (2001)", kind="show", year=2001, category_id="tv_shows"), existing_id=yearless
     )
     assert first_explicit == yearless, "the first explicit year must heal the year-less row, not insert a new one"
     # A different explicit year must now split into its own row, not re-merge.
@@ -252,55 +247,22 @@ def test_upsert_year_none_first_then_two_explicit_years_split(conn: sqlite3.Conn
     assert years == {2001, 2026}
 
 
-def test_upsert_yearless_match_with_multiple_remakes_warns(
-    conn: sqlite3.Connection, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A year-less upsert that matches one of several explicit-year remakes logs the ambiguity.
+def test_upsert_yearless_match_among_remakes_takes_none(conn: sqlite3.Connection) -> None:
+    """A year-less upsert among several explicit-year remakes is neither: their rows are left alone."""
+    for year in (2001, 2026):
+        item_repo.upsert(
+            conn,
+            _make_item(
+                title=f"Scrubs ({year})",
+                kind="show",
+                year=year,
+                category_id="tv_shows",
+                external_ids_json=fixture_ids(f"Scrubs {year}"),
+            ),
+        )
 
-    When two explicit-year rows share a canonical title (``Scrubs`` 2001 + 2026)
-    and a later year-less ``Scrubs`` arrives, the merge target is non-deterministic
-    (it could belong to either remake). The upsert must surface this with
-    ``indexer.item.ambiguous_yearless_match`` rather than merge silently.
-    """
-    import logging
-
-    item_repo.upsert(
-        conn,
-        _make_item(
-            title="Scrubs (2001)",
-            kind="show",
-            year=2001,
-            category_id="tv_shows",
-            external_ids_json=fixture_ids("Scrubs 2001"),
-        ),
-    )
-    item_repo.upsert(
-        conn,
-        _make_item(
-            title="Scrubs (2026)",
-            kind="show",
-            year=2026,
-            category_id="tv_shows",
-            external_ids_json=fixture_ids("Scrubs 2026"),
-        ),
-    )
-
-    with caplog.at_level(logging.WARNING):
+    with pytest.raises(item_repo.MissingProviderIdError):
         item_repo.upsert(conn, _make_item(title="Scrubs", kind="show", year=None, category_id="tv_shows"))
-
-    events = [
-        r.msg
-        for r in caplog.records
-        if isinstance(r.msg, dict) and r.msg.get("event") == "indexer.item.ambiguous_yearless_match"
-    ]
-    assert events, f"expected ambiguous_yearless_match warning; got {[r.msg for r in caplog.records]}"
-    assert events[0]["candidates"] == 2
-    assert events[0]["title"] == "Scrubs"
-    assert events[0]["kind"] == "show"
-
-    # The ambiguity is logged but the year-less row still merges (no 3rd row).
-    count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'show'").fetchone()[0]
-    assert count == 2, f"the year-less upsert must merge into an existing remake, not insert; got {count}"
 
 
 # ---------------------------------------------------------------------------

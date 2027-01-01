@@ -39,7 +39,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch.media_index import IndexEntry, MediaIndex, _normalize_key
+from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.repos import item_repo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -196,19 +196,8 @@ def test_dispatch_auto_rebuild_produces_rich_rows(godfather_library: Config) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_rebuild_norm_title_keys_on_full_folder_name(godfather_library: Config) -> None:
-    """Rebuilt rows must exact-match the year-bearing dispatch lookup key.
-
-    ``scan_and_stage_dir`` stores the YEAR-STRIPPED indexer norm_title
-    (``"the godfather"``); the dispatch exact-match lookup keys on the FULL
-    folder name incl. year (``"the godfather (1972)"``). ``rebuild`` must
-    overwrite the stored attr with the full-name key so the dispatch exact
-    lookup resolves.
-
-    Pre-fix the stored attr was year-stripped, so
-    :func:`item_repo.find_by_normalized_name` returns ``None`` for the
-    full-name key and ``MediaIndex.find`` falls through to FUZZY — this
-    assertion fails. Post-fix the exact-match path resolves.
+def test_rebuild_rows_are_found_by_their_folder(godfather_library: Config) -> None:
+    """A rebuilt row is found by the year-bearing folder name, and never by the title without its year.
 
     Args:
         godfather_library: Real one-movie :class:`Config` fixture.
@@ -216,43 +205,13 @@ def test_rebuild_norm_title_keys_on_full_folder_name(godfather_library: Config) 
     db_path = godfather_library.indexer.db_path
     assert db_path is not None
 
-    with MediaIndex(db_path, config=godfather_library, auto_rebuild=True, event_bus=EventBus()):
-        pass
-
-    # The exact-match path used by MediaIndex.find: a non-None result here means
-    # the row is keyed on the full year-bearing folder name (match_type "exact"),
-    # not the year-stripped indexer key (which would force a fuzzy fallback).
-    conn = sqlite3.connect(db_path)
-    try:
-        full_key = _normalize_key("The Godfather (1972)")
-        exact = item_repo.find_by_normalized_name(conn, full_key, "movie")
-        assert exact is not None, (
-            "rebuild must store dispatch_normalized_title keyed on the FULL folder name "
-            "(incl. year) so the dispatch exact-match lookup resolves (PR#31 review M2)"
-        )
-        # And the year-stripped indexer key must NOT be what dispatch keys on.
-        stripped_key = _normalize_key("The Godfather")
-        assert item_repo.find_by_normalized_name(conn, stripped_key, "movie") is None, (
-            "dispatch must not key on the year-stripped indexer norm_title"
-        )
-    finally:
-        conn.close()
+    with MediaIndex(db_path, config=godfather_library, auto_rebuild=True, event_bus=EventBus()) as idx:
+        assert idx.find("The Godfather (1972)", "movie") is not None
+        assert idx.find("The Godfather", "movie") is None
 
 
-def test_rebuild_then_add_same_item_dedups_via_exact_match(godfather_library: Config) -> None:
-    """``find`` after rebuild must resolve via EXACT match, and ``add`` must dedup.
-
-    The user-visible M2 symptom: after a rebuild, a dispatch lookup for the
-    year-bearing folder name no longer exact-matches the rebuilt row. This test
-    pins the exact-match resolution that drives the ``add()`` dedup.
-
-    The primary pin is the ``find`` exact-match: pre-fix, ``rebuild`` stored a
-    year-stripped norm_title, so ``MediaIndex.find("The Godfather (1972)", ...)``
-    could only resolve the row through the FUZZY fallback (or miss entirely),
-    never the exact path. Asserting that ``item_repo.find_by_normalized_name``
-    (the exact lookup ``find`` performs first) resolves the year-bearing key
-    fails pre-fix. The follow-up ``add()`` + single-row check confirms no second
-    ``media_item`` is created.
+def test_rebuild_then_add_same_item_dedups(godfather_library: Config) -> None:
+    """``add`` of an already-rebuilt item updates its row.
 
     Args:
         godfather_library: Real one-movie :class:`Config` fixture.
@@ -263,16 +222,6 @@ def test_rebuild_then_add_same_item_dedups_via_exact_match(godfather_library: Co
 
     with MediaIndex(db_path, config=godfather_library, auto_rebuild=True, event_bus=EventBus()) as idx:
         assert idx.count == 1, "auto-rebuild must index exactly one movie"
-
-        # PRIMARY M2 PIN: the rebuilt row must be reachable via the exact-match
-        # lookup keyed on the FULL year-bearing folder name — the same lookup
-        # MediaIndex.find performs first. Pre-fix this returns None (year-stripped
-        # key) and find would fall through to fuzzy.
-        full_key = _normalize_key("The Godfather (1972)")
-        assert item_repo.find_by_normalized_name(idx._conn, full_key, "movie") is not None, (
-            "rebuilt row must exact-match the year-bearing dispatch key (PR#31 review M2)"
-        )
-
         idx.add(
             IndexEntry(
                 name="The Godfather (1972)",
@@ -282,13 +231,12 @@ def test_rebuild_then_add_same_item_dedups_via_exact_match(godfather_library: Co
                 media_type="movie",
             )
         )
-
-        assert idx.count == 1, "add() of an already-rebuilt item must dedup, not insert a duplicate (PR#31 review M2)"
+        assert idx.count == 1
 
     conn = sqlite3.connect(db_path)
     try:
         (n,) = conn.execute("SELECT COUNT(*) FROM media_item").fetchone()
-        assert n == 1, f"expected exactly one media_item row, found {n} (M2 duplicate regression)"
+        assert n == 1, f"expected exactly one media_item row, found {n}"
     finally:
         conn.close()
 
