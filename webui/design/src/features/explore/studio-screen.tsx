@@ -95,7 +95,8 @@ export function StudioScreen({ id, of, view, onView, follows }: StudioProps): Re
   return (
     <ExploreFrame screenKey="studio" head={(
       <Head name={data.name} line={line} picture={data.logo} shape="studio">
-        {canAsk && data.totals ? <Meter tally={tallied(data.totals, all, followed)} /> : null}
+        {/* A LIST READ BY PAGES HAS NO FIGURES YET: they would count what is not listed. */}
+        {canAsk && whole && released.isComplete ? <Meter tally={tallied(viewed(all, { kind: view.kind }, followed), followed)} /> : null}
       </Head>
     )}>
       <ExploreZone count={count} page={{

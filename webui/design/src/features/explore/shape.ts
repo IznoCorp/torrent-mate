@@ -58,22 +58,20 @@ export function kept(titles: readonly ExploreTitle[], only: Only, followed: Foll
 export type Tally = { held: number; followed: number; missing: number };
 
 /**
- * The server's count, moved by what was followed or given back since it was read.
+ * How the titles of a list stand, counted from the titles themselves: a figure is what the reader can scroll to.
+ * One in doubt is in none.
  *
- * @param tally The count served.
- * @param titles The titles loaded, each as it was served.
+ * @param titles The titles the list holds.
  * @param followed This account's follows.
- * @returns The count to draw.
+ * @returns The figures.
  */
-export function tallied(tally: Tally, titles: readonly ExploreTitle[], followed: FollowedKeys): Tally {
-  let moved = 0;
+export function tallied(titles: readonly ExploreTitle[], followed: FollowedKeys): Tally {
+  const tally = { held: 0, followed: 0, missing: 0 };
   for (const title of titles) {
-    const served = markOf(title, undefined);
-    const now = markOf(title, followed);
-    if (served === "missing" && now === "followed") moved += 1;
-    if (served === "followed" && now === "missing") moved -= 1;
+    const mark = markOf(title, followed);
+    if (mark !== "unknown") tally[mark === "partial" ? "held" : mark] += 1;
   }
-  return { held: tally.held, followed: tally.followed + moved, missing: tally.missing - moved };
+  return tally;
 }
 
 /**

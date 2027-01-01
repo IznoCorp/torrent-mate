@@ -24,7 +24,7 @@ vi.mock("../../lib/account", () => ({
 const EVERY = ["library.read", "acquisition.request", "acquisition.follow"];
 const PERSON = {
   id: 9, name: "Solène Marchetti", gender: "female", portrait: null, birthDate: "1971-03-02", deathDate: null,
-  defaultJob: "acting", jobs: [{ job: "acting", movies: 3, shows: 1 }], totals: { held: 1, followed: 0, missing: 2 },
+  defaultJob: "acting", jobs: [{ job: "acting", movies: 3, shows: 1 }],
 };
 const TITLES = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2, releaseDate: "2019-05-01" }),
   aTitle({ tmdbId: 3, state: "unknown", releaseDate: "2018-05-01" })];
@@ -40,13 +40,22 @@ function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): stri
       pageParams: [1],
       pages: [{
         kind, job: "acting", section: "released", items, page: 1, pageCount: 1, total: items.length,
-        sections: { released: items.length, upcoming: 0, undated: 0, self: kind === "movie" ? 31 : 0, minor: 9 },
+        sections: { released: items.length, upcoming: 0, undated: 0, self: kind === "movie" ? 31 : 0, minor: 1 },
         kinds: { movies: 3, shows: 1 }, possessionUnknown: false, ...page,
+      }],
+    } as never);
+    const small = [aTitle({ kind, tmdbId: kind === "movie" ? 21 : 22, title: kind === "movie" ? "Petit 1" : "Petit 2",
+      releaseDate: kind === "movie" ? "2020-01-01" : "2019-01-01", group: "minor" })];
+    client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "minor" }).queryKey, {
+      pageParams: [1],
+      pages: [{
+        kind, job: "acting", section: "minor", items: small, page: 1, pageCount: 1, total: 1,
+        sections: { released: items.length, upcoming: 0, undated: 0, self: 0, minor: 1 }, kinds: { movies: 3, shows: 1 }, possessionUnknown: false,
       }],
     } as never);
   }
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-    createElement(PersonScreen, { id: "9", view, onView: () => {}, follows: [] })));
+    createElement(PersonScreen, { id: "9", view, onView: () => {}, onOpen: () => {}, follows: [] })));
 }
 
 beforeEach(async () => {
@@ -66,11 +75,32 @@ describe("an account that may ask for a title", () => {
     expect(html).toContain("Actrice · née en 1971");
   });
 
-  it("keeps « Dans son propre rôle » and « Petits rôles et voix » folded", () => {
+  it("sets the small parts and the appearances aside, each behind a row that says how many it holds", () => {
     const html = drawn();
-    expect(html).toContain('data-part="explore/fold/own"');
-    expect(html).toContain('data-part="explore/fold/small"');
-    expect(html).not.toContain('aria-expanded="true"');
+    expect(html).toMatch(/data-part="explore\/aside\/own".*?>31</);
+    expect(html).toMatch(/data-part="explore\/aside\/small".*?>2</);
+    expect(html).not.toContain("Petit 1");
+  });
+
+  it("draws no row for what the person has none of", () => {
+    expect(drawn({}, { sections: { released: 1, upcoming: 0, undated: 0, self: 0, minor: 0 } })).not.toContain("explore/aside");
+  });
+
+  it("lists the small parts alone at their own address, with the same zone, and no row under them", () => {
+    const html = drawn({ part: "small" });
+    expect([...html.matchAll(/data-mediasheet="(Petit \d)"/g)].map((found) => found[1])).toEqual(["Petit 1", "Petit 2"]);
+    expect(html).toContain("data-explore-filter-pill");
+    expect(html).toContain(i18next.t("screens.explore.aside.small.label"));
+    expect(html).not.toContain("explore/aside");
+  });
+
+  it.each([{}, { kind: "show" as const }, { part: "small" as const }])("counts nowhere a title the list does not hold: %o", (view) => {
+    const posters = drawn(view).match(/data-part="tile"/g)?.length;
+    expect(drawn(view)).toMatch(new RegExp(`data-explore-filter-pill=""[^>]*>[^<]*<span[^>]*>${posters}<`));
+    for (const [only, words] of [["held", ["chez vous"]], ["missing", ["suivis?", "à découvrir"]]] as const) { // french-ok: the figures' own words
+      const figures = words.map((word) => Number(new RegExp(`(\\d+) ${word}`).exec(drawn(view))?.[1] ?? 0));
+      expect(figures.reduce((sum, one) => sum + one)).toBe(drawn({ ...view, only }).match(/data-part="tile"/g)?.length ?? 0);
+    }
   });
 
   it("draws films and shows in one list, newest first, with no tab nor row of filters", () => {

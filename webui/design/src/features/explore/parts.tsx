@@ -1,4 +1,4 @@
-// The parts every exploration page is made of: its frame, its head, its figures and what stands folded.
+// The parts every exploration page is made of: its frame, its head, its figures and the rows that open another list.
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,7 @@ import { Icon } from "../../ui/icon";
 import { PosterArtwork } from "../../ui/poster";
 import { initials } from "../../lib/titles";
 import { backAction, screen, screenBar } from "../../ui/variants";
-import { exploreFace, exploreName, explorePage, explorePort, foldHead, meterTrack } from "./variants";
+import { exploreFace, exploreName, explorePage, explorePort, asideRow, meterTrack } from "./variants";
 import type { Tally } from "./shape";
 
 /**
@@ -101,38 +101,32 @@ export function Meter({ tally }: { tally: Tally }): ReactElement | null {
 }
 
 /**
- * A block folded at its head.
+ * The row at the foot of a list that opens what it sets aside, as a list of its own.
  *
+ * @param props.part Its name in the page.
  * @param props.label Its label.
- * @param props.count What it holds.
  * @param props.hint What it is, under the label.
- * @param props.open Whether it stands open.
- * @param props.onToggle Opens or folds it.
- * @param props.children What it holds.
- * @returns The fold.
+ * @param props.count How many titles that list holds.
+ * @param props.onOpen Opens it.
+ * @returns The row.
  */
-export function ExploreFold({ label, count, hint, open, onToggle, children, part }: {
-  label: string;
-  count: number;
-  hint: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
+export function AsideRow({ part, label, hint, count, onOpen }: {
   part: string;
+  label: string;
+  hint: string;
+  count: number;
+  onOpen: () => void;
 }): ReactElement {
   const { icons } = useEngineDrawing();
   return (
-    <div className="flex flex-col gap-4" data-part={part}>
-      <button type="button" className={foldHead()} aria-expanded={open} onClick={onToggle}>
-        <span className="flex-1 min-w-0">
-          <b className="font-semibold">{label}</b>
-          <span className="mt-1 block text-2 text-muted-foreground">{hint}</span>
-        </span>
-        <span className="text-2 font-bold text-muted-foreground">{count}</span>
-        <span className={open ? "rotate-90" : undefined}><Icon paths={icons.right} /></span>
-      </button>
-      {open ? children : null}
-    </div>
+    <button type="button" className={asideRow()} data-part={part} onClick={onOpen}>
+      <span className="flex-1 min-w-0">
+        <b className="font-semibold">{label}</b>
+        <span className="mt-1 block text-2 text-muted-foreground">{hint}</span>
+      </span>
+      <span className="text-2 font-bold text-muted-foreground">{count}</span>
+      <Icon paths={icons.right} />
+    </button>
   );
 }
 

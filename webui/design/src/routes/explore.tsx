@@ -21,8 +21,9 @@ function PersonRouteScreen() {
   const view = personRoute.useSearch();
   const follows = useFollows();
   return (
-    <PersonScreen key={personId} id={personId} view={view} follows={follows.data}
-      onView={(next) => go({ to: "/person/$personId", params: { personId }, search: next, replace: true })} />
+    <PersonScreen key={`${personId}:${view.part}`} id={personId} view={view} follows={follows.data}
+      onView={(next) => go({ to: "/person/$personId", params: { personId }, search: next, replace: true })}
+      onOpen={(next) => go({ to: "/person/$personId", params: { personId }, search: next })} />
   );
 }
 

@@ -18,14 +18,17 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 | Need | Behaviour | Part |
 | --- | --- | --- |
 | Show films and shows | Together, by default; the kind is a filter, never tabs | the filter panel |
-| Filter | ONE pill carrying the choice and its count; it opens the bottom panel | `ui/pill-select.tsx`, `choicesDescriptor` |
+| Filter | ONE pill carrying the choice and its count; it opens the bottom panel | `ui/pill-select.tsx`, `choicesDescriptor`, `choiceGroupsDescriptor` for several questions |
 | Sort | ONE pill beside it, same panel | `ui/pill-select.tsx` |
-| Search inside the list | The zone's field | `filterZone`, `searchField` |
-| List or gallery | The zone's switch | `viewSwitch` |
+| Search inside the list | The zone's field | `ui/list-zone.tsx` |
+| List or gallery | The zone's switch | `ui/list-zone.tsx` |
 | A gallery | Three posters a line at 390 | `posterGrid`, `ui/tile.ts` |
+| Say a medium is held | One small tick in the poster's corner, white on a dark scrim, with its words for a screen reader; no control, no « + » on a poster; a show held in part has the same tick, its count is in the panel | `ui/tile.ts` (`held`, `heldTickMarkup`) |
 | A card | Low, the same height for all, NO button on it | `ui/card-markup.ts` |
 
 - The list starts as high as possible: nothing stands above it but its zone. No block of explanation, no schedule line.
+- Every figure of a page equals the titles its list holds under that filter: what is set aside is not counted. It is a
+  list of its own, behind one row at the foot of the main one, drawn when it holds at least one title.
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
 
 ## What every medium does

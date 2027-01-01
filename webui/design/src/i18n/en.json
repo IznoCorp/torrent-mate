@@ -4377,16 +4377,6 @@
         "followed_other": "{{count}} followed",
         "missing": "{{count}} to discover"
       },
-      "fold": {
-        "own": {
-          "label": "As themselves",
-          "hint": "Documentaries, ceremonies, interviews"
-        },
-        "small": {
-          "label": "Small roles and voices",
-          "hint": "Appearances, dubbing"
-        }
-      },
       "ahead_one": "Coming · {{count}}",
       "ahead_other": "Coming · {{count}}",
       "notFound": "No title answers this search.",
@@ -4422,6 +4412,16 @@
         "newest": "Newest",
         "oldest": "Oldest",
         "title": "A → Z"
+      },
+      "aside": {
+        "own": {
+          "label": "As themselves",
+          "hint": "Documentaries, ceremonies, interviews"
+        },
+        "small": {
+          "label": "Small roles and voices",
+          "hint": "Appearances, dubbing"
+        }
       }
     }
   },

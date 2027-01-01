@@ -4377,16 +4377,6 @@
         "followed_other": "{{count}} suivis",
         "missing": "{{count}} à découvrir"
       },
-      "fold": {
-        "own": {
-          "label": "Dans son propre rôle",
-          "hint": "Documentaires, cérémonies, entretiens"
-        },
-        "small": {
-          "label": "Petits rôles et voix",
-          "hint": "Apparitions, doublages"
-        }
-      },
       "ahead_one": "À venir · {{count}}",
       "ahead_other": "À venir · {{count}}",
       "notFound": "Aucun titre ne répond à cette recherche.",
@@ -4422,6 +4412,16 @@
         "newest": "Plus récents",
         "oldest": "Plus anciens",
         "title": "A → Z"
+      },
+      "aside": {
+        "own": {
+          "label": "Dans son propre rôle",
+          "hint": "Documentaires, cérémonies, entretiens"
+        },
+        "small": {
+          "label": "Petits rôles et voix",
+          "hint": "Apparitions, doublages"
+        }
       }
     }
   },

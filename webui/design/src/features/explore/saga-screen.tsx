@@ -11,7 +11,7 @@ import { followedKeys } from "./follow-keys";
 import { ExploreZone } from "./list-zone";
 import { ExploreFrame, Head, Meter, Note } from "./parts";
 import { sagaQuery } from "./queries";
-import { markOf, viewed } from "./shape";
+import { tallied, viewed } from "./shape";
 import { Ahead, NothingThere, ReadingPosters, TitleList } from "./title-list";
 import type { ExploreTitle } from "./types";
 import { changed, type ExploreView } from "./view";
@@ -71,12 +71,11 @@ export function SagaScreen({ id, name, view, onView, follows }: SagaProps): Reac
   const keptBy = (one: ExploreView) => viewed(released, one, followed);
   const drawn = keptBy(view);
   const set = (change: Partial<ExploreView>) => onView(changed(view, change));
-  const counted = (mark: string) => released.filter((title) => markOf(title, followed) === mark).length;
   return (
     <ExploreFrame screenKey="saga" head={(
       <Head name={name} line={t("screens.explore.saga")} picture={null} shape="studio">
         {saga.data && !saga.data.possessionUnknown ? (
-          <Meter tally={{ held: counted("held"), followed: counted("followed"), missing: counted("missing") }} />
+          <Meter tally={tallied(released, followed)} />
         ) : null}
       </Head>
     )}>

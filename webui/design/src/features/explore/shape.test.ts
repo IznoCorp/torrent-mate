@@ -41,9 +41,17 @@ describe("the filters", () => {
 });
 
 describe("the head's figures", () => {
+  const titles = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2 }), aTitle({ tmdbId: 3, state: "partial" }),
+    aTitle({ tmdbId: 4, state: "unknown" }), aTitle({ tmdbId: 5 })];
+
+  it("are what each filter keeps of the list, a doubt in none", () => {
+    const tally = tallied(titles, none);
+    expect(tally).toEqual({ held: 2, followed: 0, missing: 2 });
+    expect(tally.held).toBe(kept(titles, "held", none).length);
+    expect(tally.followed + tally.missing).toBe(kept(titles, "missing", none).length);
+  });
+
   it("move a title from « à découvrir » to « suivi » at the tap", () => {
-    const title = aTitle({ tmdbId: 2 });
-    expect(tallied({ held: 3, followed: 0, missing: 5 }, [title], new Set([titleKey(title)])))
-      .toEqual({ held: 3, followed: 1, missing: 4 });
+    expect(tallied(titles, new Set([titleKey(titles[1])]))).toEqual({ held: 2, followed: 1, missing: 1 });
   });
 });

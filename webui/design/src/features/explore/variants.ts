@@ -34,8 +34,8 @@ export const exploreFace = cva(
 /** The name, whole however long. */
 export const exploreName = cva("m-0 text-6 font-semibold leading-[1.12] tracking-[-0.02em] [overflow-wrap:anywhere] @min-[900px]/port:text-7");
 
-/** A fold: its label, its hint and its count. */
-export const foldHead = cva(
+/** The row that opens a list set aside: its label, its hint and its count. */
+export const asideRow = cva(
   "flex w-full items-center gap-4 rounded-3 border border-border bg-card px-6 min-h-[52px] text-left text-3 [&_svg]:h-[16px] [&_svg]:w-[16px]",
 );
 
