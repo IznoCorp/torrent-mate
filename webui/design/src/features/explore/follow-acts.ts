@@ -86,7 +86,8 @@ export function seasonsWords(seasons: number | null, estimate: FollowEstimate["e
   const weight = weightWords(estimate);
   const said = seasons === null ? i18next.t("screens.explore.confirm.unknown")
     : i18next.t("screens.explore.confirm.seasons", { count: seasons });
-  return weight === "" ? said : `${said} ${weight}.`;
+  return weight === "" || estimate === undefined ? said
+    : `${said} ${i18next.t("screens.explore.confirm.weight", { size: sizeOf(estimate.bytes) })}`;
 }
 
 /**

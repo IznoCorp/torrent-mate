@@ -17,7 +17,7 @@ import type { MediaSheet } from "./types";
  */
 function Row({ label, named, part }: { label: string; named: { name: string; target: SheetTarget }[]; part: string }): ReactElement {
   return (
-    <div className={keyValueRow()} data-part={part}>
+    <div className={`${keyValueRow()} items-center`} data-part={part}>
       <span>{label}</span>
       <span className="flex flex-col items-end">
         {named.map(({ name, target }) => <SheetNameLink key={target.id} target={target}>{name}</SheetNameLink>)}

@@ -1,7 +1,9 @@
 // A NAME ON THE SHEET THAT LEADS TO ITS PAGE: a real link — middle click, keyboard, focus — 44 px under the finger.
 import type { ReactElement, ReactNode } from "react";
 
+import { useEngineDrawing } from "../../lib/engine-drawing";
 import { go } from "../../lib/navigate";
+import { Icon } from "../../ui/icon";
 import { plainClick } from "../../ui/marked-poster";
 
 /** Where a name leads. */
@@ -49,6 +51,7 @@ export function SheetNameLink({ target, children, className }: {
   children: ReactNode;
   className?: string;
 }): ReactElement {
+  const { icons } = useEngineDrawing();
   return (
     <a href={hrefOf(target)} data-part="sheet-link"
       className={className ?? "inline-flex min-h-[44px] items-center justify-end gap-2 font-semibold text-primary-text"}
@@ -58,6 +61,7 @@ export function SheetNameLink({ target, children, className }: {
         open(target);
       }}>
       {children}
+      {className === undefined ? <Icon paths={icons.right} className="h-[14px] w-[14px] shrink-0" /> : null}
     </a>
   );
 }

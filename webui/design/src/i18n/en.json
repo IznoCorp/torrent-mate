@@ -4094,6 +4094,7 @@
         }
       },
       "confirm": {
+        "weight": "About {{size}} in all.",
         "heading": "Follow “{{title}}”?",
         "headingMany_one": "Follow {{count}} title?",
         "headingMany_other": "Follow the {{count}} titles?",

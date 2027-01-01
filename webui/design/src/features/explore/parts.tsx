@@ -232,11 +232,11 @@ export function PickBar({ count, weight, full, onFollow }: {
   const { t } = useTranslation();
   const bar = (
     <div className={pickBar()} role="region" aria-label={t("screens.explore.barLabel")} data-part="explore/pick-bar">
-      <span className="flex-1 text-3">
+      <span className="min-w-0 flex-1 text-3">
         <b className="block font-semibold">{t("screens.explore.picked", { count })}</b>
         <span className="text-2 text-muted-foreground">{full ? t("screens.explore.full") : weight}</span>
       </span>
-      <button type="button" className={actionButton({ kind: "submit" })} disabled={count === 0} onClick={onFollow}
+      <button type="button" className={`${actionButton({ kind: "submit" })} !w-auto`} disabled={count === 0} onClick={onFollow}
         data-part="explore/follow-picked">
         {t("screens.explore.followPicked", { count })}
       </button>

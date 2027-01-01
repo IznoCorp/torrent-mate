@@ -58,7 +58,7 @@ export function MediaCast({
         )}
       </h2>
       <div className={`${factsPanel()} ${sheetPanelPlace()}`} data-part="panel">
-        <div className={keyValueRow()} data-part="key-value">
+        <div className={people?.length ? `${keyValueRow()} items-center` : keyValueRow()} data-part="key-value">
           <span>
             {isFilm === null ? (
               inFlight

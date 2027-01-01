@@ -120,16 +120,18 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
     )}>
       <KindTabs kind={kind} movies={first?.kinds.movies ?? head?.kinds.movies} shows={first?.kinds.shows ?? head?.kinds.shows}
         onKind={(next) => { selection.end(); set({ tab: next }); }} />
-      {canAsk ? (
-        <Filters only={view.only ?? "all"} onOnly={(only) => set({ only })}>
-          {jobs.length > 1 ? jobs.map((one) => (
+      {/* THE JOBS ON THEIR OWN ROW: they change which list is read, the filters what is kept of it. */}
+      {jobs.length > 1 ? (
+        <div className="flex flex-wrap gap-3" data-part="explore/jobs">
+          {jobs.map((one) => (
             <button key={one.job} type="button" className={`${filterPill()} min-h-[36px]`} aria-pressed={(job ?? data.defaultJob) === one.job}
               data-part={`explore/job/${one.job}`} onClick={() => set({ job: one.job })}>
               {t(`screens.explore.job.${one.job}`)}
             </button>
-          )) : null}
-        </Filters>
+          ))}
+        </div>
       ) : null}
+      {canAsk ? <Filters only={view.only ?? "all"} onOnly={(only) => set({ only })} /> : null}
       {keptFrom ? <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(keptFrom) ?? keptFrom })}</Note> : null}
       {first?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
       <Ahead titles={ahead} total={(sections?.upcoming ?? 0) + (sections?.undated ?? 0)} open={view.ahead === true}

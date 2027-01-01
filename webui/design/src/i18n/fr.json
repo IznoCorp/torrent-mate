@@ -4095,6 +4095,7 @@
         }
       },
       "confirm": {
+        "weight": "Environ {{size}} en tout.",
         "heading": "Suivre « {{title}} » ?",
         "headingMany_one": "Suivre {{count}} titre ?",
         "headingMany_other": "Suivre les {{count}} titres ?",

@@ -74,7 +74,7 @@ describe("one tap on a show", () => {
     await tapFollow(show, acts);
     expect(acts.follow).not.toHaveBeenCalled();
     expect(text()).toContain("3 saisons déjà sorties");
-    expect(text()).toContain("environ");
+    expect(text()).toContain("Environ");
     await go();
     expect(acts.follow).toHaveBeenCalledExactlyOnceWith(show, true);
   });
@@ -82,7 +82,7 @@ describe("one tap on a show", () => {
   it("with an unknown weight says nothing of it, never 0", async () => {
     ui.estimate = { items: estimate(3).items, estimate: { bytes: 0, unknown: 1 } };
     await tapFollow(show, ports());
-    expect(text()).not.toContain("environ");
+    expect(text()).not.toContain("nviron");
   });
 
   it("asks nothing where the seasons cannot be read", async () => {
@@ -120,7 +120,7 @@ describe("a selection", () => {
     const acts = ports();
     acts.follow.mockResolvedValueOnce("refused");
     await followMany(films, acts);
-    expect(said()[0].message).toBe("Suivis : 2. Refusés : 1.");
+    expect(said()[0].message).toBe("Suivis\u00a0: 2. Refusés\u00a0: 1.");
   });
 
   it("offers no « Annuler » to an account that may not take a follow back", async () => {
