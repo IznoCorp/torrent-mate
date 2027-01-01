@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -45,7 +45,25 @@ from personalscraper.app.tunnels.model import (
 from personalscraper.core.sqlite import connect_read_only, safe_rollback, serialised
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
-__all__ = ["ClosureSight", "TunnelRepository", "media_filed_at"]
+__all__ = ["ClosureSight", "QueueWalk", "TunnelRepository", "media_filed_at"]
+
+
+@dataclass(frozen=True, slots=True)
+class QueueWalk:
+    """What one reading of the queue needs of the tunnels: what is live, built; the history, as ids and hashes.
+
+    Attributes:
+        tunnels: Every tunnel not at its end nor behind a closure somebody saw, and every one, in any state, opened
+            on a folder the reading asked for; the oldest opened first, as :meth:`TunnelRepository.listed` orders them.
+        seen: The closed tunnels whose closure somebody saw.
+        past: The same, the latest closed first.
+        hashes: The torrent of every tunnel, lowercase.
+    """
+
+    tunnels: list[Tunnel]
+    seen: frozenset[TunnelId]
+    past: tuple[TunnelId, ...]
+    hashes: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,8 +282,54 @@ class TunnelRepository:
         Returns:
             The tunnel, or ``None`` when there is no row.
         """
-        if row is None:
-            return None
+        return None if row is None else self._built([row])[0]
+
+    def _built(self, rows: Sequence[tuple[Any, ...]]) -> list[Tunnel]:
+        """Build tunnels from their rows, their rungs and lifted blocks read in two queries for all of them.
+
+        Args:
+            rows: ``tunnel`` rows in :data:`_COLUMNS` order.
+
+        Returns:
+            The tunnels, as the rows are ordered.
+        """
+        if not rows:
+            return []
+        ids = json.dumps([row[0] for row in rows])
+        rungs: dict[str, list[RungEntry]] = {}
+        for tunnel_id, rung_name, rung_state, entered_at, left_at in self._conn.execute(
+            "SELECT tunnel_id, rung, state, entered_at, left_at FROM tunnel_rung"
+            " WHERE tunnel_id IN (SELECT value FROM json_each(?)) ORDER BY entered_at, rowid",
+            (ids,),
+        ):
+            rungs.setdefault(tunnel_id, []).append(
+                RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
+            )
+        blocks: dict[str, list[LiftedBlock]] = {}
+        for tunnel_id, block_rung, reason, details_json, blocked_at, resumed_at in self._conn.execute(
+            "SELECT tunnel_id, rung, reason, details_json, blocked_at, resumed_at FROM tunnel_block"
+            " WHERE tunnel_id IN (SELECT value FROM json_each(?)) ORDER BY blocked_at, rowid",
+            (ids,),
+        ):
+            blocks.setdefault(tunnel_id, []).append(
+                LiftedBlock(Rung(block_rung), BlockReason(reason), json.loads(details_json), blocked_at, resumed_at)
+            )
+        return [self._from_row(row, rungs, blocks) for row in rows]
+
+    @staticmethod
+    def _from_row(
+        row: tuple[Any, ...], rungs: dict[str, list[RungEntry]], blocks: dict[str, list[LiftedBlock]]
+    ) -> Tunnel:
+        """Build one tunnel from its row and what was read of all the rows' rungs and blocks.
+
+        Args:
+            row: The ``tunnel`` row in :data:`_COLUMNS` order.
+            rungs: By tunnel id, its rungs.
+            blocks: By tunnel id, its lifted blocks.
+
+        Returns:
+            The tunnel.
+        """
         (
             tunnel_id,
             info_hash,
@@ -300,22 +364,6 @@ class TunnelRepository:
             lacks_json,
             plex_first_match,
         ) = row
-        rungs = [
-            RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
-            for rung_name, rung_state, entered_at, left_at in self._conn.execute(
-                "SELECT rung, state, entered_at, left_at FROM tunnel_rung WHERE tunnel_id = ?"
-                " ORDER BY entered_at, rowid",
-                (tunnel_id,),
-            )
-        ]
-        blocks = [
-            LiftedBlock(Rung(block_rung), BlockReason(reason), json.loads(details_json), blocked_at, resumed_at)
-            for block_rung, reason, details_json, blocked_at, resumed_at in self._conn.execute(
-                "SELECT rung, reason, details_json, blocked_at, resumed_at FROM tunnel_block WHERE tunnel_id = ?"
-                " ORDER BY blocked_at, rowid",
-                (tunnel_id,),
-            )
-        ]
         return Tunnel(
             id=TunnelId(tunnel_id),
             created_at=created_at,
@@ -349,8 +397,8 @@ class TunnelRepository:
             brought_files=tuple(json.loads(brought_files_json or "[]")),
             lacks=_lacks(lacks_json),
             plex_first_match=plex_first_match,
-            rungs=rungs,
-            blocks=blocks,
+            rungs=rungs.get(tunnel_id, []),
+            blocks=blocks.get(tunnel_id, []),
         )
 
     @serialised
@@ -584,8 +632,96 @@ class TunnelRepository:
         Returns:
             The tunnels, the oldest opened first.
         """
-        rows = self._conn.execute(f"{_SELECT} ORDER BY created_at, rowid").fetchall()
-        return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+        return self._built(self._conn.execute(f"{_SELECT} ORDER BY created_at, rowid").fetchall())
+
+    @serialised
+    def several(self, tunnel_ids: Sequence[TunnelId]) -> list[Tunnel]:
+        """Read several tunnels at once.
+
+        Args:
+            tunnel_ids: Their ids.
+
+        Returns:
+            Those there are, in the order asked.
+        """
+        found = {
+            tunnel.id: tunnel
+            for tunnel in self._built(
+                self._conn.execute(
+                    f"{_SELECT} WHERE id IN (SELECT value FROM json_each(?))",  # noqa: S608 — fixed names
+                    (json.dumps(list(tunnel_ids)),),
+                ).fetchall()
+            )
+        }
+        return [found[tunnel_id] for tunnel_id in tunnel_ids if tunnel_id in found]
+
+    @serialised
+    def on_wanted(self, wanted_id: int) -> list[Tunnel]:
+        """Read the tunnels that carried a wanted row.
+
+        Args:
+            wanted_id: The wanted row.
+
+        Returns:
+            Them, the oldest opened first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE wanted_id = ? ORDER BY created_at, rowid",
+            (wanted_id,),
+        ).fetchall()
+        return self._built(rows)
+
+    @serialised
+    def queue_walk(self, on_folder: Callable[[str], bool]) -> QueueWalk:
+        """Read what one reading of the queue needs, as of one instant, building only what is live.
+
+        Args:
+            on_folder: Whether a tunnel opened on this staging path is needed whatever its state (the folder is
+                in the staging now).
+
+        Returns:
+            The walk.
+        """
+        with self._reader():
+            index = self._conn.execute(
+                "SELECT id, state, info_hash, staging_path, closed_at,"
+                " state = ? AND closure_seen_at >= closed_at FROM tunnel ORDER BY created_at, rowid",
+                (TunnelState.CLOSED,),
+            ).fetchall()
+            wanted = [
+                tunnel_id
+                for tunnel_id, state, _, staging_path, _, seen in index
+                if (state != TunnelState.DONE and not seen) or (staging_path is not None and on_folder(staging_path))
+            ]
+            tunnels = self._built(
+                self._conn.execute(
+                    f"{_SELECT} WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",  # noqa: S608
+                    (json.dumps(wanted),),
+                ).fetchall()
+            )
+        past = sorted((row for row in index if row[5]), key=lambda row: row[4] or 0, reverse=True)
+        return QueueWalk(
+            tunnels=tunnels,
+            seen=frozenset(TunnelId(row[0]) for row in past),
+            past=tuple(TunnelId(row[0]) for row in past),
+            hashes=frozenset(row[2].lower() for row in index if row[2] is not None),
+        )
+
+    @contextmanager
+    def _reader(self) -> Iterator[None]:
+        """Run the reads inside as of one instant, in the caller's transaction when there is one.
+
+        Yields:
+            Nothing; nothing is written.
+        """
+        if self._conn.in_transaction:
+            yield
+            return
+        self._conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            safe_rollback(self._conn)
 
     @serialised
     def save(self, tunnel: Tunnel) -> None:

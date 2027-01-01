@@ -211,7 +211,13 @@ the rows of vanished files and never creates or mutates a file from a row.
   `app/supervisor/hold.py`; the narrow locks of `lock.py` stay beside it (the item locks of `scrape-resolve` and the
   tunnels, the per-disk lock, one folder per library deletion).
 - **SQLite**: `core/sqlite/_lock.py::db_lock` is a brief leaf taken only around open and migrate; runtime writes use
-  `BEGIN IMMEDIATE` with `busy_timeout`; reads take no lock. `acquire.db` is a file of its own, so the indexer's
+  `BEGIN IMMEDIATE` with `busy_timeout`; reads take no lock. `acquire.db` and `app.db` are locked, checked
+  (`integrity_check`, `foreign_key_check`) and migrated once per process and database file as it stands
+  (`core/sqlite/_checked.py`: identity and schema version); later openings only connect, and `acquire.db`'s
+  quarantine is still looked for at each. A page damaged while a process runs is raised by SQLite; the connection
+  notes it where it is raised (`core/sqlite/_watched.py`), whoever catches it, and the next opening is checked
+  whole again. A connection already open is not closed. Production's stores are also checked every day by the data
+  snapshot (`scripts/tm-data-snapshot.sh`). `acquire.db` is a file of its own, so the indexer's
   scanner and the acquire writer never share a connection.
 
 Total order of locks: the writer hold (outer) > the library's `indexer_lock` > a store's migration lock (leaf).

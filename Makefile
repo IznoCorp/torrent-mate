@@ -53,9 +53,9 @@ test-cov:
 
 lint:
 	@echo "Running linter..."
-	uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/
-	uv run --locked --extra dev ruff format --check personalscraper/ tests/
-	uv run --locked --extra dev mypy personalscraper/
+	python3 scripts/check_once.py ruff -- uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/
+	python3 scripts/check_once.py ruff -- uv run --locked --extra dev ruff format --check personalscraper/ tests/
+	python3 scripts/check_once.py mypy -- uv run --locked --extra dev mypy personalscraper/
 
 check: lint
 	python3 scripts/check-typed-api.py

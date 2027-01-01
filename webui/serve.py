@@ -126,6 +126,7 @@ BUILD_INPUTS = (
     DESIGN_ROOT / "vite.config.mjs",
     DESIGN_ROOT / "build-identity.mjs",
     DESIGN_ROOT / "worker-source.mjs",
+    DESIGN_ROOT / "worker-cap.mjs",
     DESIGN_ROOT / "app-bundle.mjs",
 )
 

@@ -11,6 +11,7 @@ at the composition root. This ensures acquire/ never imports indexer/.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -135,6 +136,42 @@ class TellsUnknown(Protocol):
 
         Returns:
             One of :class:`OwnershipUnknown`'s reasons; ``None`` when it can.
+        """
+        ...
+
+
+@runtime_checkable
+class TellsAwaitingIndex(Protocol):
+    """A checker that tells a folder whose files the index does not hold whole yet.
+
+    « Not owned » read of such a folder is no answer: the files may be there, not linked to their episodes.
+    """
+
+    def filing_owed(self, folder: Path) -> bool:
+        """Say whether the library is still to be told files of a folder, by what says so by itself.
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            ``True`` while a filing of it is not told to the index, or its disk is absent.
+
+        Raises:
+            Exception: Whatever the records or the index raise: nothing is known then.
+        """
+        ...
+
+    def unlinked_videos(self, folder: Path) -> list[str]:
+        """The videos of a folder the index gives to no medium.
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            Their file names.
+
+        Raises:
+            Exception: Whatever the index or the disk raises: nothing is known then.
         """
         ...
 

@@ -18,13 +18,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from personalscraper._fs_utils import name_key
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.ownership import LiveTitles, OwnershipUnknown, reason_of
+from personalscraper.core.path_forms import is_same_or_under
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -452,7 +455,9 @@ class IndexerOwnershipChecker:
             path (a quarantine's replacement) closes the connection and forgets ``_known``.
     """
 
-    def __init__(self, db_path: Path, *, strict: bool = False) -> None:
+    def __init__(
+        self, db_path: Path, *, strict: bool = False, owed_folders: Callable[[], Iterable[str]] | None = None
+    ) -> None:
         """Initialise an INERT checker for ``db_path`` (no I/O).
 
         No connection is opened, no lock is taken, and the file is not touched
@@ -465,7 +470,10 @@ class IndexerOwnershipChecker:
             strict: Raise :class:`OwnershipUnknown` on an unreadable index rather than answer
                 ``False`` (the acquisition engine's mode). The default keeps the lenient
                 answer the screens read.
+            owed_folders: The filed folders the index was not told of yet, copies under way included; ``None``
+                for a reader that knows no filing.
         """
+        self._owed_folders = owed_folders
         self._db_path = db_path
         self._strict = strict
         self._known = False
@@ -564,6 +572,50 @@ class IndexerOwnershipChecker:
             labels = sorted(str(entry["label"]) for entry in json.loads(latest[0]))
             raise OwnershipUnknown("disks_unfinished", ", ".join(labels))
         raise OwnershipUnknown("never_scanned")
+
+    def filing_owed(self, folder: Path) -> bool:
+        """Say whether the library is still to be told files of a folder (the ``TellsAwaitingIndex`` port).
+
+        A filing owed says so from before its copy until its files are linked. A disk that is not there answers
+        nothing either.
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            ``True`` while a filing of it is not told to the index, or its disk is absent.
+
+        Raises:
+            sqlite3.Error: When the index cannot be read.
+        """
+        owed = self._owed_folders() if self._owed_folders is not None else ()
+        there = name_key(str(folder))
+        if any(is_same_or_under(name_key(one), there) or is_same_or_under(there, name_key(one)) for one in owed):
+            return True
+        conn = self._ensure_open()
+        return any(
+            is_same_or_under(there, name_key(mount)) and not Path(mount).is_dir()
+            for (mount,) in conn.execute("SELECT mount_path FROM disk WHERE mount_path IS NOT NULL")
+        )
+
+    def unlinked_videos(self, folder: Path) -> list[str]:
+        """The videos of a folder the index gives to no medium (the ``TellsAwaitingIndex`` port).
+
+        What the disk says of the files no record names (maintenance off, a link refused).
+
+        Args:
+            folder: A media folder of the library.
+
+        Returns:
+            Their file names.
+
+        Raises:
+            sqlite3.Error: When the index cannot be read.
+            OSError: When the folder cannot be listed.
+        """
+        from personalscraper.indexer.reidentify import unlinked_videos  # noqa: PLC0415 — the scanner loads here
+
+        return unlinked_videos(self._ensure_open(), folder)
 
     def owns(
         self,

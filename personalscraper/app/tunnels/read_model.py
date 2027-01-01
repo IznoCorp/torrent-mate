@@ -41,9 +41,11 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from itertools import islice
+from functools import lru_cache
+from itertools import chain, islice
 from os import PathLike
 from pathlib import Path, PurePath, PurePosixPath
 from types import MappingProxyType
@@ -90,7 +92,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.plex_wait import PlexCheck, plex_check
-from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.app.tunnels.repository import QueueWalk, TunnelRepository
 from personalscraper.app.tunnels.staged_contents import journeys_on, on_its_folder, same_stop, units_of
 from personalscraper.app.tunnels.typed_year import correctable_year
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -993,6 +995,7 @@ def media_id_for(relative_path: str) -> str:
     return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()[:_MEDIA_ID_LENGTH]
 
 
+@lru_cache(maxsize=16384)
 def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     """The ``mediaId`` of a staging folder, whether its path is absolute or relative, NFC or NFD.
 
@@ -1912,6 +1915,7 @@ class CardReads:
         sheet_medium: Callable[[Path], SheetMedium] | None = None,
         remarks: Callable[[TunnelId], tuple[StepReason, ...]] | None = None,
         name_of: Callable[[AccountId], tuple[str, bool]] | None = None,
+        reading: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1951,7 +1955,9 @@ class CardReads:
             remarks: Reads what a journey's scrape left for a person; ``None`` when none is wired, and none is said.
             name_of: Names an account, and says whether it was deleted; ``None`` when none is wired, and the account
                 that marked a closure seen is named by its key.
+            reading: Holds what the reads of one queue share (:meth:`~.facts.ReadingStore.reading`).
         """
+        self._reading = reading
         self._remarks = remarks
         self._name_of = name_of
         self._sheet_medium = sheet_medium
@@ -1989,16 +1995,28 @@ class CardReads:
             card: none for the episodes its pack absorbed beside the season's, and none beside the closure card of
             the same torrent while that closure is to read.
         """
-        tunnels = self._tunnels.listed()
+        with self._reading():
+            return self._queue(actor)
+
+    def _queue(self, actor: Actor) -> Queue:
+        """Read the queue (:meth:`queue`).
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            The buckets.
+        """
         # A tunnel names its staged medium only while the staging still lists its own folder (row 106).
         staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
+        # WHAT IS LIVE, not the whole history: an ended journey is read only while its folder is in the staging.
+        walk = self._tunnels.queue_walk(lambda path: self._media_id(path) in staged)
+        tunnels = walk.tunnels
         owners = staged_owners(tunnels, staged, self._staging_root)
         arrivals = []
         stopped: Counter[str] = Counter()
         # The torrents a closure card of this reading already says (lowercase): one card for one download.
         closure_said: set[str] = set()
-        seen = self._tunnels.closures_seen()
-        past: list[Tunnel] = []
         # A folder a person left as it is keeps its card, set aside, while the staging lists it.
         left_as_is = {
             tunnel.id
@@ -2009,13 +2027,12 @@ class CardReads:
         read = self._read_acquisitions(
             tunnel
             for tunnel in tunnels
-            if tunnel.id not in seen and (tunnel.state is not TunnelState.DONE or tunnel.id in left_as_is)
+            if tunnel.id not in walk.seen and (tunnel.state is not TunnelState.DONE or tunnel.id in left_as_is)
         )
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE and tunnel.id not in left_as_is:
                 continue
-            if tunnel.id in seen:
-                past.append(tunnel)
+            if tunnel.id in walk.seen:
                 continue
             card = self._tunnel_card(tunnel, owners=owners, reader=actor, read=read)
             if self._readable(actor, card):
@@ -2029,7 +2046,7 @@ class CardReads:
             if self._readable(actor, card):
                 arrivals.append(card)
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
-        buckets, held = self._before_a_tunnel(actor, tunnels, left_as_is, closure_said, down)
+        buckets, held = self._before_a_tunnel(actor, walk, left_as_is, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
             takeable=_as_served(actor, buckets[_Bucket.TAKEABLE]),
@@ -2044,22 +2061,30 @@ class CardReads:
             lost_seeds=(
                 tuple(self._lost.lost_seeds()) if self._lost is not None and actor.holds(Right.TRACKERS_VIEW) else ()
             ),
-            closed=self._closed(actor, past, owners),
+            closed=self._closed(actor, walk.past, owners),
         )
 
-    def _closed(self, actor: Actor, past: Sequence[Tunnel], owners: Mapping[str, str]) -> tuple[Card, ...]:
+    def _closed(self, actor: Actor, past: Sequence[TunnelId], owners: Mapping[str, str]) -> tuple[Card, ...]:
         """Build the cards of the closures somebody marked seen, the latest closed first.
 
         Args:
             actor: The reader.
-            past: Their tunnels.
+            past: Their tunnels' ids, the latest closed first.
             owners: By staged ``mediaId``, the tunnel that owns the folder (:func:`staged_owners`).
 
         Returns:
             Those the reader may see, at most :data:`_MOST_CLOSED`.
         """
-        latest = sorted(past, key=lambda one: one.closed_at or 0, reverse=True)
-        read = self._read_acquisitions(latest[:_MOST_CLOSED])
+        first = self._tunnels.several(past[:_MOST_CLOSED])
+        read = self._read_acquisitions(first)
+        # THE REST IS BUILT ONLY IF ASKED: when the reader may not see enough of the latest.
+        latest = chain(
+            first,
+            chain.from_iterable(
+                self._tunnels.several(past[start : start + _MOST_CLOSED])
+                for start in range(_MOST_CLOSED, len(past), _MOST_CLOSED)
+            ),
+        )
         cards = (self._tunnel_card(one, owners=owners, reader=actor, settled=True, read=read) for one in latest)
         return _as_served(actor, islice((card for card in cards if self._readable(actor, card)), _MOST_CLOSED))
 
@@ -2110,7 +2135,7 @@ class CardReads:
     def _before_a_tunnel(
         self,
         actor: Actor,
-        tunnels: Sequence[Tunnel],
+        walk: QueueWalk,
         left_as_is: Collection[TunnelId],
         closure_said: set[str],
         down: Sequence[TrackerDown],
@@ -2125,7 +2150,7 @@ class CardReads:
 
         Args:
             actor: The reader.
-            tunnels: Every tunnel, oldest first.
+            walk: The tunnels of this reading.
             left_as_is: The tunnels at their end whose folder a person left as it is and whose card is served.
             closure_said: The torrents, lowercase, a closure card this reader is served already says.
             down: The trackers that do not answer now.
@@ -2133,13 +2158,14 @@ class CardReads:
         Returns:
             The cards the reader may see, by bucket; and how many of them wait on each tracker down.
         """
+        tunnels = walk.tunnels
         carried = {
             tunnel.wanted_id for tunnel in tunnels if tunnel.state in OPEN_STATES and tunnel.wanted_id is not None
         }
         aside = _said_aside(tunnels, left_as_is)
         # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
         # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
-        tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
+        tunneled = walk.hashes
         placed: list[tuple[Acquisition, _Bucket, Card]] = []
         # The rows whose complete download the triage keeps and whose card this reader is served.
         left_alone: set[int] = set()
@@ -2154,7 +2180,7 @@ class CardReads:
             if kept and acquisition.grabbed_hash is not None and acquisition.grabbed_hash.lower() in closure_said:
                 # The triage closed its journey and that closure is still to read: its card says it, alone.
                 continue
-            card = self._acquisition_card(acquisition, tunnels, down, download)
+            card = self._acquisition_card(acquisition, down, download)
             if self._readable(actor, card):
                 placed.append((acquisition, bucket, card))
                 if kept:
@@ -2173,7 +2199,7 @@ class CardReads:
         return buckets, held
 
     def _placed(
-        self, acquisition: Acquisition, tunneled: set[str], down: Sequence[TrackerDown] = ()
+        self, acquisition: Acquisition, tunneled: Collection[str], down: Sequence[TrackerDown] = ()
     ) -> tuple[_Bucket | None, Download | None]:
         """Place an acquisition no open tunnel carries in its bucket, its torrent read once.
 
@@ -2223,7 +2249,9 @@ class CardReads:
         )
         return download if refused is None else replace(download, kept=refused)
 
-    def _holds_a_live_fallback(self, acquisition: Acquisition, tunneled: set[str], download: Download | None) -> bool:
+    def _holds_a_live_fallback(
+        self, acquisition: Acquisition, tunneled: Collection[str], download: Download | None
+    ) -> bool:
         """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
 
         The row is at its end, its torrent is not: until the client lets it go, the acquisition is
@@ -3065,7 +3093,6 @@ class CardReads:
     def _acquisition_card(
         self,
         acquisition: Acquisition,
-        tunnels: Sequence[Tunnel],
         down: Sequence[TrackerDown] = (),
         download: Download | None = None,
     ) -> Card:
@@ -3075,7 +3102,6 @@ class CardReads:
 
         Args:
             acquisition: The acquisition.
-            tunnels: Every tunnel, oldest first.
             down: The trackers that do not answer: a search they left inconclusive says so on its card.
             download: Its grabbed torrent as the client holds it (:meth:`_held_download`), read once.
 
@@ -3086,7 +3112,7 @@ class CardReads:
         ladder = self._acquisition_ladder(acquisition, down, download)
         if acquisition.status == _ABSORBED and acquisition.absorbed_by is not None:
             season = self._acquisitions.acquisition(acquisition.absorbed_by)
-            season_tunnel = self._journey_of(acquisition.absorbed_by, tunnels)
+            season_tunnel = self._journey_of(acquisition.absorbed_by, self._tunnels.on_wanted(acquisition.absorbed_by))
             if season_tunnel is not None:
                 absorbed_by = season_tunnel.id
                 ladder = self._tunnel_ladder(season_tunnel, season)

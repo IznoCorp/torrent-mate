@@ -588,8 +588,9 @@ install -m 755 scripts/tm-data-snapshot.sh scripts/tm_secrets_backup.py scripts/
 
 `scripts/machine_guard.py` is the machine-wide guard against a saturating run: once a minute it reads the one-minute load
 and, after three minutes in a row above the machine's capacity, kills the heavy process trees whose working directory is an
-development workspace checkout or a checkout's scratchpad — never a service nor the coding assistant's own process. It is the source; the
-machine runs a copy of it.
+development workspace checkout or a checkout's scratchpad — never a service nor the coding assistant's own process. A heavy tree
+in a checkout's `.claude/worktrees/`, in any other session's scratchpad or in a play stand (`/private/tmp/preprod-play-*`)
+is only named, never stopped. It is the source; the machine runs a copy of it.
 
 **Why a copy.** The apps of `ecosystem.config.js` run from the prod clone, which holds no guard until the release that
 carries it. The guard therefore runs from a copy in `~/.local/bin`, started by hand under PM2 and saved. The script imports
@@ -607,7 +608,7 @@ An update copies the script again, then `pm2 restart machine-guard`. The copy dr
 again: re-copy after every merged change to the guard.
 
 **Logs.** Its own log, `~/Library/Logs/machine-guard.log` (`MACHINE_GUARD_LOG`), moved to `machine-guard.log.1` past 1 MiB:
-the minutes above capacity, the heaviest trees, one `GUARD KILLED` line per tree it killed. PM2's stdout and stderr:
+the minutes above capacity, the heaviest trees, one `GUARD KILLED` line per tree it killed, one `GUARD SEEN, not stopped` line per tree it only names. PM2's stdout and stderr:
 `~/.pm2/logs/machine-guard-out.log` and `machine-guard-error.log`, under pm2-logrotate.
 
 A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget` prints it); its watcher kills

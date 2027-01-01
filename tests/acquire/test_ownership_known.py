@@ -105,7 +105,9 @@ def make_index(path: Path, *scans: ScanRunRow, owned_film_tmdb: int | None = Non
 
 def engine_checker(library: Path) -> OwnershipChecker:
     """The engine's checker, built the way the composition root builds it, over *library*."""
-    return build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library)))  # type: ignore[arg-type]
+    return build_ownership_checker(
+        SimpleNamespace(indexer=SimpleNamespace(db_path=library), paths=SimpleNamespace(data_dir=library.parent))
+    )  # type: ignore[arg-type]
 
 
 @pytest.fixture
