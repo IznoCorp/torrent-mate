@@ -390,3 +390,15 @@ def test_a_show_named_by_tvdb_alone_is_asked_by_the_ids_the_library_knows_it_by(
         ("701", "similar_to_viewed"),
         ("900", "similar_to_owned"),
     ]
+
+
+def test_the_lists_apart_hold_no_card_of_what_was_watched(
+    tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore
+) -> None:
+    """The Plex list and the new seasons are read without what the viewing brought."""
+    _watch(app_store, _MINE, 100)
+    _run(app_store, acquire, _answers(f100=["700"]))
+    service = _service(tmp_path, app_store)
+
+    for apart in ("plex", "seasons"):
+        assert service.read(_actor(_MINE), None, apart=apart).items == ()
