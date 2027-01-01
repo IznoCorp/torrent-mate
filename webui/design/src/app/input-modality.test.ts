@@ -18,19 +18,24 @@ describe("the ring on a layer's arrival", () => {
 });
 
 describe("the listeners that record the last input", () => {
-  const heard: { type: string; handler: () => void; capture: unknown }[] = [];
+  const heard: { type: string; handler: (event: { key?: string }) => void; capture: unknown }[] = [];
+  const root = new Map<string, string>();
 
   beforeEach(() => {
     heard.length = 0;
+    root.clear();
     vi.stubGlobal("document", {
-      addEventListener: (type: string, handler: () => void, capture: unknown) => heard.push({ type, handler, capture }),
+      addEventListener: (type: string, handler: (event: { key?: string }) => void, capture: unknown) =>
+        heard.push({ type, handler, capture }),
+      documentElement: { setAttribute: (name: string, value: string) => void root.set(name, value) },
     });
     vi.resetModules();
   });
   afterEach(() => vi.unstubAllGlobals());
 
   /** Fires every listener of one event type. */
-  const fire = (type: string) => heard.filter((one) => one.type === type).forEach((one) => one.handler());
+  const fire = (type: string, key = "Tab") =>
+    heard.filter((one) => one.type === type).forEach((one) => one.handler({ key }));
 
   it("record a pointer, then a key, in the capture phase", async () => {
     const { installModality, lastModality } = await import("./input-modality");
@@ -42,6 +47,37 @@ describe("the listeners that record the last input", () => {
     fire("keydown");
     expect(lastModality()).toBe("keyboard");
     expect(heard.map((one) => one.capture)).toEqual([true, true]);
+  });
+
+  it.each(["Shift", "Control", "Alt", "Meta", "Escape", "Enter", "c"])(
+    "leave a pointer reader without the ring at « %s »",
+    async (key) => {
+      const { installModality, lastModality } = await import("./input-modality");
+      installModality();
+      fire("pointerdown");
+      fire("keydown", key);
+
+      expect(lastModality()).toBe("pointer");
+      expect(root.get("data-input")).toBe("pointer");
+    },
+  );
+
+  it.each(["Tab", "ArrowDown", "ArrowLeft", "/"])("give the ring back at « %s »", async (key) => {
+    const { installModality, lastModality } = await import("./input-modality");
+    installModality();
+    fire("pointerdown");
+    fire("keydown", key);
+
+    expect(lastModality()).toBe("keyboard");
+    expect(root.get("data-input")).toBe("keyboard");
+  });
+
+  it("record nothing of a modifier pressed before any input", async () => {
+    const { installModality, lastModality } = await import("./input-modality");
+    installModality();
+    fire("keydown", "Shift");
+
+    expect(lastModality()).toBeNull();
   });
 
   it("add nothing the second time", async () => {
