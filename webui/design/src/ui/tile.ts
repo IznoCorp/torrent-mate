@@ -14,7 +14,7 @@
 // exists only while a selection is being made.
 import { escapeMarkup } from "./markup";
 import { posterArtworkMarkup, type Artwork } from "./poster";
-import { selectionCheck, tile, tileBadge, tilePoster, tileSubtitle, tileTitle, type TileBadgeTone } from "./variants";
+import { heldTick, selectionCheck, tile, tileBadge, tilePoster, tileSubtitle, tileTitle, type TileBadgeTone } from "./variants";
 import { marksUnbroken } from "../lib/unbroken";
 
 /** The attributes an element carries for its reader, written out as given; an undefined one is left out. */
@@ -34,10 +34,20 @@ export function attributesMarkup(attributes: MarkupAttributes): string {
 }
 
 /**
+ * The tick of a medium the library holds, over any poster. No control: a tap on it is the poster's.
+ *
+ * @param words What it says to a screen reader.
+ * @returns The tick's markup.
+ */
+export function heldTickMarkup(words: string): string {
+  return `<span class="${heldTick()}" data-part="poster/held" role="img" aria-label="${escapeMarkup(words)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>`;
+}
+
+/**
  * One tile.
  *
  * @param tileContent The title, the line under it, the artwork, whether the tile
- *     is muted, its badge — a figure, or an icon's markup said by its words —, a second line, the check's icon markup while a selection is being made,
+ *     is muted, its badge, the words of its tick when the library holds it, a second line, the check's icon markup while a selection is being made,
  *     and the attributes the caller's delegation reads; an `href` among them makes the tile a link.
  * @returns The tile's markup.
  */
@@ -47,6 +57,7 @@ export function tileMarkup({
   artwork,
   muted,
   badge,
+  held,
   detail,
   check,
   attributes,
@@ -55,7 +66,8 @@ export function tileMarkup({
   subtitle: string;
   artwork: Artwork;
   muted?: boolean;
-  badge?: { tone?: TileBadgeTone; text: string; icon?: string } | null;
+  badge?: { tone?: TileBadgeTone; text: string } | null;
+  held?: string;
   detail?: string;
   check?: string;
   attributes: MarkupAttributes;
@@ -64,8 +76,10 @@ export function tileMarkup({
     check !== undefined
       ? `<span class="${selectionCheck({ within: "tile" })}" data-part="selection/check">${check}</span>`
       : badge
-        ? `<span class="${tileBadge({ tone: badge.tone })}" data-part="tile/badge"${badge.tone ? ` data-tone="${badge.tone}"` : ""}${badge.icon ? ` role="img" aria-label="${escapeMarkup(badge.text)}"` : ""}>${badge.icon ?? escapeMarkup(badge.text)}</span>`
-        : "";
+        ? `<span class="${tileBadge({ tone: badge.tone })}" data-part="tile/badge"${badge.tone ? ` data-tone="${badge.tone}"` : ""}>${escapeMarkup(badge.text)}</span>`
+        : held
+          ? heldTickMarkup(held)
+          : "";
   const tag = attributes.href === undefined ? "button" : "a";
   return `<${tag} class="tile ${tile({ muted })}" data-part="tile"${attributesMarkup(attributes)}>
       <span class="${tilePoster({ muted })}">${posterArtworkMarkup(artwork)}</span>

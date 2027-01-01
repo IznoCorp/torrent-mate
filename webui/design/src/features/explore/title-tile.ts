@@ -1,23 +1,20 @@
-// One listed title, as the library's own tile or its card: a tap opens its sheet, a long press its panel. Where it
-// stands is the badge of its corner, or the card's chip.
+// One listed title, as the library's own tile or its card: a tap opens its sheet, a long press its panel. The
+// tick of its corner says the library holds it; a card says where it stands in words.
 import i18next from "i18next";
 
 import { dateLabel } from "../../lib/clock";
 import { posterArtwork, type EngineDrawing } from "../../lib/engine-drawing";
 import { sheetLinkAttributes } from "../../lib/held-identity";
-import { svgIcon } from "../../lib/markup-text";
 import { mediumAddress } from "../../lib/medium-address";
 import { cardMarkup } from "../../ui/card-markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { tileMarkup } from "../../ui/tile";
-import type { ChipTone, TileBadgeTone } from "../../ui/variants";
+import type { ChipTone } from "../../ui/variants";
 import { markOf, type FollowedKeys, type Mark } from "./shape";
 import type { ExploreTitle } from "./types";
 
 const TONES = { held: "success", followed: "info", partial: "warning", unknown: "neutral" } as const satisfies
-  Record<Exclude<Mark, "missing">, TileBadgeTone & ChipTone>;
-/** The followed corner's drawing: a bookmark. */
-const BOOKMARK = '<path d="M6 4h12v17l-6-4.5L6 21z" fill="currentColor"/>';
+  Record<Exclude<Mark, "missing">, ChipTone>;
 
 /** What is said of where a title stands, empty for one that is only absent. */
 function standing(title: ExploreTitle, mark: Mark): string {
@@ -48,17 +45,14 @@ function line(title: ExploreTitle): string {
 export function titleTileMarkup(icons: EngineDrawing["icons"], title: ExploreTitle, followed: FollowedKeys, role: boolean): string {
   const mark = markOf(title, followed);
   const said = standing(title, mark);
-  const counted = mark === "partial" && title.totalSeasons !== undefined ? `${title.heldSeasons ?? 0}/${title.totalSeasons}` : "…";
+  const isHeld = mark === "held" || mark === "partial";
   return tileMarkup({
     title: title.title,
     subtitle: line(title),
-    // WHAT NO BADGE SAYS stands before the role: refused, or followed by another.
-    detail: [mark === "missing" ? said : "", role ? title.roles.join(", ") : ""].filter((one) => one !== "").join(" · "),
+    // ONE TICK SAYS HELD, whole or in part: how much is the panel's. Any other standing is a word before the role.
+    held: isHeld ? said : undefined,
+    detail: [isHeld ? "" : said, role ? title.roles.join(", ") : ""].filter((one) => one !== "").join(" · "),
     artwork: posterArtwork(icons, title.poster, title.title, title.kind),
-    badge: mark === "missing" ? null : {
-      tone: TONES[mark], text: said,
-      icon: mark === "held" ? svgIcon(icons.check, 3) : mark === "followed" ? svgIcon(BOOKMARK, 2) : mark === "partial" ? counted : "?",
-    },
     // THE TAP'S VERB FIRST: the registry answers the first registered key in attribute order.
     attributes: {
       "data-mediasheet": title.title, ...sheetLinkAttributes(title.ids, title.kind),

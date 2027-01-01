@@ -49,6 +49,3 @@ export const aheadHead = cva("flex w-full items-center gap-4 [border:0] bg-trans
 
 /** The meter's track and its two parts. */
 export const meterTrack = cva("flex h-[4px] @min-[900px]/port:h-[6px] gap-[2px] overflow-hidden rounded-full bg-muted");
-
-/** The cards of a list: one column on a phone, as many as the port holds on a desktop. */
-export const cardGrid = cva("grid grid-cols-[minmax(0,1fr)] gap-4 desk:grid-cols-[repeat(auto-fill,minmax(430px,1fr))]");

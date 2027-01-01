@@ -80,14 +80,13 @@ export const tileSubtitle = cva(
  */
 export const tileBadge = cva(
   "tilebadge absolute top-[5px] right-[5px] grid place-items-center h-[17px] min-w-[17px] py-0 px-2 " +
-    "rounded-full border-2 border-background text-1 font-bold [&_svg]:w-[11px] [&_svg]:h-[11px]",
+    "rounded-full border-2 border-background text-1 font-bold",
   {
     variants: {
       tone: {
         overlay: "[background:var(--color-tile-overlay)] text-white",
         warning: "[background:var(--color-warning)] text-primary-foreground",
         info: "[background:var(--color-info)] text-primary-foreground",
-        success: "[background:var(--color-success)] text-primary-foreground",
         waiting: "[background:var(--color-waiting)] text-primary-foreground",
         neutral: "[background:var(--color-neutral-signal)] text-primary-foreground",
       },
@@ -95,8 +94,17 @@ export const tileBadge = cva(
   },
 );
 
+/**
+ * THE TICK OF A MEDIUM THE LIBRARY HOLDS: small and quiet, in the poster's corner (the operator, 2027-01-01: « juste une
+ * coche dans un coin du poster »). White on the dark scrim, so that it reads on a light picture as on a dark one.
+ */
+export const heldTick = cva(
+  "pointer-events-none absolute top-[5px] right-[5px] grid place-items-center w-[18px] h-[18px] rounded-full " +
+    "[background:var(--color-tile-overlay)] text-white [&>svg]:w-[11px] [&>svg]:h-[11px]",
+);
+
 /** Which tone a badge is drawn in. */
-export type TileBadgeTone = "overlay" | "success" | "warning" | "info" | "waiting" | "neutral";
+export type TileBadgeTone = "overlay" | "warning" | "info" | "waiting" | "neutral";
 
 /**
  * The selection check. Over a tile it is a ring in the poster's corner that fills

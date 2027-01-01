@@ -1,4 +1,4 @@
-// A listed title as the library's tile: where it stands on its corner, the sheet under the tap, the panel under the press.
+// A listed title as the library's tile: the tick of what is held, the sheet under the tap, the panel under the press.
 import { beforeEach, describe, expect, it } from "vitest";
 
 import i18next from "../../i18n";
@@ -22,12 +22,19 @@ describe("the tile of a listed title", () => {
     expect(html.indexOf("data-mediasheet")).toBeLessThan(html.indexOf("data-panel"));
   });
 
-  it("says held, followed, held in part and not checked in one corner, and nothing of an absent one", () => {
-    expect(tile({ state: "held" })).toContain('data-tone="success" role="img" aria-label="held"');
-    expect(titleTileMarkup(icons, aTitle(), new Set(["movie:tmdb:1"]), false)).toContain('data-tone="info" role="img" aria-label="followed"');
-    expect(tile({ kind: "show", state: "partial", heldSeasons: 1, totalSeasons: 3 })).toMatch(/aria-label="1 season of 3">1\/3</);
-    expect(tile({ state: "unknown" })).toContain('aria-label="not checked"');
-    expect(tile({})).not.toContain("tile/badge");
+  it("carries one tick where the library holds it, whole or in part, with its words and no control of its own", () => {
+    for (const html of [tile({ state: "held" }), tile({ kind: "show", state: "partial", heldSeasons: 1, totalSeasons: 3 })]) {
+      expect(html.match(/data-part="poster\/held"/g)).toHaveLength(1);
+      expect(html).not.toMatch(/<button|tile\/badge|1\/3/);
+    }
+    expect(tile({ state: "held" })).toContain('role="img" aria-label="held"');
+    expect(tile({ kind: "show", state: "partial", heldSeasons: 1, totalSeasons: 3 })).toContain('aria-label="1 season of 3"');
+  });
+
+  it("says any other standing in words under it, and nothing of a title only absent", () => {
+    expect(tile({ state: "unknown" })).toMatch(/tile\/detail">not checked</);
+    expect(titleTileMarkup(icons, aTitle(), new Set(["movie:tmdb:1"]), false)).toMatch(/tile\/detail">followed</);
+    expect(tile({})).not.toMatch(/poster\/held|tile\/detail/);
   });
 
   it("writes the year and the kind, then the role where roles are written", () => {

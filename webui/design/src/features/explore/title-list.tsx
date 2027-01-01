@@ -16,11 +16,11 @@ import { Markup } from "../../ui/markup";
 import { PosterArtwork } from "../../ui/poster";
 import { PosterWindow } from "../../ui/poster-window";
 import { Skeletons } from "../../ui/state-surfaces";
-import { emptyNote, posterGrid, sectionHeading } from "../../ui/variants";
+import { cardColumns, emptyNote, posterGrid, sectionHeading } from "../../ui/variants";
 import { markOf, titleKey, type FollowedKeys } from "./shape";
 import { titleCardMarkup, titleTileMarkup } from "./title-tile";
 import type { ExploreTitle } from "./types";
-import { aheadHead, aheadRow, cardGrid } from "./variants";
+import { aheadHead, aheadRow } from "./variants";
 import type { ExploreView } from "./view";
 
 /**
@@ -44,7 +44,7 @@ export function TitleList({ titles, followed, role, mode, question }: {
   const drawn = mode === "list" ? titleCardMarkup : titleTileMarkup;
   return (
     <PosterWindow count={titles.length} question={`${question}:${mode ?? "grid"}`} tileKey={(index) => titleKey(titles[index])}
-      grid={mode === "list" ? cardGrid() : undefined}
+      grid={mode === "list" ? cardColumns() : undefined}
       tile={(index) => <Markup html={drawn(icons, titles[index], followed, role)} />} />
   );
 }
