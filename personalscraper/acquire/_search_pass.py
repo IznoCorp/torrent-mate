@@ -282,11 +282,11 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     def _goes_by_episodes(self, item: WantedItem, verdict: SearchVerdict, now: int) -> _SearchItemOutcome | None:
         """Split a season its search found no pack for into its episodes, at once (operator, 2027-01-01).
 
-        Nobody waits for a pack that may never come: the episodes are queued and searched in the same pass. A
-        search that did not conclude (an outage, a refused key) found out nothing and splits nothing; releases
-        found with nobody sharing them are no season to take. A season whose releases wait for a person's pick,
-        or whose own pick is theirs to make again (``HOLD_REASONS``), keeps its row, and so does one whose missing episodes the library cannot name: queued whole, it would
-        download again what is held.
+        Nobody waits for a pack that may never come: the episodes are queued and searched in the same pass. A search
+        that did not conclude (an outage, a refused key) found out nothing and splits nothing; releases found with
+        nobody sharing them are no season to take. A season whose releases wait for a person's pick, or whose own pick
+        is theirs to make again (``HOLD_REASONS``), keeps its row, and so does one whose missing episodes the library
+        cannot name: queued whole, it would download again what is held.
 
         Args:
             item: The claimed season, its verdict and status written.
