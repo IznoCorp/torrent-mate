@@ -41,10 +41,10 @@ const PARTS: Record<string, Part> = {
     ],
   },
   "a search field": {
-    draws: /type="search"/, use: "the shared list zone: `ui/list-zone.tsx`",
+    draws: /type="search"/, use: "the shared list zone: `ui/list-zone.tsx`, or its field alone: `ui/search-field.tsx`",
     holders: [
       "acquisition/add-screen.tsx",
-      "maintenance/off-catalogue-form.tsx", "playback/history-tab.tsx", "settings/page.tsx",
+      "maintenance/off-catalogue-form.tsx", "playback/history-tab.tsx",
     ],
   },
   "a poster": {

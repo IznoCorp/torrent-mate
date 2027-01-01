@@ -36,7 +36,8 @@ import { SETTINGS_STATE, fileName, savedRefusal } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
 import { useSecrets, useSettings } from "./queries";
 import { saidWithUnit, settingLabel, settingNote, settingSaid } from "../../features/settings/labels";
-import { backAction, emptyNote, factsPanel, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
+import { SearchField } from "../../ui/search-field";
+import { backAction, emptyNote, factsPanel, qualityHint, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { changedElsewhere } from "./pending-edits";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
@@ -178,52 +179,6 @@ function SecretRow({ secret, sources }: { secret: Secret; sources: Recommendatio
   );
 }
 
-function SearchField(): ReactElement {
-  const { icons } = useEngineDrawing();
-  const { t } = useTranslation();
-  return (
-    <div className={`${searchField()} mb-6`}>
-      <Icon paths={icons.search} />
-      <input
-        className={searchInput()}
-        // UNCONTROLLED, NOT KEYED, with its own native `input` handler — the
-        // arrangement `#libq` and `#follq` have. It was keyed by the query and
-        // listened to nothing, so typing filtered nothing and only the clear
-        // cross ever ran the search (B-608, C1's reader, 2026-09-30).
-        id="qsettings"
-        type="search"
-        // A SEARCH IS NOT A SENTENCE (B-690): no capital, no correction of a title.
-        autoCapitalize="off"
-        autoCorrect="off"
-        placeholder={t("screens.settings.searchPlaceholder")}
-        defaultValue={SETTINGS_STATE.q}
-        autoComplete="off"
-        ref={(element) => {
-          if (!element) return;
-          // What changes the query from OUTSIDE — the clear cross — reaches the
-          // field, and only when the two differ, so nothing touches it mid-word.
-          if (element.value !== SETTINGS_STATE.q) element.value = SETTINGS_STATE.q;
-          const commit = () => {
-            SETTINGS_STATE.q = element.value;
-            store.touch();
-          };
-          element.addEventListener("input", commit);
-          return () => element.removeEventListener("input", commit);
-        }}
-      />
-      {SETTINGS_STATE.q ? (
-        <button
-          className={searchClear()}
-          data-qsettings=""
-          aria-label={t("screens.settings.clearLabel")}
-        >
-          <Icon paths={icons.x} />
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * What answers, for a setting, which secret its provider lacks — from the secrets the layer read.
  *
@@ -349,6 +304,15 @@ export function SettingsPage(): ReactElement | null {
   const stopped = useStoppedJobs();
   const opened = String(useStoreContent((content) => content.state.cfgTopic) ?? "");
   const query = SETTINGS_STATE.q;
+  const search = (
+    <SearchField id="qsettings" value={query} label={t("screens.settings.searchPlaceholder")} className="mb-6" asWords
+      placeholder={t("screens.settings.searchPlaceholder")} clearLabel={t("screens.settings.clearLabel")}
+      clear={{ "data-qsettings": "" }}
+      onSearch={(typed) => {
+        SETTINGS_STATE.q = typed;
+        store.touch();
+      }} />
+  );
   const searching = saysSomething(query);
 
   /** The rubric opened, null while none is. */
@@ -492,7 +456,7 @@ export function SettingsPage(): ReactElement | null {
         if (beside) {
           return (
             <>
-              <SearchField />
+              {search}
               {unread}
               {rubrics(true)}
             </>
@@ -500,7 +464,7 @@ export function SettingsPage(): ReactElement | null {
         }
         return (
           <>
-            <SearchField />
+            {search}
             {searching ? results() : (
               <>
                 <SettingsBanners />
