@@ -10,6 +10,18 @@ import type { Rights } from "./rights";
 export type CheckScope = "any" | "own" | "detects" | "refused";
 
 /**
+ * Whether the « ⋮ » sheet of Acquisitions has anything for an account: the check's button, or its schedule.
+ *
+ * NO RIGHT, NOT VISIBLE: a member opened it on « indisponible » and nothing else (2027-01-01).
+ *
+ * @param rights What the account may do.
+ * @returns True when the button that opens it is drawn.
+ */
+export function seesCheck(rights: Rights): boolean {
+  return rights.holds("pipeline.control") || rights.holds("system.view");
+}
+
+/**
  * What the check does for an account.
  *
  * @param rights What the account may do.
