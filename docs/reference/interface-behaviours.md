@@ -27,8 +27,11 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 | A card | Low, the same height for all, NO button on it | `ui/card-markup.ts` |
 
 - The list starts as high as possible: nothing stands above it but its zone. No block of explanation, no schedule line.
-- Every figure of a page equals the titles its list holds under that filter: what is set aside is not counted. It is a
-  list of its own, behind one row at the foot of the main one, drawn when it holds at least one title.
+- Every figure of a page equals the titles its list holds under that filter: a section set aside is never in the
+  list's figures.
+- A section set aside (what is to come, small parts) is a row that opens its own list: the same page at its own address,
+  with its own count. « À venir » stands over the main list, the others at its foot; a row that would open nothing is
+  not drawn. Nothing folds open inside a list.
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
 
 ## What every medium does

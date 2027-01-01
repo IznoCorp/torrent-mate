@@ -36,8 +36,15 @@ function drawn(of: StudioOf, view: ExploreView = {}, shows = 2): string {
       }],
     } as never);
   }
+  for (const kind of ["movie", "show"] as const) {
+    for (const section of ["upcoming", "undated"] as const) {
+      const items = section === "undated" ? [] : [aTitle({ kind, tmdbId: kind === "movie" ? 8 : 9, upcoming: true, releaseDate: "2031-01-01" })];
+      client.setQueryData(studioTitlesQuery({ id: "4", of, kind, section, all: false, year: null }).queryKey,
+        { pageParams: [1], pages: [{ kind, section, items, page: 1, pageCount: items.length, total: items.length, complete: true }] } as never);
+    }
+  }
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-    createElement(StudioScreen, { id: "4", of, view, onView: () => {}, follows: [] })));
+    createElement(StudioScreen, { id: "4", of, view, onView: () => {}, onOpen: () => {}, follows: [] })));
 }
 
 beforeEach(async () => {
@@ -62,6 +69,16 @@ describe("a studio and a network", () => {
     const html = drawn("studio", { kind: "show" });
     expect([...html.matchAll(/data-mediasheet="Les Marées (\d)"/g)].map((found) => found[1])).toEqual(["3", "4"]); // french-ok: the invented titles' own name
     expect(html).not.toContain('data-part="explore/more"');
+  });
+
+  it("sets what is to come aside: a row, its own list, and a total that leaves it out", () => {
+    const html = drawn("studio");
+    expect(html).toMatch(/data-part="explore\/aside\/upcoming".*?À venir · 2</); // french-ok: the row's words
+    expect(html).toMatch(/data-explore-filter-pill=""[^>]*>[^<]*<span[^>]*>42</);
+    const ahead = drawn("studio", { part: "upcoming" });
+    expect([...ahead.matchAll(/data-panel="media:\w+:tmdb:(\d+)"/g)].map((found) => found[1])).toEqual(["8", "9"]);
+    expect(ahead).toContain("exploreq");
+    expect(ahead).not.toContain("explore/more");
   });
 
   it("a network is called a channel, and holds shows alone", () => {

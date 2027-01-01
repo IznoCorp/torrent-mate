@@ -10,6 +10,16 @@ export const SORTS = ["newest", "oldest", "title"] as const;
 /** One of them, the opening one left out. */
 export type Sort = Exclude<(typeof SORTS)[number], "newest">;
 
+/**
+ * The words of an order.
+ *
+ * @param sort The order, or none for the opening one.
+ * @param ahead Whether the list is of titles to come.
+ * @returns Their key, under the exploration pages'.
+ */
+export const sortWord = (sort: (typeof SORTS)[number] | undefined, ahead = false): string =>
+  (ahead && (sort ?? "newest") === "newest" ? "sort.soonest" : `sort.${sort ?? "newest"}`);
+
 /** One kind's titles as read so far, newest first, and whether there are more. */
 export type PartRead = { titles: readonly ExploreTitle[]; more: boolean };
 

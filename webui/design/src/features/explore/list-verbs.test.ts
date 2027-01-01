@@ -10,7 +10,7 @@ import type { ExploreView } from "./view";
 
 const PERSON: ListPage = {
   view: {}, onView: () => {}, kinds: ["movie", "show"], jobs: { offered: ["acting", "directing"], opening: "acting" },
-  possession: true, catalogue: false, whole: true, count: (view: ExploreView) => (view.kind === "show" ? 2 : 9),
+  possession: true, whole: true, count: (view: ExploreView) => (view.kind === "show" ? 2 : 9),
 };
 const groups = () => (filterPanel()?.blocs ?? []) as Extract<PanelBlock, { type: "choices" }>[];
 const inForce = (options: readonly Choice[]) => options.filter((one) => one.checked).map((one) => one.target["explore-filter"]);
@@ -33,7 +33,7 @@ describe("the filter panel", () => {
   });
 
   it("asks a studio its year and how wide it reads, and leaves out a question with one answer", () => {
-    publishList({ ...PERSON, kinds: ["show"], jobs: undefined, catalogue: true, view: { year: 2019 } });
+    publishList({ ...PERSON, kinds: ["show"], jobs: undefined, years: true, width: true, view: { year: 2019 } });
     expect(groups().map((one) => inForce(one.options))).toEqual([["only:all"], ["year:2019"], ["all:"]]);
   });
 });

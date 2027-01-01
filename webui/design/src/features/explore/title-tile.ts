@@ -29,7 +29,8 @@ function standing(title: ExploreTitle, mark: Mark): string {
 /** The line under a title, as the library writes it: its year or its date to come, and what it is. */
 function line(title: ExploreTitle): string {
   const kind = i18next.t(title.kind === "movie" ? "common.film" : "common.series");
-  const when = title.upcoming ? dateLabel(title.releaseDate) ?? i18next.t("screens.explore.undated") : title.year;
+  const isDated = title.releaseDate !== null || title.year !== null;
+  const when = title.upcoming || !isDated ? dateLabel(title.releaseDate) ?? i18next.t("screens.explore.undated") : title.year;
   return when === null ? kind : i18next.t("screens.library.rowLine", { year: when, kind });
 }
 

@@ -13,8 +13,12 @@ export type ListPage = {
   jobs?: { offered: readonly Job[]; opening: Job };
   /** Whether what is held may be told from what is not. */
   possession: boolean;
-  /** Whether a year and the whole catalogue may be asked. */
-  catalogue: boolean;
+  /** Whether a year may be asked. */
+  years?: boolean;
+  /** Whether the whole catalogue may be. */
+  width?: boolean;
+  /** Whether it is of titles to come: the soonest first, and no older ones to ask. */
+  ahead?: boolean;
   /** Whether it is read whole, and so may be searched, counted and ordered otherwise than it is served. */
   whole: boolean;
   /** What a view would keep of the titles read, where they are all read. */

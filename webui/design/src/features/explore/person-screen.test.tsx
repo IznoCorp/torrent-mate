@@ -46,8 +46,10 @@ function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): stri
     } as never);
     client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "upcoming" }).queryKey, {
       pageParams: [1],
-      pages: [{ items: [aTitle({ kind, tmdbId: kind === "movie" ? 31 : 32, upcoming: true, releaseDate: "2031-01-01" })], page: 1, pageCount: 1, total: 1 }],
+      pages: [{ kind, items: [aTitle({ kind, tmdbId: kind === "movie" ? 31 : 32, upcoming: true, releaseDate: kind === "movie" ? "2031-02-01" : "2031-01-01" })], page: 1, pageCount: 1, total: 1 }],
     } as never);
+    client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "undated" }).queryKey,
+      { pageParams: [1], pages: [{ kind, items: [], page: 1, pageCount: 0, total: 0 }] } as never);
     const small = [aTitle({ kind, tmdbId: kind === "movie" ? 21 : 22, title: kind === "movie" ? "Petit 1" : "Petit 2",
       releaseDate: kind === "movie" ? "2020-01-01" : "2019-01-01", group: "minor" })];
     client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "minor" }).queryKey, {
@@ -98,12 +100,25 @@ describe("an account that may ask for a title", () => {
     expect(html).not.toContain("explore/aside");
   });
 
-  it("keeps « À venir » on the main list, though its titles are still held from it", () => {
-    expect(drawn()).toContain('data-part="explore/ahead"');
-    expect(drawn({ part: "small" })).not.toContain('data-part="explore/ahead"');
+  it("opens what is to come from one line over the list, its count left out of the list's", () => {
+    const html = drawn();
+    expect(html).toMatch(/data-part="explore\/aside\/upcoming".*?À venir · 2</); // french-ok: the row's words
+    expect(html.indexOf("explore/aside/upcoming")).toBeLessThan(html.indexOf("poster-window"));
+    expect(html).not.toContain("aria-expanded");
+    expect(html).not.toContain("media:movie:tmdb:31");
+    expect(drawn({ kind: "show" })).toContain("À venir · 1<"); // french-ok: the row's words
+    expect(drawn({ part: "small" })).not.toContain("explore/aside/upcoming");
   });
 
-  it.each([{}, { kind: "show" as const }, { part: "small" as const }])("counts nowhere a title the list does not hold: %o", (view) => {
+  it("lists what is to come alone, the soonest first, its date under each title", () => {
+    const html = drawn({ part: "upcoming" });
+    expect([...html.matchAll(/data-panel="media:\w+:tmdb:(\d+)"/g)].map((found) => found[1])).toEqual(["32", "31"]);
+    expect(html).toContain("2031 · ");
+    expect(html).toContain(i18next.t("screens.explore.sort.soonest"));
+    expect(html).not.toContain("explore/aside");
+  });
+
+  it.each([{}, { kind: "show" as const }, { part: "small" as const }, { part: "upcoming" as const }])("counts nowhere a title the list does not hold: %o", (view) => {
     const posters = drawn(view).match(/data-part="tile"/g)?.length;
     expect(drawn(view)).toMatch(new RegExp(`data-explore-filter-pill=""[^>]*>[^<]*<span[^>]*>${posters}<`));
     for (const [only, words] of [["held", ["chez vous"]], ["missing", ["suivis?", "à découvrir"]]] as const) { // french-ok: the figures' own words
@@ -140,7 +155,7 @@ describe("an account that may ask for a title", () => {
 describe("an account that may not ask for a title", () => {
   it("sees held titles only, and no count of what is missing", () => {
     ui.rights = ["library.read"];
-    publishList({ view: {}, onView: () => {}, kinds: ["movie", "show"], possession: false, catalogue: false, whole: true });
+    publishList({ view: {}, onView: () => {}, kinds: ["movie", "show"], possession: false, whole: true });
     const html = drawn();
     expect(html).toContain("Les Marées 1");
     expect(html).not.toContain("Les Marées 2");
