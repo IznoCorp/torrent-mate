@@ -27,6 +27,12 @@ describe("the move of what is read", () => {
     expect(movedBy(read, new Map([["a", -57], ["b", 319], ["c", 453]]))).toBe(-15);
   });
 
+  it("is the one of the rows read first when a row between them left in the same answer", () => {
+    const four = new Map([...read, ["d", 602], ["e", 736]]);
+    expect(movedBy(four, new Map([["a", 278], ["b", 412], ["d", 630], ["e", 764]]))).toBe(78);
+    expect(movedBy(four, new Map([["a", 278], ["b", 412], ["c", 496], ["d", 630], ["e", 764]]))).toBe(78);
+  });
+
   it("is none for a list put in another order, or of which nothing is left", () => {
     expect(movedBy(read, new Map([["a", 900], ["b", 66], ["c", 1200]]))).toBe(0);
     expect(movedBy(read, new Map([["z", 200]]))).toBe(0);

@@ -136,21 +136,29 @@ export function carried({ readAt, scrolled, edge, foot, tops }: Place): Map<stri
 /**
  * How far the rows read have moved, all together.
  *
+ * ONE PLACE WHERE THEY PART is a row that left or came between them: the rows above it are held, which are read first,
+ * and those under it close up. Parting anywhere else, they are followed when most of them went the same way.
+ *
  * @param before Where they stood.
  * @param after Where they stand.
  * @returns The distance; 0 when one of them has not moved, or when they do not agree.
  */
 export function movedBy(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): number {
+  const runs: { moved: number; rows: number }[] = [];
   const counts = new Map<number, number>();
   let stayed = 0;
-  for (const [name, top] of before) {
+  for (const [name, top] of [...before].sort(([, one], [, other]) => one - other)) {
     const now = after.get(name);
     if (now === undefined) continue;
     const moved = Math.round(now - top);
     if (Math.abs(moved) < ROUNDING) return 0;
     stayed += 1;
     counts.set(moved, (counts.get(moved) ?? 0) + 1);
+    const last = runs.at(-1);
+    if (last?.moved === moved) last.rows += 1;
+    else runs.push({ moved, rows: 1 });
   }
+  if (runs.length === 2 && runs[0].rows > 1) return runs[0].moved;
   const [most, count] = [...counts].reduce((best, one) => (one[1] > best[1] ? one : best), [0, 0]);
   return count * 2 > stayed ? most : 0;
 }
