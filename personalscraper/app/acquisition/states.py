@@ -132,8 +132,7 @@ def aired_when_over(
     return frozenset((season, episode) for season, episode, _ in episodes)
 
 
-#: How long after its last episode a show with nothing announced is between two seasons (the operator, 2027-01-02). Its
-#: return is the same silence broken: :data:`personalscraper.acquire.catalogue.SILENCE_DAYS`.
+#: How long after its last episode a show with nothing announced is between two seasons (the operator, 2027-01-02).
 REST_AFTER: Final = timedelta(days=SILENCE_DAYS)
 
 

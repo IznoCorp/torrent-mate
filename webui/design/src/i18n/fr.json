@@ -7015,7 +7015,7 @@
           "body": "{{title}} est maintenant en {{quality}}."
         },
         "follows_ended": {
-          "title": "Suivis terminés",
+          "title": "Suivis retirés",
           "body": "Complets dans la médiathèque, retirés de vos suivis : {{titles}}."
         },
         "episode": {
@@ -7031,7 +7031,7 @@
           "body": "{{title}} — {{count}} épisodes sont disponibles."
         },
         "follows_ended_more": {
-          "title": "Suivis terminés",
+          "title": "Suivis retirés",
           "body": "Complets dans la médiathèque, retirés de vos suivis : {{titles}} et {{others}} autres."
         }
       },
@@ -7556,7 +7556,7 @@
       },
       "follow": {
         "film_ended": "« {{name}} » est dans la médiathèque : ce film quitte vos suivis.",
-        "show_ended": "« {{name}} » est terminée et complète dans la médiathèque : cette série quitte vos suivis."
+        "show_ended": "« {{name}} » est complète dans la médiathèque et rien d'autre n'est annoncé : cette série quitte vos suivis."
       },
       "trailers": {
         "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",

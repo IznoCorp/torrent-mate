@@ -14,8 +14,7 @@ retirée ». A show leaves when, all at once:
 A show BETWEEN TWO SEASONS leaves on the same proofs (the operator, 2027-01-02: « À un mois après, on peut retirer une
 série du suivi si elle n'a pas de nouvel épisode annoncé »): a month after its last episode, nothing announced
 (:func:`~personalscraper.app.acquisition.states.aired_when_resting`). ONE THAT WAITS FOR ITS NEXT SEASON STAYS: followed
-after its last episode, when nothing of it was left to bring, it can only be that. Its return is proposed in
-« Découvrir » (:meth:`~personalscraper.acquire.catalogue.CatalogueStore.returning`).
+after its last episode, when nothing of it was left to bring, it can only be that.
 
 ANYTHING UNKNOWN KEEPS THE FOLLOW: a catalogue not read lately, an index or a journey that cannot be read, a Plex that
 is not wired or does not answer. The next detection asks again.

@@ -7015,7 +7015,7 @@
           "body": "{{title}} is now in {{quality}}."
         },
         "follows_ended": {
-          "title": "Follows completed",
+          "title": "Follows removed",
           "body": "Complete in the library, removed from your follows: {{titles}}."
         },
         "episode": {
@@ -7031,7 +7031,7 @@
           "body": "{{title}} — {{count}} episodes are available."
         },
         "follows_ended_more": {
-          "title": "Follows completed",
+          "title": "Follows removed",
           "body": "Complete in the library, removed from your follows: {{titles}} and {{others}} others."
         }
       },
@@ -7556,7 +7556,7 @@
       },
       "follow": {
         "film_ended": "“{{name}}” is in the library: this film leaves your follows.",
-        "show_ended": "“{{name}}” is over and complete in the library: this show leaves your follows."
+        "show_ended": "“{{name}}” is complete in the library and nothing else is announced: this show leaves your follows."
       },
       "trailers": {
         "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",
