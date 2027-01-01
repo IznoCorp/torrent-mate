@@ -53,10 +53,16 @@ GIVEN_UP_SQL: Final[str] = (
     f" AND uv.mtime_ns = mf.mtime_ns AND uv.tries >= {MAX_TRIES})"
 )
 
-#: Whether an enrich pass takes the ``media_file`` row ``mf``: never read, changed since, or a video with no track or
-#: whose codec is not known, or with an unnamed track whose title was never looked for.
+# Whether the video of ``mf`` changed after it was read, by its change time: a rename moves that time alone, and the
+# duplicates (:mod:`~personalscraper.indexer.duplicates`) then hold the file's tracks as out of date. A replacing file
+# can carry an older modification time over, never an older change time.
+_RENAMED_SINCE_SQL: Final[str] = f"(({_IS_VIDEO_SQL}) AND mf.enriched_at < (mf.ctime_ns / 1000000000))"
+
+#: Whether an enrich pass takes the ``media_file`` row ``mf``: never read, changed since, a video whose change time is
+#: after its reading, or a video with no track or whose codec is not known, or with an unnamed track whose title was
+#: never looked for.
 ENRICH_DUE_SQL: Final[str] = (
-    f"((mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000) OR {NO_TRACK_SQL}"
+    f"((mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000) OR {_RENAMED_SINCE_SQL} OR {NO_TRACK_SQL}"
     f" OR {_CODEC_UNKNOWN_SQL} OR {_TITLE_UNREAD_SQL})"
     f" AND NOT {GIVEN_UP_SQL})"
 )

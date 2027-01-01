@@ -452,6 +452,16 @@
     "copy_line": "{{verdict}}: {{folder}} (score {{score}})",
     "copy_told": "{{verdict}}: {{folder}} ({{facts}})",
     "file_line": "{{file}}: {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} bytes, {{duration}}; audio {{audio_languages}}; subtitles {{subtitle_languages}}; score {{score}}",
+    "fact": {
+      "video": "video track",
+      "video_codec": "video codec {{codec}} not recognised",
+      "audio": "audio track",
+      "audio_codec": "audio codec {{codec}} not recognised",
+      "audio_language": "audio language not named",
+      "duration": "duration",
+      "episode": "episode number",
+      "outdated": "tracks read before the file last changed: scan and enrich the library, then try again"
+    },
     "unnamed": "language not named",
     "why_deleted": "The copies to delete score lower than the one kept.",
     "kept_whole": "Kept whole: {{reason}}",

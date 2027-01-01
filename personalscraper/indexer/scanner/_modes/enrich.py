@@ -538,7 +538,7 @@ def _scan_disk_enrich(
 
     Iterates ``media_file`` rows on this disk where ``enriched_at IS NULL`` or
     ``enriched_at < (mtime_ns / 1_000_000_000)`` (file has been modified since
-    last enrichment), and the videos with no track known, or an unnamed one whose title was never
+    last enrichment), the videos whose change time is after it, the videos with no track known, or an unnamed one whose title was never
     looked for, whatever their stamp says
     (:data:`~personalscraper.indexer.unread_videos.ENRICH_DUE_SQL`), in priority
     order: files whose owning ``media_item`` was
