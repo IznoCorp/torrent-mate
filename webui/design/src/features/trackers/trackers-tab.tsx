@@ -282,7 +282,7 @@ export function TrackersTab(): ReactElement {
   return (
     <>
       <Legend entries={legendOf(codes)} />
-      <ol className={factList()} data-part="trackers/roster">
+      <ol className={factList({ paired: true })} data-part="trackers/roster">
         {trackers.map((tracker) => <TrackerRow key={tracker.name} tracker={tracker} alert={alert} settings={settings} />)}
       </ol>
     </>

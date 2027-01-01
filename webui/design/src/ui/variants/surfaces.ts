@@ -336,7 +336,20 @@ export const sheetFacts = cva("sheetfacts mb-7", {
 });
 
 /** A fact list's frame: its rows share one border, one ground and one radius. */
-export const factList = cva("flux list-none m-0 p-0 border border-border rounded-3 bg-card overflow-hidden");
+export const factList = cva("flux list-none m-0 p-0 border border-border rounded-3 bg-card overflow-hidden", {
+  variants: {
+    // TWO COLUMNS ON A DESKTOP (choice 6A of 2027-01-01), read from left to right: the second row stands beside the
+    // first, so no rule runs over it, and one runs between the two. A row's control and words keep to its top line.
+    paired: {
+      true:
+        "desk:grid desk:grid-cols-2 desk:[&>:nth-child(2)]:border-t-0! desk:[&>:nth-child(even)]:border-l " +
+        "desk:[&>:nth-child(even)]:border-l-border desk:[&>:only-child]:col-span-full " +
+        "desk:[&>*>.fw]:self-stretch desk:[&>*>.fw]:content-start",
+      false: "",
+    },
+  },
+  defaultVariants: { paired: false },
+});
 
 /**
  * One row of a fact list. A row follows another with a rule between them.
