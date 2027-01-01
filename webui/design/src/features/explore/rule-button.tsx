@@ -56,7 +56,10 @@ export function RuleButton({ on, label }: { on: RuleOn; label: string }): ReactE
     setSending(true);
     try {
       const made = await send<FollowRule>("POST", RULES_ADDRESS, {
-        criterion: on.criterion, value: on.value, label: on.name, kinds: "both", sinceYear: null, autoPerWeek: null,
+        // A director and a collection are films whatever is said (the server's own rule): the ask says so.
+        criterion: on.criterion, value: on.value, label: on.name,
+        kinds: on.criterion === "director" || on.criterion === "collection" ? "movie" : "both",
+        sinceYear: null, autoPerWeek: null,
       });
       if (made === HELD) return sayWriteHeld();
       await refresh();
