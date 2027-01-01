@@ -22,6 +22,7 @@ _UNDER: Final[dict[str, str]] = {
     "readRun": "readPipelineHistory",
     "readFollowCompleteness": "readFollows",
     "readFollowRuleMatches": "readFollowRules",
+    "readRemoteResume": "readRemote",
 }
 
 

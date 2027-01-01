@@ -11,6 +11,7 @@
 // EVERY VALUE HERE COMES FROM A SEED. Nothing in this file invents one; the
 // only literals are the identifiers of the seeds themselves.
 import { resetPlaybackDials } from "./playback-state.ts";
+import { resetRemoteMock } from "./remote-state.ts";
 import BLOCKED from "./seeds/blocked.json" with { type: "json" };
 import FOLLOWS from "./seeds/follows.json" with { type: "json" };
 import FOLLOW_RULES from "./seeds/follow-rules.json" with { type: "json" };
@@ -381,6 +382,7 @@ export function mockState(): MockState {
 export function resetMockState(): void {
   current = seeded();
   resetPlaybackDials();
+  resetRemoteMock();
 }
 
 /**

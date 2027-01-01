@@ -252,6 +252,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         # The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
         "readRemoteDevices": holds(Right.PLAYBACK_COMMAND),
         "readRemote": holds(Right.PLAYBACK_COMMAND),
+        "readRemoteResume": holds(Right.PLAYBACK_COMMAND),
+        # An episode's picture: drawn by the history and by the remote alike.
+        "readEpisodeStill": AnyOf(frozenset({Right.PLAYBACK_VIEW, Right.PLAYBACK_COMMAND})),
         "commandRemote": holds(Right.PLAYBACK_COMMAND),
         "playOnDevice": holds(Right.PLAYBACK_COMMAND),
         "changeRemoteQueue": holds(Right.PLAYBACK_COMMAND),

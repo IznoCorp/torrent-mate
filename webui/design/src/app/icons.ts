@@ -62,4 +62,21 @@ export const icons = {
     transfer: '<path d="M7 20V4M3 8l4-4 4 4"/><path d="M17 4v16M13 16l4 4 4-4"/>',
     refresh:
       '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+    // THE REMOTE'S: its five buttons, its tracks, its lists and its states.
+    previous: '<path d="M19 5 9 12l10 7z" fill="currentColor"/><path d="M5 5v14" stroke-width="2.4"/>',
+    next: '<path d="m5 5 10 7-10 7z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.4"/>',
+    rewind: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 3.5v5h5"/>',
+    forward: '<path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/>',
+    sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9a4 4 0 0 1 0 6"/>',
+    volume: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/>',
+    subtitles: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h5M15 14h2M7 10.5h2M12 10.5h5"/>',
+    shuffle: '<path d="M3 7h3.5c5 0 5.5 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M14 9.2c.9-1.3 2-2.2 3.5-2.2H21"/><path d="m18 4 3 3-3 3M18 14l3 3-3 3"/>',
+    grip: '<path d="M5 9h14M5 15h14"/>',
+    halt: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
+    restart: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    power: '<path d="M12 3v8"/><path d="M6.5 7a8 8 0 1 0 11 0"/>',
+    wifiOff: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/><path d="m3 3 18 18"/>',
+    warning: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>',
+    playNext: '<path d="M4 6h10M4 12h7M4 18h7"/><path d="m15 12 6 4-6 4z" fill="currentColor"/>',
+    minus: '<path d="M5 12h14"/>',
 } as const;

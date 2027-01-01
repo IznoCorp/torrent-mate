@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import MediaKind, Provider, parse_media_ref
 from personalscraper.app.library.sheets import LocalPoster, ProviderPoster
 from personalscraper.app.services import AppServices
@@ -158,7 +159,13 @@ def read_media_sheet(
     """
     ref = parse_media_ref(provider.value, provider_id)
     facts = app_services.sheets.read_sheet(signed_in, ref, kind, ahead=ahead)
-    return MediaSheet.from_facts(facts)
+    sheet = MediaSheet.from_facts(facts)
+    # The remote's episode rows draw a picture; asked of Plex only when one is opened.
+    if app_services.remote.on and any(
+        signed_in.holds(right) for right in (Right.PLAYBACK_VIEW, Right.PLAYBACK_COMMAND)
+    ):
+        sheet.draw_stills(f"/api/v1/media/{provider.value}/{provider_id}/episodes")
+    return sheet
 
 
 @router.get(

@@ -3,7 +3,7 @@ import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/
 import type { Schemas } from "../../lib/contract-schemas";
 import { epochOfDay, today } from "../../lib/clock";
 import { read } from "../../lib/query-client";
-import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, REMOTE_KEY, VIEWINGS_KEY } from "../../lib/query-keys";
+import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, VIEWINGS_KEY } from "../../lib/query-keys";
 
 /** The history's page. */
 export const PAGE_SIZE = 50;
@@ -52,12 +52,6 @@ function asked(filters: Filters, offset: number): URLSearchParams {
 export const playbacksQuery = queryOptions({
   queryKey: PLAYBACK_NOW_KEY,
   queryFn: () => read<Now>(PLAYBACK_NOW_KEY[0]),
-});
-
-/** What the remote may command, and what is on each. */
-export const remoteDevicesQuery = queryOptions({
-  queryKey: REMOTE_KEY,
-  queryFn: () => read<{ devices: Schemas["RemoteDevice"][] }>(REMOTE_KEY[0]),
 });
 
 /** The history, page by page. */

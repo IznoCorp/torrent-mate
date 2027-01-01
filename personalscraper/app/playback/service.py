@@ -30,10 +30,11 @@ from personalscraper.app.playback.model import (
     ViewingQuery,
     ViewingRow,
 )
+from personalscraper.app.playback.shelf import PlexShelf
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.identity import MediaRef
 
-__all__ = ["PlaybackService", "PlaybackView"]
+__all__ = ["PlaybackService", "PlaybackView", "ref_of"]
 
 #: Past this silence the server is said away.
 _AWAY_S: Final = IDLE_S + 60.0
@@ -41,6 +42,8 @@ _AWAY_S: Final = IDLE_S + 60.0
 _POSTER_ROUTE: Final = "/api/v1/playback/viewings/{viewing}/poster"
 _AVATAR: Final = "https://plex.tv/users/{uuid}/avatar"
 
+#: The relay of Plex's picture of an episode, by the show's provider id.
+_STILL_ROUTE: Final = "/api/v1/media/{provider}/{provider_id}/episodes/{season}/{episode}/still"
 #: The link of one account: its plex.tv id, whether it owns the server, and its plex.tv uuid.
 type Link = tuple[int, bool, str]
 #: Whether the reader may command or end the playback on a device.
@@ -163,7 +166,7 @@ class PlaybackView:
         Returns:
             It.
         """
-        ref = _ref(row.provider, row.provider_id)
+        ref = ref_of(row.provider, row.provider_id)
         kind: Literal["movie", "show"] = "show" if row.kind == "episode" else "movie"
         held = book.held(ref, kind)
         poster = book.poster(ref, kind)
@@ -184,22 +187,50 @@ class PlaybackView:
             episode=row.episode,
             year=row.year,
             poster=poster,
+            still=self.still(row.provider, row.provider_id, row.season, row.episode) if kind == "show" else None,
         )
+
+    def still(
+        self, provider: str | None, provider_id: str | None, season: int | None, episode: int | None
+    ) -> str | None:
+        """Give the address of an episode's picture.
+
+        Args:
+            provider: The provider of the show's id.
+            provider_id: The id there.
+            season: Season number.
+            episode: Episode number.
+
+        Returns:
+            It; ``None`` without a Plex or without what names the episode.
+        """
+        if self.picture is None or provider is None or provider_id is None or season is None or episode is None:
+            return None
+        return _STILL_ROUTE.format(provider=provider, provider_id=provider_id, season=season, episode=episode)
 
 
 class PlaybackService:
     """Reads what plays and what was watched."""
 
-    def __init__(self, store: AppStore, view: PlaybackView, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        store: AppStore,
+        view: PlaybackView,
+        *,
+        shelf: PlexShelf | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         """Keep what is read.
 
         Args:
             store: The environment's ``app.db``.
             view: What says what a reader may see.
+            shelf: Finds episodes in Plex; ``None`` without a Plex.
             clock: Epoch seconds.
         """
         self._store = store
         self.view = view
+        self._shelf = shelf
         self._clock = clock
 
     # -- The reads ----------------------------------------------------------
@@ -335,6 +366,34 @@ class PlaybackService:
             for number, theirs in by_person.items()
         ]
 
+    @requires("readEpisodeStill")
+    def read_still(self, actor: Actor, ref: MediaRef, season: int, episode: int) -> tuple[bytes, str]:
+        """Relay Plex's picture of an episode, the show found by its provider id.
+
+        Args:
+            actor: Who reads.
+            ref: The show.
+            season: Season number.
+            episode: Episode number.
+
+        Returns:
+            The image and its type.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when Plex holds no picture of it.
+        """
+        found = None
+        if self._shelf is not None and self.view.picture is not None:
+            show = self._shelf.find(ref, "show")
+            episodes = None if show is None else self._shelf.episodes(show.rating_key)
+            key = next(
+                (one.rating_key for one in episodes or () if (one.season, one.episode) == (season, episode)), None
+            )
+            found = None if key is None else self.view.picture(key)
+        if found is None:
+            raise AppNotFound("No picture is held of this episode.", code=RefusalCode.MEDIA_NOT_FOUND)
+        return found
+
     @requires("readViewingPoster")
     def read_poster(self, actor: Actor, viewing_id: int) -> tuple[bytes, str]:
         """Relay Plex's picture of what a viewing is of.
@@ -386,7 +445,7 @@ def _device(row: DeviceRow) -> Device:
     return Device(row.id, row.name, row.kind)
 
 
-def _ref(provider: str | None, provider_id: str | None) -> MediaRef | None:
+def ref_of(provider: str | None, provider_id: str | None) -> MediaRef | None:
     """Build the reference of a stored id.
 
     Args:
