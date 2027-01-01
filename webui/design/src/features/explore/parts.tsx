@@ -127,7 +127,7 @@ export function KindTabs({ kind, movies, shows, onKind }: {
       const tapped = (event.target as Element).closest("[data-explore-tab]")?.getAttribute("data-explore-tab");
       if (tapped === "movie" || tapped === "show") onKind(tapped);
     }}>
-      <Tabs selected={kind} attribute="data-explore-tab"
+      <Tabs inPlace selected={kind} attribute="data-explore-tab"
         tabs={kinds.map(([id, count]) => ({ id, label: t(`screens.explore.tab.${id}`), count }))} />
     </div>
   );
