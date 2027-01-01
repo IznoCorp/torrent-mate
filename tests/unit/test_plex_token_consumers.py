@@ -44,7 +44,7 @@ def test_only_the_known_files_read_the_plex_token() -> None:
     "path", ["app/tunnels/kernels.py", "commands/supervise.py", "commands/plex_guard.py", "commands/remote_devices.py"]
 )
 def test_the_other_consumers_read_the_library_settings(path: str) -> None:
-    """The kernels, the supervisor's probes, ``plex-guard`` and ``remote-devices`` get their token from ``library_settings``."""
+    """Every other consumer gets its token from ``library_settings``."""
     assert "library_settings(" in _sources()[path]
 
 
