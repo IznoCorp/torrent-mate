@@ -226,3 +226,28 @@ def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
     assert said["x"] >= 0
     assert said["x"] + said["width"] <= 390  # noqa: PLR2004 — the phone's own width
     assert card.evaluate(OPACITY) == 1
+
+
+def test_an_answer_landing_under_a_held_card_leaves_it_in_the_hand(app_server: AppServer, signed_in_page: Page) -> None:
+    """The sources' outcome rebuilt the whole pile: the card dragged was another one, back at rest."""
+    page = signed_in_page
+    _serve(page)
+    waiting: list[Route] = []
+    page.route("**/api/v1/acquisition/recommendation-sources", waiting.append)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + 60, height, steps=4)
+    with page.expect_response("**/recommendation-sources"):
+        for route in waiting:
+            route.fallback()
+    page.wait_for_timeout(300)
+    page.mouse.move(middle + 95, height, steps=3)
+    page.wait_for_timeout(300)
+    assert "translateX(95px)" in (card.get_attribute("style") or "")
+    assert card.locator(".dhint.r").evaluate(OPACITY) == 1
