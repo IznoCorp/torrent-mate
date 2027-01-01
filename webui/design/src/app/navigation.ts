@@ -29,6 +29,7 @@
 // the label off the engine's own table because copying it « would create a
 // second source that drifts silently » — reads the key now. That was the one
 // step D5 asked for, and this is it.
+import { remoteEverReady } from "../lib/remote-offered";
 import type { FunctionComponent } from "react";
 
 import { AccountPage } from "../features/account/page";
@@ -121,6 +122,8 @@ export type NavigationRow = {
    * answers as one nobody serves (operator, 2026-12-30).
    */
   opens?: readonly Right[];
+  /** What else opens it, read now: a page whose second way in depends on what the server holds. */
+  opensAlso?: (rights: Rights) => boolean;
   /**
    * Whether choosing it in the bar or the menu from another page opens it at its
    * root, whatever view of it was last read: the landing door its feature filled
@@ -200,6 +203,8 @@ export const NAVIGATION: readonly NavigationRow[] = [
     // « LECTURE », IN THE MENU (choice 3A of PlexRemote): what plays now and what was watched. Not in the bar.
     id: "play",
     opens: ["playback.view"],
+    // THE REMOTE ALONE: whoever may command and not see gets the page once a television was ready.
+    opensAlso: (rights) => rights.holds("playback.command") && remoteEverReady(),
     path: PAGE_PATHS.play,
     Body: PlaybackPage,
     labelKey: "navigation.pages.play",
@@ -327,7 +332,7 @@ export function rowFor(id: string | undefined): NavigationRow | undefined {
  *     True when the row asks for no right or the account holds one it asks for.
  */
 export function opensFor(row: NavigationRow, rights: Rights): boolean {
-  return row.opens === undefined || rights.holdsAny(row.opens);
+  return row.opens === undefined || rights.holdsAny(row.opens) || row.opensAlso?.(rights) === true;
 }
 
 /** The pages the drawer and the bar may draw — never the frame's own two. */

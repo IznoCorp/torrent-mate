@@ -9,7 +9,7 @@ import { signedInId, signedInRights } from "../identity.ts";
 import { playbackDials } from "../playback-state.ts";
 import { scenario } from "../scenario.ts";
 import { refused, type MockRequest, type MockRoute } from "../router.ts";
-import { GET, POST, route } from "./shared.ts";
+import { GET, route } from "./shared.ts";
 
 type Schemas = components["schemas"];
 type Person = Schemas["Person"];
@@ -118,10 +118,7 @@ function viewers({ parameters }: MockRequest) {
   };
 }
 
-/** What the server answers while the remote is off. */
-const off = () => refused(409, "The remote is off.", "remote.off");
-
-/** Every route of « Lecture » and of its remote. */
+/** Every route of « Lecture ». */
 export function playbackRoutes(): MockRoute[] {
   return [
     route("readPlaybacks", GET, "/playback/now", () => ({
@@ -136,19 +133,5 @@ export function playbackRoutes(): MockRoute[] {
     route("readMediumViewings", GET, "/media/{provider}/{providerId}/viewings", viewers),
     route("readEpisodeStill", GET, "/media/{provider}/{providerId}/episodes/{season}/{episode}/still",
       () => refused(404, "No picture is held of this episode.", "media.not_found")),
-    // The layer commands no device: none is listed, and every act is refused as by a server whose remote is off.
-    route("readRemoteDevices", GET, "/remote/devices", () => ({
-      devices: [] as Schemas["RemoteDevice"][], everReady: false,
-    })),
-    // A device that says nothing: no control is drawn.
-    route("readRemote", GET, "/remote/devices/{deviceId}", () => ({
-      device: { id: 1, name: "Apple TV", kind: "appleTv" }, state: "silent", controls: [], audio: [], subtitles: [],
-      chapters: [], markers: [],
-    })),
-    route("readRemoteResume", GET, "/remote/devices/{deviceId}/resume", () => ({})),
-    route("commandRemote", POST, "/remote/devices/{deviceId}/commands", off),
-    route("playOnDevice", POST, "/remote/devices/{deviceId}/play", off),
-    route("changeRemoteQueue", POST, "/remote/devices/{deviceId}/queue", off),
-    route("stopPlayback", POST, "/playback/now/{playId}/stop", off),
   ];
 }

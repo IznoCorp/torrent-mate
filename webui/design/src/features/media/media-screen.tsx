@@ -68,6 +68,8 @@ export type MediaScreenProperties = {
   crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
   /** « Vu par », the playback feature's block; `aired` is how many episodes of a show have aired. */
   seenBy?: (provider: string, id: string, kind: "movie" | "show" | null, aired: number | null) => ReactNode;
+  /** The acts that play the medium on a television: the route's to compose, as the two above. */
+  playOn?: (medium: { provider: string; providerId: string; kind: "movie" | "show"; title: string; poster: string | null }) => ReactNode;
   /**
    * What the address says the medium is, when it says (`?kind=`, row 533): a
    * film and a show can share one provider number, and every read the screen
@@ -100,7 +102,7 @@ function SheetWaits() {
   );
 }
 
-export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, playOn, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -369,6 +371,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           ) : null}
           <QueuedActs of={{ [provider]: id, ...prov }} />
           <MediaHero key={`${provider}/${id}/${kind ?? ""}`} title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} inFlight={inFlight} failed={unread} />
+
+          {/* ONLY WHAT THE LIBRARY HOLDS CAN BE PLAYED. */}
+          {sheet?.owned && isFilm !== null ? playOn?.({ provider, providerId: id, kind: isFilm ? "movie" : "show", title, poster }) : null}
 
           {/* ON A DESKTOP, TWO COLUMNS: the story, then the acts and what is known. A phone reads them one after
               the other, these wrappers generating no box. */}

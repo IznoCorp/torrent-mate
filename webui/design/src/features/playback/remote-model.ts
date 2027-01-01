@@ -18,18 +18,48 @@ export type Button = "ready" | "disabled" | "absent";
 /** The five buttons, the middle one saying what it does. */
 export type Transport = { previous: Button; back: Button; main: "play" | "pause" | "absent"; forward: Button; next: Button };
 
+/** A chapter of what plays, as the remote reads it. */
+export type Chapter = Schemas["RemoteChapter"];
+
+/** How far into a chapter « previous » still means the one before it, not its own start. */
+const RESTART_SLACK_MS = 6_000;
+
+/** The chapter a place stands in. */
+export const chapterIndex = (chapters: readonly Chapter[], at: number): number =>
+  Math.max(0, chapters.filter((one) => one.startMs <= at).length - 1);
+
+/**
+ * Where a chapter button leads.
+ *
+ * @param chapters The film's chapters, in order.
+ * @param at The place now, milliseconds.
+ * @param way Forward, or back: to the start of this chapter, or of the one before just after it began.
+ * @returns The place, or null where there is none further.
+ */
+export function chapterTarget(chapters: readonly Chapter[], at: number, way: "previous" | "next"): number | null {
+  const here = chapterIndex(chapters, at);
+  if (way === "next") return chapters[here + 1]?.startMs ?? null;
+  const start = chapters[here]?.startMs ?? 0;
+  return at - start > RESTART_SLACK_MS ? start : chapters[Math.max(0, here - 1)]?.startMs ?? null;
+}
+
 /**
  * The five buttons.
  *
  * @param controls What the server says the device takes: nothing else is drawn.
  * @param now What the device plays.
- * @param kind A film has no neighbours: its ends stay empty.
+ * @param kind A film has no neighbouring episode: its ends hold its chapters, or stay empty.
+ * @param chapters The film's chapters.
  * @returns Each button's state.
  */
-export function transportOf(controls: readonly Verb[], now: Now, kind: Kind): Transport {
+export function transportOf(controls: readonly Verb[], now: Now, kind: Kind, chapters: readonly Chapter[] = []): Transport {
   const has = (verb: Verb) => controls.includes(verb);
-  // AT AN END OF A SERIES THE BUTTON IS DISABLED, NOT REMOVED.
-  const neighbour = (verb: Verb): Button => (kind === "movie" ? "absent" : has(verb) ? "ready" : "disabled");
+  // AT AN END THE BUTTON IS DISABLED, NOT REMOVED.
+  const neighbour = (verb: "previous" | "next"): Button => {
+    if (kind === "episode") return has(verb) ? "ready" : "disabled";
+    if (!chapters.length || !has("seek")) return "absent";
+    return chapterTarget(chapters, now.positionMs, verb) === null ? "disabled" : "ready";
+  };
   const jump: Button = has("seek") ? "ready" : "absent";
   const toggle = now.state === "paused" ? "play" : "pause";
   return {

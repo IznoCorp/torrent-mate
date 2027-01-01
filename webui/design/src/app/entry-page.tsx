@@ -7,6 +7,7 @@
 //
 // AND THE MENU GOES WITH THE PAGES: a role that opens no page has no menu
 // button to raise one (ruling 22, precision) — only the way out.
+import { useRemoteEverReady } from "../lib/remote-offered";
 import { useLayoutEffect } from "react";
 
 import { entryPageFor, opensFor, rowFor } from "./navigation";
@@ -51,6 +52,8 @@ export function movedFromHome(rights: Rights & { known: boolean }, page: string,
 /** Keeps the entry page and the menu button in step with the account's rights. */
 export function EntryPage(): null {
   const rights = useRights();
+  // A page may open on what the server holds: drawn again when that is known.
+  useRemoteEverReady();
   const entry = rights.known ? entryPageFor(rights) : undefined;
   const page = String(useUiState().page ?? "");
   useLayoutEffect(() => {

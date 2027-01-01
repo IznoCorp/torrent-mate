@@ -4,17 +4,10 @@ import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { read } from "../../lib/query-client";
 import { REMOTE_KEY } from "../../lib/query-keys";
 
-/** The televisions of the remote, and whether one has ever taken commands here. */
-export type Devices = { devices: Schemas["RemoteDevice"][]; everReady: boolean };
+export { remoteDevicesQuery, type Devices } from "../../lib/remote-offered";
 
 /** What « continue » would start on a television. */
 export type Resume = { season?: number | null; episode?: number | null; positionMs?: number | null };
-
-/** The televisions. */
-export const remoteDevicesQuery = queryOptions({
-  queryKey: REMOTE_KEY,
-  queryFn: () => read<Devices>(REMOTE_KEY[0]),
-});
 
 /** One television's remote. */
 export const remoteQuery = (deviceId: number) => queryOptions({

@@ -3,17 +3,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import i18next from "../../i18n";
-import type { Schemas } from "../../lib/contract-schemas";
-import { added, answered, landing, lineOf, sideOf, transportOf, type LineState, type Pending } from "./remote-model";
+import type { Remote, Schemas } from "../../lib/contract-schemas";
+import { added, answered, chapterTarget, landing, lineOf, sideOf, transportOf, type LineState, type Pending } from "./remote-model";
 
 beforeEach(async () => { await i18next.changeLanguage("fr"); });
 
 const NOW: Schemas["RemoteNow"] = { item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_120_000 };
 const VERBS: Schemas["RemoteVerb"][] = ["play", "pause", "stop", "seek", "next", "previous", "jump", "audio", "subtitles"];
-const REMOTE: Schemas["Remote"] extends never ? never : Parameters<typeof answered>[1] = {
+const REMOTE: Remote = {
   device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", controls: VERBS,
   audio: [{ id: 1, label: "Français", selected: true }, { id: 2, label: "Anglais", selected: false }],
-  subtitles: [{ id: 1, label: "Français", selected: false }], now: NOW,
+  subtitles: [{ id: 1, label: "Français", selected: false }], now: NOW, chapters: [], markers: [],
 };
 
 describe("the five buttons", () => {
@@ -35,6 +35,16 @@ describe("the five buttons", () => {
   it("leaves a film's two ends empty without chapters, and no jumps without seek", () => {
     const drawn = transportOf(["play", "pause", "stop"], NOW, "movie");
     expect(drawn).toEqual({ previous: "absent", back: "absent", main: "pause", forward: "absent", next: "absent" });
+  });
+
+  it("steps a film's chapters at its two ends, the last one leading nowhere", () => {
+    const chapters = [{ startMs: 0 }, { startMs: 600_000 }, { startMs: 1_200_000 }];
+    expect(transportOf(VERBS, NOW, "movie", chapters)).toMatchObject({ previous: "ready", next: "disabled" });
+    expect(transportOf(VERBS, { ...NOW, positionMs: 100_000 }, "movie", chapters).next).toBe("ready");
+    expect(transportOf(["play", "pause"], NOW, "movie", chapters).next).toBe("absent");
+    expect(chapterTarget(chapters, 700_000, "next")).toBe(1_200_000);
+    expect(chapterTarget(chapters, 700_000, "previous")).toBe(600_000);
+    expect(chapterTarget(chapters, 602_000, "previous")).toBe(0);
   });
 
   it("draws no main button where neither play nor pause is offered", () => {

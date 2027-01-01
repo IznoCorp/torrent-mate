@@ -7,6 +7,7 @@
 //
 // A SCREEN MAY ASK FOR MORE THAN ITS PAGE: Acquisition opens to whoever sees the others' requests, and adding a title
 // is asking for a medium.
+import { useRemoteEverReady } from "../lib/remote-offered";
 import type { ComponentType, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../lib/account";
@@ -70,9 +71,12 @@ export function screenOpens(page: string, rights: ReturnType<typeof useRights>, 
 export function gatedScreen(pageOf: () => string, Screen: ComponentType, asks?: Right[]): () => ReactElement | null {
   return function GatedScreen(): ReactElement | null {
     const rights = useRights();
+    const everReady = useRemoteEverReady();
     useDay();
     const page = pageOf();
-    if (!rights.known && rowFor(page)?.opens !== undefined) return null;
+    const row = rowFor(page);
+    if (!rights.known && row?.opens !== undefined) return null;
+    if (everReady === undefined && row?.opensAlso && !opensFor(row, rights)) return null;
     return screenOpens(page, rights, asks) ? <Screen /> : <ScreenRefused />;
   };
 }

@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge } from "../../lib/shell-doors";
 import { Icon } from "../../ui/icon";
@@ -11,6 +12,7 @@ import { backAction, body, emptyNote, screen, screenBar, screenBarNote, scrollpo
 import { PlaybackDetail } from "./detail";
 import { useNow } from "./parts";
 import { playbacksQuery } from "./queries";
+import { RemoteView, ScreenMore, useTelevision } from "./remote-view";
 import { deviceOf } from "./words";
 
 /**
@@ -22,10 +24,13 @@ export function DeviceScreen(): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const { deviceId } = useParams({ from: "/playback/$deviceId" });
-  const read = useQuery(playbacksQuery);
+  // What plays is read by whoever may see it; a television's remote reads for itself.
+  const read = useQuery({ ...playbacksQuery, enabled: useRights().holds("playback.view") });
   const now = useNow(read.dataUpdatedAt);
   const playback = read.data?.playbacks.find((one) => String(one.device?.id) === deviceId);
-  const name = playback ? deviceOf(playback.device) : "";
+  // A TELEVISION OF THE REMOTE takes this screen; any other device keeps its playback's detail.
+  const television = useTelevision(Number(deviceId));
+  const name = television?.device.name ?? (playback ? deviceOf(playback.device) : "");
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`playback:${deviceId}`}
       aria-label={name || t("navigation.pages.play")}>
@@ -34,8 +39,10 @@ export function DeviceScreen(): ReactElement {
           <Icon paths={icons.left} />
           {t("screens.playback.back")}
         </button>{" "}
-        <span className={screenBarNote()}>{name}</span>
+        {television ? <span className="ml-auto"><ScreenMore device={television} /></span>
+          : <span className={screenBarNote()}>{name}</span>}
       </div>
+      {television ? <RemoteView key={television.device.id} device={television} layout="screen" /> : (
       <div className={scrollport()} data-part="viewport">
         <div className={body({ bounded: true })} data-part="surface/body">
           {read.isError && !read.data ? (
@@ -47,6 +54,7 @@ export function DeviceScreen(): ReactElement {
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }
