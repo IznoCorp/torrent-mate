@@ -17,6 +17,9 @@ import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import type { Action } from "../../ui/panel/contract";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
+// The rights under which an account asks for media or sees what others asked: without one it has no follow to be told of.
+const FOLLOW_READERS = ["acquisition.request", "acquisition.follow", "acquisition.see.others"] as const;
+
 /**
  * The attributes a panel's act carries on a button of the sheet: its verb first, then what it names.
  *
@@ -166,19 +169,23 @@ export function MediaDetails({
           {t("screens.media.information")}
         </h2>
         <div className={factsPanel()} data-part="panel">
-          <div className={keyValueRow()} data-part="key-value">
-            <span>{t("screens.media.follow")}</span>
-            {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
-                had a stricter test of its own (the exact title, or the title cut at
-                « ( »), so a follow recorded under its year read « actif » in the
-                header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
-                inactif », in its chip — and « en pause » for a paused follow (D12). */}
-            <span>
-              {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
-              {followUnread ? t("screens.media.unread") : kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
-                : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
-            </span>
-          </div>
+          {/* AN ACCOUNT WITH NO FOLLOW TO SEE IS TOLD NONE: « inactif » of a followed medium is a verdict
+              nobody gave it. */}
+          {!rights.holdsAny(FOLLOW_READERS) ? null : (
+            <div className={keyValueRow()} data-part="key-value">
+              <span>{t("screens.media.follow")}</span>
+              {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
+                  had a stricter test of its own (the exact title, or the title cut at
+                  « ( »), so a follow recorded under its year read « actif » in the
+                  header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
+                  inactif », in its chip — and « en pause » for a paused follow (D12). */}
+              <span>
+                {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
+                {followUnread ? t("screens.media.unread") : kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
+                  : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
+              </span>
+            </div>
+          )}
           {inFlight && Object.keys(prov).length === 0 ? (
             <div className={keyValueRow()} data-part="key-value">
               <span><SkeletonLine width="short" /></span>

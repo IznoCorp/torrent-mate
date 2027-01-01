@@ -115,7 +115,7 @@ def test_asked_again_it_is_searched(world: _World, ended: bool) -> None:
 
     assert view.answered_by is None
     assert view.status == "verifying", "its search is asked at once"
-    assert world.detect() == [DetectOutcome.ENQUEUED]
+    assert world.detect() == [DetectOutcome.SKIPPED_DUP], "its ask is open from the tap"
 
 
 @pytest.mark.parametrize(

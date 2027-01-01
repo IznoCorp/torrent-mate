@@ -277,6 +277,36 @@ class TestRequesters:
         assert set(world.requesters(row)) == {ALICE, BOB, DAVE}
 
 
+class TestAFilmAsked:
+    """A film asked is in the queue from the ask."""
+
+    def test_a_film_just_asked_has_its_ask_in_the_queue_before_its_search_runs(self, world: FollowWorld) -> None:
+        """Its search waits its turn: with no row until then, « En cours » did not show the film asked."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        rows = world.store.wanted.list_for_followed(film.id, kind="movie")
+        assert [(one.status, one.trigger, one.last_search_at) for one in rows] == [("pending", "automatic", None)]
+
+    def test_a_film_left_to_the_scheduled_passes_asks_nothing_yet(self, world: FollowWorld) -> None:
+        """Proposed by a follow rule and searched by no prime: the passes open its ask, as before."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999, prime=False)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        assert world.store.wanted.list_for_followed(film.id, kind="movie") == []
+
+    def test_a_film_asked_by_a_second_account_opens_no_second_ask(self, world: FollowWorld) -> None:
+        """One film, one ask, whoever joins it."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+        world.follows.create(actor(BOB), FILM, title="Matrix", kind="movie", year=1999)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        assert len(world.store.wanted.list_for_followed(film.id, kind="movie")) == 1
+
+
 class TestSettings:
     """Quality and pause, and their projection on the row the engine reads."""
 

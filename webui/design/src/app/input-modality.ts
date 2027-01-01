@@ -12,6 +12,23 @@ export type Modality = "pointer" | "keyboard" | null;
 
 let last: Modality = null;
 
+/** The root's attribute naming the last input kind: `styles/base.css` withholds the ring from a pointer reader. */
+export const INPUT_ATTRIBUTE = "data-input";
+
+// A key that only changes what another does: alone, it asks for nothing.
+const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"]);
+
+/**
+ * Whether a key takes a pointer reader to the keyboard: it moves through the page, or jumps to the search.
+ * Escape, Enter or a shortcut after a click move nowhere, and leave the reader with the pointer.
+ *
+ * @param key The key, as the event names it.
+ * @returns True for Tab, an arrow and « / ».
+ */
+function movesByKeyboard(key: string): boolean {
+  return key === "Tab" || key === "/" || key.startsWith("Arrow");
+}
+
 /** The attribute a control wears while it holds focus given on arrival to a pointer reader. */
 export const POINTER_ARRIVAL = "data-pointer-arrival";
 
@@ -49,6 +66,14 @@ let listening = false;
 export function installModality(): void {
   if (listening) return;
   listening = true;
-  document.addEventListener("pointerdown", () => { last = "pointer"; }, true);
-  document.addEventListener("keydown", () => { last = "keyboard"; }, true);
+  const record = (modality: Modality & string) => {
+    last = modality;
+    document.documentElement.setAttribute(INPUT_ATTRIBUTE, modality);
+  };
+  document.addEventListener("pointerdown", () => record("pointer"), true);
+  document.addEventListener("keydown", (event) => {
+    const { key } = event as KeyboardEvent;
+    if (MODIFIERS.has(key) || (last === "pointer" && !movesByKeyboard(key))) return;
+    record("keyboard");
+  }, true);
 }
