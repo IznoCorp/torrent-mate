@@ -185,19 +185,17 @@ def _sound_place(release: TrackerResult) -> int:
     """Place a release by the channels its name states, its picture and its language being equal.
 
     The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``): a 5.1 goes
-    before a lighter stereo. A 7.1 is no better than a 5.1. A name that states no channels is taken for neither: it
-    waits behind a stated 5.1, and goes before a stated stereo.
+    before a lighter stereo. A 7.1 is no better than a 5.1. A name that states no channels proves nothing better than a
+    stereo: the two are one quality, and the lighter goes first.
 
     Args:
         release: The release.
 
     Returns:
-        0 for more than two channels, 1 when none is stated, 2 for a stereo or a mono.
+        0 for more than two channels stated, 1 for a stereo, a mono and a name that states none.
     """
     channels = channels_stated(release.title)
-    if channels is None:
-        return 1
-    return 0 if channels > _STEREO else 2
+    return 0 if channels is not None and channels > _STEREO else 1
 
 
 def _criteria(ranking: RankingConfig) -> _Criteria:

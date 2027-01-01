@@ -10,7 +10,7 @@ container and the source part no two qualities any more.
 
 How it is read:
 
-- A quality is a resolution, a language, a sound (5.1, not stated, stereo) and a freeleech state. Within one, the
+- A quality is a resolution, a language, a sound (5.1, or stereo and not stated) and a freeleech state. Within one, the
   lightest is taken, whatever its codec, container, source or audio codec; at one weight the ranking decides.
 - Which quality goes before which is said by the points of the resolution, of the language and of the freeleech bonus
   alone. The codec, format, source, audio, seeders and tracker criteria act at one weight, between two qualities of

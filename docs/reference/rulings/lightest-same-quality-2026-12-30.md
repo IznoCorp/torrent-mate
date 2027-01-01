@@ -25,8 +25,9 @@ How it is read (what it says of codec, container and source is completed by
   the same freeleech state: a free one costs no ratio, and keeps its bonus. A group stands at the score, seeders and
   tracker counted, of its release of the best codec, the lightest of those. The release taken is then of the picture his
   ranking puts first, and never heavier than that one.
-- Inside a group, in this order: a release that states more than two channels, one that states none, one that states a
-  stereo; the lightest, whatever its audio codec; at one weight, his ranking, where the seeders and the tracker count.
+- Inside a group, in this order: a release that states more than two channels, then every other, one that states a
+  stereo and one that states no channels alike; the lightest, whatever its audio codec; at one weight, his ranking,
+  where the seeders and the tracker count.
 - His points for the audio codecs still help place a group among the others: a codec his ranking does not name has those
   of the nearest one it names (`_AUDIO_KIN`: an E-AC3, an AAC or an Opus those of the AC3, a FLAC or a PCM those of the
   DTS-HD); one near none, and a name that states no sound, have none.
@@ -34,8 +35,8 @@ How it is read (what it says of codec, container and source is completed by
   freeleech or silverleech bonus of the ranking lifts no stereo over a 5.1.
 - With `acquire.prefer_low_ratio_cost` on, releases of one quality go freeleech first, then the lightest; a tracker's
   comfort decides only between releases of one weight and copies of one release.
-- A 7.1 is no better than a 5.1. A name that states no channels is taken for neither a 5.1 nor a stereo. Nothing is
-  refused.
+- A 7.1 is no better than a 5.1. A name that states no channels proves nothing better than a stereo and is one
+  quality with it (a 4.65 GB one went before a stereo of 1.30 GB). Nothing is refused.
 - A size the tracker does not state is never a light one: it comes after the known ones.
 - Two trackers' copies of ONE release have the same size: his ranking picks the tracker, as before.
 - The rule chooses among what a search found. It never replaces a copy held by a lighter one of the same quality, and
