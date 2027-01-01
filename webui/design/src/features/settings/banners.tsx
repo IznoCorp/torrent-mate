@@ -179,7 +179,7 @@ export function RestartBar({ status }: { status: ConfigurationStatus }): ReactEl
   // UNDER WAY FROM THE TAP is a store bump, as in the page's notice.
   useStoreContent((content) => content.version);
   const page = useStoreContent((content) => String(content.state?.page ?? ""));
-  // A FILE'S NAME SPEAKS IN RÉGLAGES ALONE: over another page it would answer a bound saved there by a word of the machine.
+  // A FILE'S NAME SPEAKS IN THE SETTINGS ALONE: over another page it would answer a bound saved there by a word of the machine.
   const files = page === SETTINGS_PAGE ? (status.files ?? []).map(fileName).join(", ")
     : (status.files ?? []).length === 0 ? "" : t("screens.settings.restartBarSaved");
   const restarting = SETTINGS_STATE.restarting;
