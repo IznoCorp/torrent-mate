@@ -66,6 +66,8 @@ per file:
 - Dolby Atmos comes from `media_stream.is_atmos`; a row with no value falls back on the codec and the channel count
   (`eac3` with eight channels or more).
 - A subtitle's `format`, `forced` and `is_default` fall back on `"unknown"`, `False`, `False`.
+- The subtitle files of a video's folder, as the index lists them, add their language to `subtitle_languages`
+  (`core/sidecar_subtitles.py`, the reading of the file's name); a forced one and one naming no language add none.
 - The audio profile comes from `deduce_audio_profile`.
 
 `disk_filter` matches `item_attribute.dispatch_disk`, `category_filter` matches `media_item.category_id`, and `max_items`

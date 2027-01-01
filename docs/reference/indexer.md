@@ -288,6 +288,9 @@ A film's or a show's NFO status, artwork and trailer are read in its medium's fo
 whatever folder below holds it (a season, `CD1`, `BDMV/STREAM`, a release folder left inside). A pass over a whole disk also reads
 again the folder of every film and show recorded without a valid NFO or a poster, though none of its files is due.
 
+A video whose change time is after its reading is read again too: a rename moves that time alone, and
+`library-keep-best-copy` holds the file's tracks as out of date until then.
+
 A video whose tracks cannot be read is never stamped `enriched_at`: the pass logs `indexer.enrich.tracks_unread` with the cause,
 records it in `unread_video` and tries it again at the next passes, five times for one content (`indexer/unread_videos.py`,
 `ENRICH_DUE_SQL`). The readers are handed an open file and never a path: libmediainfo spells a path in the process's locale, and
