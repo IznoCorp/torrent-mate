@@ -16,7 +16,7 @@ import { toast } from "../../lib/shell-doors";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { emptyNote, factList, guidance, qualityHint, section, sectionHeading } from "../../ui/variants";
+import { emptyNote, factList, qualityHint, section, sectionHeading } from "../../ui/variants";
 import {
   alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Download, type Setting,
 } from "./queries";
@@ -161,7 +161,7 @@ export function RatioTab(): ReactElement {
   const rest = entries.filter((entry) => !done.includes(entry) && !arriving.includes(entry));
   return (
     <>
-      <p className={guidance()} data-part="rwk/about">{say("about")}</p>
+      <p className={qualityHint()} data-part="rwk/about">{say("about")}</p>
       <RatioMode keeper={keeper} pass={pass} settings={settings} pilot={pilot} writer={writer} />
       <section className={section()}>
         <h2 className={sectionHeading()}>{t("screens.rwk.roomTitle")}</h2>

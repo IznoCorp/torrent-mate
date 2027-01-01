@@ -24,6 +24,7 @@ const TOPICS = [{
   settings: [
     { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" },
     { file: "schedules", key: "schedules.enabled", type: "boolean", raw: true },
+    { file: "watch_seed", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 },
     { file: "disks", key: "disks", type: "structure", raw: [{ id: "disk-a", path: "/Volumes/Disk A" }] },
     { file: "ranking", key: "ranking.fallback_codecs", type: "list", raw: ["x265", "x264", "av1", "vp9"] },
   ],
@@ -65,6 +66,12 @@ describe("a setting's panel", () => {
 
   it("offers none to a switch nothing changed: it files on its tap", () => {
     expect(targets("setting", "schedules:schedules.enabled")).not.toContain("commitsetting");
+  });
+
+  it("names no file nor key over a bound of RWK, which its own page opens", () => {
+    const head = (subject: string) => (producerFor("setting")!(subject, cache as never) as PanelDescriptor).meta;
+    expect(head("watch_seed:rwk.disk_ceiling_gb")).toEqual([]);
+    expect(head("schedules:schedules.enabled")).toHaveLength(1);
   });
 
   it("says where the save bar is: under the panel, which a value applied closes", () => {

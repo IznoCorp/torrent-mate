@@ -10,7 +10,7 @@ import { footRow } from "./variants";
 describe("a card's row of acts", () => {
   it("wraps by the width of its words, and balances a line that must break", () => {
     const classes = footRow().split(" ");
-    expect(classes).toContain("[&>*]:[flex:1_0_auto]");
+    expect(classes).toContain("[&>*]:[flex:1_0_max-content]");
     expect(classes).toContain("[&>*]:max-w-full");
     expect(classes).toContain("[&>*]:[text-wrap:balance]");
     expect(classes).not.toContain("[&>*]:flex-1");
