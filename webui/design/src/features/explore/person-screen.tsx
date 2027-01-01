@@ -76,7 +76,7 @@ export function PersonScreen({ id, view, onView, onOpen, follows }: PersonProps)
   const drawn = keptBy(view);
   // ANOTHER ORDER, OR A SEARCH, IS OF THE WHOLE LIST: drawn over a part of it, its rows would move at every page.
   const isReady = listed.isComplete || (listed.isRead && view.sort === undefined && !view.q);
-  const ahead = canAsk ? viewed([...nearestFirst(upcoming.titles), ...nearestFirst(undated.titles)], { kind: view.kind }, followed) : [];
+  const ahead = main && canAsk ? viewed([...nearestFirst(upcoming.titles), ...nearestFirst(undated.titles)], { kind: view.kind }, followed) : [];
   const set = (change: Partial<ExploreView>) => onView(changed(view, change));
 
   if (person.isError) {

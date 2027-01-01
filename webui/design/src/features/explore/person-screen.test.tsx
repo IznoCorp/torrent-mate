@@ -40,9 +40,13 @@ function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): stri
       pageParams: [1],
       pages: [{
         kind, job: "acting", section: "released", items, page: 1, pageCount: 1, total: items.length,
-        sections: { released: items.length, upcoming: 0, undated: 0, self: kind === "movie" ? 31 : 0, minor: 1 },
+        sections: { released: items.length, upcoming: 1, undated: 0, self: kind === "movie" ? 31 : 0, minor: 1 },
         kinds: { movies: 3, shows: 1 }, possessionUnknown: false, ...page,
       }],
+    } as never);
+    client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "upcoming" }).queryKey, {
+      pageParams: [1],
+      pages: [{ items: [aTitle({ kind, tmdbId: kind === "movie" ? 31 : 32, upcoming: true, releaseDate: "2031-01-01" })], page: 1, pageCount: 1, total: 1 }],
     } as never);
     const small = [aTitle({ kind, tmdbId: kind === "movie" ? 21 : 22, title: kind === "movie" ? "Petit 1" : "Petit 2",
       releaseDate: kind === "movie" ? "2020-01-01" : "2019-01-01", group: "minor" })];
@@ -92,6 +96,11 @@ describe("an account that may ask for a title", () => {
     expect(html).toContain("data-explore-filter-pill");
     expect(html).toContain(i18next.t("screens.explore.aside.small.label"));
     expect(html).not.toContain("explore/aside");
+  });
+
+  it("keeps « À venir » on the main list, though its titles are still held from it", () => {
+    expect(drawn()).toContain('data-part="explore/ahead"');
+    expect(drawn({ part: "small" })).not.toContain('data-part="explore/ahead"');
   });
 
   it.each([{}, { kind: "show" as const }, { part: "small" as const }])("counts nowhere a title the list does not hold: %o", (view) => {
