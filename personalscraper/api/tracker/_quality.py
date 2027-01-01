@@ -146,7 +146,8 @@ def parse_title_quality(title: str) -> dict[str, str | None]:
 
     Returns:
         Dict with keys ``resolution``, ``codec``, ``source``, ``audio``,
-        ``language``, ``format`` (always ``None``: a name states no container). Each value is the matched token or ``None`` when
+        ``language``, ``format`` (always ``None``: a name states no container).
+        Each value is the matched token or ``None`` when
         no pattern matches. ``language`` is normalized to an UPPERCASE canonical
         token (``MULTI`` / ``VFF`` / ``VOSTFR`` / …) so ranking ``values`` lookups
         are case-stable regardless of the release's casing (``MULTi`` / ``MULTI``);
