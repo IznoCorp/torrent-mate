@@ -7,7 +7,6 @@ import { refusalCode } from "./refusal";
 
 /** What was asked for, and the words for its being done already. */
 const WORDS = {
-  setAside: "acts.alreadyDone.setAside",
   restored: "acts.alreadyDone.restored",
   sorted: "acts.alreadyDone.sorted",
   quarantine: "acts.alreadyDone.quarantine",
