@@ -27,6 +27,7 @@ a crashed cron.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
@@ -111,13 +112,16 @@ class CliRunRecorder:
 
 
 @contextmanager
-def cli_run_row(config: Config, command: str, *, dry_run: bool = False) -> Iterator[CliRunRecorder]:
+def cli_run_row(
+    config: Config, command: str, *, dry_run: bool = False, followed_id: int | None = None
+) -> Iterator[CliRunRecorder]:
     """Record this CLI invocation as a ``pipeline_run`` row (see module doc).
 
     Args:
         config: The loaded config (``app_db_path`` hosts the run table).
         command: The CLI command name (``'follow-detect'`` / ``'grab'``).
         dry_run: Whether the command changes nothing: its row then says so, and is nobody's last pass.
+        followed_id: The one follow the command was asked for, written on its row; ``None`` for every follow.
 
     Yields:
         An :class:`CliRunRecorder` — call ``record_counts`` with the
@@ -147,6 +151,7 @@ def cli_run_row(config: Config, command: str, *, dry_run: bool = False) -> Itera
                     pid=os.getpid(),
                     kind="maintenance",
                     command=command,
+                    options_json=None if followed_id is None else json.dumps({"followed_id": followed_id}),
                     if_absent=True,
                 )
                 owns_row = True

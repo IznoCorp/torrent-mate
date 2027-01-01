@@ -598,6 +598,28 @@ class PipelineRunWriter:
         rows = self._read("SELECT run_uid, pid FROM pipeline_run WHERE outcome = 'running' ORDER BY started_at, id", ())
         return [(str(uid), None if pid is None else int(str(pid))) for uid, pid in rows]
 
+    def running_commands(self) -> list[tuple[str, str | None, int | None, str | None]]:
+        """Read every real run still ``running`` with what it runs — a read that raises, as :meth:`outcome`.
+
+        Returns:
+            ``(run_uid, command, pid, options_json)`` per row; a dry run is left out.
+
+        Raises:
+            RunHistoryUnavailable: If the store cannot be read.
+        """
+        rows = self._read(
+            "SELECT run_uid, command, pid, options_json FROM pipeline_run WHERE outcome = 'running' AND dry_run = 0", ()
+        )
+        return [
+            (
+                str(uid),
+                None if command is None else str(command),
+                None if pid is None else int(str(pid)),
+                None if options is None else str(options),
+            )
+            for uid, command, pid, options in rows
+        ]
+
     def outcome(self, run_uid: str) -> str | None:
         """Read the outcome of one run's row — a read of this writer that raises, as :meth:`running_runs`.
 
