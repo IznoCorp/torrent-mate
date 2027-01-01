@@ -90,7 +90,7 @@ export const plateAct = cva(
 /** The head: what plays, its picture beside its name; the whole opens its sheet. */
 export const head = cva("flex w-full items-center gap-6 py-2 pb-4 border-0 bg-transparent text-left rounded-3");
 
-export const still = cva("relative block flex-none overflow-hidden rounded-2 bg-muted [&_img]:h-full [&_img]:w-full [&_img]:object-cover", {
+export const still = cva("block flex-none overflow-hidden rounded-2 bg-muted [&_img]:h-full [&_img]:w-full [&_img]:object-cover", {
   variants: {
     size: {
       head: "w-[124px] aspect-video lying:w-[80px]", row: "w-[88px] aspect-video", film: "w-[58px] aspect-[2/3]",

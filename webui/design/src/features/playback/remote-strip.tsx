@@ -27,7 +27,9 @@ export function RemoteStrip(): ReactElement | null {
   const television = starting ?? (playing.length ? televisionOf(playing, ui.deviceId) : undefined);
   const { remote, at, lost } = useRemote(television?.device.id ?? null);
   const now = starting ? undefined : remote?.now;
-  const shown = Boolean(television && (starting || now));
+  // « LECTURE » AND A TELEVISION'S SCREEN already hold the remote and its cards: the strip would say it twice.
+  const there = (globalThis.location?.pathname ?? "").startsWith("/playback");
+  const shown = !there && Boolean(television && (starting || now));
   useEffect(() => {
     const root = document.documentElement.style;
     if (shown) root.setProperty("--tm-strip-h", HEIGHT);

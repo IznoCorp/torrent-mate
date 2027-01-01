@@ -296,7 +296,8 @@ function useKeys(active: boolean, remote: Remote | undefined, at: number): void 
     if (!active || !remote?.now) return;
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey || panel?.isOpen()) return;
+      // A screen over the page draws the remote twice: one key is one command.
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || panel?.isOpen()) return;
       if (target?.closest("input, textarea, select, button, [role=tab], [role=slider], [contenteditable]")) return;
       if (event.key === " ") command(remote, remote.now!.state === "paused" ? "play" : "pause");
       else if (event.key === "ArrowLeft") jump(remote, -10_000, at);
