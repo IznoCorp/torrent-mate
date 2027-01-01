@@ -29,7 +29,6 @@ from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import partial
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from personalscraper.acquire.arriving import read_arriving
@@ -152,11 +151,25 @@ class Searches:
         since: By ``followed_series`` id, the instant its rows are searched since, as :func:`searches_under_way`.
         admitted: The follows a running prime or search names; the others of ``since`` wait their turn.
         whole: A search of every follow runs now: it names none, and the row it holds says whose it is.
+        rows: By ``wanted`` row id, the same instant for the rows a pass is held to (a season tapped).
     """
 
     since: Mapping[int, float] = field(default_factory=dict)
     admitted: frozenset[int] = frozenset()
     whole: bool = False
+    rows: Mapping[int, float] = field(default_factory=dict)
+
+    def of(self, item: WantedItem) -> float | None:
+        """The instant a row is searched since, by a pass of its follow or one held to it.
+
+        Args:
+            item: The wanted row.
+
+        Returns:
+            The latest of the two; ``None`` when no search was asked of it.
+        """
+        found = (self.since.get(item.followed_id), None if item.id is None else self.rows.get(item.id))
+        return max((one for one in found if one is not None), default=None)
 
 
 def follow_searches(runs: QueueRepository) -> Searches:
@@ -168,12 +181,14 @@ def follow_searches(runs: QueueRepository) -> Searches:
     Returns:
         A prime or a search asked of one follow, waiting or running: until the pass reaches it, a row of that
         follow holds the verdict of an older search. Its ``since`` is the epoch its pass began, infinite while it
-        only waits, zero for a prime held to rows whose verdict was cleared, so that only a row with no search on
-        record reads as being searched.
+        only waits. A prime held to rows says it of those rows (``rows``); while it runs, its follow's ``since``
+        is zero, so that a row with no search on record (an episode its season just split into) reads as being
+        searched.
     """
     since: dict[int, float] = {}
     admitted: set[int] = set()
     whole = False
+    rows: dict[int, float] = {}
     running = runs.running(Lane.ACQUISITION)
     for request in (*running, *runs.queued(Lane.ACQUISITION)):
         if request.kind is not RunKind.ACQUISITION:
@@ -187,8 +202,11 @@ def follow_searches(runs: QueueRepository) -> Searches:
         if request.admitted_at is not None:
             admitted.add(job.followed_id)
         start = math.inf if request.admitted_at is None else float(int(request.admitted_at))
-        since[job.followed_id] = max(since.get(job.followed_id, 0.0), 0.0 if job.wanted_ids else start)
-    return Searches(since, frozenset(admitted), whole)
+        for one in job.wanted_ids:
+            rows[one] = max(rows.get(one, 0.0), start)
+        if not job.wanted_ids or request.admitted_at is not None:
+            since[job.followed_id] = max(since.get(job.followed_id, 0.0), 0.0 if job.wanted_ids else start)
+    return Searches(since, frozenset(admitted), whole, rows)
 
 
 def searches_under_way(runs: QueueRepository) -> dict[int, float]:
@@ -201,6 +219,18 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
         :attr:`Searches.since`.
     """
     return dict(follow_searches(runs).since)
+
+
+def held_searches_under_way(runs: QueueRepository) -> dict[int, float]:
+    """The rows a pass held to rows was asked of and not ended, each with the instant it is searched since.
+
+    Args:
+        runs: The supervisor's queue.
+
+    Returns:
+        :attr:`Searches.rows`.
+    """
+    return dict(follow_searches(runs).rows)
 
 
 def next_search_of(
@@ -290,7 +320,7 @@ def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
     """
     if item.grabbed_hash is not None or item.status == "grabbed":
         return True
-    if searched_since(item, searches_under_way(runs).get(item.followed_id)):
+    if searched_since(item, follow_searches(runs).of(item)):
         return True
     running = [one for one in runs.running(Lane.ACQUISITION) if one.kind is RunKind.ACQUISITION]
     if item.status == _SEARCHING_ROW:
@@ -455,6 +485,7 @@ class AcquireFacts:
         open_ownership: Callable[[], OwnershipReader] | None = None,
         queued_follows: Callable[[], Collection[int]] | None = None,
         searches: Callable[[], Mapping[int, float]] | None = None,
+        searched_rows: Callable[[], Mapping[int, float]] | None = None,
         takes: Callable[[], Takes] | None = None,
         down: Callable[[], Sequence[TrackerDown]] = tuple,
         titles: OneTitle | None = None,
@@ -481,6 +512,8 @@ class AcquireFacts:
                 queue. Without it no row says so.
             searches: The follows a search was asked of and not ended (:func:`searches_under_way`): a row of
                 one that its pass has not reached yet is being searched. Without it no row says so.
+            searched_rows: The rows a pass held to rows was asked of and not ended
+                (:func:`held_searches_under_way`): such a row is searched, or in the queue while it waits.
             takes: The rows whose found release a pass takes (:func:`takes_under_way`). Without it no row says so.
             down: The trackers that do not answer, which keep the card of a row they left unconcluded (:meth:`asked`).
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
@@ -503,6 +536,7 @@ class AcquireFacts:
         self._clock = clock
         self._queued_follows = queued_follows
         self._searches = searches
+        self._searched_rows = searched_rows
         self._takes = takes
         self._down = down
 
@@ -612,7 +646,7 @@ class AcquireFacts:
                 if item.followed_id in stopped or item.season is None or item.id is None:
                     continue
                 follow = follows.get(item.followed_id)
-                under_way = searched_since(item, searches.get(item.followed_id))
+                under_way = searched_since(item, searches.of(item))
                 taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
                 if item.followed_id not in requesters:
                     requesters[item.followed_id] = self._requesters(store, follow)
@@ -713,19 +747,21 @@ class AcquireFacts:
             log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
             return ()
 
-    def _searched(self) -> Mapping[int, float]:
+    def _searched(self) -> Searches:
         """The searches under way, read once per call.
 
         Returns:
-            By follow, the instant its rows are searched since; none when no queue is wired or it cannot be read.
+            By follow and by held row, the instant they are searched since; none when no queue is wired or it
+            cannot be read.
         """
-        if self._searches is None:
-            return {}
         try:
-            return self._searches()
+            return Searches(
+                since={} if self._searches is None else self._searches(),
+                rows={} if self._searched_rows is None else self._searched_rows(),
+            )
         except Exception:  # an unreadable queue is no reason to lose the cards: no row reads searched
             log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
-            return {}
+            return Searches()
 
     def _taken(self) -> Takes:
         """The rows whose found release a pass takes, read once per call.
@@ -746,7 +782,7 @@ class AcquireFacts:
         store: AcquireStore,
         item: WantedItem,
         queued: Collection[int] = (),
-        searches: Mapping[int, float] = MappingProxyType({}),
+        searches: Searches | None = None,
         takes: Takes = (),
     ) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
@@ -774,7 +810,8 @@ class AcquireFacts:
             book = self._titles.book()
             title = book.of(item.media_ref, follow_kind, title)
             poster = book.poster(item.media_ref, follow_kind) or poster
-        since = searches.get(item.followed_id)
+        searches = searches or Searches()
+        since = searches.of(item)
         under_way = awaited is None and searched_since(item, since)
         held = store.wanted.grab_reason(item.id)
         return Acquisition(
@@ -821,7 +858,9 @@ class AcquireFacts:
             if follow is not None and follow.active
             else None,
             last_search_refusals=item.last_search_refusals,
-            search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
+            search_queued=item.status == _PENDING_ROW
+            and item.grabbed_hash is None
+            and (item.followed_id in queued or searches.rows.get(item.id) == math.inf),
             search_under_way=under_way,
             # A ROW HELD FOR A PERSON'S PICK is passed over by every pass.
             take_under_way=held not in HOLD_REASONS and _being_taken(item, takes),

@@ -17,6 +17,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedSheet
 from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
+from personalscraper.app.tunnels.shared_reading import SharedReading
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -153,6 +154,7 @@ class DownloadService:
             journal: The destructive journal, given by the composition root, that records the files that went.
         """
         self._downloads = downloads
+        self._listing: SharedReading[Downloads] = SharedReading()
         self._obligations = obligations
         self._media_cross_seed = media_cross_seed
         self._config = config
@@ -171,7 +173,9 @@ class DownloadService:
         Returns:
             The entries, ``client_available`` false and none when no client answers.
         """
-        return self._downloads.read()
+        # ONE KEY FOR EVERY ACCOUNT: the listing takes none, and each one's right is checked before it joins. A
+        # listing that came to depend on the reader would key on what it depends on.
+        return self._listing.read(None, self._downloads.read)
 
     @requires("readObligations")
     def read_obligations(self, actor: Actor) -> tuple[Obligation, ...]:

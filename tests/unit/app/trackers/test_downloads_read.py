@@ -4,16 +4,29 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 
+import guessit
 import pytest
 
+import personalscraper.acquire._cross_seed_support as cross_seed_support
 import personalscraper.app.store as app_store_package
+import personalscraper.app.trackers.held_poster as held_poster_module
+from personalscraper.acquire._provenance_store import _ProvenanceSubStore
+from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
+from personalscraper.acquire.store import _FollowSubStore
 from personalscraper.api.torrent._base import TorrentErrorCode
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.errors import AppForbidden
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     DownloadDeferral,
@@ -21,9 +34,10 @@ from personalscraper.app.trackers.downloads import (
     DownloadsRead,
     DownloadState,
 )
-from personalscraper.app.trackers.held_poster import media_in
+from personalscraper.app.trackers.held_poster import held_posters, media_in
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
+from personalscraper.app.trackers.service import DownloadService
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.conf.models.api_config import (
@@ -36,9 +50,11 @@ from personalscraper.conf.models.api_config import (
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.conf.staging import find_ingest_dir, staging_path
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from tests._store_chains import ACQUIRE_CHAIN, chain_upto
 from tests.fixtures.acquire_rows import file_journey, place_journey
@@ -1312,3 +1328,148 @@ def test_a_torrent_of_another_film_is_named_by_what_it_holds(
     # AND ITS ROW SAYS WHICH FILM IT WAS TAKEN FOR, as the request's own card does.
     assert row.asked_for == "Avatar 5"
     assert composed_title(stores.seeding, wanted, None) == "Avatar (2009)"
+
+
+def test_a_release_name_is_parsed_once_however_often_the_list_is_read(
+    config: Config, stores: Stores, tunnels: TunnelRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parsed at every reading, the names of several hundred torrents held one core most of each reading."""
+    parsed: list[str] = []
+
+    def count(real: Callable[[str], dict[str, object]]) -> Callable[[str], dict[str, object]]:
+        def counted(name: str) -> dict[str, object]:
+            parsed.append(name)
+            return real(name)
+
+        return counted
+
+    monkeypatch.setattr(guessit, "guessit", count(guessit.guessit))
+    monkeypatch.setattr(cross_seed_support, "guess", count(cross_seed_support.guess))
+    name = "Invented.Lighthouse.S02E03.1080p.WEB-NOGRP"
+    client = FakeClient([entry(HASH_A, name=name, tags=["c411"])])
+
+    first = _read(config, stores, tunnels, client)
+    once = len(parsed)
+    second = _read(config, stores, tunnels, client)
+
+    assert once and len(parsed) == once
+    assert second == first
+
+
+def test_one_reading_asks_each_follow_record_and_library_once(
+    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each torrent of one show asked its follow again, and each one without a poster read every poster again."""
+    index = FixtureIndex(tmp_path / "library.db")
+    show = index.item("Invented Lighthouse", kind="show", tvdb="81189")
+    index.movie_file(show, "medias/series/Invented Lighthouse")
+    followed = stores.follow("Invented Lighthouse", ref=MediaRef(tvdb_id=81189))
+    hashes = (HASH_A, HASH_B, HASH_C)
+    for number, info_hash in enumerate(hashes, start=1):
+        stores.grabbed(info_hash, followed, episode=number)
+    asked: Counter[str] = Counter()
+
+    def counting(owner: type | object, name: str) -> None:
+        real = getattr(owner, name)
+
+        def counted(*args: object) -> object:
+            asked[name] += 1
+            return real(*args)
+
+        monkeypatch.setattr(owner, name, counted)
+
+    for owner, name in (
+        (_FollowSubStore, "get"),
+        (_FollowSubStore, "card"),
+        (_ProvenanceSubStore, "by_hash"),
+        (_WantedSubStore, "list_by_grabbed_hashes"),
+        (held_poster_module, "read_follow_posters"),
+        (held_poster_module, "open_reader"),
+    ):
+        counting(owner, name)
+    library = LibraryIndex(index.path)
+
+    read = DownloadsRead(
+        config,
+        stores.open,
+        tunnels,
+        Session(FakeClient([entry(info_hash, tags=["c411"]) for info_hash in hashes])),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+        clock=lambda: float(NOW),
+        held_posters=lambda: held_posters(library, stores.open().db_path),
+    ).read()
+    index.conn.close()
+
+    assert [row.held_poster is not None for row in read.downloads] == [True, True, True]
+    assert asked == {
+        "get": 1,
+        "card": 1,
+        "by_hash": 3,
+        "list_by_grabbed_hashes": 1,
+        "read_follow_posters": 1,
+        "open_reader": 1,
+    }
+
+
+def test_readers_asking_together_share_a_listing_and_the_right_is_asked_of_each(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Eight pages at once held one core eight listings long; an account without the right reads none of it."""
+    listing, release = threading.Event(), threading.Event()
+    real = DownloadsRead(
+        config,
+        stores.open,
+        tunnels,
+        Session(FakeClient([entry(HASH_A)])),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+    )
+    readings: list[int] = []
+
+    class Held:
+        def read(self) -> Downloads:
+            readings.append(1)
+            listing.set()
+            assert release.wait(5)
+            return real.read()
+
+    service = DownloadService(
+        Held(),  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        config=config,
+        session=Session(FakeClient([])),  # type: ignore[arg-type]
+        open_store=stores.open,
+        event_bus=EventBus(),
+        journal=AppDestructionJournal(Path("unused.db")),
+    )
+
+    def account(right: Right) -> Actor:
+        return Actor(
+            account_id=AccountId("account-someone"),
+            name="Someone",
+            role_id=RoleId("role-member"),
+            role_kind=RoleKind.ORDINARY,
+            role_rights=frozenset({right}),
+            ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+        )
+
+    got: list[Downloads] = []
+    threads = [
+        threading.Thread(target=lambda: got.append(service.read(account(Right.TRACKERS_VIEW)))) for _ in range(8)
+    ]
+    threads[0].start()
+    assert listing.wait(5)
+    for thread in threads[1:]:
+        thread.start()
+    with pytest.raises(AppForbidden):
+        service.read(account(Right.LIBRARY_READ))
+    time.sleep(0.2)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert len(readings) == 2
+    assert len(got) == 8
+    assert {tuple(row.info_hash for row in one.downloads) for one in got} == {(HASH_A,)}

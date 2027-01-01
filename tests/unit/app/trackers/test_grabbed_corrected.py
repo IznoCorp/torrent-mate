@@ -148,7 +148,7 @@ class _World:
                 self.session,
                 pairs=self.pairs,
                 switches=lambda: self.config,
-                held_poster=lambda ref, kind: (ref, kind),  # type: ignore[arg-type,return-value]
+                held_posters=lambda: nullcontext(lambda ref, kind: (ref, kind)),  # type: ignore[arg-type,return-value]
                 corrected=self.corrected,
             )
             .read()

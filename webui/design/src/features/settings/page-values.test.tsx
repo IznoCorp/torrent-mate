@@ -37,7 +37,10 @@ vi.mock("../../lib/recommendation-sources", async (importOriginal) => ({
   useRecommendationSources: () => ({ data: [] }),
 }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (select: (content: unknown) => unknown) => select({ version: 0, state: { cfgTopic: "" } }),
+}));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() }, redraw: vi.fn(), panel: { close: vi.fn(), produce: vi.fn() }, dialog: undefined,
   icons: {}, bridge: {}, screens: {},
@@ -62,7 +65,6 @@ function valueOf(html: string, identifier: string): string {
 const found = (html: string): string[] => [...html.matchAll(/data-setting="([^"]+)"/g)].map((match) => match[1]);
 
 beforeEach(() => {
-  SETTINGS_STATE.topic = null;
   SETTINGS_STATE.modifs.clear();
 });
 

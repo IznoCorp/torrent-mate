@@ -11,7 +11,7 @@
 // the map.
 //
 // `SETTINGS_STATE` STAYS THE SOURCE, and this component never replaces it. The
-// document-level delegation writes it (`data-topic`, `data-setting`,
+// document-level delegation writes it (`data-setting`,
 // `data-qsettings`, `data-secret`, `data-save`, `data-restart`) and then
 // calls `render()`, whose first act is `store?.toucher()` — so subscribing to
 // the store's `version` is what re-reads the mutated object here. Two reasons it
@@ -52,6 +52,8 @@ import { saysSomething, searched } from "../../lib/title-search";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
+import { showBeside } from "../../lib/beside";
+import { SplitView } from "../../ui/split-view";
 
 /**
  * The value a setting's row says: what the setting holds — a pending edit first — in the interface's words, with its
@@ -253,7 +255,7 @@ function useStoppedJobs(): (setting: Setting) => boolean {
   return (setting) => stoppedByMaster(setting, every, SETTINGS_STATE.modifs);
 }
 
-function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
+function TopicView({ topic, beside }: { topic: SettingsTopic; beside: boolean }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const lacks = useMissingKeys();
@@ -273,14 +275,7 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
           entry the rubric pushed — `features/settings/topic-verb.ts` — rather
           than navigating, so a reader who entered three rubrics in a row does
           not leave three of them behind. */}
-      <button
-        className={backAction()}
-        data-part="screen/back"
-        onClick={() => bridge.back()}
-      >
-        <Icon paths={icons.left} />
-        {t("screens.settings.allTopics")}
-      </button>
+      {beside ? null : <WayBack />}
       <h2 className={sectionHeading()} data-part="heading">{t(`settings.topics.${topic.id}.title`)}</h2>
       <p className={qualityHint()}>{t(`settings.topics.${topic.id}.line`)}</p>
       {[...byFile.entries()].map(([file, settings]) => (
@@ -296,6 +291,18 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
         </Fragment>
       ))}
     </>
+  );
+}
+
+/** The way out of a rubric, where the rubrics do not stand beside it. */
+function WayBack(): ReactElement {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  return (
+    <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
+      <Icon paths={icons.left} />
+      {t("screens.settings.allTopics")}
+    </button>
   );
 }
 
@@ -340,71 +347,65 @@ export function SettingsPage(): ReactElement | null {
   const lacks = useMissingKeys();
   const refused = useRefusedSources();
   const stopped = useStoppedJobs();
-  if (SETTINGS_STATE.topic === "secrets") {
-    return (
-      <>
-        <SettingsBanners />
-        <button
-          className={backAction()}
-          data-part="screen/back"
-          onClick={() => bridge.back()}
-        >
-          <Icon paths={icons.left} />
-          {t("screens.settings.allTopics")}
-        </button>
-        <h2 className={sectionHeading()} data-part="heading">{t("screens.settings.secretsTitle")}</h2>
-        <p className={qualityHint()}>{t("screens.settings.secretsHint")}</p>
-        {secretsRead.data === undefined ? (
-          <SettingsUnread failed={secretsRead.isError} failure={secretsRead.error} onRetry={() => void secretsRead.refetch()} />
-        ) : (
-          <div className={factsPanel()} data-part="panel">
-            {SECRETS.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
-          </div>
-        )}
-        <div className={guidance()} data-part="guidance">
-          <b>{t("screens.settings.secretsNoteLead")}</b>
-          {t("screens.settings.secretsNoteRest")}
-        </div>
-      </>
-    );
-  }
+  const opened = String(useStoreContent((content) => content.state.cfgTopic) ?? "");
+  const query = SETTINGS_STATE.q;
+  const searching = saysSomething(query);
 
-  // A TOPIC NOT READ YET is not a topic that does not exist.
-  if (SETTINGS_STATE.topic && unread !== null) {
-    return (
-      <>
-        <SettingsBanners />
-        <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
-          <Icon paths={icons.left} />
-          {t("screens.settings.allTopics")}
-        </button>
-        {unread}
-      </>
-    );
-  }
-
-  if (SETTINGS_STATE.topic) {
-    const topic = SETTINGS.find((entry) => entry.id === SETTINGS_STATE.topic);
-    if (!topic) {
+  /** The rubric opened, null while none is. */
+  const rubric = (beside: boolean): ReactElement | null => {
+    if (opened === "") return null;
+    if (opened === "secrets") {
       return (
         <>
-          <Markup
-            className={emptyNote()} data-part="empty-state"
-            html={emptyNoteMarkup(t("screens.settings.unknownTopic"), "")}
-          />
+          <SettingsBanners />
+          {beside ? null : <WayBack />}
+          <h2 className={sectionHeading()} data-part="heading">{t("screens.settings.secretsTitle")}</h2>
+          <p className={qualityHint()}>{t("screens.settings.secretsHint")}</p>
+          {secretsRead.data === undefined ? (
+            <SettingsUnread failed={secretsRead.isError} failure={secretsRead.error} onRetry={() => void secretsRead.refetch()} />
+          ) : (
+            <div className={factsPanel()} data-part="panel">
+              {SECRETS.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
+            </div>
+          )}
+          <div className={guidance()} data-part="guidance">
+            <b>{t("screens.settings.secretsNoteLead")}</b>
+            {t("screens.settings.secretsNoteRest")}
+          </div>
         </>
+      );
+    }
+
+    // A TOPIC NOT READ YET is not a topic that does not exist.
+    if (unread !== null) {
+      return (
+        <>
+          <SettingsBanners />
+          {beside ? null : <WayBack />}
+          {unread}
+        </>
+      );
+    }
+
+    const topic = SETTINGS.find((entry) => entry.id === opened);
+    if (!topic) {
+      return (
+        <Markup
+          className={emptyNote()} data-part="empty-state"
+          html={emptyNoteMarkup(t("screens.settings.unknownTopic"), "")}
+        />
       );
     }
     return (
       <>
         <SettingsBanners />
-        <TopicView topic={topic} />
+        <TopicView topic={topic} beside={beside} />
       </>
     );
-  }
+  };
 
-  const query = SETTINGS_STATE.q;
-  if (saysSomething(query)) {
+  /** What the search found: the settings, and the secrets beside them. */
+  const results = (): ReactElement => {
     const all = flattenSettings(SETTINGS);
     // A SETTING IS FOUND BY WHAT ITS ROW SAYS — its label, its key, its value with its unit — and by its note:
     // « 72 » and « heures » found nothing while a row read « 72 heures ».
@@ -419,7 +420,6 @@ export function SettingsPage(): ReactElement | null {
     const hits = found.length + secrets.length;
     return (
       <>
-        <SearchField />
         <SettingsBanners />
         {unread !== null ? unread : hits === 0 ? (
           <Markup
@@ -456,24 +456,63 @@ export function SettingsPage(): ReactElement | null {
         )}
       </>
     );
-  }
+  };
+
+  /** The rubrics' rows, the one shown beside them marked — none while a search's results stand there. */
+  const rubrics = (beside: boolean) => {
+    const marked = (id: string) => ({ pane: beside, current: !searching && opened === id });
+    return (
+      <>
+        {SETTINGS.map((topic) => (
+          <TopicRow key={topic.id} {...marked(topic.id)} title={t(`settings.topics.${topic.id}.title`)}
+            subtitle={t(`settings.topics.${topic.id}.line`)} value={String(topic.settings.length)}
+            target={{ "data-topic": topic.id }} />
+        ))}
+        <TopicRow {...marked("secrets")} title={t("screens.settings.secretsTitle")}
+          subtitle={t("screens.settings.secretsSubtitle")}
+          value={secretsRead.data === undefined ? t("screens.settings.arrow") : String(SECRETS.length)}
+          target={{ "data-topic": "secrets" }} />
+        <TopicRow pane={beside} title={t("screens.settings.defaultProfileTitle")} subtitle={t("screens.settings.defaultProfileSubtitle")}
+          value={t("screens.settings.arrow")} target={{ "data-profile": "global" }} />
+        <TopicRow pane={beside} title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
+          value={t("screens.settings.arrow")} target={{ "data-ranking-editor": "" }} />
+      </>
+    );
+  };
 
   return (
-    <>
-      <SearchField />
-      <SettingsBanners />
-      {unread}
-      {SETTINGS.map((topic) => (
-        <TopicRow key={topic.id} title={t(`settings.topics.${topic.id}.title`)} subtitle={t(`settings.topics.${topic.id}.line`)}
-          value={String(topic.settings.length)} target={{ "data-topic": topic.id }} />
-      ))}
-      <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}
-        value={secretsRead.data === undefined ? t("screens.settings.arrow") : String(SECRETS.length)}
-        target={{ "data-topic": "secrets" }} />
-      <TopicRow title={t("screens.settings.defaultProfileTitle")} subtitle={t("screens.settings.defaultProfileSubtitle")}
-        value={t("screens.settings.arrow")} target={{ "data-profile": "global" }} />
-      <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
-        value={t("screens.settings.arrow")} target={{ "data-ranking-editor": "" }} />
-    </>
+    <SplitView
+      chooseDefault={() => {
+        const first = SETTINGS[0];
+        if (first === undefined || searching) return;
+        store.write({ cfgTopic: first.id });
+        showBeside();
+      }}
+      list={(beside) => {
+        if (beside) {
+          return (
+            <>
+              <SearchField />
+              {unread}
+              {rubrics(true)}
+            </>
+          );
+        }
+        return (
+          <>
+            <SearchField />
+            {searching ? results() : (
+              <>
+                <SettingsBanners />
+                {unread}
+                {rubrics(false)}
+              </>
+            )}
+          </>
+        );
+      }}
+      // A SEARCH BEGUN BESIDE AN OPEN RUBRIC takes its place; alone, a rubric opened has cleared the search.
+      detail={(beside) => beside && searching ? results() : rubric(beside)}
+    />
   );
 }

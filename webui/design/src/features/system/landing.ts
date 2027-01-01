@@ -3,7 +3,8 @@
 // A LINE OF THE INDEX (or a row of « À regarder ») enters its section, which PUSHES an entry: Retour gives the index
 // back where it was read, the scroll following the entry. A BLOCK'S DOOR elsewhere (« Voir les disques »,
 // `data-dial="disks"`) lands on the section through the page switch, and Retour returns where it was tapped.
-import { addressSeam } from "../../lib/addresses";
+import { addressSeam, SYSTEM_SECTIONS } from "../../lib/addresses";
+import { isBeside, readFromTop, showBeside } from "../../lib/beside";
 import { navigationState } from "../../lib/navigation-entry";
 import { bridge, fillLandingDoor, redraw, replaceAddress } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -15,12 +16,17 @@ const SYSTEM_PAGE = "sys";
 /** What a section's entry carries when the index pushed it: the way back to the index is one step back. */
 const FROM_INDEX = "sysFromIndex";
 
+/** The section a desktop shows beside the index when the address names none: the first of the index. */
+export const DEFAULT_SECTION = SYSTEM_SECTIONS[0];
+
 /**
- * Puts the port at its top: a section and the index are read from their start.
+ * Shows one section beside the index.
+ *
+ * @param section The section's id.
  */
-function toTop(): void {
-  const port = document.getElementById("port");
-  if (port !== null) port.scrollTop = 0;
+export function showSection(section: string): void {
+  store.write({ sysSection: section });
+  showBeside();
 }
 
 /**
@@ -32,11 +38,13 @@ function toTop(): void {
  */
 function openSection(section: string): void {
   if (!section) return;
+  // BESIDE THE INDEX there is nothing to enter: the address is replaced, and the key stays on the row tapped.
+  if (isBeside()) return showSection(section);
   (document.activeElement as HTMLElement | null)?.blur();
   store.write({ sysSection: section });
   bridge.record({ ...navigationState(), [FROM_INDEX]: true }, addressSeam.compose(store.read().state));
   redraw();
-  toTop();
+  readFromTop();
 }
 
 /**
@@ -51,7 +59,7 @@ function openIndex(): void {
   store.write({ sysSection: "" });
   replaceAddress?.();
   redraw();
-  toTop();
+  readFromTop();
 }
 
 registerVerb("system-section", openSection);

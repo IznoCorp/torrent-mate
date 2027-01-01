@@ -41,6 +41,8 @@ import { QueuedActs } from "../../ui/queued-acts";
 import { NothingQueued, SystemIndex } from "./system-index";
 import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow, unavailableRow } from "./compose";
 import { AttentionBlock } from "./attention";
+import { DEFAULT_SECTION, showSection } from "./landing";
+import { SplitView } from "../../ui/split-view";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
 import { backAction } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
@@ -158,21 +160,17 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   }
 
   const opened = String(state.sysSection ?? "");
-  if (opened === "") {
-    return (
-      <>
-        <AttentionBlock />
-        <SystemIndex />
-      </>
-    );
-  }
-
-  return (
+  const shown = (beside: boolean) => opened === "" ? null : (
     <>
-      <button className={backAction()} data-part="screen/back" data-system-index="">
-        <Icon paths={icons.left} />
-        {t("navigation.pages.sys")}
-      </button>
+      {beside ? (
+        // WHAT IS TO BE LOOKED AT stands above the section shown by default, as it stands above the index.
+        opened === DEFAULT_SECTION ? <AttentionBlock /> : null
+      ) : (
+        <button className={backAction()} data-part="screen/back" data-system-index="">
+          <Icon paths={icons.left} />
+          {t("navigation.pages.sys")}
+        </button>
+      )}
 
       {opened === "services" ? (
         <>
@@ -239,5 +237,18 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
         </>
       ) : null}
     </>
+  );
+
+  return (
+    <SplitView
+      chooseDefault={() => showSection(DEFAULT_SECTION)}
+      list={(beside) => beside ? <SystemIndex beside opened={opened} /> : (
+        <>
+          <AttentionBlock />
+          <SystemIndex />
+        </>
+      )}
+      detail={shown}
+    />
   );
 });

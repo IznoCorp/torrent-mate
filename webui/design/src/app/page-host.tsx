@@ -126,7 +126,8 @@ export function PageHost(): ReactElement | null {
           // page column for most of the application — and it was the site the
           // first pass of phase 6 missed, because the class arrives as a VALUE
           // from a table rather than as a literal in the markup.
-          className={root === "body" ? body({ bounded: true }) : root}
+          // ONE THAT STANDS AN INDEX BESIDE ITS SECTION bounds each of the two itself.
+          className={root === "body" ? body({ bounded: !(held && migrated.split) }) : root}
         >
           <CeilingNotice />
           <Body />

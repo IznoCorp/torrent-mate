@@ -28,7 +28,15 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.library.completeness import CatalogueView
-from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
+from personalscraper.app.supervisor.model import (
+    AcquisitionJob,
+    JobKind,
+    Lane,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+)
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
@@ -806,3 +814,98 @@ def test_what_a_journeys_files_name_says_whether_the_season_is_coming(
 
     assert asked.reused is not taken_again
     assert world.primes() == ([row] if taken_again else [])
+
+
+def _passes(world: FollowWorld) -> list[tuple[int, ...]]:
+    """The rows each waiting pass is held to, in the order the supervisor would start them.
+
+    Args:
+        world: The world.
+
+    Returns:
+        One tuple for each waiting request, the next one first.
+    """
+    taken: list[tuple[int, ...]] = []
+    runs = world.app_store.runs
+    while (head := runs.first_queued(Lane.ACQUISITION)) is not None:
+        taken.append(head.job.wanted_ids)
+        world.clock += 1
+        head.admit(None, world.clock)
+        head.settle(Settlement.SUCCESS, world.clock)
+        with world.app_store.immediate():
+            runs.save(head)
+    return taken
+
+
+def _tap(world: FollowWorld, season: int) -> None:
+    """Alice taps a season of :data:`SHOW`, a moment after what came before.
+
+    Args:
+        world: The world.
+        season: The season.
+    """
+    world.clock += 1
+    world.seasons.ask(actor(ALICE), SHOW, season)
+
+
+def _missing(world: FollowWorld, *seasons: int) -> tuple[int, list[int]]:
+    """Alice's follow with seasons searched in vain.
+
+    Args:
+        world: The world.
+        *seasons: The seasons.
+
+    Returns:
+        The follow, and each season's row.
+    """
+    follow = _followed(world)
+    return follow, [world.searched_row(follow, one, last_search_at=NOW - 60, outcome="not_found") for one in seasons]
+
+
+def test_a_tapped_season_is_searched_alone_and_another_is_tapped_meanwhile(world: FollowWorld) -> None:
+    """One tap asked the trackers of every missing season, and every one read « asked » for the whole search."""
+    _follow_row, (first, second, third) = _missing(world, 1, 2, 3)
+
+    _tap(world, 2)
+
+    cards = world.facts.acquisitions([first, second, third])
+    assert [cards[one].search_queued for one in (first, second, third)] == [False, True, False]
+    assert [cards[one].search_under_way for one in (first, second, third)] == [False, True, False]
+    assert {(one.season, one.searching) for one in world.facts.asked() if one.searching} == {(2, True)}
+
+    _tap(world, 3)
+
+    assert world.facts.acquisition(third).search_queued is True  # type: ignore[union-attr]
+    assert sorted(_passes(world)) == [(second,), (third,)]
+
+
+@pytest.mark.parametrize(
+    ("taps", "order"),
+    [
+        ((1, 2), (2, 1)),
+        ((1, 2, 3), (3, 2, 1)),
+        ((1, 2, 1), (1, 2)),  # tapped again while it waits: first again
+    ],
+)
+def test_the_season_tapped_last_is_searched_first(
+    world: FollowWorld, taps: tuple[int, ...], order: tuple[int, ...]
+) -> None:
+    """A row once tapped stayed « manual », and two of them kept the order of their rows."""
+    _follow_row, rows = _missing(world, 1, 2, 3)
+
+    for season in taps:
+        _tap(world, season)
+
+    assert _passes(world) == [(rows[season - 1],) for season in order]
+
+
+def test_a_season_tapped_again_once_searched_goes_before_one_that_waits(world: FollowWorld) -> None:
+    """Season 1 tapped, searched, season 2 tapped, season 1 tapped again: season 1 goes first."""
+    _follow_row, (first, second) = _missing(world, 1, 2)
+    _tap(world, 1)
+    assert _passes(world) == [(first,)]
+
+    _tap(world, 2)
+    _tap(world, 1)
+
+    assert _passes(world) == [(first,), (second,)]

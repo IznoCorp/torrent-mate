@@ -13,6 +13,7 @@
 // (`features/settings/topic-verb.ts`, whose rubric is not addressable).
 import { giveTheEntryBackFirst } from "../../lib/stacked-surface";
 import { registerVerb } from "../../lib/verbs";
+import { isBeside, readFromTop, showBeside } from "../../lib/beside";
 import { store } from "../../lib/store-access";
 import { bridge, redraw } from "../../lib/shell-doors";
 import { addressSeam } from "../../lib/addresses";
@@ -27,6 +28,8 @@ import { navigationState } from "../../lib/navigation-entry";
 function openTopic(rubric: string): void {
   if (!rubric) return;
   store.write({ maintTopic: rubric });
+  // BESIDE THE RUBRICS it is no arrival: the address is replaced.
+  if (isBeside()) return showBeside();
   redraw();
   try {
     bridge.record(
@@ -37,6 +40,8 @@ function openTopic(rubric: string): void {
     // this page's rubric is addressable, so a cold load opens one with no entry
     // of its own.
     entryPosed();
+    // AFTER THE ENTRY IS WRITTEN, which keeps the list's offset for Retour.
+    readFromTop();
   } catch (error) {
     console.error("entering a maintenance rubric: navigation write failed",
                   error);
