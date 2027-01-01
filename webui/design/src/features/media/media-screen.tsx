@@ -66,6 +66,8 @@ export type MediaScreenProperties = {
   /** The pauses the account is offered on a follow, the acquisition feature's own acts. */
   followPauses: (follow: Follow) => Action[];
   crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
+  /** « Vu par », the playback feature's block; `aired` is how many episodes of a show have aired. */
+  seenBy?: (provider: string, id: string, kind: "movie" | "show" | null, aired: number | null) => ReactNode;
   /**
    * What the address says the medium is, when it says (`?kind=`, row 533): a
    * film and a show can share one provider number, and every read the screen
@@ -98,7 +100,7 @@ function SheetWaits() {
   );
 }
 
-export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -451,6 +453,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
           <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+
+          {/* AFTER THE ACTS, who watched it. */}
+          {seenBy?.(provider, id, isFilm === null ? kind ?? null : isFilm ? "movie" : "show", aired ?? null)}
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

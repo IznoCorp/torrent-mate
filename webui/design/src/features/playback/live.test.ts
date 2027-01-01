@@ -1,0 +1,25 @@
+// What an event of the stream refreshes of « Lecture ».
+import { describe, expect, it } from "vitest";
+import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, VIEWINGS_KEY } from "../../lib/query-keys";
+import { choicesQuery, filtersOf, latestQuery, playbacksQuery, sameTitleQuery, viewersQuery, viewingsQuery } from "./queries";
+import { playbackLiveRules } from "./live";
+
+const refreshedBy = (type: string) => playbackLiveRules.filter((rule) => rule.types.includes(type)).flatMap((rule) => rule.keys);
+const under = (key: readonly unknown[], keys: readonly (readonly unknown[])[]) =>
+  keys.some((prefix) => prefix.every((part, index) => key[index] === part));
+
+describe("the reads of « Lecture » follow the events", () => {
+  it("has what plays read again on a playback that moved", () => {
+    expect(refreshedBy("PlaybackChanged")).toEqual([PLAYBACK_NOW_KEY]);
+    expect(under(playbacksQuery.queryKey, refreshedBy("PlaybackChanged"))).toBe(true);
+  });
+
+  it("has every list of viewings read again on a viewing written", () => {
+    const keys = refreshedBy("ViewingRecorded");
+    expect(keys).toEqual([VIEWINGS_KEY, MEDIUM_VIEWINGS_KEY]);
+    for (const query of [viewingsQuery(filtersOf({})), latestQuery, choicesQuery, sameTitleQuery(1, "a"),
+      viewersQuery("tvdb", "1", "show")]) {
+      expect(under(query.queryKey, keys)).toBe(true);
+    }
+  });
+});

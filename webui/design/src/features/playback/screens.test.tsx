@@ -1,0 +1,128 @@
+// What « Lecture » draws: the rows, the empty and away states, the history's rows and « Vu par », by the rights held.
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import i18next from "../../i18n";
+import type { Schemas } from "../../lib/contract-schemas";
+import { PlayingTab } from "./now-tab";
+import { PlaybackDetail, ViewingDetail } from "./detail";
+import { SeenBy } from "./seen-by";
+import { ViewingRow } from "./rows";
+import { latestQuery, playbacksQuery, viewersQuery, type Now } from "./queries";
+
+const ui = vi.hoisted(() => ({ rights: [] as string[] }));
+
+vi.mock("../../lib/account", () => ({
+  useRights: () => ({ known: true, holds: (right: string) => ui.rights.includes(right) }),
+}));
+
+const THEO = { id: 5, name: "Théo", circle: "home" as const, me: false };
+const PLAYBACK: Schemas["Playback"] = {
+  playId: "a", person: THEO, device: { id: 2, name: "Télé de la chambre", kind: "television" },
+  played: { kind: "movie", title: "Minuit à Port-Clair", year: 2024, medium: { provider: "tmdb", providerId: "1" } },
+  state: "paused", positionMs: 4_720_000, positionAt: 0, durationMs: 6_655_000, startedAt: 0, atHome: false,
+  delivery: "converted", resolutionFrom: "4K", resolutionTo: "1080p", kbps: 7600, reason: "video_format",
+  commandable: false, stoppable: false,
+};
+const GONE: Schemas["Viewing"] = {
+  id: 1, person: { ...THEO, me: true }, finished: true, marked: false, endedAt: 1_000_000,
+  played: { kind: "episode", showTitle: "Les Archives du nord", season: 2, episode: 7 },
+};
+
+/** A piece drawn over what the server answered. */
+function drawn(node: ReactElement, answers: [readonly unknown[], unknown][] = []): string {
+  const client = new QueryClient();
+  for (const [key, data] of answers) client.setQueryData(key, data as never);
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
+}
+
+const now = (answer: Partial<Now>) => drawn(createElement(PlayingTab), [
+  [playbacksQuery.queryKey, { plex: "heard", playbacks: [], ...answer }],
+  [latestQuery.queryKey, { total: 1, viewings: [GONE] }],
+]);
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  ui.rights = ["playback.view"];
+});
+
+describe("a playback", () => {
+  it("says who, on what, where it stands and how it is sent, in plain words", () => {
+    const html = now({ playbacks: [PLAYBACK] });
+    for (const said of ["Minuit à Port-Clair", "2024 · film", "Théo · Télé de la chambre, hors de la maison",
+      "1:18:40 / 1:50:55", "En pause", "Converti", "7,6\u00a0Mb/s"]) expect(html).toContain(said);
+    expect(html).not.toContain('data-part="playback/empty"');
+  });
+
+  it("offers no command of any kind, and gives the why in its detail", () => {
+    const html = now({ playbacks: [PLAYBACK] }) + drawn(createElement(PlaybackDetail, { playback: PLAYBACK, now: 0 }));
+    for (const word of ["Arrêter", "Lire sur", ' disabled=""', "réservé"]) expect(html).not.toContain(word);
+    expect(html).toContain("L&#x27;appareil ne lit pas ce format d&#x27;image");
+    expect(html).toContain("Converti, 4K vers 1080p");
+    expect(html).toContain("Voir la fiche");
+  });
+
+  it("says an unknown device", () => {
+    expect(now({ playbacks: [{ ...PLAYBACK, device: undefined, atHome: true }] })).toContain("Théo · Appareil inconnu");
+  });
+});
+
+describe("when nothing plays", () => {
+  it("says so and recalls the latest viewings", () => {
+    const html = now({});
+    expect(html).toContain("Personne ne regarde rien en ce moment.");
+    expect(html).toContain('data-part="playback/latest"');
+  });
+
+  it("never says nobody watches when Plex is not heard", () => {
+    const html = now({ plex: "away", heardAt: 0 });
+    expect(html).not.toContain("Personne ne regarde");
+    expect(html).toContain("Plex ne répond plus depuis");
+    expect(now({ plex: "away" })).toContain("Plex ne répond pas encore");
+  });
+});
+
+describe("a viewing", () => {
+  it("of a deleted title with no device says what is still known, and offers no sheet", () => {
+    const html = drawn(createElement(ViewingDetail, { viewing: GONE }));
+    expect(html).toContain("Les Archives du nord");
+    expect(html).toContain("Épisode sans titre");
+    expect(html).toContain("Appareil inconnu");
+    expect(html).toContain("Ce titre n&#x27;est plus dans la médiathèque.");
+    expect(html).toContain("Plex n&#x27;avait gardé que la date");
+    expect(html).not.toContain("Voir la fiche");
+  });
+
+  it("marked in bulk is said as such, with no hours watched", () => {
+    const row = { marked: true, viewings: [1, 2, 3].map((episode) => ({
+      ...GONE, id: episode, marked: true, played: { ...GONE.played, episode },
+    })) };
+    const html = drawn(createElement(ViewingRow, { row }));
+    expect(html).toContain("Marqués comme vus à la main");
+    expect(html).toContain("3 épisodes, saison 2");
+    expect(html.replace(/<[^>]*>/g, " ")).not.toContain("min");
+  });
+});
+
+describe("« Vu par »", () => {
+  const block = (people: Schemas["MediumPerson"][]) => drawn(
+    createElement(SeenBy, { provider: "tvdb", id: "7", kind: "show", total: 18 }),
+    [[viewersQuery("tvdb", "7", "show").queryKey, { people }]]);
+
+  it("says who stands where", () => {
+    const html = block([{ person: THEO, finished: true, episodes: 12, lastAt: 0, lastSeason: 2, lastEpisode: 5, playing: true }]);
+    expect(html).toContain("S02E05, en ce moment");
+    expect(html).toContain("12 sur 18");
+  });
+
+  it("says that nobody has watched it", () => {
+    expect(block([])).toContain("Personne ne l&#x27;a encore regardé.");
+  });
+
+  it("is not there at all for an account without « Lecture »", () => {
+    ui.rights = [];
+    expect(block([])).toBe("");
+  });
+});

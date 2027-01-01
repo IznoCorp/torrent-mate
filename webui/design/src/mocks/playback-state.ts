@@ -1,0 +1,10 @@
+// What a test turns to reach a state of the playback reads no verb produces: Plex no longer heard, nothing playing.
+
+/** The states of « Lecture » a test or a capture asks for. */
+export const playbackDials: { away: boolean; idle: boolean } = { away: false, idle: false };
+
+/** Puts the dials back. */
+export function resetPlaybackDials(): void {
+  playbackDials.away = false;
+  playbackDials.idle = false;
+}

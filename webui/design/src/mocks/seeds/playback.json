@@ -1,0 +1,2322 @@
+{
+ "x-unseeded": "INVENTED: every person, device, title and figure. The repository is public, and no viewing of the household is written in it. `days` and `at` place a viewing before the layer's frozen day; `startedAgoSeconds` places a playback before the moment it is read.",
+ "people": [
+  {
+   "id": 1,
+   "name": "Camille",
+   "circle": "owner"
+  },
+  {
+   "id": 2,
+   "name": "Léa",
+   "circle": "home"
+  },
+  {
+   "id": 4,
+   "name": "Lina",
+   "circle": "home"
+  },
+  {
+   "id": 5,
+   "name": "Théo",
+   "circle": "home"
+  },
+  {
+   "id": 6,
+   "name": "Nadia",
+   "circle": "home"
+  },
+  {
+   "id": 7,
+   "name": "Hugo",
+   "circle": "friend"
+  },
+  {
+   "id": 3,
+   "name": "Tom",
+   "circle": "friend"
+  }
+ ],
+ "accounts": {
+  "camille": 1,
+  "household-member": 2,
+  "plex-without-rights": 3
+ },
+ "devices": [
+  {
+   "id": 1,
+   "name": "Apple TV du salon",
+   "kind": "appleTv"
+  },
+  {
+   "id": 2,
+   "name": "Télé de la chambre",
+   "kind": "television"
+  },
+  {
+   "id": 3,
+   "name": "iPhone de Nadia",
+   "kind": "phone"
+  },
+  {
+   "id": 4,
+   "name": "Firefox",
+   "kind": "browser"
+  }
+ ],
+ "playbacks": [
+  {
+   "playId": "pb-1",
+   "person": 4,
+   "device": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 2,
+    "episode": 5,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    },
+    "title": "La Maison sur pilotis"
+   },
+   "state": "playing",
+   "positionMs": 1274000,
+   "durationMs": 3002000,
+   "delivery": "direct",
+   "kbps": 14000,
+   "startedAgoSeconds": 1300,
+   "atHome": true
+  },
+  {
+   "playId": "pb-2",
+   "person": 5,
+   "device": 2,
+   "played": {
+    "kind": "movie",
+    "title": "Minuit à Port-Clair",
+    "year": 2024,
+    "poster": "assets/playback/port.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990201"
+    }
+   },
+   "state": "paused",
+   "positionMs": 4720000,
+   "durationMs": 6655000,
+   "delivery": "converted",
+   "kbps": 8000,
+   "startedAgoSeconds": 5000,
+   "atHome": true,
+   "resolutionFrom": "4K",
+   "resolutionTo": "1080p",
+   "reason": "bitrate"
+  },
+  {
+   "playId": "pb-3",
+   "person": 6,
+   "device": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    },
+    "title": "Le Col"
+   },
+   "state": "playing",
+   "positionMs": 331000,
+   "durationMs": 2770000,
+   "delivery": "converted",
+   "kbps": 4000,
+   "startedAgoSeconds": 340,
+   "atHome": true,
+   "resolutionFrom": "4K",
+   "resolutionTo": "1080p",
+   "reason": "video_format"
+  },
+  {
+   "playId": "pb-4",
+   "person": 7,
+   "device": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 3,
+    "episode": 1,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    },
+    "title": "Périhélie"
+   },
+   "state": "playing",
+   "positionMs": 2282000,
+   "durationMs": 2592000,
+   "delivery": "direct",
+   "kbps": 6000,
+   "startedAgoSeconds": 2300,
+   "atHome": false
+  }
+ ],
+ "viewings": [
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 2,
+    "episode": 4,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    },
+    "title": "Le Gué"
+   },
+   "days": 0,
+   "at": "11:22",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2940,
+   "heard": true,
+   "watchedSeconds": 2940,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 5000
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "movie",
+    "title": "Nos étés lointains",
+    "year": 2019,
+    "poster": "assets/playback/etes.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990202"
+    }
+   },
+   "days": 0,
+   "at": "08:05",
+   "finished": false,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 6360,
+   "heard": true,
+   "watchedSeconds": 4320,
+   "atHome": true,
+   "delivery": "converted",
+   "meanKbps": 7600,
+   "resolutionFrom": "4K",
+   "resolutionTo": "1080p",
+   "id": 4999
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 2,
+    "episode": 10,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    },
+    "title": "Retour"
+   },
+   "days": 1,
+   "at": "21:41",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2580,
+   "heard": true,
+   "watchedSeconds": 2580,
+   "atHome": false,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4998
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    },
+    "title": "La Cale"
+   },
+   "days": 1,
+   "at": "16:30",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2560,
+   "heard": true,
+   "watchedSeconds": 2560,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4997
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    },
+    "title": "Le Plan"
+   },
+   "days": 1,
+   "at": "17:13",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2560,
+   "heard": true,
+   "watchedSeconds": 2560,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4996
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    },
+    "title": "Les Clefs"
+   },
+   "days": 1,
+   "at": "17:56",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2560,
+   "heard": true,
+   "watchedSeconds": 2560,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4995
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "movie",
+    "title": "Le Cinquième Phare",
+    "year": 2021,
+    "poster": "assets/playback/phare.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990203"
+    }
+   },
+   "days": 1,
+   "at": "10:15",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 5880,
+   "heard": true,
+   "watchedSeconds": 5880,
+   "atHome": true,
+   "delivery": "converted",
+   "meanKbps": 4000,
+   "resolutionFrom": "1080p",
+   "resolutionTo": "720p",
+   "id": 4994
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 3,
+   "id": 4993
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 6,
+   "id": 4992
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 9,
+   "id": 4991
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 4,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 12,
+   "id": 4990
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 5,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 15,
+   "id": 4989
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 6,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 18,
+   "id": 4988
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 7,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 21,
+   "id": 4987
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 8,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 24,
+   "id": 4986
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 9,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 27,
+   "id": 4985
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 10,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 30,
+   "id": 4984
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 11,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 33,
+   "id": 4983
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 12,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 36,
+   "id": 4982
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 13,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 39,
+   "id": 4981
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 14,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 42,
+   "id": 4980
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 15,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 45,
+   "id": 4979
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 16,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 48,
+   "id": 4978
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 17,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 51,
+   "id": 4977
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 18,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 54,
+   "id": 4976
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 19,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 57,
+   "id": 4975
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 20,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 60,
+   "id": 4974
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 21,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 63,
+   "id": 4973
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 22,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 66,
+   "id": 4972
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 23,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 69,
+   "id": 4971
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Le Jardin d'acier",
+    "season": 1,
+    "episode": 24,
+    "poster": "assets/playback/jardin.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990105"
+    }
+   },
+   "days": 4,
+   "at": "15:02",
+   "finished": true,
+   "marked": true,
+   "minuteSeconds": 72,
+   "id": 4970
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "movie",
+    "title": "Minuit à Port-Clair",
+    "year": 2024,
+    "poster": "assets/playback/port.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990201"
+    }
+   },
+   "days": 4,
+   "at": "19:10",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 6600,
+   "heard": true,
+   "watchedSeconds": 6600,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4969
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "movie",
+    "title": "La Saison des marées",
+    "year": 2017
+   },
+   "days": 6,
+   "at": "20:00",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 5400,
+   "id": 4968
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Archives du nord",
+    "season": 2,
+    "episode": 7
+   },
+   "days": 8,
+   "at": "18:40",
+   "finished": true,
+   "marked": false,
+   "id": 4967
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "movie",
+    "title": "Nos étés lointains",
+    "year": 2019,
+    "poster": "assets/playback/etes.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990202"
+    }
+   },
+   "days": 150,
+   "at": "19:00",
+   "finished": true,
+   "marked": false,
+   "id": 4966
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "movie",
+    "title": "Nos étés lointains",
+    "year": 2019,
+    "poster": "assets/playback/etes.svg",
+    "medium": {
+     "provider": "tmdb",
+     "providerId": "990202"
+    }
+   },
+   "days": 1400,
+   "at": "19:00",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "id": 4965
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 10,
+   "at": "20:00",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4964
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 13,
+   "at": "20:07",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4963
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 16,
+   "at": "20:14",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4962
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 1,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 19,
+   "at": "20:21",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4961
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 22,
+   "at": "20:28",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4960
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 25,
+   "at": "20:35",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4959
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 28,
+   "at": "20:42",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4958
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 2,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 31,
+   "at": "20:49",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4957
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 34,
+   "at": "20:56",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4956
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 37,
+   "at": "20:03",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4955
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 40,
+   "at": "20:10",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4954
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 3,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 43,
+   "at": "20:17",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4953
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 4,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 46,
+   "at": "20:24",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4952
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 4,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 49,
+   "at": "20:31",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4951
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 4,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 52,
+   "at": "20:38",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4950
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 4,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 55,
+   "at": "20:45",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4949
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 5,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 58,
+   "at": "20:52",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4948
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 5,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 61,
+   "at": "20:59",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4947
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 5,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 64,
+   "at": "20:06",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4946
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 5,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 67,
+   "at": "20:13",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "heard": true,
+   "watchedSeconds": 2400,
+   "atHome": true,
+   "delivery": "direct",
+   "meanKbps": 14000,
+   "id": 4945
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 6,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 70,
+   "at": "20:20",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4944
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 6,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 73,
+   "at": "20:27",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4943
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 6,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 76,
+   "at": "20:34",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4942
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 6,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 79,
+   "at": "20:41",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4941
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 7,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 82,
+   "at": "20:48",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4940
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 7,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 85,
+   "at": "20:55",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4939
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 7,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 88,
+   "at": "20:02",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4938
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 7,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 91,
+   "at": "20:09",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4937
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 8,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 94,
+   "at": "20:16",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4936
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 8,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 97,
+   "at": "20:23",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4935
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 8,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 100,
+   "at": "20:30",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4934
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 8,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 103,
+   "at": "20:37",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4933
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 9,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 106,
+   "at": "20:44",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4932
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 9,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 109,
+   "at": "20:51",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4931
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 9,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 112,
+   "at": "20:58",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4930
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 9,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 115,
+   "at": "20:05",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4929
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 10,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 118,
+   "at": "20:12",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4928
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 10,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 121,
+   "at": "20:19",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4927
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 10,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 124,
+   "at": "20:26",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4926
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 10,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 127,
+   "at": "20:33",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4925
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 11,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 130,
+   "at": "20:40",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4924
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 11,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 133,
+   "at": "20:47",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4923
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 11,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 136,
+   "at": "20:54",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4922
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 11,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 139,
+   "at": "20:01",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4921
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 12,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 142,
+   "at": "20:08",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4920
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 12,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 145,
+   "at": "20:15",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4919
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 12,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 148,
+   "at": "20:22",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4918
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 12,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 151,
+   "at": "20:29",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4917
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 13,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 154,
+   "at": "20:36",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4916
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 13,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 157,
+   "at": "20:43",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4915
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 13,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 160,
+   "at": "20:50",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4914
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 13,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 163,
+   "at": "20:57",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4913
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 14,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 166,
+   "at": "20:04",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4912
+  },
+  {
+   "person": 2,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 14,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 169,
+   "at": "20:11",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4911
+  },
+  {
+   "person": 7,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 14,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 172,
+   "at": "20:18",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4910
+  },
+  {
+   "person": 3,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 14,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 175,
+   "at": "20:25",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4909
+  },
+  {
+   "person": 1,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Les Veilleurs de brume",
+    "season": 1,
+    "episode": 15,
+    "poster": "assets/playback/brume.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990101"
+    }
+   },
+   "days": 178,
+   "at": "20:32",
+   "finished": true,
+   "marked": false,
+   "device": 1,
+   "durationSeconds": 2400,
+   "id": 4908
+  },
+  {
+   "person": 4,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Comète 9",
+    "season": 1,
+    "episode": 15,
+    "poster": "assets/playback/comete.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990103"
+    }
+   },
+   "days": 181,
+   "at": "20:39",
+   "finished": true,
+   "marked": false,
+   "device": 2,
+   "durationSeconds": 2400,
+   "id": 4907
+  },
+  {
+   "person": 5,
+   "played": {
+    "kind": "episode",
+    "showTitle": "Atelier Zéro",
+    "season": 1,
+    "episode": 15,
+    "poster": "assets/playback/atelier.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990104"
+    }
+   },
+   "days": 184,
+   "at": "20:46",
+   "finished": true,
+   "marked": false,
+   "device": 3,
+   "durationSeconds": 2400,
+   "id": 4906
+  },
+  {
+   "person": 6,
+   "played": {
+    "kind": "episode",
+    "showTitle": "La Ligne des crêtes",
+    "season": 1,
+    "episode": 15,
+    "poster": "assets/playback/cretes.svg",
+    "medium": {
+     "provider": "tvdb",
+     "providerId": "990102"
+    }
+   },
+   "days": 187,
+   "at": "20:53",
+   "finished": true,
+   "marked": false,
+   "device": 4,
+   "durationSeconds": 2400,
+   "id": 4905
+  }
+ ],
+ "viewers": {
+  "tvdb:403245": [
+   {
+    "person": 4,
+    "finished": true,
+    "episodes": 12,
+    "lastDays": 0,
+    "lastSeason": 2,
+    "lastEpisode": 5,
+    "playing": true
+   },
+   {
+    "person": 1,
+    "finished": true,
+    "episodes": 8,
+    "lastDays": 56,
+    "lastSeason": 1,
+    "lastEpisode": 8,
+    "playing": false
+   },
+   {
+    "person": 5,
+    "finished": true,
+    "episodes": 10,
+    "lastDays": 90,
+    "lastSeason": 1,
+    "lastEpisode": 10,
+    "playing": false
+   }
+  ]
+ }
+}

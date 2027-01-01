@@ -39,6 +39,7 @@ import { DiscoverBody } from "./discover-body";
 import { LibraryPage } from "../features/library/page";
 import { MaintenancePage } from "../features/maintenance/page";
 import { NotFoundPage } from "./not-found";
+import { PlaybackPage } from "../features/playback/page";
 import { SettingsPage } from "../features/settings/page";
 import { systemBadge, useSystemBadgeReads } from "../features/system/badge";
 import { SystemPage } from "../features/system/page";
@@ -192,6 +193,17 @@ export const NAVIGATION: readonly NavigationRow[] = [
     icon: icons.star,
     group: "supervision",
     inBar: true,
+  },
+  {
+    // « LECTURE », IN THE MENU (choice 3A of PlexRemote): what plays now and what was watched. Not in the bar.
+    id: "play",
+    opens: ["playback.view"],
+    path: PAGE_PATHS.play,
+    Body: PlaybackPage,
+    labelKey: "navigation.pages.play",
+    icon: icons.cast,
+    group: "supervision",
+    inBar: false,
   },
   {
     id: "sys",

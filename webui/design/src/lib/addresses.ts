@@ -22,6 +22,7 @@ export const PAGE_PATHS: Readonly<Record<string, string>> = {
   lib: "/media",
   trackers: "/trackers",
   discover: "/discover",
+  play: "/playback",
   sys: "/system",
   maint: "/maintenance",
   cfg: "/settings",
@@ -88,6 +89,7 @@ export const SIGN_IN_PATH = "/login";
 // the way the route files write it.
 export const SCREEN_PARENTS: Readonly<Record<string, string>> = {
   "/add": "acq",
+  "/playback/$deviceId": "play",
   // THE PROFILE THAT HOLDS FOR EVERY FOLLOW is a setting; a follow's own is an acquisition's. The first match answers.
   "/quality/global": "cfg",
   "/quality/$name": "acq",
@@ -190,6 +192,11 @@ const DIALS = [
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
   { parameter: "tracker", field: "trackersFilter", default: "", of: "trackers" },
   { parameter: "obligation", field: "trackersObligation", default: "", of: "trackers", values: ["done", "open"] },
+  { parameter: "watch", field: "playTab", default: "now", of: "play", values: ["now", "history"] },
+  { parameter: "viewer", field: "playPerson", default: "", of: "play" },
+  { parameter: "since", field: "playPeriod", default: "", of: "play", values: ["7", "30", "365"] },
+  { parameter: "medium", field: "playKind", default: "", of: "play", values: ["movie", "episode"] },
+  { parameter: "on", field: "playDevice", default: "", of: "play" },
 ] as const;
 
 /** The parameter the addressed panel travels under — D1's second tier. It
