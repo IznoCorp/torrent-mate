@@ -5435,7 +5435,7 @@
       "emptyRemoves": "Laisser ce champ vide retire la valeur enregistrée ({{value}}) : ce réglage n'en a alors plus aucune.",
       "commit": "Valider",
       "saveNow": "Enregistrer",
-      "savedNow": "« Enregistrer » écrit cette valeur aussitôt.",
+      "savedNow": "« Enregistrer » écrit cette valeur aussitôt.",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",

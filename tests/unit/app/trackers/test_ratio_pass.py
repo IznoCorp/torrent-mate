@@ -306,6 +306,7 @@ def test_a_release_over_the_room_left_leaves_it_to_the_next(world: World) -> Non
         ("v3x:2", True, None),
     ]
 
+
 def test_on_takes_writes_the_obligation_before_the_add_and_records_cost_zero(world: World) -> None:
     """On takes writes the obligation before the add and records cost zero."""
     world.trackers["v3x"] = Listing([release(1)])

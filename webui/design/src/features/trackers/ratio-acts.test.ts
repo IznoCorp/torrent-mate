@@ -183,7 +183,7 @@ describe("« Prendre »", () => {
     expect(text).toContain("Quiet.Orchard");
     expect(text).toContain(trackerName("c411"));
     expect(text).toContain("1,1");
-    expect(text).toContain(sizeOf(4 * 1024 ** 3));
+    expect(text).toContain(sizeOf(6 * 1024 ** 3));
     expect(text).toMatch(/3\D?jours|72/);
     world.dialogs[0].actions[0].run!();
     world.dialogs[0].actions[0].run!();
