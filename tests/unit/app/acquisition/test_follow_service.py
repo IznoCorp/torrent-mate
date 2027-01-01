@@ -51,7 +51,7 @@ from personalscraper.app.acquisition.follows import (
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -557,6 +557,57 @@ class TestReads:
         world.store.requesters.save_follow(row, [], removed_at=None, min_resolution=None, active=True, scope="request")
 
         assert world.follows.read_follows(actor(DAVE)) == []
+
+
+class TestSearchUnderWay:
+    """A follow's ``search_under_way``: said by the follow itself, so no screen reads it off another answer."""
+
+    @staticmethod
+    def _admit(world: FollowWorld) -> None:
+        """Start every queued acquisition request, as the supervisor admits it."""
+        for request in world.runs.queue_view().acquisition_queued:
+            request.admit(None, world.clock)
+            with world.app_store.immediate():
+                world.app_store.runs.save(request)
+
+    def test_a_queued_search_waits_and_an_admitted_one_runs(self, world: FollowWorld) -> None:
+        """From the tap to the end: waiting its turn, running, then nothing."""
+        view = world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+        assert view.search_under_way == "waiting"
+
+        self._admit(world)
+        (running,) = world.follows.read_follows(actor(ALICE))
+        for request in world.app_store.runs.running():
+            request.settle(Settlement.SUCCESS, world.clock)
+            with world.app_store.immediate():
+                world.app_store.runs.save(request)
+        (ended,) = world.follows.read_follows(actor(ALICE))
+
+        assert (running.search_under_way, ended.search_under_way) == ("running", None)
+
+    def test_a_pass_over_every_follow_says_the_one_whose_row_it_searches(self, world: FollowWorld) -> None:
+        """The scheduled pass names no follow: the row it holds says it, and no later date is promised."""
+        row = _create(world, ALICE)
+        world.settle_all()
+        world.searched_row(row, 1, last_search_at=NOW - 3_600)
+        world.searched_row(row, 2, last_search_at=NOW - 3_600, status="searching")
+        (left,) = world.follows.read_follows(actor(ALICE))
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.SEARCH))
+        self._admit(world)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        # A row left « searching » with no pass running is a claim a crash left: nothing searches it.
+        assert left.search_under_way is None
+        assert (view.search_under_way, view.next_search_at) == ("running", None)
+
+    def test_a_paused_follow_says_no_search(self, world: FollowWorld) -> None:
+        """No pass takes its rows, whatever is still queued for it."""
+        world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+
+        paused = world.follows.set_pause(actor(ALICE), SHOW, PAUSED_STATUS)
+
+        assert paused.search_under_way is None
 
 
 class TestNextSearch:

@@ -3042,6 +3042,11 @@ export interface components {
             searches: number;
             /** @description the search pass that takes one of its WAITING rows again, epoch seconds: the first fire of the search job's schedule at or after the soonest of their own cadence tiers' dates (the follow's override, else the global policy). The queue's card gives the same date. Left out when no row waits on a search, one was never searched (the next pass takes it), the follow is paused, or no scheduled pass will run (the job or the scheduler off) (row 611) */
             nextSearchAt?: number;
+            /**
+             * @description a pass searches it now (`running`), or the search asked of it waits its turn (`waiting`): the card and the panel say so and name no hour, and no season's take is offered over it. `nextSearchAt` is then left out. Left out when nothing searches it, and for a paused follow or a film not out yet.
+             * @enum {string}
+             */
+            searchUnderWay?: "running" | "waiting";
             /** @description a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise */
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */

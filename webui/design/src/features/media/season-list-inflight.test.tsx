@@ -75,7 +75,7 @@ async function drawn(status?: "verifying", searching: number[] = []): Promise<st
       { client },
       createElement(SeasonList, {
         followed: true,
-        asks: { searching },
+        asks: { searching, followSearched: status === "verifying" },
         followTitle: TITLE,
         title: TITLE,
         sheet: { ids: { tvdb: 350665 }, seasons: [], episodes: {} },

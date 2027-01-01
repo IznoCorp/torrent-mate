@@ -88,11 +88,7 @@ describe("the follow sheet while its follow is searched", () => {
       ...foundNotTaken(), toTake: false,
       follow: {
         title: "Kyma", kind: "movie", status: "acquiring", year: 2026, ids: { tmdb: 1 }, poster: null,
-        askCounts: { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 1 },
-      },
-      queue: {
-        inFlight: [{ kind: "movie", ids: { tmdb: 1 }, ladder: [{ rung: "searched", state: "now" }] }],
-        arrivals: [], blocked: [], takeable: [],
+        askCounts: { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 1 }, searchUnderWay: "running",
       },
     };
     const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: new Date(2030, 0, 1, 3, 40).toISOString(), runState: null });

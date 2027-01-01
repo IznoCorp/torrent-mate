@@ -384,7 +384,9 @@ class FollowModel(ContractModel):
         searches: How many searches have run for it.
         next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when
             none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no
-            scheduled pass will run.
+            scheduled pass will run, or it is searched now.
+        search_under_way: ``running`` while a pass searches it, ``waiting`` while the search asked of it waits its
+            turn; left out otherwise.
         all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left
             out otherwise.
         search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
@@ -435,6 +437,7 @@ class FollowModel(ContractModel):
     next_air_date: str | None
     searches: int
     next_search_at: float | None = None
+    search_under_way: Literal["running", "waiting"] | None = None
     all_filtered: bool | None = None
     search_inconclusive: bool | None = None
     search_key_refused: bool | None = None
@@ -492,6 +495,8 @@ class FollowModel(ContractModel):
         shows_only: dict[str, Any] = {name: count for name, count in counts.items() if count is not None}
         # Left out, not null, where no search is due: the answer is read with ``exclude_unset``.
         due: dict[str, Any] = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
+        # Left out, not null, where nothing searches it: the same reading.
+        searched: dict[str, Any] = {} if view.search_under_way is None else {"search_under_way": view.search_under_way}
         # Left out, not false, where the profile rejected nothing: the same reading.
         filtered: dict[str, Any] = {"all_filtered": True} if view.all_filtered else {}
         # Left out, not false, where the search concluded: the same reading.
@@ -557,6 +562,7 @@ class FollowModel(ContractModel):
             own_paused=view.own_paused,
             paused=view.paused,
             **due,
+            **searched,
             **filtered,
             **inconclusive,
             **asks,
