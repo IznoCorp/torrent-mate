@@ -515,10 +515,8 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
     expect(button).to_be_visible()
     # WHERE A FINGER IS: the button in the lower half of the screen.
     button.evaluate("(one) => one.scrollIntoView({ block: 'center' })")
-    parts = (
-        "() => [...document.querySelectorAll('[data-part='media/held'] > div > *, [data-part='media/held'] > *')]"
-        ".map((one) => `${one.dataset.part ?? one.tagName}:${Math.round(one.getBoundingClientRect().height)}`).join(' ')"
-    )
+    parts = """() => [...document.querySelectorAll("[data-part='media/held'] > *, [data-part='media/held'] > div > *")]
+        .map((one) => [one.dataset.part ?? one.tagName, Math.round(one.getBoundingClientRect().height)])"""
     lines = "() => [...document.querySelectorAll('[data-part=season] > summary')].map((one) => one.offsetHeight)"
     tops, heights, drawn = {}, {}, {}
     for at, name in enumerate(SHEET_STEPS):
