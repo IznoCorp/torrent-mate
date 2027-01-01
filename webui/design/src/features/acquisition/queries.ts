@@ -577,7 +577,8 @@ export function installFollowActions(queryClient: QueryClient): void {
         .then((outcome) => {
           // KEPT BY THE DEVICE, nothing verifies it yet.
           if (outcome === HELD && drawn === fresh) {
-            write(held().map((one) => one === drawn ? follow as Follow : one));
+            // By its medium: the cache shares its structure, and the row written is not always the object drawn.
+            write(held().map((one) => one === drawn || isSameMedium(one, follow) ? follow as Follow : one));
           }
           if (outcome !== HELD) {
             // THE FOLLOW AS THE SERVER HOLDS IT TAKES THE PLACE OF THE ONE DRAWN AT THE TAP, before the add is over: that

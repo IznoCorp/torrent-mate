@@ -97,6 +97,34 @@ def _parse_title_year(folder_name: str) -> tuple[str, int | None]:
     return match.group("title").strip(), int(match.group("year"))
 
 
+def _holds_episodes(conn: sqlite3.Connection, folder: Path) -> bool:
+    """Say whether the indexed files of a folder are a show's: in a season's folder, or named as episodes.
+
+    Read from the index alone: the walk stored the files before they are linked.
+
+    Args:
+        conn: Open SQLite connection.
+        folder: Absolute path of the folder.
+
+    Returns:
+        ``True`` when one live file of it says an episode.
+    """
+    for disk_id, mount in conn.execute("SELECT id, mount_path FROM disk WHERE mount_path IS NOT NULL").fetchall():
+        if not folder.is_relative_to(mount):
+            continue
+        rel = str(folder.relative_to(mount))
+        files = conn.execute(
+            "SELECT p.rel_path, f.filename FROM path p JOIN media_file f ON f.path_id = p.id"
+            " WHERE p.disk_id = ? AND f.deleted_at IS NULL AND (p.rel_path = ? OR substr(p.rel_path, 1, ?) = ?)",
+            (disk_id, rel, len(rel) + 1, f"{rel}/"),
+        )
+        for rel_path, filename in files:
+            below = Path(rel_path).relative_to(rel).parts
+            if any(parse_season_dir(part) is not None for part in below) or parse_episode_span(filename) is not None:
+                return True
+    return False
+
+
 def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str, int | None] | None:
     """Locate the owning ``media_item`` for a file given its parent directory.
 
@@ -108,7 +136,8 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
        primary; works for items registered via dispatch.
     2. ``media_item.(title, year)`` against the folder's ``Title (Year)``,
        when one item alone bears both (a show's, inside a season folder).
-       A folder saying no year is never matched by its title.
+       A folder saying no year is never matched by its title, and one holding
+       no episode is never a show's.
 
     A folder recorded as a second folder of an item
     (:func:`~personalscraper.indexer.repos.item_repo.record_second_folder`)
@@ -169,12 +198,14 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
         if year is not None:
             # Case-insensitive: a re-scrape may have rewritten the title's casing
             # without renaming the folder. Stored titles are canonical (no year).
+            # THE KIND IS STATED BY BOTH: without an episode in it, a folder is never a show's.
+            episodic = season_num is not None or _holds_episodes(conn, current)
             rows = conn.execute(
                 "SELECT id, kind FROM media_item WHERE title = ? COLLATE NOCASE AND year = ? "
-                "AND (? IS NULL OR kind = 'show') LIMIT 2",
-                (_canonical_title(title), year, season_num),
+                "AND (kind = 'show' OR NOT ?) LIMIT 2",
+                (_canonical_title(title), year, episodic),
             ).fetchall()
-            if len(rows) == 1:
+            if len(rows) == 1 and (episodic or rows[0][1] == "movie"):
                 return int(rows[0][0]), str(rows[0][1]), season_num
 
         parent = current.parent
