@@ -441,7 +441,8 @@ def _only_says_who_its_folder_is(path: Path) -> bool:
     except (OSError, UnicodeError):
         return False
     return all(
-        not line or line.startswith("#") or line.partition(":")[0].strip().casefold() in _PLEX_IDENTITY for line in lines
+        not line or line.startswith("#") or line.partition(":")[0].strip().casefold() in _PLEX_IDENTITY
+        for line in lines
     )
 
 
