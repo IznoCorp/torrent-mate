@@ -18,7 +18,7 @@
 // `ui/panel/contract`'s open union, which is not a feature import — invariant 7
 // holds.
 import i18next from "i18next";
-import { seasonAloneNote } from "../media/season-episodes";
+import { seasonAloneNote } from "../../lib/season-episodes";
 import { asMediaKind, heldMedium, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";

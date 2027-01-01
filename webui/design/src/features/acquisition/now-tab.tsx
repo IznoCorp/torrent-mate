@@ -1,4 +1,4 @@
-import { seasonEpisodesFoot } from "../media/season-episodes";
+import { seasonEpisodesFoot } from "../../lib/season-episodes";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";

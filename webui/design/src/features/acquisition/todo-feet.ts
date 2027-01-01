@@ -19,7 +19,7 @@ import {
 } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { episodeSetAsideFoot } from "./episode-set-aside";
-import { seasonEpisodesFoot } from "../media/season-episodes";
+import { seasonEpisodesFoot } from "../../lib/season-episodes";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { causeOf, opensProfile } from "./todo-order";
 

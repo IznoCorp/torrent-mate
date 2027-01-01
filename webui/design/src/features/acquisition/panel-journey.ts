@@ -16,7 +16,7 @@
 //
 // A PER-SUBJECT READ, so its need is a FUNCTION of the subject: a journey is
 // read per medium and a boot cannot know which one will be asked for.
-import { seasonAloneNote, seasonEpisodesAction } from "../media/season-episodes";
+import { seasonAloneNote, seasonEpisodesAction } from "../../lib/season-episodes";
 import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";

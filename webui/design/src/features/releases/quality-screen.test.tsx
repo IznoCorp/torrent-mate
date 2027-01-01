@@ -41,10 +41,6 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: releases.data }) }));
 vi.mock("./taken-below-read", () => ({ useTakenBelow: () => () => false }));
-vi.mock("../acquisition/queries", async (original) => ({
-  ...(await original<typeof import("../acquisition/queries")>()),
-  useGrabNextSearch: () => ({ data: undefined }),
-}));
 vi.mock("../../lib/engine-drawing", () => ({
   useEngineDrawing: () => ({ icons: {} }),
 }));
@@ -106,7 +102,7 @@ async function readQualityScreen(): Promise<{
 }> {
   await i18next.changeLanguage("fr");
   const { QualityScreen } = await import("./quality-screen");
-  const html = renderToStaticMarkup(createElement(QualityScreen));
+  const html = renderToStaticMarkup(createElement(QualityScreen, { useNextSearchSaid: () => () => null }));
   const note =
     html.match(
       /<span class="[^"]*">([^<]*)<\/span><\/div><div[^>]*data-part="viewport"/,
@@ -211,16 +207,16 @@ describe("a follow's choice not saved yet", () => {
   it("says when the next search comes, where the save started none", async () => {
     await i18next.changeLanguage("fr");
     const { profileSaved } = await import("./quality-screen");
-    const fire = new Date(2030, 0, 1, 3, 40).toISOString();
     const wanting = { status: "pending" as const, refusedByProfile: 0 };
-    const next = i18next.t("screens.acquisition.nextSearch", { at: "3 h 40" });
+    const next = "the next search, said";
+    const said = () => next;
 
-    expect(profileSaved({ floor: "2160p" }, wanting, wanting, i18next.t, false, fire)).toContain(next);
+    expect(profileSaved({ floor: "2160p" }, wanting, wanting, i18next.t, false, said)).toContain(next);
     // ONE STARTED, OR NOTHING IS SOUGHT: no hour is promised.
-    expect(profileSaved({ floor: "2160p" }, { ...wanting, refusedByProfile: 1 }, wanting, i18next.t, false, fire))
+    expect(profileSaved({ floor: "2160p" }, { ...wanting, refusedByProfile: 1 }, wanting, i18next.t, false, said))
       .not.toContain(next);
     const done = { status: "up_to_date" as const };
-    expect(profileSaved({ floor: "2160p" }, done, done, i18next.t, false, fire)).not.toContain(next);
+    expect(profileSaved({ floor: "2160p" }, done, done, i18next.t, false, said)).not.toContain(next);
   });
 });
 

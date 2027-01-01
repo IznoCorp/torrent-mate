@@ -5,7 +5,7 @@ import { actionButton } from "../../ui/variants";
 import { seasonGrabSpacing, seasonGrabTaken } from "./variants";
 import { runVerb } from "../../lib/verbs";
 import { episodesAloneMissingSaid, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
-import { takeSeasonEpisodes } from "./season-episodes";
+import { takeSeasonEpisodes } from "../../lib/season-episodes";
 import type { SeasonRecovery } from "./asked-seasons";
 
 /**

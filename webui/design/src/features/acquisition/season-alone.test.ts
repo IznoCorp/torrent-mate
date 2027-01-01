@@ -28,7 +28,7 @@ vi.mock("../../lib/shell-doors", () => ({
 }));
 
 const { costDoor, filteredWord, refusalVerdict, refusedByProfile } = await import("../../lib/follow-outcome");
-const { seasonAloneNote, takeSeasonEpisodes } = await import("../media/season-episodes");
+const { seasonAloneNote, takeSeasonEpisodes } = await import("../../lib/season-episodes");
 const { todoFeet } = await import("./todo-feet");
 
 const ME = "me";

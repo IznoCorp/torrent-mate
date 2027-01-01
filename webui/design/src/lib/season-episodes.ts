@@ -5,23 +5,23 @@
 // the request into its episodes: those found are taken, the others searched as ordinary episodes, and a pack that
 // appears later is not taken on top.
 //
-// IT LIVES IN `features/media/` because the media sheet and the follow's seasons draw it, and the Acquisition cards
-// carry it by its `data-season-episodes` verb (invariant 7: media imports no acquisition).
+// IT LIVES IN `lib/`: the media sheet draws it, and the Acquisition cards and panels carry it by its
+// `data-season-episodes` verb (invariant 7: two features never import each other).
 import i18next from "i18next";
-import { registerVerb } from "../../lib/verbs";
-import { fly } from "../../lib/acts-in-flight";
-import { HELD, isRequestFailure, send, sharedQueryClient } from "../../lib/query-client";
-import { icons, panel, toast } from "../../lib/shell-doors";
-import type { Action } from "../../ui/panel/contract";
-import type { QueueCard } from "../../lib/engine-queue";
-import { episodesAloneMissingSaid, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
-import { followKeyOf, followSegment } from "../../lib/follow-key";
-import { refusalWords } from "../../lib/refusal";
-import { keepAsked } from "../../lib/asked-outcomes";
-import { followSearch } from "../../lib/search-outcome";
-import { FOLLOW_KEY, carriedId, idOn } from "../../lib/act-ids";
-import { completenessQuery } from "../../lib/season-rows";
-import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
+import { registerVerb } from "./verbs";
+import { fly } from "./acts-in-flight";
+import { HELD, isRequestFailure, send, sharedQueryClient } from "./query-client";
+import { icons, panel, toast } from "./shell-doors";
+import type { Action } from "../ui/panel/contract";
+import type { QueueCard } from "./engine-queue";
+import { episodesAloneMissingSaid, episodesAloneSaid, episodesAloneWaitSaid } from "./follow-outcome";
+import { followKeyOf, followSegment } from "./follow-key";
+import { refusalWords } from "./refusal";
+import { keepAsked } from "./asked-outcomes";
+import { followSearch } from "./search-outcome";
+import { FOLLOW_KEY, carriedId, idOn } from "./act-ids";
+import { completenessQuery } from "./season-rows";
+import { FOLLOWS_KEY, QUEUE_KEY } from "./query-keys";
 
 /** The act's verb: `data-season-episodes` on a foot, `season-episodes` in a panel's target. */
 export const SEASON_EPISODES = "season-episodes";

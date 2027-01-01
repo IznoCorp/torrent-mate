@@ -15,8 +15,6 @@ import { useParams, useSearch } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
-import { nextSearchSentence } from "../acquisition/follow-vocabulary";
-import { useGrabNextSearch } from "../acquisition/queries";
 import { nothingSought } from "../../lib/follow-outcome";
 import { useTakenBelow } from "./taken-below-read";
 import { Icon } from "../../ui/icon";
@@ -64,6 +62,9 @@ import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFlo
 import { ProfileFrame } from "./profile-frame";
 import { onceAGesture } from "../../lib/one-gesture";
 
+/** What says when a follow is searched next: a sentence, or null while the schedule is unread. */
+export type NextSearchSaid = (follow: Partial<Schemas["Follow"]> & { status: string }) => string | null;
+
 // The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
 // address, not a name — the header says « profil par défaut », in the operator's words.
 const GLOBAL_PROFILE = "global";
@@ -88,18 +89,18 @@ const NOTHING: ProfileOverride = {};
  * @param now The follow the server answered.
  * @param t The catalogue.
  * @param below Whether something of the show is already taken or held below the floor written (`taken-below.ts`).
- * @param fire The scheduler's next fire as `nextSearch` carries it: null when none is scheduled, undefined while unread.
+ * @param nextSaid Says when a follow is searched next.
  * @returns The sentences.
  */
 export function profileSaved(
   sent: ProfileParts, before: Partial<Schemas["Follow"]>, now: Partial<Schemas["Follow"]>, t: TFunction,
-  below = false, fire?: string | null,
+  below = false, nextSaid?: NextSearchSaid,
 ): string {
   const changes = overrideWords(now.profileOverride, t);
   const searched = (before.refusedByProfile ?? 0) > (now.refusedByProfile ?? 0);
   const follow = { ...before, ...now };
   const next = searched || follow.status === undefined || nothingSought(follow.status) ? null
-    : nextSearchSentence(follow, fire);
+    : nextSaid?.({ ...follow, status: follow.status }) ?? null;
   return [
     t("screens.profile.saved"),
     sent.floor === undefined ? "" : t("screens.profile.savedFloor", { floor: now.quality ?? t("screens.profile.inForceDefault") }),
@@ -193,7 +194,7 @@ export function SaveAction({
  *
  * @param props.subject The address: the follow's key, or a title one follow carries.
  */
-function FollowProfile({ subject }: { subject: string }) {
+function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNextSearchSaid: () => NextSearchSaid }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const rights = useRights();
@@ -240,7 +241,7 @@ function FollowProfile({ subject }: { subject: string }) {
     title ? [] : null,
   );
   const releases = listed ?? [];
-  const { data: nextFire } = useGrabNextSearch();
+  const nextSaid = useNextSearchSaid();
   // WHAT IS ALREADY TAKEN OR HELD STAYS: a floor raised over it is said not to ask for it again.
   const keptBelow = useTakenBelow(follow);
   // NO FOLLOW STANDS AT THIS ADDRESS: the screen says so alone — no count of candidates that is never asked, no scope
@@ -274,7 +275,7 @@ function FollowProfile({ subject }: { subject: string }) {
       taken = answered.kind !== "refused";
       if (answered.kind === "held") await rereadWaiting();
       if (taken) setDraft(UNTOUCHED);
-      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t, keptBelow(answered.follow.quality), nextFire)
+      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t, keptBelow(answered.follow.quality), nextSaid)
         : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     } finally {
       setSaving(false);
@@ -526,8 +527,11 @@ function DefaultProfile() {
  * @param props.subject The address: the medium's key, or a title one follow carries.
  * @param props.title The title to add, when the address says one.
  * @param props.kind Its kind.
+ * @param props.useNextSearchSaid Reads what says when a follow is searched next.
  */
-function MediumProfile({ subject, title, kind }: { subject: string; title?: string; kind?: MediaKind }) {
+function MediumProfile({ subject, title, kind, useNextSearchSaid }: {
+  subject: string; title?: string; kind?: MediaKind; useNextSearchSaid: () => NextSearchSaid;
+}) {
   const { follow, request, read } = useFollowAt(subject, kind);
   const rights = useRights();
   // THE REQUEST'S CHOICES ARE SHOWN AS THEIRS to who made it alone: another member's follow starts from the profile.
@@ -542,10 +546,17 @@ function MediumProfile({ subject, title, kind }: { subject: string; title?: stri
   const served = request !== true && follow?.addedAt !== undefined;
   return title !== undefined && kind !== undefined && read && !served && FOLLOW_KEY_ADDRESS.test(subject)
     ? <AddProfile medium={{ key: subject, title, kind }} listed={request !== true && follow !== undefined} held={held} />
-    : <FollowProfile subject={subject} />;
+    : <FollowProfile subject={subject} useNextSearchSaid={useNextSearchSaid} />;
 }
 
-export function QualityScreen() {
+/**
+ * The quality profile's screen: the default profile's, or a medium's.
+ *
+ * @param useNextSearchSaid Reads what says when a follow is searched next: Acquisition's words, which the route hands
+ *     over (invariant 7). A hook, so that the default profile, which has no follow, reads no schedule.
+ * @returns The screen.
+ */
+export function QualityScreen({ useNextSearchSaid }: { useNextSearchSaid: () => NextSearchSaid }) {
   const { name: raw } = useParams({ from: "/quality/$name" });
   const { title, kind } = useSearch({ from: "/quality/$name" });
   // Defensive: the door normalises on write, but an entry reached by a typed or bookmarked URL did not go through it.
@@ -554,6 +565,6 @@ export function QualityScreen() {
   return id === GLOBAL_PROFILE ? (
     <DefaultProfile />
   ) : (
-    <MediumProfile subject={id} title={title} kind={kind} />
+    <MediumProfile subject={id} title={title} kind={kind} useNextSearchSaid={useNextSearchSaid} />
   );
 }
