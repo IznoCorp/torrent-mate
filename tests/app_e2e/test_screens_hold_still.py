@@ -580,6 +580,10 @@ def test_the_rows_of_what_plays_hold_still(app_server: AppServer, signed_in_page
     page.goto(f"{app_server.origin}/playback")
     rows = page.locator("[data-play]")
     expect(rows).to_have_count(2)
+    # ON A DESKTOP THE DETAIL STANDS BESIDE THE LIST, its first row open; a phone draws the list alone.
+    size = page.viewport_size
+    assert size is not None
+    expect(page.locator("[data-part='playback/detail']")).to_have_count(1 if size["width"] >= 1440 else 0)
     boxes = """() => [...document.querySelectorAll("[data-play]")].map((one) => {
         const box = one.getBoundingClientRect();
         return [one.dataset.play, Math.round(box.top), Math.round(box.height)];
