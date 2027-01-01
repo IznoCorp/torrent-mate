@@ -107,6 +107,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_RELEASE_CHOSEN: "A release was just chosen for this acquisition.",
     RefusalCode.ACQUISITION_HELD: "The library already holds it.",
     RefusalCode.ACQUISITION_SEASON_UNKNOWN: "The episode list of that show is not known yet.",
+    RefusalCode.ACQUISITION_SEASON_PACK_FOUND: "A pack of the season was found: its episodes are not taken one by one.",
+    RefusalCode.ACQUISITION_NOTHING_TO_TAKE: "No episode of the season is left to take one by one.",
     RefusalCode.ACQUISITION_NOTHING_SOUGHT: "No ask of this follow waits on a search.",
     RefusalCode.ACQUISITION_CLIENT_SILENT: "The torrent client says nothing of the removed follow's download.",
     RefusalCode.ACQUISITION_STILL_ARRIVING: "The removed follow's download is still awaited.",

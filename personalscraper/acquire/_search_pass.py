@@ -24,6 +24,7 @@ from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMix
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_past_cutoff
+from personalscraper.acquire.desired import source_criteria_from_json
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     HOLD_REASONS,
@@ -263,7 +264,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                     )
                     return "waiting"
 
-        outcome = self._apply_search_verdict(current, verdict)
+        outcome = self._apply_search_verdict(
+            current, verdict, profile=profile, until=current.enqueued_at + cadence.cutoff_s
+        )
         if outcome in ("waiting", "unverified") and self._due_if_profile_moved(current, profile):
             # Its profile changed while it was searched: the verdict answered the old one. Searched again at once.
             again = self._store.wanted.get(wanted_id)
@@ -407,7 +410,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         - no person's answer is awaited on it: a pick of theirs that was not taken and may still be offered is
           theirs to make again (``HOLD_REASONS``). The mark of a pack GONE awaits nothing more: it says nothing
           of the pack found now, and the reopening clears it;
-        - no episode of it is under way, and no pack of it is still being filed.
+        - no episode of it is under way, and no pack of it is still being filed;
+        - no person took its episodes: a pack would bring them again.
 
         Args:
             item: The episode that may escalate.
@@ -419,6 +423,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         refused = None
         if any(row.status != _SPLIT_SEASON for row in ended):
             refused = "ended"
+        elif any(source_criteria_from_json(row.criteria_json).by_episodes for row in ended):
+            refused = "taken_by_episodes"
         elif ended[-1].id in self._store.wanted.ids_with_grab_reason(HOLD_REASONS - {CHOSEN_RELEASE_GONE}):
             refused = "choice_awaited"
         elif any(
@@ -492,7 +498,9 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         }
         return SeasonReason(tuple(sorted(starved | {item.episode})), held.aired, held.aired - len(held.missing))
 
-    def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
+    def _apply_search_verdict(
+        self, item: WantedItem, verdict: SearchVerdict, *, profile: QualityProfile, until: int
+    ) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.
 
         Write order is deliberate. Recording the verdict BEFORE the status
@@ -509,6 +517,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         Args:
             item: The claimed item (``item.id`` non-None).
             verdict: The orchestrator's verdict for this item.
+            profile: The profile the search ran under.
+            until: When a season's request goes on by episodes by itself, epoch seconds.
 
         Returns:
             The outcome tag for the :class:`SearchRunSummary` bucket.
@@ -544,7 +554,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             # screen can say the size ceiling refused them, or that a tracker did not answer. An outage read nothing.
             refusals=set_aside_of(verdict)
             if verdict.disposition == "available"
-            else refusals_of(verdict)
+            else self._refusals_with_alone(item, profile, verdict, until=until)
             if verdict.disposition == "not_found" or verdict.outcome == "no_seeders"
             else None,
         )

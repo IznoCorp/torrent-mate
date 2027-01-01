@@ -154,6 +154,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchForFollow": _PILOT,
         "grabForFollow": _PILOT,
         "grabSeasonForFollow": _PILOT,
+        "takeSeasonEpisodes": _PILOT,
         # An episode set aside by hand, and its « Reprendre »: acts on ONE acquisition, own or any.
         "setEpisodeAside": _PILOT,
         "resumeSeason": _PILOT,
@@ -248,6 +249,7 @@ OWN_SCOPED: Final[frozenset[str]] = frozenset(
         "searchForFollow",
         "grabForFollow",
         "grabSeasonForFollow",
+        "takeSeasonEpisodes",
         "setEpisodeAside",
         "resumeSeason",
         "requeueJourney",

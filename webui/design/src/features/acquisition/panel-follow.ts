@@ -18,6 +18,7 @@
 // `ui/panel/contract`'s open union, which is not a feature import — invariant 7
 // holds.
 import i18next from "i18next";
+import { seasonAloneNote } from "../media/season-episodes";
 import { asMediaKind, heldMedium, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";
@@ -416,6 +417,8 @@ function followPanel(
       }]),
       // A SEASON THE ENGINE ASKED WHOLE: its card's own sentence, with its size.
       ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
+      ...(seasonAloneNote(facts.acquisitionCard) === null ? []
+        : [{ type: "note" as const, text: seasonAloneNote(facts.acquisitionCard) ?? "" }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
       ...askAgainBlocks(facts.acquisitionCard?.askedFor, facts.acquisitionCard?.askedForIds),

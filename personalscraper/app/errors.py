@@ -110,6 +110,8 @@ class RefusalCode(StrEnum):
     ACQUISITION_RELEASE_CHOSEN = "acquisition.release_chosen"
     ACQUISITION_HELD = "acquisition.held"
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
+    ACQUISITION_SEASON_PACK_FOUND = "acquisition.season_pack_found"
+    ACQUISITION_NOTHING_TO_TAKE = "acquisition.nothing_to_take"
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
     ACQUISITION_CLIENT_SILENT = "acquisition.client_silent"
     ACQUISITION_STILL_ARRIVING = "acquisition.still_arriving"

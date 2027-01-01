@@ -3228,6 +3228,159 @@
         "description": "Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season the library holds more than half of is asked for the episodes it lacks, one by one, never whole. One that others follow and the account may not see is JOINED, with no second search, and answered as an ask it opened (`queued` true, `reused` false): it learns nothing of them. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check."
       }
     },
+    "/acquisition/follows/{followedId}/seasons/{season}/episodes": {
+      "post": {
+        "operationId": "takeSeasonEpisodes",
+        "x-rights": [
+          "acquisition.pilot.own",
+          "acquisition.pilot.any"
+        ],
+        "summary": "Take, one by one, the episodes of a season whose request found no pack",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the episodes are already asked one by one: nothing more is queued (`reused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "season": {
+                      "type": "integer",
+                      "description": "the season that was asked for, 1-based"
+                    },
+                    "absorbedCount": {
+                      "type": "integer",
+                      "description": "how many episodes of the season are now asked one by one"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether a search of the follow's episodes was queued"
+                    },
+                    "runUid": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the uid of that request; null when none was queued"
+                    },
+                    "reused": {
+                      "type": "boolean",
+                      "description": "true when the episodes were asked one by one already, answered with a 200"
+                    }
+                  },
+                  "required": [
+                    "season",
+                    "absorbedCount",
+                    "queued",
+                    "runUid",
+                    "reused"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "the season's request is turned into its episodes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "season": {
+                      "type": "integer",
+                      "description": "the season that was asked for, 1-based"
+                    },
+                    "absorbedCount": {
+                      "type": "integer",
+                      "description": "how many episodes of the season are now asked one by one"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether a search of the follow's episodes was queued"
+                    },
+                    "runUid": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the uid of that request; null when none was queued"
+                    },
+                    "reused": {
+                      "type": "boolean",
+                      "description": "true when the episodes were asked one by one already, answered with a 200"
+                    }
+                  },
+                  "required": [
+                    "season",
+                    "absorbedCount",
+                    "queued",
+                    "runUid",
+                    "reused"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "description": "refused: `acquisition.season_pack_found` when a pack of the season was found since or is downloading, so its episodes are not taken beside it; `acquisition.nothing_to_take` when no request of the season stands, its last search read no episode to take, or nothing of it is left; `follow.paused`; or `follow.ambiguous`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title; a medium nobody follows is not followed by this act"
+          },
+          {
+            "name": "season",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "the season, 1-based"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement and a queued flag: the season's number is the request's own, and `absorbedCount` is derived from the episodes the mock holds for that season.",
+        "description": "« Prendre les épisodes », on a season's request whose search took no pack and read episodes one by one (`SearchRefusals.episodesAlone`). The season's request is closed and each episode it lacks is asked on its own row: those the search read are taken at the next grab pass, the others are searched one by one. No pack of the season is asked again by the engine, so nothing is downloaded twice. Asked of a follow or of a one-off request, under the rights of the season's ask. Without this act nothing moves: the request keeps waiting for a pack until `byEpisodesAt`."
+      }
+    },
     "/acquisition/followed/{followedId}/grab": {
       "post": {
         "operationId": "grabForFollow",
@@ -19201,12 +19354,52 @@
           "searchedAt": {
             "type": "integer",
             "description": "when the search ran, epoch seconds; left out when the row holds no date"
+          },
+          "episodesAlone": {
+            "$ref": "#/components/schemas/EpisodesAlone"
           }
         },
         "required": [
           "rawCount",
           "causes",
           "acceptedAudio"
+        ]
+      },
+      "EpisodesAlone": {
+        "type": "object",
+        "description": "on a season's search that took no pack, the wanted episodes it read releases for, chosen by the same selection as an episode's own search: what « Prendre les épisodes » (`takeSeasonEpisodes`) offers; left out when there is none",
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "the episodes a release was read for that would be taken"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "the other episodes the season lacks: searched one by one once the episodes are taken"
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusalCount"
+            },
+            "description": "how many releases of the missing episodes each filter refused; empty when none of theirs was read"
+          },
+          "byEpisodesAt": {
+            "type": "integer",
+            "description": "when the season's request goes on by episodes by itself, epoch seconds"
+          }
+        },
+        "required": [
+          "found",
+          "missing",
+          "causes",
+          "byEpisodesAt"
         ]
       },
       "AccountRef": {
@@ -20402,6 +20595,8 @@
           "acquisition.release_chosen",
           "acquisition.held",
           "acquisition.season_unknown",
+          "acquisition.season_pack_found",
+          "acquisition.nothing_to_take",
           "acquisition.nothing_sought",
           "acquisition.client_silent",
           "acquisition.still_arriving",
