@@ -22,6 +22,7 @@ export const READS_WITHOUT_EVENTS: Readonly<Record<string, string>> = {
   "/api/v1/staging/media/{mediaId}/copies": "no screen reads it",
   "/api/v1/library/recent": "no screen reads it: « Récents » is the listing's own order",
   "/api/v1/media/{provider}/{providerId}/poster": "an image, whose address changes with it",
+  "/api/v1/playback/viewings/{viewingId}/poster": "an image, of one viewing",
   "/api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload": "what an upload would send, prepared as its panel opens",
   "/api/v1/notifications/web-config": "the push service's public address, read as a device registers",
   "/api/v1/health": "no screen reads it: the page's update check reads `/build.json`",

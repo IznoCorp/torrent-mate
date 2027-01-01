@@ -32,6 +32,7 @@ import { acquisitionLiveRules } from "../features/acquisition/live";
 import { libraryLiveRules } from "../features/library/live";
 import { maintenanceLiveRules } from "../features/maintenance/live";
 import { mediaLiveRules } from "../features/media/live";
+import { playbackLiveRules } from "../features/playback/live";
 import { settingsLiveRules } from "../features/settings/live";
 import { systemLiveRules } from "../features/system/live";
 import { trackersLiveRules } from "../features/trackers/live";
@@ -70,6 +71,7 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     ...libraryLiveRules,
     ...maintenanceLiveRules,
     ...mediaLiveRules,
+    ...playbackLiveRules,
     ...settingsLiveRules,
     ...systemLiveRules,
     ...trackersLiveRules,

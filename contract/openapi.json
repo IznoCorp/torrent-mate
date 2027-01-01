@@ -59,6 +59,10 @@
     {
       "name": "notifications",
       "description": "what reaches the account's devices, and which kinds"
+    },
+    {
+      "name": "playback",
+      "description": "what plays on the Plex server and what was watched"
     }
   ],
   "paths": {
@@ -12686,6 +12690,431 @@
         ],
         "x-unseeded": "an acknowledgement."
       }
+    },
+    "/playback/now": {
+      "get": {
+        "operationId": "readPlaybacks",
+        "x-rights": "playback.view",
+        "summary": "What plays on the Plex server now",
+        "description": "Every playback of the server the reader may see, as the one listener last heard it. `plex` is `away` when the server is not heard: nothing is listed then, and `heardAt` says since when. `positionMs` with `positionAt` lets the page move the bar between two reads. Plex's identifiers, session ids and tokens are never served. Refreshed on `PlaybackChanged`.",
+        "tags": [
+          "playback"
+        ],
+        "responses": {
+          "200": {
+            "description": "the playbacks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "heardAt": {
+                      "description": "epoch seconds",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "playbacks": {
+                      "items": {
+                        "$ref": "#/components/schemas/Playback"
+                      },
+                      "type": "array"
+                    },
+                    "plex": {
+                      "enum": [
+                        "heard",
+                        "away"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "plex",
+                    "playbacks"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings": {
+      "get": {
+        "operationId": "readViewings",
+        "x-rights": "playback.view",
+        "summary": "The history of viewings, newest first",
+        "description": "A page of the viewings the reader may see: their own; everybody's with `playback.see.all`. A total counts only those. Refreshed on `ViewingRecorded`.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "movie",
+                "episode"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "viewings": {
+                      "items": {
+                        "$ref": "#/components/schemas/Viewing"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "viewings"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings/choices": {
+      "get": {
+        "operationId": "readViewingChoices",
+        "x-rights": "playback.view",
+        "summary": "What the history's filters may offer",
+        "description": "The people and devices this reader may filter the history by, and the first instant it holds. Somebody the reader may not see is not offered.",
+        "tags": [
+          "playback"
+        ],
+        "responses": {
+          "200": {
+            "description": "the choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "devices": {
+                      "items": {
+                        "$ref": "#/components/schemas/PlaybackDevice"
+                      },
+                      "type": "array"
+                    },
+                    "people": {
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      },
+                      "type": "array"
+                    },
+                    "since": {
+                      "description": "epoch seconds",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "people",
+                    "devices"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/playback/viewings/{viewingId}/poster": {
+      "get": {
+        "operationId": "readViewingPoster",
+        "x-rights": "playback.view",
+        "summary": "Plex's picture of what a viewing is of",
+        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing the reader may not see, as for one that does not exist.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "viewingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the picture",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: an image, no fixture holds one"
+      }
+    },
+    "/media/{provider}/{providerId}/viewings": {
+      "get": {
+        "operationId": "readMediumViewings",
+        "x-rights": "playback.view",
+        "summary": "Who saw a film or a show",
+        "description": "The sheet's « seen by »: one entry per person the reader may see, the latest first. `episodes` counts the distinct episodes of a show they finished.",
+        "tags": [
+          "playback"
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tvdb",
+                "tmdb",
+                "imdb"
+              ]
+            }
+          },
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "who saw it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "people": {
+                      "items": {
+                        "$ref": "#/components/schemas/MediumPerson"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "people"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no fixture holds a playback; the layer answers an empty list unless a dial gives it one"
+      }
     }
   },
   "components": {
@@ -19020,7 +19449,10 @@
           "system.view",
           "configuration.view",
           "configuration.write",
-          "accounts.manage"
+          "accounts.manage",
+          "playback.view",
+          "playback.see.home",
+          "playback.see.all"
         ],
         "description": "ONE RIGHT OF THE ACL (§ 17, ruling 17: every access, a view or an act, is a right). Rights belong to ROLES, never to an account (ruling 20). The interface reads the set an account holds and offers exactly what it opens; it never compares a role's name."
       },
@@ -24061,6 +24493,384 @@
         "required": [
           "runUid"
         ]
+      },
+      "Playback": {
+        "properties": {
+          "atHome": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "commandable": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "enum": [
+              "direct",
+              "copy",
+              "converted"
+            ],
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDevice"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kbps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "playId": {
+            "type": "string"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          },
+          "positionAt": {
+            "description": "epoch seconds",
+            "type": "number"
+          },
+          "positionMs": {
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "video_format",
+              "audio_format",
+              "subtitles_burned",
+              "bitrate",
+              "unknown"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "playing",
+              "paused",
+              "buffering"
+            ],
+            "type": "string"
+          },
+          "stoppable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playId",
+          "person",
+          "played",
+          "state",
+          "positionMs",
+          "positionAt",
+          "delivery",
+          "commandable",
+          "stoppable"
+        ],
+        "type": "object",
+        "description": "One playback now. `commandable` and `stoppable` already count the reader's rights."
+      },
+      "PlaybackDevice": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlaybackDeviceKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "description": "A device something was watched on. `id` is TorrentMate's; `kind` is a closed code the interface words."
+      },
+      "PlaybackDeviceKind": {
+        "enum": [
+          "appleTv",
+          "television",
+          "phone",
+          "tablet",
+          "browser",
+          "computer",
+          "other"
+        ],
+        "type": "string",
+        "description": "What a device is."
+      },
+      "Person": {
+        "properties": {
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "circle": {
+            "$ref": "#/components/schemas/PlexCircle"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "me": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "circle",
+          "me"
+        ],
+        "type": "object",
+        "description": "One who watches on the Plex server. `me` is the reader, known by the plex.tv identity their account is linked to."
+      },
+      "PlexCircle": {
+        "enum": [
+          "owner",
+          "home",
+          "friend"
+        ],
+        "type": "string",
+        "description": "Who a Plex account is to the server."
+      },
+      "MediumPlayed": {
+        "properties": {
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "showTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "description": "What was or is watched. `medium` is the film or the show, absent when no longer known; `poster` is always an address of TorrentMate."
+      },
+      "Viewing": {
+        "properties": {
+          "atHome": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "delivery": {
+            "enum": [
+              "direct",
+              "copy",
+              "converted"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/PlaybackDevice"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "marked": {
+            "type": "boolean"
+          },
+          "meanKbps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "played": {
+            "$ref": "#/components/schemas/MediumPlayed"
+          },
+          "resolutionFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "epoch seconds",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "watchedSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "person",
+          "played",
+          "finished",
+          "marked"
+        ],
+        "type": "object",
+        "description": "One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand."
+      },
+      "Provider": {
+        "enum": [
+          "tvdb",
+          "tmdb",
+          "imdb"
+        ],
+        "type": "string"
+      },
+      "MediumPerson": {
+        "properties": {
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "lastAt": {
+            "description": "epoch seconds",
+            "type": "number"
+          },
+          "lastEpisode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastSeason": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "playing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person",
+          "finished",
+          "lastAt",
+          "playing"
+        ],
+        "type": "object",
+        "description": "What one person saw of a film or a show."
       }
     },
     "responses": {

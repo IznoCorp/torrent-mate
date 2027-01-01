@@ -2805,6 +2805,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/playback/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What plays on the Plex server now
+         * @description Every playback of the server the reader may see, as the one listener last heard it. `plex` is `away` when the server is not heard: nothing is listed then, and `heardAt` says since when. `positionMs` with `positionAt` lets the page move the bar between two reads. Plex's identifiers, session ids and tokens are never served. Refreshed on `PlaybackChanged`.
+         */
+        get: operations["readPlaybacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The history of viewings, newest first
+         * @description A page of the viewings the reader may see: their own; everybody's with `playback.see.all`. A total counts only those. Refreshed on `ViewingRecorded`.
+         */
+        get: operations["readViewings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the history's filters may offer
+         * @description The people and devices this reader may filter the history by, and the first instant it holds. Somebody the reader may not see is not offered.
+         */
+        get: operations["readViewingChoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings/{viewingId}/poster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex's picture of what a viewing is of
+         * @description The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing the reader may not see, as for one that does not exist.
+         */
+        get: operations["readViewingPoster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{provider}/{providerId}/viewings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who saw a film or a show
+         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         */
+        get: operations["readMediumViewings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4823,7 +4923,7 @@ export interface components {
          * @description ONE RIGHT OF THE ACL (§ 17, ruling 17: every access, a view or an act, is a right). Rights belong to ROLES, never to an account (ruling 20). The interface reads the set an account holds and offers exactly what it opens; it never compares a role's name.
          * @enum {string}
          */
-        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage";
+        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage" | "playback.view" | "playback.see.home" | "playback.see.all";
         /** @description A ROLE and the rights it carries (ruling 20: one role per account). One is the system's and indelible (ruling 22): `admin` holds NO rights list — it bypasses the ACL, every right present and future. Every other role is `ordinary` configuration; three of them are where a newcomer starts (`defaultFor`, the operator 2026-10-03, O-K1-4). */
         Role: {
             /** @description the role's key */
@@ -6306,6 +6406,101 @@ export interface components {
         RatioRunQueued: {
             /** @description its uid, read by `readRun` */
             runUid: string;
+        };
+        /** @description One playback now. `commandable` and `stoppable` already count the reader's rights. */
+        Playback: {
+            atHome?: boolean | null;
+            commandable: boolean;
+            /** @enum {string} */
+            delivery: "direct" | "copy" | "converted";
+            device?: components["schemas"]["PlaybackDevice"];
+            durationMs?: number | null;
+            kbps?: number | null;
+            person: components["schemas"]["Person"];
+            playId: string;
+            played: components["schemas"]["MediumPlayed"];
+            /** @description epoch seconds */
+            positionAt: number;
+            positionMs: number;
+            /** @enum {string|null} */
+            reason?: "video_format" | "audio_format" | "subtitles_burned" | "bitrate" | "unknown" | null;
+            resolutionFrom?: string | null;
+            resolutionTo?: string | null;
+            /** @description epoch seconds */
+            startedAt?: number | null;
+            /** @enum {string} */
+            state: "playing" | "paused" | "buffering";
+            stoppable: boolean;
+        };
+        /** @description A device something was watched on. `id` is TorrentMate's; `kind` is a closed code the interface words. */
+        PlaybackDevice: {
+            id: number;
+            kind: components["schemas"]["PlaybackDeviceKind"];
+            name: string;
+        };
+        /**
+         * @description What a device is.
+         * @enum {string}
+         */
+        PlaybackDeviceKind: "appleTv" | "television" | "phone" | "tablet" | "browser" | "computer" | "other";
+        /** @description One who watches on the Plex server. `me` is the reader, known by the plex.tv identity their account is linked to. */
+        Person: {
+            avatar?: string | null;
+            circle: components["schemas"]["PlexCircle"];
+            id: number;
+            me: boolean;
+            name: string;
+        };
+        /**
+         * @description Who a Plex account is to the server.
+         * @enum {string}
+         */
+        PlexCircle: "owner" | "home" | "friend";
+        /** @description What was or is watched. `medium` is the film or the show, absent when no longer known; `poster` is always an address of TorrentMate. */
+        MediumPlayed: {
+            episode?: number | null;
+            /** @enum {string} */
+            kind: "movie" | "episode";
+            medium?: components["schemas"]["MediaRef"];
+            poster?: string | null;
+            season?: number | null;
+            showTitle?: string | null;
+            title?: string | null;
+            year?: number | null;
+        };
+        /** @description One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand. */
+        Viewing: {
+            atHome?: boolean | null;
+            /** @enum {string|null} */
+            delivery?: "direct" | "copy" | "converted" | null;
+            device?: components["schemas"]["PlaybackDevice"];
+            durationSeconds?: number | null;
+            /** @description epoch seconds */
+            endedAt?: number | null;
+            finished: boolean;
+            id: number;
+            marked: boolean;
+            meanKbps?: number | null;
+            person: components["schemas"]["Person"];
+            played: components["schemas"]["MediumPlayed"];
+            resolutionFrom?: string | null;
+            resolutionTo?: string | null;
+            /** @description epoch seconds */
+            startedAt?: number | null;
+            watchedSeconds?: number | null;
+        };
+        /** @enum {string} */
+        Provider: "tvdb" | "tmdb" | "imdb";
+        /** @description What one person saw of a film or a show. */
+        MediumPerson: {
+            episodes?: number | null;
+            finished: boolean;
+            /** @description epoch seconds */
+            lastAt: number;
+            lastEpisode?: number | null;
+            lastSeason?: number | null;
+            person: components["schemas"]["Person"];
+            playing: boolean;
         };
     };
     responses: {
@@ -12642,6 +12837,170 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPlaybacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the playbacks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description epoch seconds */
+                        heardAt?: number | null;
+                        playbacks: components["schemas"]["Playback"][];
+                        /** @enum {string} */
+                        plex: "heard" | "away";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewings: {
+        parameters: {
+            query?: {
+                person?: number;
+                kind?: "movie" | "episode";
+                from?: number;
+                to?: number;
+                device?: number;
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        viewings: components["schemas"]["Viewing"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewingChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        devices: components["schemas"]["PlaybackDevice"][];
+                        people: components["schemas"]["Person"][];
+                        /** @description epoch seconds */
+                        since?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewingPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readMediumViewings: {
+        parameters: {
+            query: {
+                kind: "movie" | "show";
+            };
+            header?: never;
+            path: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description who saw it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: components["schemas"]["MediumPerson"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

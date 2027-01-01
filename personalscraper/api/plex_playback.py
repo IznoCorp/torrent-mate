@@ -393,6 +393,27 @@ class PlexPlayback(PlexClient):
                 return _number(one, "value")
         return None
 
+    def picture(self, rating_key: str) -> tuple[bytes, str] | None:
+        """Read the picture Plex shows of an item.
+
+        Args:
+            rating_key: The item.
+
+        Returns:
+            The image and its type; ``None`` when Plex gives none.
+        """
+        if not rating_key.isdigit():
+            return None
+        try:
+            response = self._get(f"/library/metadata/{rating_key}/thumb", timeout=_GUARD_TIMEOUT)
+        except Exception as exc:  # noqa: BLE001 — fail-soft, and no token-bearing frame escapes
+            log.warning("plex.picture_unread", error=type(exc).__name__)
+            return None
+        media_type = response.headers.get("Content-Type", "").partition(";")[0]
+        if response.status_code != 200 or media_type not in ("image/jpeg", "image/png"):  # noqa: PLR2004
+            return None
+        return response.content, media_type
+
     def notifications(self) -> Iterator[str]:
         """Hold the server's stream of events of what plays, and yield each one's name as it comes.
 

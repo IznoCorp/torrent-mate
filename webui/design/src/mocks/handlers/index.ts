@@ -16,6 +16,7 @@ import { decisionRoutes } from "./decisions";
 import { followRuleRoutes } from "./follow-rules";
 import { libraryRoutes } from "./library";
 import { offCatalogueRoutes } from "./off-catalogue";
+import { playbackRoutes } from "./playback";
 import { maintenanceRoutes } from "./maintenance";
 import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
@@ -43,6 +44,7 @@ export function routes(): MockRoute[] {
     ...quarantineRoutes(),
     ...owedRoutes(),
     ...offCatalogueRoutes(),
+    ...playbackRoutes(),
     ...queuedActRoutes(),
     ...membershipRoutes(),
     ...mediaRoutes(),

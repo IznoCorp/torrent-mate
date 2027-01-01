@@ -124,6 +124,8 @@
       "circuit_breaker_cooldown": "Attente avant de réessayer après une coupure",
       "target_ratio": "Ratio de partage visé",
       "min_ratio": "Ratio par torrent qui libère l'obligation",
+      "playback.record": "Garder l'historique des visionnages",
+      "playback.keep_days": "Durée de conservation de l'historique",
       "ingest.min_ratio": "Ratio de partage minimal",
       "account_min_ratio": "Ratio minimal du compte",
       "seed_time_only": "Obligation tenue par le temps de partage seul",
@@ -499,6 +501,8 @@
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
+      "playback.record": "Noter ce qui se lit sur le serveur Plex, et reprendre l'historique qu'il tient.",
+      "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
       "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
       "ingest.force_copy": "Toujours copier à l'ingestion, en gardant le fichier du client intact.",
       "sort.verify_seed_pure": "Le tri vérifie qu'il ne touche à aucun torrent qu'il ne doit pas toucher.",
@@ -6235,6 +6239,13 @@
   },
   "access": {
     "rights": {
+      "playback": {
+        "view": "voir les lectures et son historique",
+        "see": {
+          "home": "voir ce que la maison regarde",
+          "all": "voir les visionnages de tout le monde"
+        }
+      },
       "library": {
         "read": "voir la médiathèque",
         "delete": "supprimer de la médiathèque",

@@ -20,9 +20,4 @@ class ViewingRecorded(Event):
     """A viewing was closed, or the history's catch-up wrote some."""
 
 
-@dataclass(frozen=True, kw_only=True)
-class RemoteMoved(Event):
-    """A device was listed or went, a command was taken, or a queue changed."""
-
-
-__all__ = ["PlaybackChanged", "RemoteMoved", "ViewingRecorded"]
+__all__ = ["PlaybackChanged", "ViewingRecorded"]

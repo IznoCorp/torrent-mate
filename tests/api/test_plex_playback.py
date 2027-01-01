@@ -347,3 +347,13 @@ def test_the_home_s_members_are_read_and_nothing_else_of_them(server: FakePlex) 
 
     assert client.home_users(_TOKEN) == {1000: True, 7: False}
     assert session.request.call_args.args == ("GET", "https://plex.tv/api/v2/home/users")
+
+
+def test_an_item_s_picture_is_relayed_when_it_is_an_image(server: FakePlex) -> None:
+    """Anything else is no picture."""
+    server.raw("/library/metadata/50/thumb", b"jpg", content_type="image/jpeg")
+    server.raw("/library/metadata/51/thumb", b"<html>", content_type="text/html")
+    client = _client(server)
+
+    assert client.picture("50") == (b"jpg", "image/jpeg")
+    assert (client.picture("51"), client.picture("52"), client.picture("../50")) == (None, None, None)
