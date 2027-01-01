@@ -4311,10 +4311,7 @@
       "network": "Chaîne",
       "saga": "Saga",
       "reading": "Lecture du catalogue…",
-      "sorted": "Du plus récent au plus ancien",
-      "shown": "{{shown}} affichés sur {{total}}, du plus récent au plus ancien",
       "more": "Afficher la suite",
-      "seeAll": "Tout voir",
       "allYears": "Toutes les années",
       "year": "Année",
       "undated": "sans date",
@@ -4323,15 +4320,7 @@
       "incomplete": "La liste s’arrête avant la fin du catalogue : un titre que vous avez peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
       "noneSaid": "Le catalogue n’en cite aucun ici.",
-      "none": {
-        "movie": "Aucun film connu.",
-        "show": "Aucune série connue.",
-        "any": "Aucun titre connu."
-      },
-      "tab": {
-        "movie": "Films",
-        "show": "Séries"
-      },
+      "none": "Aucun titre connu.",
       "only": {
         "all": "Tout",
         "missing": "Pas chez vous",
@@ -4398,7 +4387,41 @@
         }
       },
       "ahead_one": "À venir · {{count}}",
-      "ahead_other": "À venir · {{count}}"
+      "ahead_other": "À venir · {{count}}",
+      "notFound": "Aucun titre ne répond à cette recherche.",
+      "search": "Chercher un titre",
+      "clear": "Effacer",
+      "list": "Liste",
+      "grid": "Grille",
+      "filterTitle": "Afficher",
+      "filterMeta": "Ce que la liste garde.",
+      "yearsMeta": "Une année à la fois.",
+      "sortTitle": "Trier la liste",
+      "sortMeta": "Les films et les séries ensemble.",
+      "ask": {
+        "kind": "Films et séries",
+        "only": "Dans la médiathèque",
+        "job": "Métier",
+        "year": "Année",
+        "all": "Étendue"
+      },
+      "kind": {
+        "all": "Tout",
+        "movie": "Films",
+        "show": "Séries"
+      },
+      "width": {
+        "known": "Les titres connus",
+        "all": "Tout le catalogue"
+      },
+      "pickYear": "Choisir une année…",
+      "count_one": "{{count}} titre",
+      "count_other": "{{count}} titres",
+      "sort": {
+        "newest": "Plus récents",
+        "oldest": "Plus anciens",
+        "title": "A → Z"
+      }
     }
   },
   "surfaces": {

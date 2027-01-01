@@ -173,6 +173,9 @@ export const toggleSwitch = cva(
  */
 export const settingRow = cva("setting items-start [&>span:first-child]:pr-2");
 
+/** What a list of choices answers, where a panel holds several. */
+export const optionGroupLabel = cva("m-0 pt-6 pb-3 text-2 font-semibold text-muted-foreground");
+
 /** A group of options. */
 export const optionList = cva("optlist flex flex-col gap-3");
 
@@ -308,10 +311,20 @@ export const searchClear = cva(
 
 /** The filter zone under the tabs: the search field, the pills, the switch. */
 export const filterZone = cva(
-  "filters pt-0 px-7 pb-4 border-b border-border bg-background desk:mx-7 desk:px-0 " +
+  "filters px-7 pb-4 border-b border-border bg-background " +
     // ONE LINE on a desktop (choice 1A): the search at a field's width, then the pills and the view switch.
-    "desk:flex desk:items-center desk:gap-6 desk:pt-5 desk:[&>.search]:w-[320px] desk:[&>.search]:flex-none " +
+    "desk:flex desk:items-center desk:gap-6 desk:[&>.search]:w-[320px] desk:[&>.search]:flex-none " +
     "desk:[&>.pillbar]:flex-1 desk:[&>.pillbar]:min-w-0 desk:[&>.pillbar]:mt-0",
+  {
+    variants: {
+      // IN A SCREEN'S OWN COLUMN, under what heads it: as wide as the port, and it stays while the list runs under it.
+      inScreen: {
+        true: "pt-2 sticky top-0 z-20 -mx-7 [&>.pillbar:first-child]:mt-0 @min-[900px]/port:mx-0 @min-[900px]/port:px-0",
+        false: "pt-0 desk:mx-7 desk:px-0 desk:pt-5",
+      },
+    },
+    defaultVariants: { inScreen: false },
+  },
 );
 
 /** The row holding the filter pills and the view switch. */

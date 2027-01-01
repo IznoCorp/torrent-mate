@@ -27,11 +27,9 @@ export type Tab = {
  * @param props.selected The id of the tab drawn selected.
  * @param props.attribute The `data-*` attribute a tap writes, carrying the tab's id.
  * @param props.trailing A control after the tabs — a « more » button.
- * @param props.inPlace Whether they stay where they are written on a desktop too: those of a screen over the page,
- *   which hides the top bar's words while it is open.
  * @returns The tab bar.
  */
-export function Tabs({ tabs, selected, attribute, trailing, inPlace = false }: {
+export function Tabs({ tabs, selected, attribute, trailing }: {
   /** The tabs, in the order the page reads them. */
   tabs: readonly Tab[];
   /** The id of the tab drawn selected. */
@@ -40,8 +38,6 @@ export function Tabs({ tabs, selected, attribute, trailing, inPlace = false }: {
   attribute: `data-${string}`;
   /** A control after the tabs. */
   trailing?: ReactNode;
-  /** Whether they stay where they are written on a desktop too. */
-  inPlace?: boolean;
 }): ReactElement {
   const bar = (
     <div className={viewTabs()} data-part="view/tabs">
@@ -62,5 +58,5 @@ export function Tabs({ tabs, selected, attribute, trailing, inPlace = false }: {
       {trailing}
     </div>
   );
-  return inPlace ? bar : <InTopBar slot="tabs">{bar}</InTopBar>;
+  return <InTopBar slot="tabs">{bar}</InTopBar>;
 }

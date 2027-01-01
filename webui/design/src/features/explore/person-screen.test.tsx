@@ -1,10 +1,12 @@
-// A person's page: what an account sees by its rights, what is folded, and what is said of what could not be checked.
+// A person's page: the one list of films and shows, what an account sees by its rights, what is folded, and what is said of what could not be checked.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18next from "../../i18n";
+import { filterPanel } from "./list-verbs";
+import { publishList } from "./list-page";
 import { PersonScreen } from "./person-screen";
 import { personQuery, personTitlesQuery } from "./queries";
 import { aTitle } from "./title-sample";
@@ -22,23 +24,27 @@ vi.mock("../../lib/account", () => ({
 const EVERY = ["library.read", "acquisition.request", "acquisition.follow"];
 const PERSON = {
   id: 9, name: "Solène Marchetti", gender: "female", portrait: null, birthDate: "1971-03-02", deathDate: null,
-  defaultJob: "acting", jobs: [{ job: "acting", movies: 3, shows: 0 }],
+  defaultJob: "acting", jobs: [{ job: "acting", movies: 3, shows: 1 }], totals: { held: 1, followed: 0, missing: 2 },
 };
-const TITLES = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2 }), aTitle({ tmdbId: 3, state: "unknown" })];
+const TITLES = [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2, releaseDate: "2019-05-01" }),
+  aTitle({ tmdbId: 3, state: "unknown", releaseDate: "2018-05-01" })];
+const SHOWS = [aTitle({ kind: "show", tmdbId: 7, releaseDate: "2019-09-01" })];
 
 /** The page drawn over what the server answered. */
 function drawn(view: ExploreView = {}, page: Record<string, unknown> = {}): string {
   const client = new QueryClient();
   client.setQueryData(personQuery("9").queryKey, PERSON as never);
-  const released = personTitlesQuery({ id: "9", kind: "movie", job: "acting", section: "released" });
-  client.setQueryData(released.queryKey, {
-    pageParams: [1],
-    pages: [{
-      kind: "movie", job: "acting", section: "released", items: TITLES, page: 1, pageCount: 1, total: TITLES.length,
-      sections: { released: 3, upcoming: 0, undated: 0, self: 31, minor: 9 }, kinds: { movies: 3, shows: 0 },
-      tally: { held: 1, followed: 0, missing: 1 }, possessionUnknown: false, ...page,
-    }],
-  } as never);
+  for (const kind of ["movie", "show"] as const) {
+    const items = kind === "movie" ? TITLES : SHOWS;
+    client.setQueryData(personTitlesQuery({ id: "9", kind, job: "acting", section: "released" }).queryKey, {
+      pageParams: [1],
+      pages: [{
+        kind, job: "acting", section: "released", items, page: 1, pageCount: 1, total: items.length,
+        sections: { released: items.length, upcoming: 0, undated: 0, self: kind === "movie" ? 31 : 0, minor: 9 },
+        kinds: { movies: 3, shows: 1 }, possessionUnknown: false, ...page,
+      }],
+    } as never);
+  }
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
     createElement(PersonScreen, { id: "9", view, onView: () => {}, follows: [] })));
 }
@@ -52,6 +58,7 @@ describe("an account that may ask for a title", () => {
   it("sees every title, each with its panel, and the figures; nothing on the page follows anything", () => {
     const html = drawn();
     expect(html.match(/data-panel="media:movie:tmdb:\d+"/g)).toHaveLength(3);
+    expect(html.match(/data-panel="media:show:tmdb:\d+"/g)).toHaveLength(1);
     // « SUIVRE » IS A TITLE'S OWN, on its sheet and its panel (operator, 2027-01-01). // french-ok: the act's own word
     expect(html).not.toContain(i18next.t("panels.follow.offerFollow"));
     expect(html).not.toMatch(/data-follow|aria-pressed="false" data-part="explore\/select/);
@@ -66,23 +73,40 @@ describe("an account that may ask for a title", () => {
     expect(html).not.toContain('aria-expanded="true"');
   });
 
-  it("draws films and shows as tabs where there are both", () => {
-    expect(drawn({}, { kinds: { movies: 3, shows: 2 } })).toContain('data-explore-tab="show"');
+  it("draws films and shows in one list, newest first, with no tab nor row of filters", () => {
+    const html = drawn();
+    expect([...html.matchAll(/data-mediasheet="Les Marées (\d)"/g)].map((found) => found[1])).toEqual(["1", "7", "2", "3"]); // french-ok: the invented titles' own name
+    expect(html).not.toContain('data-part="view/tabs"');
+    expect(html.match(/data-part="pill\/select"/g)).toHaveLength(2);
   });
 
-  it("draws no tabs where one kind is empty", () => {
-    expect(drawn()).not.toContain('data-part="view/tabs"');
+  it("counts on the filter pill what it shows, and says the filter in force", () => {
+    expect(drawn()).toMatch(/aria-pressed="false"[^>]*data-explore-filter-pill=""[^>]*>Tout<span[^>]*>4</); // french-ok: the pill's words
+    expect(drawn({ kind: "show" })).toMatch(/aria-pressed="true"[^>]*data-explore-filter-pill=""[^>]*>Séries<span[^>]*>1</); // french-ok: the pill's words
+  });
+
+  it("finds a title by its words, and says when none answers", () => {
+    expect(drawn({ q: "marees 7" })).not.toContain("Les Marées 2");
+    expect(drawn({ q: "nothing" })).toContain(i18next.t("screens.explore.notFound"));
+  });
+
+  it("draws the list as cards when asked, the poster a sheet and the rest its panel", () => {
+    const html = drawn({ mode: "list" });
+    expect(html).toContain('data-part="card"');
+    expect(html).not.toContain('data-part="tile"');
+    expect(html).toContain('data-panel="media:show:tmdb:7"');
   });
 });
 
 describe("an account that may not ask for a title", () => {
   it("sees held titles only, and no count of what is missing", () => {
     ui.rights = ["library.read"];
+    publishList({ view: {}, onView: () => {}, kinds: ["movie", "show"], possession: false, catalogue: false, whole: true });
     const html = drawn();
     expect(html).toContain("Les Marées 1");
     expect(html).not.toContain("Les Marées 2");
     expect(html).not.toContain("à découvrir");
-    expect(html).not.toContain("explore/filters");
+    expect(filterPanel()?.blocs).toHaveLength(1);
   });
 });
 

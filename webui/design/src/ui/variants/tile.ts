@@ -80,13 +80,14 @@ export const tileSubtitle = cva(
  */
 export const tileBadge = cva(
   "tilebadge absolute top-[5px] right-[5px] grid place-items-center h-[17px] min-w-[17px] py-0 px-2 " +
-    "rounded-full border-2 border-background text-1 font-bold",
+    "rounded-full border-2 border-background text-1 font-bold [&_svg]:w-[11px] [&_svg]:h-[11px]",
   {
     variants: {
       tone: {
         overlay: "[background:var(--color-tile-overlay)] text-white",
         warning: "[background:var(--color-warning)] text-primary-foreground",
         info: "[background:var(--color-info)] text-primary-foreground",
+        success: "[background:var(--color-success)] text-primary-foreground",
         waiting: "[background:var(--color-waiting)] text-primary-foreground",
         neutral: "[background:var(--color-neutral-signal)] text-primary-foreground",
       },
@@ -95,7 +96,7 @@ export const tileBadge = cva(
 );
 
 /** Which tone a badge is drawn in. */
-export type TileBadgeTone = "overlay" | "warning" | "info" | "waiting" | "neutral";
+export type TileBadgeTone = "overlay" | "success" | "warning" | "info" | "waiting" | "neutral";
 
 /**
  * The selection check. Over a tile it is a ring in the poster's corner that fills

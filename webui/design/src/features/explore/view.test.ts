@@ -4,13 +4,18 @@ import { describe, expect, it } from "vitest";
 import { changed, exploreView } from "./view";
 
 describe("the view on the address", () => {
-  it("keeps the tab, the filter and what stands open, and drops what it does not know", () => {
-    expect(exploreView({ tab: "show", only: "missing", own: "1", year: "2019", job: "directing", other: 1 }))
-      .toEqual({ tab: "show", only: "missing", own: true, year: 2019, job: "directing" });
-    expect(exploreView({ tab: "x", only: "all", year: "soon" })).toEqual({});
+  it("keeps the filters, the order, the search, the layout and what stands open, and drops what it does not know", () => {
+    expect(exploreView({
+      kind: "show", only: "missing", own: "1", year: "2019", job: "directing", sort: "title", mode: "list", q: "mer", other: 1,
+    })).toEqual({ kind: "show", only: "missing", own: true, year: 2019, job: "directing", sort: "title", mode: "list", q: "mer" });
+    expect(exploreView({ kind: "x", only: "all", year: "soon", sort: "newest", mode: "grid", q: "" })).toEqual({});
+  });
+
+  it("reads a search made of figures, which an address gives back as a number", () => {
+    expect(exploreView({ q: 1984 })).toEqual({ q: "1984" });
   });
 
   it("leaves a field back at its opening value out of the address", () => {
-    expect(changed({ only: "held", own: true }, { only: "all", own: false, tab: "show" })).toEqual({ tab: "show" });
+    expect(changed({ only: "held", own: true, q: "a" }, { only: "all", own: false, q: "", kind: "show" })).toEqual({ kind: "show" });
   });
 });

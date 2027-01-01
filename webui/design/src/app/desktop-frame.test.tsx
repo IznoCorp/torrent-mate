@@ -44,7 +44,6 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 const { PageHost } = await import("./page-host");
 const { ActionButton } = await import("./action-button");
 const { Tabs } = await import("../ui/tabs");
-const { KindTabs } = await import("../features/explore/parts");
 const { body, cardColumns, filterZone, screen } = await import("../ui/variants");
 // After the imports: a module that finds a document there expects a whole one.
 vi.stubGlobal("document", { getElementById: (id: string) => ({ id }) });
@@ -71,13 +70,6 @@ describe("the top bar", () => {
     expect(tabs()).toContain('data-into="pagehead-tabs"');
     held.desktop = false;
     expect(tabs()).not.toContain("data-into");
-  });
-
-  it("leaves a screen its own tabs: it hides the bar's words while it is open", () => {
-    // The shows of an actor had no door on a desktop.
-    const kinds = drawn(createElement(KindTabs, { kind: "movie", movies: 3, shows: 2, onKind: () => undefined }));
-    expect(kinds).toContain('data-explore-tab="show"');
-    expect(kinds).not.toContain("data-into");
   });
 
   it("takes the page's title on a desktop; a phone keeps it read and not seen", () => {

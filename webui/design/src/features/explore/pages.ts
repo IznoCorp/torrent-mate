@@ -1,22 +1,68 @@
-// A list read page by page, every page of it: a person's titles are read whole, so that a filter and a count speak of
-// all of them.
+// A section read for films and for shows, page by page: the server answers one kind at a time, the page draws one list.
 import { useEffect } from "react";
 import { useInfiniteQuery, type UseInfiniteQueryOptions, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 
+import { knownTo, together } from "./order";
+import type { ExploreTitle, Kind } from "./types";
+
+/** What one page of any list holds. */
+type Paged = { page: number; pageCount: number; total: number; items: ExploreTitle[] };
+
 /**
- * Reads every page of a list, one after the other.
+ * One kind's list; every page of it, one after the other, where it is wanted whole.
  *
  * @param options The list's query.
  * @param enabled Whether it is wanted.
+ * @param whole Whether every page is.
  * @returns The query's answer.
  */
-export function useAllPages<Page extends { page: number; pageCount: number }, Key extends QueryKey>(
-  options: UseInfiniteQueryOptions<Page, Error, InfiniteData<Page, number>, Key, number>, enabled = true,
+function usePages<Page extends Paged, Key extends QueryKey>(
+  options: UseInfiniteQueryOptions<Page, Error, InfiniteData<Page, number>, Key, number>, enabled: boolean, whole: boolean,
 ) {
   const answer = useInfiniteQuery({ ...options, enabled });
   const { hasNextPage, isFetching, isError, fetchNextPage } = answer;
   useEffect(() => {
-    if (enabled && hasNextPage && !isFetching && !isError) void fetchNextPage();
-  }, [enabled, hasNextPage, isFetching, isError, fetchNextPage]);
+    if (enabled && whole && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [enabled, whole, hasNextPage, isFetching, isError, fetchNextPage]);
   return answer;
+}
+
+/**
+ * One section, films and shows together.
+ *
+ * @param asked The query of one kind.
+ * @param kinds The kinds wanted.
+ * @param enabled Whether the section is wanted.
+ * @param whole Whether every page is.
+ * @returns The titles as far as their order is settled, each kind's first page, and how the reading stands.
+ */
+export function useBothKinds<Page extends Paged, Key extends QueryKey>(
+  asked: (kind: Kind) => UseInfiniteQueryOptions<Page, Error, InfiniteData<Page, number>, Key, number>,
+  kinds: readonly Kind[], enabled: boolean, whole = true,
+) {
+  const movies = usePages(asked("movie"), enabled && kinds.includes("movie"), whole);
+  const shows = usePages(asked("show"), enabled && kinds.includes("show"), whole);
+  const answers = [["movie", movies] as const, ["show", shows] as const].filter(([kind]) => kinds.includes(kind)).map(([, one]) => one);
+  const parts = answers.map((one) => ({
+    titles: one.data?.pages.flatMap((page) => page.items) ?? [], more: one.data === undefined || one.hasNextPage,
+  }));
+  const failed = answers.filter((one) => one.isError);
+  const ends = parts.map((part) => knownTo(part) ?? "");
+  const furthest = [...ends].sort().at(-1);
+  return {
+    titles: together(parts),
+    firsts: answers.flatMap((one) => one.data?.pages[0] ?? []),
+    total: answers.reduce((sum, one) => sum + (one.data?.pages[0]?.total ?? 0), 0),
+    /** Whether both kinds have answered their first page. */
+    isRead: enabled && answers.every((one) => one.data !== undefined),
+    /** Whether nothing is left to read. */
+    isComplete: enabled && parts.every((part) => !part.more),
+    isReadingMore: answers.some((one) => one.isFetchingNextPage),
+    error: failed[0]?.error ?? null,
+    retry: () => failed.forEach((one) => void one.refetch()),
+    /** Reads on the kind known the least far down: it is the one the rest waits for. */
+    readMore: () => answers.forEach((one, place) => {
+      if (one.hasNextPage && ends[place] === furthest) void one.fetchNextPage();
+    }),
+  };
 }

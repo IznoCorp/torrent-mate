@@ -27,7 +27,7 @@ import { PosterArtwork, useFailedPicture } from "../poster";
 import { Icon } from "../../ui/icon";
 import { AFTER_A_DOT, Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
-import { actionButton, actionDetail, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, mentionedAction, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
+import { actionButton, actionDetail, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, mentionedAction, option, optionGroupLabel, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
   refuseBlock,
@@ -161,8 +161,8 @@ function ActionsBlock({
    circle per option, the one in force checked — so a panel offering a choice
    draws it the one way the application draws a choice. */
 function ChoicesBlock({ block }: { block: Extract<PanelBlock, { type: "choices" }> }) {
-  return (
-    <div className={optionList()} data-part="option/list" role="radiogroup">
+  const list = (
+    <div className={optionList()} data-part="option/list" role="radiogroup" aria-label={block.label}>
       {block.options.map((choice: Choice, index) => (
         <button key={index} className={option()} data-part="option" role="radio" aria-checked={choice.checked}
           {...targetAttributes(choice.target)}>
@@ -173,6 +173,13 @@ function ChoicesBlock({ block }: { block: Extract<PanelBlock, { type: "choices" 
           </span>
         </button>
       ))}
+    </div>
+  );
+  if (block.label === undefined) return list;
+  return (
+    <div data-part="option/group">
+      <h3 className={optionGroupLabel()}>{block.label}</h3>
+      {list}
     </div>
   );
 }

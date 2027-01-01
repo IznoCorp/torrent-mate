@@ -1,6 +1,11 @@
 // WHAT A LIST SHOWS OF ITS TITLES, decided in one place: where each stands, what is kept, what is counted.
-import type { PosterMark } from "../../ui/marked-poster";
+import { searched } from "../../lib/title-search";
+import { inOrder } from "./order";
 import type { ExploreTitle } from "./types";
+import type { ExploreView } from "./view";
+
+/** Where a title stands, as its badge says it. */
+export type Mark = "held" | "followed" | "partial" | "missing" | "unknown";
 
 /** Which titles the reader keeps: all, the ones he lacks, the ones he holds. */
 export type Only = "all" | "missing" | "held";
@@ -26,7 +31,7 @@ export const titleKey = (title: Pick<ExploreTitle, "kind" | "tmdbId">): string =
  * @param followed This account's follows, undefined while unread.
  * @returns Its mark.
  */
-export function markOf(title: ExploreTitle, followed: FollowedKeys): PosterMark {
+export function markOf(title: ExploreTitle, followed: FollowedKeys): Mark {
   if (title.state === "held" || title.state === "partial" || title.state === "unknown") return title.state;
   const mine = followed === undefined ? title.followed || title.state === "followed" : followed.has(titleKey(title));
   return mine ? "followed" : "missing";
@@ -69,4 +74,17 @@ export function tallied(tally: Tally, titles: readonly ExploreTitle[], followed:
     if (served === "followed" && now === "missing") moved -= 1;
   }
   return { held: tally.held, followed: tally.followed + moved, missing: tally.missing - moved };
+}
+
+/**
+ * What a view keeps of a list, in its order.
+ *
+ * @param titles The titles, newest first.
+ * @param view The view.
+ * @param followed This account's follows.
+ * @returns The titles; under a search the best answers first, as in every list.
+ */
+export function viewed(titles: readonly ExploreTitle[], view: ExploreView, followed: FollowedKeys): ExploreTitle[] {
+  const ofKind = view.kind === undefined ? titles : titles.filter((title) => title.kind === view.kind);
+  return searched(inOrder(kept(ofKind, view.only ?? "all", followed), view.sort), (title) => [title.title], view.q ?? "");
 }
