@@ -747,3 +747,60 @@ def test_a_synopsis_that_grows_above_moves_nothing_read(app_server: AppServer, s
         sentence.strip(),
     )
     assert abs(moved - 30) <= 1
+
+
+def test_a_season_that_leaves_above_moves_no_act_of_the_sheet(app_server: AppServer, signed_in_page: Page) -> None:
+    """The episodes of a closed season are not read: they stand, unseen, over the acts, and never move."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, numbers = signed_in_page, list(range(1, 11))
+    size = page.viewport_size
+    if size is None or size["width"] >= 768:  # noqa: PLR2004 — where the desktop's frame starts
+        pytest.skip("on a desktop the acts stand beside the seasons, and the column of the seasons is the one held")
+    seasons = [{"number": one, "episodes": 10, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
+    medium: dict[str, Any] = {
+        **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
+        **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
+        **{"trailer": None, "poster": None, "seasons": seasons, "lacks": [], "owed": []},
+        **{"overview": "A kitchen. ", "cast": []},
+        "episodes": {
+            season: [{"number": one, "title": f"Part {one}", "airDate": "2021-01-01"} for one in numbers]
+            for season in "123"
+        },
+    }
+    held: dict[str, Any] = {
+        **{"seasons": seasons, "owned": dict.fromkeys("123", numbers), "aired": dict.fromkeys("123", 10)},
+        **{"tally": {"aired": 30, "owned": 30}, "heldAired": dict.fromkeys("123", 10)},
+        **{"offCatalogue": {}, "missing": {}, "onItsWay": {}},
+    }
+    _answer(page, {"/media/tvdb/9001": medium, "/seasons": held})
+    page.clock.install()
+    page.goto(f"{app_server.origin}/media/tvdb/9001?kind=show")
+    expect(page.locator("[data-part=season]")).to_have_count(3)
+    for line in page.locator("[data-part=season]").all():
+        if line.get_attribute("open") is not None:
+            line.locator("summary").first.click()
+    page.wait_for_timeout(1500)  # the screen has landed
+    assert page.locator("details:not([open]) [data-part='episode/row']").count() > 0
+    act = page.locator("[data-part='sheet/actions'] button[data-del]")
+    line = page.locator("[data-part=season] > summary").last
+    line.evaluate(
+        """(one) => {
+          const view = one.closest("[data-part='viewport']");
+          view.scrollTop += one.getBoundingClientRect().bottom - view.getBoundingClientRect().top;
+        }"""
+    )
+    page.wait_for_timeout(400)
+    expect(act).to_be_in_viewport()
+    before = act.bounding_box()
+    assert before is not None
+
+    del seasons[0]
+    page.evaluate(SEEN, "hidden")
+    page.clock.fast_forward("02:00")
+    page.evaluate(SEEN, "visible")
+    expect(page.locator("[data-part=season]")).to_have_count(2)
+    page.wait_for_timeout(600)
+    after = act.bounding_box()
+    assert after is not None
+    assert abs(after["y"] - before["y"]) <= 1
