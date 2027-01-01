@@ -20,6 +20,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from personalscraper.app.errors import AcquireStoreQuarantined, AppRefusal, RefusalCode
+from personalscraper.core.sqlite import note_failure
 from personalscraper.http_v1.contract import Problem
 from personalscraper.logger import get_logger
 
@@ -372,7 +373,8 @@ class ProblemOnCrash:
 
         try:
             await self.app(scope, receive, _send)
-        except Exception:
+        except Exception as exc:
+            note_failure(exc)
             log.error("v1_unhandled_exception", path=scope.get("path"), started=started, exc_info=True)
             if not started:
                 await _internal()(scope, receive, send)

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
 from personalscraper.acquire.lost_files import BACK_MARK, BROKEN_MARK, DOUBTED_MARK
-from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
@@ -31,6 +31,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_json
+from personalscraper.app.tunnels.facts import SharedTorrentClient
 from personalscraper.app.tunnels.model import (
     AudioVerdict,
     BlockReason,
@@ -47,6 +48,7 @@ from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, tunnel_locks_dir_for
@@ -1279,3 +1281,60 @@ def test_ask_acquisition_still_borrows_dismiss_closure_s_session_write_gate() ->
     """
     assert OPERATION_RIGHTS["dismissClosure"] == SignedIn(write=True)
     assert RunService.ask_acquisition.__requires__ == "dismissClosure"  # type: ignore[attr-defined]
+
+
+def test_one_reading_of_the_queue_opens_the_acquire_store_once(
+    v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the number of torrents, one reading opens ``acquire.db`` once: each opening is a cost paid in line."""
+    hashes = ("a" * 40, "b" * 40, "c" * 40)
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        follow = store.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="The Matrix", kind="movie", added_at=100)
+        )
+        row = store.wanted.add(
+            WantedItem(
+                followed_id=follow, media_ref=MediaRef(tmdb_id=603), kind="movie", status="pending", enqueued_at=100
+            )
+        )
+        store.wanted.mark_grabbed(row, hashes[0])
+
+    def _silent(self: SharedTorrentClient, wanted: set[str]) -> dict[str, object]:
+        """Answer as a client that does not: each torrent is then read from the store.
+
+        Args:
+            self: The client.
+            wanted: The hashes asked.
+
+        Raises:
+            ApiError: Always.
+        """
+        raise ApiError(provider="qbittorrent", http_status=0, message="silent")
+
+    monkeypatch.setattr(SharedTorrentClient, "read_downloads", _silent)
+    client = v1_client(rights=_READER)
+    for number, info_hash in enumerate(hashes):
+        _stored(client, f"tunnel-{number}", info_hash=info_hash)
+    opened: list[int] = []
+    real = ConcreteAcquireStore._ensure_open
+
+    def _counted(self: ConcreteAcquireStore) -> sqlite3.Connection:
+        """Count the openings, then open.
+
+        Args:
+            self: The store.
+
+        Returns:
+            The connection.
+        """
+        if self._conn is None:
+            opened.append(1)
+        return real(self)
+
+    monkeypatch.setattr(ConcreteAcquireStore, "_ensure_open", _counted)
+
+    response = client.get("/acquisition/to-handle")
+
+    assert response.status_code == 200
+    assert len(response.json()["arrivals"]) == 3
+    assert len(opened) == 1

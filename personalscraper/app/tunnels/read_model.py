@@ -41,6 +41,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import islice
@@ -1912,6 +1913,7 @@ class CardReads:
         sheet_medium: Callable[[Path], SheetMedium] | None = None,
         remarks: Callable[[TunnelId], tuple[StepReason, ...]] | None = None,
         name_of: Callable[[AccountId], tuple[str, bool]] | None = None,
+        reading: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1951,7 +1953,9 @@ class CardReads:
             remarks: Reads what a journey's scrape left for a person; ``None`` when none is wired, and none is said.
             name_of: Names an account, and says whether it was deleted; ``None`` when none is wired, and the account
                 that marked a closure seen is named by its key.
+            reading: Holds what the reads of one queue share (:meth:`~.facts.ReadingStore.reading`).
         """
+        self._reading = reading
         self._remarks = remarks
         self._name_of = name_of
         self._sheet_medium = sheet_medium
@@ -1988,6 +1992,18 @@ class CardReads:
             acquisitions no open tunnel carries in K3's three. A complete download the triage keeps is one
             card: none for the episodes its pack absorbed beside the season's, and none beside the closure card of
             the same torrent while that closure is to read.
+        """
+        with self._reading():
+            return self._queue(actor)
+
+    def _queue(self, actor: Actor) -> Queue:
+        """Read the queue (:meth:`queue`).
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            The buckets.
         """
         tunnels = self._tunnels.listed()
         # A tunnel names its staged medium only while the staging still lists its own folder (row 106).

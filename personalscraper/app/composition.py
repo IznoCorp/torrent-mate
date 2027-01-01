@@ -1159,6 +1159,7 @@ def _build_tunnel_services(
         AcquireRequests,
         AcquireTrackers,
         ProvenanceGrabDates,
+        ReadingStore,
         SharedTorrentClient,
         WatchedDownloads,
         queued_follow_passes,
@@ -1228,10 +1229,12 @@ def _build_tunnel_services(
             The reads.
         """
         owner_id = owner()
+        # ONE STORE FOR ONE READING of the queue: its facts open it once for a torrent, a download, a tracker.
+        one_store = ReadingStore(lambda: build_acquire_store(config.acquire))
         return CardReads(
             app_store.tunnels,
             AcquireFacts(
-                open_store=lambda: build_acquire_store(config.acquire),
+                open_store=one_store.open,
                 name_of=name_of,
                 owner=owner,
                 cadence=cadence_from_config(config.acquire.cadence),
@@ -1244,14 +1247,12 @@ def _build_tunnel_services(
                 on_its_way=_way_of(config, acquire_db),
                 holds=lambda: account_rights(app_store),
             ),
-            WatchedDownloads(client, lambda: build_acquire_store(config.acquire))
-            if client is not None
-            else _NoDownloads(),
+            WatchedDownloads(client, one_store.open) if client is not None else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
             trackers=AcquireTrackers(
-                open_store=lambda: build_acquire_store(config.acquire),
+                open_store=one_store.open,
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
@@ -1265,7 +1266,7 @@ def _build_tunnel_services(
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
             lost=AcquireLostSeeds(
-                lambda: build_acquire_store(config.acquire),
+                one_store.open,
                 CorrectedMediaRead(app_store.tunnels, held_key, identification_under(config.paths.staging_dir)),
             ),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
@@ -1274,6 +1275,7 @@ def _build_tunnel_services(
             sheet_medium=sheet_medium,
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
             name_of=name_of,
+            reading=one_store.reading,
         )
 
     decisions = DecisionService(
