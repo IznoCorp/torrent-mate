@@ -238,6 +238,9 @@ export const trailerSourcePlace = cva("tsrc flex-none ml-auto");
  */
 export const seasonGrabSpacing = cva("mt-4 mb-1");
 
+/** What a season with no pack is offered: a note of the sheet, at the size of its neighbours. */
+export const seasonAloneNote = cva("mt-4 mb-1 text-3 text-muted-foreground");
+
 /**
  * A season act whose ask is IN FLIGHT, drawn as taken.
  *

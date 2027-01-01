@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import i18next from "../i18n";
 import en from "../i18n/en.json";
 import fr from "../i18n/fr.json";
+import { reportCondition } from "../lib/relay-condition";
 import { SurfaceError } from "./state-surfaces";
 
 /** The v1 answer to an unhandled crash, as `http_v1/problem.py` builds it. */
@@ -76,9 +77,27 @@ describe("SurfaceError over a refused read", () => {
     expect(text).not.toContain(CODELESS.detail);
   });
 
-  it("keeps the timeout sentence for a read nobody answered", () => {
-    const text = said("fr", new TypeError("Failed to fetch"));
-    expect(text).toContain(fr.surfaces.error.body.replace(/[ \n]+/g, " ").trim());
+  it.each([["fr", fr], ["en", en]] as const)("says the connection is missing where nobody answered (%s)", (language, words) => {
+    const text = said(language, new TypeError("Failed to fetch"));
+    expect(text).toContain(words.surfaces.error.unreachable);
+    expect(text).not.toContain(words.surfaces.error.body.replace(/[ \n]+/g, " ").trim());
     expect(text).not.toContain("Failed to fetch");
+  });
+
+  it.each([
+    ["a request that timed out", new DOMException("signal timed out", "TimeoutError")],
+    ["a proxy that stopped waiting", { status: 504, title: "Gateway Timeout", detail: "" }],
+  ])("keeps the timeout sentence for %s", (_, failure) => {
+    expect(said("fr", failure)).toContain(fr.surfaces.error.body.replace(/[ \n]+/g, " ").trim());
+  });
+
+  // ONCE PER PAGE: the line at the foot says the connection is lost, so no block says it again.
+  it("leaves the cause to the line at the foot once the connection is lost", () => {
+    reportCondition({ condition: "lost" });
+    const text = said("fr", new TypeError("Failed to fetch"));
+    reportCondition({ condition: "connected" });
+    expect(text).toContain("Impossible de charger"); // french-ok: the lead the block keeps
+    expect(text).not.toContain(fr.surfaces.error.unreachable);
+    expect(text).not.toContain(fr.surfaces.error.body.replace(/[ \n]+/g, " ").trim());
   });
 });

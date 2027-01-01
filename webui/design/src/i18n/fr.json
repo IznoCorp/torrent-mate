@@ -72,13 +72,15 @@
       "label": "Version déployée",
       "dirty": "modifié",
       "detached": "HEAD détaché — aucune branche",
-      "unavailable": "identité indisponible",
-      "unavailableReason": "cette copie n'est pas servie par l'hôte de design"
+      "unavailable": "version inconnue",
+      "unavailableReason": "le serveur n'en indique aucune"
     },
     "passwordRule": "Au moins {{minimum}} caractères, dont une majuscule, un chiffre et un caractère spécial."
   },
   "settings": {
     "labels": {
+      "rwk.mode": "Mode de RWK",
+      "batch": "Prises par jour",
       "torrent_complete_dir": "Dossier où qBittorrent dépose les torrents terminés",
       "staging_dir": "Zone de tri",
       "data_dir": "Dossier des données du pipeline",
@@ -128,6 +130,7 @@
       "min_seed_time": "Durée de partage minimale",
       "alert_threshold": "Seuil d'alerte du ratio",
       "hit_and_run_grace": "Tolérance avant de considérer un abandon",
+      "hit_and_run_min_downloaded": "Part téléchargée à partir de laquelle le partage est dû",
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepte les uploads",
       "verify_seed_pure": "Vérifier qu'un partage reste intact",
@@ -233,6 +236,7 @@
     "subjects": {
       "c411": "C411",
       "rwk": "RWK",
+      "trackers": "Trackers",
       "lacale": "LaCale",
       "qbittorrent": "qBittorrent",
       "tmdb": "TMDB",
@@ -294,7 +298,7 @@
       "process_clean": "Nettoyage",
       "push": "Notifications push",
       "step": "Étape",
-      "tunnels": "Tunnels",
+      "tunnels": "Traitement des médias",
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "API YouTube",
@@ -439,6 +443,9 @@
       "unprobeable": "il ne peut pas être vérifié"
     },
     "notes": {
+      "rwk.mode": "« off » : RWK ne cherche et ne prend rien. « trial » : il cherche et dit ce qu'il prendrait. « on » : il prend.",
+      "rwk.trackers.*.enabled": "RWK cherche et prend sur ce tracker. Inactif : il n'y touche pas.",
+      "rwk.trackers.*.batch": "Le plus de torrents que RWK prend sur ce tracker en une journée.",
       "config_version": "Version du format de la configuration.",
       "overlays": "Les fichiers que la configuration lit, dans l'ordre. Chacun tient ses propres réglages.",
       "paths.torrent_complete_dir": "Là où qBittorrent dépose les torrents terminés.",
@@ -475,7 +482,7 @@
       "acquire.max_film_size_gb": "Aucune release plus lourde n'est prise pour un film, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées.",
       "acquire.max_season_size_gb": "Aucune release plus lourde n'est prise pour une saison entière, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 50 Go valent 46,57 Gio, l'unité des tailles affichées.",
       "acquire.freeleech_only_trackers": "Sur ces trackers, seule une release que le tracker annonce en freeleech est prise, par le moteur comme à la main. Si le tracker ne dit rien, la release est refusée. Écrivez le nom du tracker tel qu'il figure dans la configuration, par exemple c411. Vide : aucun tracker n'est limité.",
-      "acquire.prefer_low_ratio_cost": "Entre deux releases de même qualité (image, langue, son), l'application prend d'abord celle en freeleech, puis la plus légère. À poids égal, ou entre deux copies d'une même release, celle du tracker où votre ratio se porte le mieux. Une qualité inférieure n'est jamais prise pour son coût. Un coût ou un ratio inconnu ne passe jamais pour gratuit. Désactivé : le classement habituel.",
+      "acquire.prefer_low_ratio_cost": "Entre deux releases de même qualité (définition, langue, son), l'application prend d'abord celle en freeleech, puis la plus légère. À poids égal, ou entre deux copies d'une même release, celle du tracker où votre ratio se porte le mieux. Une qualité inférieure n'est jamais prise pour son coût. Un coût ou un ratio inconnu ne passe jamais pour gratuit. Désactivé : le classement habituel.",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
       "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
       "tracker.providers.*.cross_seed": "Partager sur ce tracker les releases déjà téléchargées ailleurs.",
@@ -524,7 +531,8 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé.",
+      "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -655,7 +663,7 @@
         "audio": "Piste audio",
         "language": "Langue",
         "source": "Source",
-        "seeders": "Seeders",
+        "seeders": "Nombre de sources",
         "provider": "Tracker",
         "tracker_ratio_state": "État du ratio du tracker"
       },
@@ -666,16 +674,19 @@
       "conflictReload": "Relire le classement",
       "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
-      "lightestFirst": "La taille ne donne aucun point : à image et langue égales, la release la plus légère est prise, quel que soit son codec audio. Un son 5.1 ou 7.1 passe devant une version stéréo plus légère, et une release freeleech garde son bonus.",
+      "lightestFirst": "La taille ne donne aucun point. À définition, langue et son égaux, c’est la même qualité : la release la plus légère est prise, quels que soient son codec vidéo, sa source et son codec audio. Seuls la définition, la langue et le bonus freeleech font passer une qualité devant une autre ; les autres critères ne départagent qu’à poids ou à points égaux, ou deux copies d’une même release. Le format de fichier ne se lit pas dans le nom d’une release. HDR et 3D restent des qualités à part, et un son 5.1 ou 7.1 passe devant une stéréo plus légère.",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
-      "previewExcludedReason": "{{seeders}} seeders, sous le minimum de {{minimum}}",
+      "previewExcludedReason": "Nombre de sources : {{seeders}}, sous le minimum de {{minimum}}",
       "previewErrorSubject": "l'aperçu du classement"
     },
     "rwk": {
+      "searchNow": "Chercher maintenant",
+      "take": "Prendre",
+      "confirmTrial": "En essai, RWK fait de vraies recherches sur vos comptes des trackers activés. Il ne prend rien de lui-même.",
+      "confirmOn": "En automatique, RWK fait de vraies recherches et télécharge : les torrents occupent le disque et doivent être partagés selon les règles de chaque tracker.",
       "errorSubject": "RWK",
-      "notDownloading": "RWK garde des torrents pour faire monter le ratio, à part de tous les autres. Il ne télécharge rien pour l'instant : la prise automatique n'est pas encore construite.",
       "used": "Espace occupé",
       "usedOf": "{{used}} sur {{ceiling}}",
       "unknown": "inconnu",
@@ -708,7 +719,182 @@
       "owed_other": "{{count}} doivent encore du partage",
       "nothingOwed": "plus rien à partager par obligation",
       "empty": "Aucun torrent gardé pour le ratio",
-      "emptyBody": "Les torrents qui portent l'étiquette RWK de cet environnement s'afficheront ici, et nulle part ailleurs."
+      "emptyBody": "Les torrents qui portent l'étiquette RWK de cet environnement s'afficheront ici, et nulle part ailleurs.",
+      "modeLabel": "Mode de RWK",
+      "modeName": {
+        "off": "Éteint",
+        "trial": "Essai",
+        "on": "Automatique"
+      },
+      "sentence": {
+        "off": "RWK est éteint : il ne cherche et ne prend rien, et les torrents qu'il garde continuent d'être partagés.",
+        "trial": "RWK est en essai : il cherche les versions gratuites et dit ce qu'il prendrait, sans rien télécharger de lui-même.",
+        "on": "RWK est automatique : il cherche les versions gratuites et les télécharge, dans les limites écrites ici."
+      },
+      "confirmTrialTitle": "Passer en essai ?",
+      "confirmOnTitle": "Passer en automatique ?",
+      "confirmTrialAct": "Passer en essai",
+      "confirmOnAct": "Passer en automatique",
+      "cancel": "Annuler",
+      "modeGoing": "Changement du mode de RWK…",
+      "modeDone": {
+        "off": "RWK est éteint.",
+        "trial": "RWK est en essai.",
+        "on": "RWK est automatique."
+      },
+      "savedRestart": "Enregistré : pris en compte après un redémarrage.",
+      "savedConflict": "Les réglages ont changé entre-temps : rien n'a été écrit. Recommencez.",
+      "notWritable": "Ce réglage ne se change pas d'ici : rien n'a été écrit.",
+      "trackerState": {
+        "on": "activé",
+        "off": "éteint"
+      },
+      "trackerOffLine": "Éteint pour RWK : ni cherché, ni pris.",
+      "batch_one": "{{count}} prise par jour au plus",
+      "batch_other": "{{count}} prises par jour au plus",
+      "takenToday_one": "{{count}} prise aujourd'hui",
+      "takenToday_other": "{{count}} prises aujourd'hui",
+      "takenUnknown": "nombre pris aujourd'hui inconnu",
+      "noneKept": "aucun torrent gardé",
+      "keptUnknown": "torrents gardés : inconnu",
+      "switchTracker": "RWK sur {{tracker}}",
+      "trackerGoing": "Changement pour {{tracker}}…",
+      "trackerOnDone": "RWK s'occupe maintenant de {{tracker}}.",
+      "trackerOffDone": "RWK laisse {{tracker}} de côté.",
+      "blockedTitle": "Rien ne peut être pris pour l'instant",
+      "missingTag": "L'étiquette manque : elle se règle avec le client de torrents (« rwk- » suivi du nom de l'environnement).",
+      "missingFolder": "Le dossier d'arrivée n'est pas choisi : il se règle à la ligne « Dossier d'arrivée ».",
+      "engineStopped": "Le moteur est arrêté : aucune recherche ni prise ne se fera avant son retour.",
+      "engineUnknown": "On ne sait pas si le moteur tourne.",
+      "searchRunning": "Recherche en cours…",
+      "takeRunning": "Une prise est en cours…",
+      "searchGoing": "Demande de recherche envoyée…",
+      "searchQueued": "Recherche demandée au moteur.",
+      "why": {
+        "off": "RWK est éteint : choisissez « Essai » ou « Automatique » pour chercher.",
+        "noTracker": "Aucun tracker n'est activé pour RWK.",
+        "clientOff": "Le client de torrents est éteint.",
+        "clientSilent": "Le client de torrents ne répond pas.",
+        "engine": "Le moteur est arrêté.",
+        "busy": "Une recherche ou une prise est déjà en cours."
+      },
+      "lastTitle": "Dernière recherche",
+      "lastErrorSubject": "la dernière recherche de RWK",
+      "never": "Aucune recherche pour l'instant.",
+      "askedByHand": "demandée à la main",
+      "askedBySchedule": "automatique",
+      "inMode": {
+        "off": "RWK éteint",
+        "trial": "en essai",
+        "on": "en mode automatique"
+      },
+      "running": "pas encore terminée",
+      "seen_one": "{{count}} version lue",
+      "seen_other": "{{count}} versions lues",
+      "freeNone": "aucune gratuite",
+      "setAside": "Écartées : {{list}}",
+      "trackerFailed": "n'a pas répondu",
+      "trackerSkipped": "non cherché : {{why}}",
+      "refused": {
+        "freeleech_unstated_one": "{{count}} sans mention de gratuité",
+        "freeleech_unstated_other": "{{count}} sans mention de gratuité",
+        "not_free_one": "{{count}} payante en ratio",
+        "not_free_other": "{{count}} payantes en ratio",
+        "no_seeder_one": "{{count}} sans personne qui partage",
+        "no_seeder_other": "{{count}} sans personne qui partage",
+        "too_many_seeders_one": "{{count}} trop partagée",
+        "too_many_seeders_other": "{{count}} trop partagées",
+        "size_unknown_one": "{{count}} de taille inconnue",
+        "size_unknown_other": "{{count}} de taille inconnue",
+        "too_large_one": "{{count}} trop grosse",
+        "too_large_other": "{{count}} trop grosses",
+        "in_library_one": "{{count}} déjà dans la médiathèque",
+        "in_library_other": "{{count}} déjà dans la médiathèque",
+        "followed_one": "{{count}} suivie ou attendue",
+        "followed_other": "{{count}} suivies ou attendues",
+        "in_client_one": "{{count}} déjà dans le client",
+        "in_client_other": "{{count}} déjà dans le client"
+      },
+      "nothingTaken": "Rien n'a été pris : {{why}}.",
+      "nothingMore": "Rien de plus n'a été pris : {{why}}.",
+      "nothingJudged": "Rien n'a été pris : chaque version dit ci-dessous pourquoi.",
+      "reason": {
+        "trial": "en essai, RWK ne prend rien de lui-même",
+        "off": "RWK a été éteint entre-temps",
+        "tracker_off": "ce tracker est éteint pour RWK",
+        "tracker_breached": "une obligation de partage rompue sur ce tracker n'a pas encore été vue",
+        "rules_unknown": "les règles de partage de ce tracker ne sont pas renseignées",
+        "held_off": "le moteur a coupé ce tracker après un échec",
+        "batch_reached": "le nombre de prises du jour est atteint",
+        "held_limit": "ce tracker a autant de torrents qu'il en récompense pleinement",
+        "ceiling_reached": "le plafond de place est atteint",
+        "floor_reached": "le disque n'a pas assez d'espace libre",
+        "size_unknown": "la taille d'un torrent ne peut pas être lue",
+        "client_unavailable": "le client de torrents ne répond pas",
+        "no_folder": "aucun dossier d'arrivée n'est choisi",
+        "folder_unavailable": "le dossier d'arrivée ne peut pas être lu ni créé",
+        "folder_outside_sandbox": "le dossier d'arrivée sort de l'espace de cet environnement",
+        "no_tag": "cet environnement n'a pas d'étiquette RWK",
+        "lock_busy": "un autre environnement est en train de prendre",
+        "freeleech_gone": "le tracker dit maintenant qu'elle coûte du ratio",
+        "no_seeder": "plus personne ne la partage",
+        "too_many_seeders": "trop de personnes la partagent maintenant",
+        "too_large": "elle est trop grosse",
+        "in_library": "elle est déjà dans la médiathèque",
+        "followed": "elle est suivie ou attendue",
+        "freeleech_unconfirmed": "la gratuité n'a pas pu être confirmée",
+        "in_client": "elle est déjà dans le client de torrents",
+        "fetch_failed": "son fichier torrent n'a pas pu être lu",
+        "obligation_unwritten": "son obligation de partage n'a pas pu être notée",
+        "add_failed": "l'ajout au client de torrents a échoué ou n'a pas pu être confirmé",
+        "no_free_release": "aucun tracker n'a proposé de version gratuite à prendre",
+        "library_unreadable": "ce que la médiathèque contient ne peut pas être lu"
+      },
+      "candidatesTitle": "Versions repérées, la meilleure d'abord",
+      "candidatesNote": "Les trackers passent à tour de rôle, chacun dans son ordre.",
+      "noCandidates": "Aucune version à prendre.",
+      "candidateMeta_one": "{{tracker}} · {{size}} · {{count}} personne qui partage",
+      "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} personnes qui partagent",
+      "points": {
+        "none": "Rapport inconnu : ce tracker ne publie pas de barème.",
+        "published_one": "Devrait rapporter {{points}} point par Gio et par jour, d'après le barème du tracker.",
+        "published_other": "Devrait rapporter {{points}} points par Gio et par jour, d'après le barème du tracker.",
+        "estimate_one": "Devrait rapporter environ {{points}} point par Gio et par jour, d'après une estimation non officielle.",
+        "estimate_other": "Devrait rapporter environ {{points}} points par Gio et par jour, d'après une estimation non officielle."
+      },
+      "rank": {
+        "points": "Classée selon les points par Gio et par jour.",
+        "seeders": "Classée selon le moins de personnes qui partagent."
+      },
+      "taken": "Pris",
+      "notTakenWhy": "Pas pris : {{why}}.",
+      "taking": "Prise en cours…",
+      "takeTitle": "Prendre cette version ?",
+      "takeBody": "{{title}}, {{size}} : elle occupera le disque et devra être partagée sur {{tracker}} {{rule}}.",
+      "rule": {
+        "ratioOrTime": "jusqu'au ratio {{ratio}} ou pendant {{time}}",
+        "time": "pendant {{time}}",
+        "unknown": "selon les règles du tracker"
+      },
+      "takeGoing": "Demande envoyée…",
+      "takeQueued": "En file : le moteur va la prendre.",
+      "takeDone": "Pris : {{title}}.",
+      "takeRefused": "Pas pris : {{why}}.",
+      "takeGone": "La liste a changé depuis : regardez les torrents gardés.",
+      "fullTitle": "Plafond atteint : à retirer pour faire de la place",
+      "fullBody": "Ces torrents ont fini leur partage obligatoire ; ceux qui ont le moins envoyé d'abord.",
+      "fullNone": "Aucun torrent n'a encore fini son partage obligatoire : rien à retirer pour l'instant.",
+      "fullOthers": "Les autres torrents gardés",
+      "fullUnfinished": "Aucun torrent complet n'a encore fini son partage obligatoire. Ceux qui ne sont pas complets, ci-dessous, peuvent être retirés.",
+      "unfinishedTitle": "Pas encore complets",
+      "unfinishedBody": "Ces torrents ne doivent rien tant qu'ils ne sont pas complets. Si plus personne ne les partage, ils n'arriveront jamais et gardent leur place.",
+      "keptTitle": "Torrents gardés",
+      "trackersTitle": "Par tracker",
+      "roomTitle": "Place",
+      "freeCount_one": "{{count}} gratuite",
+      "freeCount_other": "{{count}} gratuites",
+      "startedAt": "Lancée : {{moment}}",
+      "removeHint": "Touchez un torrent pour le retirer."
     },
     "trackers": {
       "tabTorrents": "Torrents",
@@ -867,7 +1053,7 @@
       "crossSeed": "Cross-seed d'un torrent déjà présent",
       "seedOnly": "Gardé pour le partage seul",
       "seedOnlyLine": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
-      "ratioKept": "Gardé par RWK",
+      "ratioKept": "Gardé par RWK pour le ratio",
       "ratioKeptLine": "Gardé par RWK pour le ratio : il ne sera pas rangé dans la médiathèque.",
       "published": "Publié par vous",
       "draft": "Brouillon",
@@ -894,7 +1080,7 @@
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
-        "stalled": "Bloqué",
+        "stalled": "À l'arrêt",
         "seeding": "En partage",
         "paused": "En pause",
         "queued": "En file d'attente",
@@ -957,6 +1143,7 @@
           "seedTime": "terminée le {{date}}, par le temps de partage",
           "ratio": "terminée le {{date}}, par le ratio"
         },
+        "obligationNotYet": "rien tant que le torrent n'est pas complet",
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
         "ratioFreesValue": "{{ratio}} = minimum de la règle appliquée {{floor}} + marge {{margin}}",
@@ -1001,10 +1188,10 @@
       "outcome": {
         "metLead": "Obligation terminée le {{date}}",
         "releasedLead": "Obligation libérée le {{date}}",
-        "seedTime": "Les {{hours}} h de seed demandées par le tracker sont atteintes.",
+        "seedTime": "Les {{hours}} h de partage demandées par le tracker sont atteintes.",
         "ratio": "Le ratio de {{ratio}} est atteint sur ce tracker (son minimum plus une marge de 0,1).",
         "ratioReached": "Le ratio demandé par le tracker est atteint.",
-        "elapsed": "Les {{hours}} h de seed demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
+        "elapsed": "Les {{hours}} h de partage demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
         "unknown": "La raison n'est pas connue.",
         "released": {
           "removedHere": "Le torrent a été retiré de qBittorrent depuis TorrentMate",
@@ -1390,7 +1577,7 @@
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
       "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
-      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Le profil de ce titre peut écarter des versions, jamais en faire accepter d'autres : ce qui passe en premier et l'exception VOSTFR n'y changent rien."
+      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que la vôtre : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
     },
     "add": {
       "back": "Retour",
@@ -1481,7 +1668,8 @@
         "Cinq"
       ],
       "tieNote": "candidats reviennent au même score. Le classement ne tranche pas — c'est pour cela que la question vous est posée.",
-      "noMediaIdentified": "Aucun média identifié. Voici ce que les fournisseurs proposent pour ce nom.",
+      "gone": "Ce dossier n'est pas là, ou n'y est plus : il n'y a rien à identifier.",
+      "noMediaIdentified": "Aucun média identifié.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu : il n'y a rien à confirmer. « Corriger » demande à Plex de le rattacher au titre ci-dessous.",
@@ -1629,7 +1817,7 @@
       "ageHours_other": "il y a {{count}} heures",
       "ageDays_one": "il y a un jour",
       "ageDays_other": "il y a {{count}} jours",
-      "bound": "Tunnels en parallèle",
+      "bound": "Médias traités en même temps",
       "boundEdit": "Régler",
       "boundByHand": "réglé à la main, dans {{file}}",
       "boundUnset": "non défini",
@@ -1889,17 +2077,19 @@
         "search": "Recherche de releases",
         "grab": "Récupération des releases",
         "health-check": "Contrôle de santé",
-        "seed-sweep": "Suivi des obligations de seed",
+        "seed-sweep": "Suivi des obligations de partage",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
         "owed-retry": "Rattrapage de ce qui manque aux médias",
-        "plex-watchlist-refresh": "Lecture des listes Plex"
+        "plex-watchlist-refresh": "Lecture des listes Plex",
+        "rwk": "Recherche pour le ratio (RWK)"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
-        "prime": "Amorce d'un suivi",
+        "prime": "Première recherche d'un suivi",
+        "rwk": "Recherche pour le ratio",
         "dispatch": "Rangement sur les disques",
         "scrape-resolve": "Reprise d'identification",
         "library-search": "Recherche dans la médiathèque",
@@ -2179,6 +2369,9 @@
       "emptySearchNarrow": " Le filtre de catégorie est peut-être trop étroit — essayez « Tout ».",
       "emptySearchElsewhereLead": "Ce titre n'est peut-être pas chez vous.",
       "emptySearchElsewhereAction": "Le chercher pour l'ajouter",
+      "emptyWholeLead": "La médiathèque est vide.",
+      "emptyWholeBody": " Les films et les séries ajoutés apparaîtront ici.",
+      "emptyWholeAction": "Ajouter un film ou une série",
       "emptyCategoryLead": "Aucun média dans {{category}}.",
       "emptyCategoryFallback": "cette vue",
       "categoryNamed": "« {{label}} »",
@@ -2532,6 +2725,7 @@
       "asks_other": "{{count}} demandes",
       "askCount": "{{count}} {{outcome}}",
       "askInconclusive": "sans conclusion",
+      "anotherQuality": "Choisir une autre qualité",
       "askNotSearched_one": "pas encore cherchée",
       "askNotSearched_other": "pas encore cherchées",
       "followedSince": "suivi depuis le ",
@@ -2614,7 +2808,7 @@
       "todoSetAside": "Mis de côté",
       "todoYearFoot": "Indiquer l'année",
       "todoAudioFoot": "Choisir",
-      "todoReplaceFoot": "Autre version",
+      "todoReplaceFoot": "Autre release",
       "todoRequeueFoot": "Relancer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
@@ -2716,7 +2910,16 @@
       "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse, les accents et la ponctuation.",
       "pickDoor": "Choisir une release",
       "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
-      "askAgainFoot": "Chercher à nouveau « {{title}} »"
+      "askAgainFoot": "Chercher à nouveau « {{title}} »",
+      "seasonAlone": {
+        "said_one": "Pas de saison complète, {{count}} épisode trouvé séparément",
+        "said_other": "Pas de saison complète, {{count}} épisodes trouvés séparément",
+        "wait": "Sans geste, un par un à partir du {{day}}.",
+        "missing_one": "{{count}} épisode manque ({{episodes}}).",
+        "missing_other": "{{count}} épisodes manquent ({{episodes}}).",
+        "missingWhy_one": "{{count}} épisode manque ({{episodes}}) : {{why}}.",
+        "missingWhy_other": "{{count}} épisodes manquent ({{episodes}}) : {{why}}."
+      }
     },
     "accountPage": {
       "install": {
@@ -4105,6 +4308,7 @@
     "error": {
       "again": "Nouvelle lecture en cours…",
       "lead": "Impossible de charger {{subject}}.",
+      "unreachable": "Pas de connexion avec le serveur. Rien n'est perdu — ce qui est affiché ailleurs reste valide.",
       "body": "\n      Le serveur n'a pas répondu dans le temps imparti. Rien n'est perdu — ce qui\n      est affiché ailleurs reste valide.\n      ",
       "retry": "Réessayer"
     },
@@ -4270,7 +4474,8 @@
       "verifiedEpisode": "épisode vérifié dans Plex",
       "verifiedSeason": "épisodes vérifiés dans Plex",
       "yearUnsaid": "année non dite",
-      "undersized": "trop légère pour sa durée"
+      "undersized": "trop légère pour sa durée",
+      "noWholeSeason": "pas de saison complète"
     },
     "filingCard": {
       "waiting": "Attend que son disque se libère",
@@ -4324,6 +4529,7 @@
       "next": {
         "paused": "Il continue une fois relancé là-bas.",
         "still": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "stillEmpty": "Rien reçu : une autre version peut être prise à partir de {{moment}}, s'il en existe une.",
         "broken": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
         "removed": "La demande est cherchée de nouveau seule, une fois ce retrait confirmé."
       },
@@ -4345,7 +4551,7 @@
       "cause": "Cause constatée le {{readAt}} : {{cause}}",
       "causes": {
         "all_broken": "tous les téléchargements en cours sont en erreur : la cause est sans doute commune (disque, dossier)",
-        "all_stalled": "tous les téléchargements en cours sont bloqués : la cause est sans doute commune ; il sera remplacé dès qu'un autre progresse",
+        "all_stalled": "tous les téléchargements en cours sont bloqués ; il sera remplacé dès qu'un autre progresse, ou, s'il n'a rien reçu, dès que le réseau a fait ses preuves",
         "marks_unreadable": "le suivi du blocage n'a pas pu être lu ou écrit",
         "download_root_absent": "le dossier de téléchargement est absent",
         "download_root_unknown": "le client n'indique pas le dossier de téléchargement",
@@ -4355,17 +4561,21 @@
         "client_disconnected": "qBittorrent n'a plus de connexion réseau",
         "connection_unreadable": "la connexion de qBittorrent n'a pas pu être lue",
         "connection_unknown": "la connexion de qBittorrent est dans un état inconnu",
-        "client_idle": "qBittorrent ne transfère rien",
+        "client_idle": "qBittorrent ne transfère rien ; s'il n'a rien reçu, il sera remplacé dès que le réseau a fait ses preuves",
         "transfer_unreadable": "le débit de qBittorrent n'a pas pu être lu",
         "pass_gap": "le passage précédent est trop ancien : le délai de blocage repart de zéro",
         "connection_recent": "la connexion de qBittorrent est revenue depuis trop peu de temps : le délai de blocage repart de zéro",
         "size_unknown": "qBittorrent n'indique pas encore la taille de ce téléchargement : la place libre ne peut pas être vérifiée",
         "download_path_unknown": "qBittorrent n'indique pas le dossier où ce téléchargement s'écrit : son disque ne peut pas être vérifié",
+        "no_other_release": "aucune autre version n'est proposée : ce téléchargement est gardé, la recherche sera refaite",
+        "search_unanswered": "la recherche d'une autre version n'a pas abouti : ce téléchargement est gardé",
+        "seeding_owed": "son tracker attend encore le partage de ce qui a été téléchargé : il reste dans le client, vous pouvez le retirer vous-même",
+        "rules_unknown": "les règles de partage de son tracker sont inconnues : il reste dans le client, vous pouvez le retirer vous-même",
         "unknown": "cause inconnue"
       }
     },
     "clock": {
-      "timeOfDay": "{{hour}} h {{minute}}",
+      "timeOfDay": "{{hour}} h {{minute}}",
       "dayAndTime": "le {{day}} à {{time}}",
       "stamp": "{{day}}, {{time}}",
       "today": "aujourd'hui, {{time}}",
@@ -5026,7 +5236,7 @@
       "yearSend": "Valider l'année",
       "yearCorrect": "Corriger l'année",
       "audioKeep": "Garder tel quel",
-      "audioReplace": "Chercher une autre version",
+      "audioReplace": "Chercher une autre release",
       "audioLeave": "Ranger les autres épisodes",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
@@ -5141,7 +5351,7 @@
       "readOnly": "Cette acquisition est celle d'un autre compte : elle se lit ici, elle ne se pilote pas.",
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
-      "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
+      "pausedForAll": "En pause pour tous.",
       "pausedOwn": "En pause pour vous.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
@@ -5402,7 +5612,9 @@
         "done": "{{unit}} de « {{title}} » n'est plus attendu : son torrent reste en partage, rien n'est supprimé.",
         "refused": "La demande a été refusée : l'épisode est toujours attendu.",
         "held": "Hors connexion : la demande partira au retour du réseau, {{unit}} de « {{title}} » est attendu d'ici là.",
-        "failed": "Le réseau n'a pas répondu : rien ne confirme que {{unit}} de « {{title}} » n'est plus attendu."
+        "failed": "Le réseau n'a pas répondu : rien ne confirme que {{unit}} de « {{title}} » n'est plus attendu.",
+        "bodyAfterNothing": " ne sera plus cherché ni récupéré : rien n'a été téléchargé et rien ne sera supprimé. Le suivi continue pour les autres saisons. Pour l'attendre à nouveau : « Reprendre », sur la ligne de sa saison dans la fiche du suivi.",
+        "doneNothing": "{{unit}} de « {{title}} » n'est plus attendu : rien n'a été téléchargé."
       },
       "requestDrop": {
         "act": "Abandonner la demande",
@@ -5501,7 +5713,16 @@
       "rescrapeFailedSaid": "L'actualisation de « {{title}} » a échoué. {{reason}}",
       "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à actualiser tant qu'il n'est pas identifié.",
       "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
-      "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
+      "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue.",
+      "seasonEpisodes": {
+        "act": "Prendre les épisodes",
+        "done_one": "Saison {{season}} de « {{title}} » : {{count}} épisode demandé séparément.",
+        "done_other": "Saison {{season}} de « {{title}} » : {{count}} épisodes demandés séparément.",
+        "already": "Les épisodes de la saison {{season}} de « {{title}} » sont déjà demandés.",
+        "held": "Saison {{season}} de « {{title}} » : en attente du réseau, la demande des épisodes partira au retour.",
+        "refused": "Saison {{season}} de « {{title}} » : les épisodes n'ont pas pu être pris.",
+        "failed": "Le réseau n'a pas répondu : rien ne confirme que les épisodes de la saison {{season}} de « {{title}} » sont demandés."
+      }
     },
     "journey": {
       "requeueAsked": "Remis en file — le passage reprend où il s'est arrêté.",
@@ -5542,7 +5763,7 @@
       "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceOthers": "Les autres épisodes reçus sont rangés.",
-      "replaceNext": "Une autre version est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
+      "replaceNext": "Une autre release est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
       "searchNotStarted": "« {{title}} » : version écartée, mais la recherche n'est pas partie. {{why}}",
       "searchNext": "Prochaine recherche automatique : {{when}}.",
       "searchUnplanned": "Aucune recherche automatique n'est prévue : lancez « Chercher maintenant ».",
@@ -6118,6 +6339,11 @@
     }
   },
   "refusals": {
+    "ratio": {
+      "off": "RWK est éteint : rien n'a été mis en file.",
+      "no_tracker": "Aucun tracker n'est activé pour RWK : rien n'a été mis en file.",
+      "candidate_not_found": "Cette version n'est plus dans la liste : relancez une recherche."
+    },
     "suggestion": {
       "not_found": "Cette suggestion n'est plus proposée : rien n'a été changé."
     },
@@ -6230,7 +6456,9 @@
       "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
       "now_followed": "Ce titre est maintenant suivi : sa demande ne s'abandonne plus seule. Pour l'arrêter, retirez-le de vos suivis.",
       "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
-      "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
+      "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur.",
+      "season_pack_found": "Un pack de cette saison a été trouvé : ses épisodes ne sont pas pris un par un.",
+      "nothing_to_take": "Il n'y a plus d'épisode de cette saison à prendre un par un."
     },
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
@@ -6294,7 +6522,7 @@
       "started": "Trop tard pour annuler : l'identification a commencé. Utilisez « Corriger ».",
       "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
-      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni en cours de traitement."
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
@@ -6360,7 +6588,7 @@
       "met": {
         "seed_time": {
           "title": "Obligation terminée",
-          "body": "{{title}} sur {{tracker}} : le temps de seed demandé est atteint."
+          "body": "{{title}} sur {{tracker}} : le temps de partage demandé est atteint."
         },
         "ratio": {
           "title": "Obligation terminée",
@@ -7253,10 +7481,10 @@
       "day": "le {{day}}"
     },
     "trailer": {
-      "coming": "Bande-annonce à venir, prochain essai {{when}}.",
-      "noneFound": "Aucune bande-annonce trouvée, nouvel essai {{when}}.",
-      "noneFoundEnded": "Aucune bande-annonce trouvée.",
-      "failedEnded": "La bande-annonce n'a pas pu être récupérée."
+      "coming": "Fichier de la bande-annonce à venir, prochain essai {{when}}.",
+      "noneFound": "Aucun fichier de bande-annonce trouvé, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucun fichier de bande-annonce trouvé.",
+      "failedEnded": "Le fichier de la bande-annonce n'a pas pu être récupéré."
     },
     "episode_titles": {
       "coming": "Titres des épisodes dans votre langue à venir, prochain essai {{when}}.",

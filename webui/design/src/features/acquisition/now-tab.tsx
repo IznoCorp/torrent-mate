@@ -1,3 +1,4 @@
+import { seasonEpisodesFoot } from "../../lib/season-episodes";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -95,6 +96,7 @@ export function NowTab(): ReactElement {
         : undefined,
       searchAgainFoot(card.askedFor, card.askedForIds),
       removedSearchFoot(card),
+      seasonEpisodesFoot(card),
       requestDropFoot(card, card.title, rights.id),
       episodeSetAsideFoot(card, card.title),
       filingAbandonFoot(card),

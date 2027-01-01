@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
+import { TO_HANDLE } from "./follow-stop";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
 import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows } from "./follow-order";
@@ -42,7 +43,7 @@ import {
   askSentence,
 } from "./follow-vocabulary";
 import { searchAgainFoot } from "./search-again-foot";
-import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, grabFailedSentence, heldPickSentence, nothingBetter, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 /** An act's target, as the attributes its button carries. */
 const attributesOf = (act: Action): Record<string, string> =>
@@ -206,9 +207,12 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     if (follow.status !== "pending") return undefined;
     const cost = costDoor(follow.searchRefusals, t);
     if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };
-    return refusedByProfile(follow)
-      ? { label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }
-      : undefined;
+    const profileDoor = (label: string) =>
+      ({ label, attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } });
+    // A REPLACEMENT THAT FOUND NOTHING BETTER: another quality is asked for on the profile, by a higher floor.
+    if (follow.replacing === true && nothingBetter(follow) && actOffered("profile", follow, rights))
+      return profileDoor(t("screens.acquisition.anotherQuality"));
+    return refusedByProfile(follow) ? profileDoor(t("screens.releases.openProfile")) : undefined;
   };
 
   // A FOLLOW OF SOMEBODY ELSE'S IS FOLLOWED TOO from its own row (operator, 2026-12-30), beside its way out.
@@ -359,7 +363,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       <>
         {followGroups().map((group) => {
           const items = visible.filter((follow) =>
-            group.statuses.includes(follow.status),
+            // ONE THAT WAITS FOR A PERSON asks something, whatever its status says is coming.
+            group.statuses.includes(follow.stop === TO_HANDLE ? "pending" : follow.status),
           );
           if (items.length === 0) return null;
           // A heterogeneous group KEEPS the chip on its cards: its header

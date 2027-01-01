@@ -312,12 +312,15 @@ class SourceCriteria:
         higher_after: A higher floor came in force while this film's download was under way, or just filed. The
             download goes on to its end; once filed, the film is asked again above it, once
             (:mod:`personalscraper.app.acquisition.replacement`).
+        by_episodes: On a season's closed row, a person took its episodes: the season is never asked whole again by
+            the engine, whose pack would bring them a second time.
     """
 
     preferred_resolution: Resolution | None = None
     required_audio: frozenset[str] = field(default_factory=frozenset)
     held_copy: HeldCopy | None = None
     higher_after: bool = False
+    by_episodes: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -432,6 +435,8 @@ def source_criteria_to_json(c: SourceCriteria) -> str:
         data["held_copy"] = c.held_copy.to_dict()
     if c.higher_after:
         data[HIGHER_AFTER] = True
+    if c.by_episodes:
+        data["by_episodes"] = True
     return json.dumps(data)
 
 
@@ -456,6 +461,7 @@ def source_criteria_from_json(blob: str | None) -> SourceCriteria:
         required_audio=frozenset(data.get("required_audio", [])),
         held_copy=HeldCopy.from_dict(data.get("held_copy")),
         higher_after=data.get(HIGHER_AFTER) is True,
+        by_episodes=data.get("by_episodes") is True,
     )
 
 

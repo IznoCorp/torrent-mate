@@ -8,13 +8,16 @@ prod's. Dev runs like the preprod, at its times (operator, 2026-12-12: every env
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import JobId, SchedulesConfig
+
+if TYPE_CHECKING:
+    from personalscraper.conf.models.config import Config
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,8 @@ _SPECS: Final = (
     JobSpec(JobId.OWED_RETRY, "35 * * * *", "55 * * * *", quiet=True),
     # Hourly: one read per account and hundred titles of its Plex watchlist, which publishes no limit.
     JobSpec(JobId.PLEX_WATCHLIST, "5 * * * *", "55 * * * *", quiet=True),
+    # RWK's pass: every four hours, and asked only while ``rwk.mode`` is not off and a tracker is on.
+    JobSpec(JobId.RWK, "30 */4 * * *", "45 */4 * * *"),
 )
 
 #: Every scheduled job, by id.
@@ -92,7 +97,19 @@ JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec 
 
 
 #: The jobs asked as acquisition passes: they have no job body.
-PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB})
+PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB, JobId.RWK})
+
+
+def rwk_gates(switches: Callable[[], Config]) -> dict[JobId, Callable[[], bool]]:
+    """Say what RWK's pass needs beside its schedule: a mode that is not off and a tracker switched on.
+
+    Args:
+        switches: The settings as the files say them now.
+
+    Returns:
+        The gate, by job.
+    """
+    return {JobId.RWK: lambda: bool(switches().rwk.active_trackers())}
 
 
 def cadence(job: JobId, environment: Environment, schedules: SchedulesConfig) -> Cadence:

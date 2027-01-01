@@ -88,6 +88,13 @@ const ENTRY =
 
 type Restore = { layer: Element; trigger: HTMLElement | null };
 
+// What a finger or a button last went down on. WHAT A TAP OPENS HAS NO FOCUSED TRIGGER — `activeElement`
+// is the body after a press on a card — so the press itself says what to give focus back to.
+let pressed: HTMLElement | null = null;
+
+// A control focus can be given back to.
+const FOCUSABLE = "button,[href],[tabindex]:not([tabindex='-1'])";
+
 let stack: Restore[] = [];
 let observer: MutationObserver | null = null;
 
@@ -262,7 +269,7 @@ function reconcile(): void {
       // `activeElement` reports when nothing is focused, and giving focus back
       // to the body is the same as giving it back to nowhere.
       trigger:
-        active instanceof HTMLElement && active !== document.body ? active : null,
+        active instanceof HTMLElement && active !== document.body ? active : pressed,
     });
     setBackgroundInert(top);
     focusInto(top);
@@ -280,6 +287,11 @@ function reconcile(): void {
 export function installFocusManager(): void {
   if (observer) return;
   installModality();
+  document.addEventListener("pointerdown", (event) => {
+    pressed = (event.target as Element | null)?.closest?.<HTMLElement>(FOCUSABLE) ?? null;
+  }, true);
+  // A LAYER OPENED BY A KEY HAS ITS TRIGGER FOCUSED, or none: an older press is not it.
+  document.addEventListener("keydown", () => { pressed = null; }, true);
   observer = new MutationObserver(reconcile);
   observer.observe(document.body, {
     subtree: true,

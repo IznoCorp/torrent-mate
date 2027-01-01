@@ -342,6 +342,7 @@ _PUBLISHER_ORIGINS = {
     # The role its caller gives it: « worker » or « supervisor » (:func:`notices_bus`, its argument required).
     ("app/notifications/wiring.py", None),
     ("app/supervisor/execution.py", "pipeline"),
+    ("app/supervisor/ratio_execution.py", "worker"),
     ("app/supervisor/worker.py", "worker"),
     ("cli_helpers/__init__.py", "cli"),
     ("commands/follow.py", "cli"),
@@ -369,4 +370,4 @@ def test_every_production_publisher_names_its_origin() -> None:
             )
 
     assert found == _PUBLISHER_ORIGINS
-    assert sites == 13
+    assert sites == 14

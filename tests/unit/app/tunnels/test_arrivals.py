@@ -2101,6 +2101,20 @@ _SHARED_FOLDERS = {
         kept=(1,),
         superseded={"a": "Silo.S01E01.2160p.c"},
     ),
+    # Four episodes of one show arriving together: each ends with its own medium and folder.
+    "four-episodes-together": _SharedFolder(
+        (
+            _A_EPISODE,
+            _B_EPISODE,
+            ("r", "Silo.S01E03.1080p.r", 500),
+            ("s", "Silo.S01E04.1080p.s", 600),
+        ),
+        (1, 2, 3, 4),
+        "a",
+        (),
+        {1: ("a", 100), 2: ("b", 400), 3: ("r", 500), 4: ("s", 600)},
+        ends=("b", "r", "s"),
+    ),
     # A season pack beside the filing episode (400): its episodes no name claims are judged and recorded at its 100.
     "pack-among-sharing": _SharedFolder(
         (("a", "Silo.S01.1080p.a", 100), _B_EPISODE),
@@ -2255,6 +2269,24 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         tunnel.carried = tuple((1, episode) for episode in shared.carried.get(letter, ()))
         tunnel.pass_rung(1501)
         store.tunnels.save(tunnel)
+    # While another works on the show's folder, a release sorted into it does not climb: the folder's own lock.
+    locks_dir = tunnel_locks_dir_for(config.paths.data_dir)
+    held_lock = acquire_tunnel_lock(show, lambda: False, locks_dir)
+    assert held_lock is not None
+    for letter, _, _ in shared.releases:
+        if letter != shared.files:
+            refused = run_tunnel(
+                by_hash[letter * 40].id,
+                TunnelRunContext(
+                    store.tunnels,
+                    {Rung.CLEAN: lambda tunnel, medium: None},
+                    config.paths.data_dir,
+                    EventBus(),
+                    writer_running=lambda: False,
+                ),
+            )
+            assert refused is TunnelRunOutcome.LOCKED
+    release_tunnel_lock(held_lock)
     # A tunnel that has ended on the folder, its release later than all and covering episode 2: it owns nothing.
     store.tunnels.save(
         Tunnel(
@@ -2330,12 +2362,15 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         for episode, (letter, chosen_at) in shared.records.items()
     }
 
-    # A tunnel whose release the filing placed resumes after its sort over a folder that is gone: nothing
-    # is left to run, its medium is in place, so it ends done and holds the episode it brought.
+    # A tunnel whose release the filing placed resumes after its sort over a folder that is gone: its
+    # medium is in place, so it takes the medium and the folder of that filing, climbs only its Plex check
+    # and ends done, holding the episode it brought.
     for letter in shared.ends:
         sibling = by_hash[letter * 40]
         assert not show.exists()
         after_sort = {rung: kernel for rung, kernel in engine.by_rung().items() if rung not in (Rung.INGEST, Rung.SORT)}
+        checked: list[str | None] = []
+        after_sort[Rung.PLEX] = lambda tunnel, medium, seen=checked: seen.append(tunnel.filed_path)
         ran = run_tunnel(
             sibling.id,
             TunnelRunContext(
@@ -2345,9 +2380,10 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         ended = store.tunnels.get(sibling.id)
         assert ended is not None
         assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
-        assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == {
-            episode for episode, (owner, _) in shared.records.items() if owner == letter
-        }
+        brought = {episode for episode, (owner, _) in shared.records.items() if owner == letter}
+        assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == brought
+        assert (ended.media_key, ended.filed_path, checked) == (_SHOW_KEY, str(in_place), [str(in_place)])
+        assert {(1, episode) for episode in brought} <= set(ended.carried)
 
     # A tunnel every episode of which a later choice held has no record: it closes superseded, the release in
     # place its winner, instead of resuming over the folder the filing took.
@@ -2370,6 +2406,77 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
             winner,
         )
         assert not store.tunnels.filed_by(sibling.id)
+
+
+@pytest.mark.parametrize("case", ["the-file-is-there", "the-file-is-gone", "still-filing"])
+def test_a_journey_another_filing_took_ends_on_what_the_library_holds_of_its_own_file(
+    store: AppStore, config: Config, tmp_path: Path, case: str
+) -> None:
+    """« Filed » is proved by the journey's own episode in the library, and never read before the filing ends.
+
+    Args:
+        store: The store.
+        config: The config.
+        tmp_path: The test's directory.
+        case: What the library holds of the sibling's episode.
+    """
+    staged = str(config.paths.staging_dir / "002-TVSHOWS" / "Silo (2023)")
+    library = tmp_path / "library" / "Silo (2023)"
+    (library / "Season 01").mkdir(parents=True)
+    (library / "Season 01" / "S01E01 - Freedom Day.mkv").write_bytes(b"1")
+    if case != "the-file-is-gone":
+        (library / "Season 01" / "S01E02 - Holston's Pick.mkv").write_bytes(b"2")
+    filing, sibling = TunnelId("t-filing"), TunnelId("t-sibling")
+    store.tunnels.save(
+        Tunnel(
+            id=filing,
+            created_at=1,
+            updated_at=1,
+            info_hash="f" * 40,
+            media_key=_SHOW_KEY,
+            chosen_at=100,
+            staging_path=staged,
+            filed_path=None if case == "still-filing" else str(library),
+            rung=Rung.DISPATCH,
+            state=TunnelState.RUNNING if case == "still-filing" else TunnelState.DONE,
+        )
+    )
+    store.tunnels.save(
+        Tunnel(
+            id=sibling,
+            created_at=2,
+            updated_at=2,
+            info_hash="a" * 40,
+            chosen_at=200,
+            staging_path=staged,
+            state=TunnelState.QUEUED,
+        )
+    )
+    unit = FilingUnit(_SHOW_KEY, 1, 2)
+    store.tunnels.record_filed(FiledRelease(unit, sibling, "a" * 40, "Silo.S01E02.a", chosen_at=200, filed_at=300))
+
+    ran = run_tunnel(
+        sibling,
+        TunnelRunContext(store.tunnels, {}, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+    )
+
+    ended = store.tunnels.get(sibling)
+    assert ended is not None
+    said = (ran, ended.state, ended.closure_reason, ended.media_key, ended.filed_path)
+    assert (
+        said
+        == {
+            "the-file-is-there": (TunnelRunOutcome.DONE, TunnelState.DONE, None, _SHOW_KEY, str(library)),
+            "the-file-is-gone": (
+                TunnelRunOutcome.CLOSED,
+                TunnelState.CLOSED,
+                ClosureReason.FILES_ABSENT,
+                _SHOW_KEY,
+                str(library),
+            ),
+            "still-filing": (TunnelRunOutcome.LOCKED, TunnelState.QUEUED, None, None, None),
+        }[case]
+    )
 
 
 def test_a_tunnel_whose_record_a_later_filing_replaced_still_ends_done_over_the_vanished_folder(

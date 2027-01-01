@@ -68,6 +68,7 @@ _PASS_KINDS: Final = {
     JobId.FOLLOW_DETECT: JobKind.DETECT,
     JobId.SEARCH: JobKind.SEARCH,
     JobId.GRAB: JobKind.GRAB,
+    JobId.RWK: JobKind.RATIO,
 }
 
 
@@ -172,6 +173,7 @@ class Scheduler:
         schedules: LiveSchedules,
         environment: Environment,
         first_fills: Mapping[JobId, Callable[[], bool]] | None = None,
+        gates: Mapping[JobId, Callable[[], bool]] | None = None,
     ) -> None:
         """Build the scheduler; nothing is opened until the first tick that fires.
 
@@ -184,12 +186,15 @@ class Scheduler:
             first_fills: By job, whether what it fills is still missing: asked soon after the start, and the job with
                 it when it answers so, then again :data:`FIRST_FILL_AGAIN_S` later while some is missing, the job
                 being asked :data:`FIRST_FILL_ASKS` times at most.
+            gates: By job, what it needs beside its schedule: answering ``False``, the job is off and nothing of it is
+                asked.
         """
         self._store = store
         self._runs = runs
         self._system_actor = system_actor
         self._schedules = schedules
         self._environment = environment
+        self._gates = dict(gates or {})
         #: The cron each job was fired on at the last tick, ``None`` for a job off; empty before it.
         self._crons: dict[JobId, str | None] = {}
         #: The first fills this process may still ask, and how many times each was asked.
@@ -275,7 +280,7 @@ class Scheduler:
         Returns:
             Its cron; ``None`` when the scheduler or the job is off.
         """
-        if not schedules.enabled:
+        if not schedules.enabled or not self._gates.get(job, lambda: True)():
             return None
         asked = cadence(job, self._environment, schedules)
         return asked.cron if asked.enabled else None

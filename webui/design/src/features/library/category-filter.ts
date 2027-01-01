@@ -71,8 +71,10 @@ export function incompleteListed(
  * What a category counts on a lens — ONE derivation, read by the filter pill
  * and by its panel (§13). EVERY LENS IS FILTERED BY THE SAME PILL, and the
  * category is the same remembered one: « Médias » prints the library's counts;
- * « Récents » and « Incomplets » count the rows they draw — a « Films » on
- * « Incomplets » reads 0, and the lens says why.
+ * « Incomplets » counts the rows it draws — a « Films » on « Incomplets » reads 0,
+ * and the lens says why. « Récents » is the same library in another order, so it
+ * counts as « Médias » does: its rows are read a page at a time, and counting
+ * those held said 24 beside « Médias » 26. Under a search it counts the rows held.
  *
  * @param category The category.
  * @param lens The lens in force: `cat`, `rec` or `inc`.
@@ -90,6 +92,6 @@ export function categoryCount(
   query: string,
 ): number {
   if (lens === "inc") return incompleteShown(incomplete, category, query).length;
-  if (lens === "rec") return rowsIn(recent, category).length;
+  if (lens === "rec" && query.trim() !== "") return rowsIn(recent, category).length;
   return category.count;
 }

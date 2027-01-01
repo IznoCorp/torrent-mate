@@ -13,6 +13,8 @@ const refetched: unknown[] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 let refusal: unknown = null;
 let answer: unknown;
+// The list read asked after a write: settled, unless a case holds it.
+let listRead: Promise<void> = Promise.resolve();
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
@@ -36,6 +38,7 @@ vi.mock("../../lib/shell-doors", () => ({
   icons: {},
   dialog: undefined,
 }));
+vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: {} }), touch: () => undefined } }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
@@ -48,8 +51,8 @@ vi.mock("../../ui/panel/contract", () => ({ CHOICES_STAND: "", registerProducer:
 
 const client = {
   getQueryData: () => undefined,
-  refetchQueries: async (filters: unknown) => void refetched.push(filters),
-  invalidateQueries: async (filters: unknown) => void refetched.push(filters),
+  refetchQueries: async (filters: unknown) => { refetched.push(filters); await listRead; },
+  invalidateQueries: async (filters: unknown) => { refetched.push(filters); await listRead; },
 } as never;
 
 const { installPlexVerbs } = await import("./plex-verbs");
@@ -108,6 +111,14 @@ describe("Acquisition verbs on send()", () => {
     await run("pause-own", "Lucky|true");
     expect(said).toEqual([i18next.t("verbs.acquisition.held")]);
     expect(refetched).toEqual([]);
+  });
+
+  it("says a pause from its own answer, never after the whole list is read again", async () => {
+    answer = { paused: false, keptGoingBy: [] };
+    listRead = new Promise<void>(() => undefined);
+    await run("pause-own", "Lucky|true");
+    listRead = Promise.resolve();
+    expect(said).toEqual([i18next.t("verbs.acquisitionSettings.paused")]);
   });
 
   it("keeps a pause refusal worded as a refusal", async () => {

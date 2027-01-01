@@ -164,7 +164,8 @@ describe("« Résoudre » on a decision whose folder is the server's staging pa
   it("ignores the staged medium a door left for another folder", () => {
     held.pending = [{ ...pendingDecision(), mediaId: "bbbbbbbbbbbbbbbb" }];
     held.state = { resolveTarget: "Another.Folder", resolveMedium: "bbbbbbbbbbbbbbbb" };
-    expect(screenText()).toContain(none);
+    expect(screenText()).toContain(i18next.t("screens.resolution.gone"));
+    expect(screenText().match(/Pluto/g)?.length ?? 0).toBeLessThan(3);
   });
 
   it("takes the door's medium for the folder the router names in its other normal form", () => {
@@ -264,6 +265,24 @@ describe("the screen of a folder already settled", () => {
     held.settled = [metropolis()];
     held.pending = [{ ...pendingDecision(), folder: FOLDER }];
     expect(drawn()).toContain("data-leave");
+  });
+});
+
+describe("the screen of a folder nothing knows", () => {
+  const drawn = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(ResolutionScreen)));
+
+  it("says it is not there, and offers no act on it", () => {
+    held.param = "x";
+    expect(screenText()).toContain(i18next.t("screens.resolution.gone"));
+    for (const act of ["data-leave", "data-not-media", "data-manual"]) expect(drawn()).not.toContain(act);
+    expect(screenText()).not.toContain(i18next.t("screens.resolution.noCandidates"));
+  });
+
+  it("announces no proposal above a folder that has none", () => {
+    held.cards.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
+    expect(screenText()).toContain(i18next.t("screens.resolution.noCandidates"));
+    expect(screenText()).not.toMatch(/Voici ce que/); // french-ok: the announcement that must be gone
+    expect(screenText()).not.toContain(i18next.t("screens.resolution.gone"));
   });
 });
 

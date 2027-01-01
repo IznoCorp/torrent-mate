@@ -69,7 +69,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   // A count then the word of its outcome: the template is only two placeholders.
   "screens.acquisition.askCount",
   // RWK's name, and a count of torrents with their size.
-  "settings.subjects.rwk", "screens.rwk.errorSubject", "screens.trackers.tabRwk", "screens.rwk.held_one", "screens.rwk.held_other",
+  "settings.subjects.rwk", "settings.subjects.trackers", "screens.rwk.errorSubject", "screens.trackers.tabRwk", "screens.rwk.held_one", "screens.rwk.held_other",
   // The name C411 gives its points, on its own site.
   "screens.trackers.points.names.zen",
   // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).
@@ -93,7 +93,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "settings.labels.imdb", "settings.labels.rotten_tomatoes", "settings.subjects.imdb",
   "settings.subjects.rotten_tomatoes", "settings.subjects.digitalcore", "settings.subjects.draupnirr",
   "settings.subjects.v3x", "settings.subjects.fcm", "settings.subjects.youtube", "settings.subjects.ytdlp",
-  "settings.subjects.tunnels", "settings.subjects.pipeline", "settings.subjects.web",
+  "settings.subjects.pipeline", "settings.subjects.web",
   "screens.media.genreNames.action",
   "screens.media.genreNames.animation", "screens.media.genreNames.crime",
   "screens.media.genreNames.romance", "screens.media.genreNames.thriller",
@@ -104,7 +104,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.accountPage.language.names.fr", "screens.accountPage.language.names.en", "navigation.pages.acq",
   "navigation.pages.trackers", "navigation.pages.maint", "roles.seed.admin", "push.generic.title",
   // Notation: symbols, units and placeholders, no word of either language.
-  "surfaces.clock.stamp", "screens.ranking.threshold", "screens.ranking.criteria.source", "screens.profile.criteria.source", "screens.ranking.criteria.seeders",
+  "surfaces.clock.stamp", "screens.ranking.threshold", "screens.ranking.criteria.source", "screens.profile.criteria.source",
   "screens.ranking.criteria.provider", "screens.trackers.panel.stateWithReason", "screens.torrents.size",
   "screens.torrents.rate", "screens.torrents.volumes", "screens.torrents.downloadRate",
   "screens.torrents.uploadRate", "screens.torrents.selectorCountOff", "screens.media.minutesShort",

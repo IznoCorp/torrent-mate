@@ -292,6 +292,9 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   grabSeasonForFollow: {
     method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",
   },
+  takeSeasonEpisodes: {
+    method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/episodes", holding: "held",
+  },
   grabForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/grab", holding: "held" },
   // « NE PLUS ATTENDRE CET ÉPISODE » writes a mark and closes requests that hold nothing to file; no file, no
   // torrent goes, and `resumeSeason` takes the mark back: held like the unfollow it is the episode's twin of.
@@ -337,6 +340,12 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   createRole: { method: "POST", template: "/roles", holding: "held", saidAfterReload: true },
   updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held", settles: "/roles/{roleId}", replaces: true, saidAfterReload: true },
   searchCrossSeed: { method: "POST", template: "/torrents/{infoHash}/cross-seed/search", holding: "held" },
+  // RWK ON DEMAND: both may start downloads that owe their seeding, so neither is kept to be sent days later.
+  runRatioPass: { method: "POST", template: "/trackers/ratio-keeper/pass", holding: "never", gesture: "screens.rwk.searchNow" },
+  takeRatioCandidate: {
+    method: "POST", template: "/trackers/ratio-keeper/candidates/{candidateId}/take", holding: "never",
+    gesture: "screens.rwk.take",
+  },
 };
 
 /**

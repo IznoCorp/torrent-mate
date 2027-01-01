@@ -112,8 +112,8 @@ def _media_details_to_movie_data(details: MediaDetails) -> dict[str, Any]:
         "release_date": details.release_date or (f"{details.year}-01-01" if details.year else ""),
         "first_air_date": f"{details.year}-01-01" if details.year else "",
         "runtime": details.runtime_minutes,
-        "vote_average": details.rating or 0.0,
-        "vote_count": 0,
+        "vote_average": details.rating,
+        "vote_count": details.vote_count,
         "genres": [
             {"id": gid, "name": gname}
             for gid, gname in zip_longest(details.genre_ids, details.genres, fillvalue=None)

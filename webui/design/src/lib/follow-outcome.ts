@@ -95,6 +95,47 @@ const countOf = (refusals: SearchRefusals, cause: string): number =>
 const ceilingFigure = (ceiling: number): string =>
   written(ceiling, String(ceiling).split(".")[1]?.length ?? 0);
 
+/**
+ * That no pack of a season is to be had, and how many of its episodes are, one by one.
+ *
+ * ONE SOURCE for the card, its panel, the media sheet, « À traiter » and the follow's sentences.
+ *
+ * @param alone What the season's search served.
+ * @param t The translation function.
+ * @returns « Pas de saison complète, N épisodes trouvés séparément ».
+ */
+export function episodesAloneSaid(alone: NonNullable<SearchRefusals["episodesAlone"]>, t: TFunction): string {
+  return t("screens.acquisition.seasonAlone.said", { count: alone.found.length });
+}
+
+/**
+ * When the season is asked episode by episode if nobody takes the episodes offered.
+ *
+ * @param alone What the season's search served.
+ * @param t The translation function.
+ * @returns The sentence.
+ */
+export function episodesAloneWaitSaid(alone: NonNullable<SearchRefusals["episodesAlone"]>, t: TFunction): string {
+  return t("screens.acquisition.seasonAlone.wait", { day: dayOf(alone.byEpisodesAt) });
+}
+
+/**
+ * How many episodes are not to be had, which ones and why.
+ *
+ * @param refusals What the season's search stored.
+ * @param t The translation function.
+ * @returns The sentence; null where every episode wanted was found.
+ */
+export function episodesAloneMissingSaid(refusals: SearchRefusals, t: TFunction): string | null {
+  const alone = refusals.episodesAlone;
+  if (alone === undefined || alone.missing.length === 0) return null;
+  const episodes = alone.missing.map((one) => `E${String(one).padStart(2, "0")}`).join(", ");
+  const rawCount = alone.causes.reduce((sum, one) => sum + one.count, 0);
+  const why = rawCount === 0 ? null : eachCause({ ...refusals, causes: alone.causes, rawCount }, t);
+  const key = why === null ? "missing" : "missingWhy";
+  return t(`screens.acquisition.seasonAlone.${key}`, { count: alone.missing.length, episodes, why });
+}
+
 /** What a request asks: each has its own size ceiling. */
 type AskedKind = NonNullable<SearchRefusals["maxReleaseSizeFor"]>;
 
@@ -297,7 +338,7 @@ export function costDoor(
 
 /** Why a search that found releases took none, with the cost limit it names, if any. */
 type Reason = {
-  is: "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "tried" | "removed" | "others";
+  is: "alone" | "betterSetAside" | "noneBetter" | "yearUnsaid" | "undersized" | "copyInPlace" | "limit" | "limitAndProfile" | "profile" | "sources" | "tried" | "removed" | "others";
   limit?: string;
 };
 
@@ -316,6 +357,8 @@ type Reason = {
  * @returns The reason.
  */
 function reasonOf(refusals: SearchRefusals): Reason {
+  // NO PACK, AND EPISODES TO BE HAD ONE BY ONE: neither the profile nor a limit is the way out.
+  if (refusals.episodesAlone !== undefined) return { is: "alone" };
   if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return { is: "betterSetAside" };
   if (countOf(refusals, NOT_BETTER_CAUSE) > 0) return { is: "noneBetter" };
   if (countOf(refusals, YEAR_CAUSE) > 0) return { is: "yearUnsaid" };
@@ -339,6 +382,7 @@ function reasonOf(refusals: SearchRefusals): Reason {
 
 /** The short word of each reason that names no cost limit. */
 const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndProfile">, string>> = {
+  alone: "surfaces.ladder.noWholeSeason",
   betterSetAside: "surfaces.ladder.allFiltered",
   noneBetter: "surfaces.ladder.nothingBetter",
   yearUnsaid: "surfaces.ladder.yearUnsaid",
@@ -522,6 +566,7 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   // COUNTED WITH NO CAUSE, by a search of before the causes: how many came back is known, and « rien trouvé » is false.
   if (refusals.causes.length === 0) return t("screens.acquisition.refused.noneKept", { count: refusals.rawCount });
   const inPlace = countOf(refusals, HELD_COPY_CAUSE);
+  if (refusals.episodesAlone !== undefined) return episodesAloneSaid(refusals.episodesAlone, t);
   switch (reasonOf(refusals).is) {
     case "betterSetAside":
       return t("screens.acquisition.refused.better_off_profile.setAside", { count: countOf(refusals, BETTER_OFF_PROFILE_CAUSE) });
@@ -628,10 +673,24 @@ function soleCause(refusals: SearchRefusals): string | null {
  */
 export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolean {
   const refusals = follow.searchRefusals === undefined ? undefined : besideHeldCopy(follow.searchRefusals);
-  if (refusals === undefined || refusals.rawCount === 0) return false;
+  if (refusals === undefined || refusals.rawCount === 0 || refusals.episodesAlone !== undefined) return false;
   if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return true;
   const cause = soleCause(refusals);
   return cause !== null && PROFILE_CAUSES.includes(cause);
+}
+
+/**
+ * Whether a follow's last search met releases and none better than the copy in place: the copy alone, or beside
+ * releases no better than it.
+ *
+ * @param follow The follow.
+ * @returns True when another quality is the only thing left to ask for.
+ */
+export function nothingBetter(follow: Pick<Follow, "searchRefusals">): boolean {
+  const refusals = follow.searchRefusals;
+  if (refusals === undefined || refusals.rawCount === 0 || refusals.causes.length === 0) return false;
+  const { is } = reasonOf(refusals);
+  return is === "noneBetter" || is === "copyInPlace";
 }
 
 /**

@@ -277,6 +277,36 @@ class TestRequesters:
         assert set(world.requesters(row)) == {ALICE, BOB, DAVE}
 
 
+class TestAFilmAsked:
+    """A film asked is in the queue from the ask."""
+
+    def test_a_film_just_asked_has_its_ask_in_the_queue_before_its_search_runs(self, world: FollowWorld) -> None:
+        """Its search waits its turn: with no row until then, « En cours » did not show the film asked."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        rows = world.store.wanted.list_for_followed(film.id, kind="movie")
+        assert [(one.status, one.trigger, one.last_search_at) for one in rows] == [("pending", "automatic", None)]
+
+    def test_a_film_left_to_the_scheduled_passes_asks_nothing_yet(self, world: FollowWorld) -> None:
+        """Proposed by a follow rule and searched by no prime: the passes open its ask, as before."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999, prime=False)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        assert world.store.wanted.list_for_followed(film.id, kind="movie") == []
+
+    def test_a_film_asked_by_a_second_account_opens_no_second_ask(self, world: FollowWorld) -> None:
+        """One film, one ask, whoever joins it."""
+        world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+        world.follows.create(actor(BOB), FILM, title="Matrix", kind="movie", year=1999)
+
+        (film,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert film.id is not None
+        assert len(world.store.wanted.list_for_followed(film.id, kind="movie")) == 1
+
+
 class TestSettings:
     """Quality and pause, and their projection on the row the engine reads."""
 
@@ -892,6 +922,26 @@ class TestSearchRefusals:
 
         assert view.search_refusals == RefusedSearch(refusals=latest, season=2, episode=None, searched_at=NOW - 3_600)
 
+    def test_a_refused_season_speaks_before_a_later_search_that_found_nothing(self, world: FollowWorld) -> None:
+        """The refusal the card counts is the one it words: a later « nothing » of another season lost the size."""
+        row = _create(world, ALICE)
+        refused_row = world.searched_row(row, 1, last_search_at=NOW - 7_200, outcome="all_filtered")
+        other = world.searched_row(row, 2, last_search_at=NOW - 3_600, outcome="no_matching_season")
+        refused = SearchRefusals(
+            raw=2,
+            causes={RefusalCause.OVER_SIZE: 2},
+            accepted_audio=("VF",),
+            max_release_size_gb=50.0,
+            max_release_size_for="season",
+        )
+        world.store.wanted.record_search_outcome(refused_row, "all_filtered", 0, refusals=refused)
+        met_others = SearchRefusals(raw=4, causes={RefusalCause.TITLE: 4}, accepted_audio=("VF",))
+        world.store.wanted.record_search_outcome(other, "no_matching_season", 0, refusals=met_others)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_refusals == RefusedSearch(refusals=refused, season=1, episode=None, searched_at=NOW - 7_200)
+
     def test_a_row_no_longer_waiting_does_not_speak(self, world: FollowWorld) -> None:
         """A grabbed row keeps its old refusal, but the follow waits on its download: no cause served."""
         row = _create(world, ALICE)
@@ -1333,6 +1383,21 @@ class TestProjectionAfterEachWrite:
         world.attempts(new, 3)
         (view,) = world.follows.read_follows(actor(ALICE))
         assert view.searches == 3
+
+    def test_every_follower_reads_one_count_of_the_follow_s_searches(self, world: FollowWorld) -> None:
+        """One follow said « 5 recherches » to one account and « 4 » to the other, each counted from its own date."""
+        row = _create(world, ALICE)
+        first = world.searched_row(row, 1, last_search_at=NOW + 30)
+        world.attempts(first, 1)
+        world.clock += 86_400
+        _create(world, BOB)
+        second = world.searched_row(row, 2, last_search_at=int(world.clock) + 30)
+        world.attempts(second, 4)
+
+        (alice,) = world.follows.read_follows(actor(ALICE))
+        (bob,) = world.follows.read_follows(actor(BOB))
+
+        assert (alice.searches, bob.searches) == (5, 5)
 
     def test_a_join_lifts_a_pause_the_joiner_does_not_share(self, world: FollowWorld) -> None:
         """Alice paused alone; Bob joining unpaused means not every holder paused: the row turns on."""

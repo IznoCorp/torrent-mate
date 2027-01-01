@@ -656,6 +656,8 @@ class TrackerEconomyConfig(_StrictModel):
         min_seed_time: Minimum seed obligation, stored as integer seconds.
             Accepts a humanized string (e.g. "72h") or a bare int at config load.
         hit_and_run_grace: Grace seconds after download before H&R counting. Default 0.
+        hit_and_run_min_downloaded: The part downloaded, in ]0, 1], from which a torrent owes its seeding
+            although it never completed. ``None`` (absent) = only a completed download owes.
         alert_threshold: Account ratio under which the ratio alert fires. Default
             :data:`DEFAULT_ALERT_THRESHOLD`; an explicit ``null`` switches the alert off (the
             key given as ``None`` is told apart from the absent key by ``model_fields_set``).
@@ -671,6 +673,7 @@ class TrackerEconomyConfig(_StrictModel):
     # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
     min_seed_time: int = Field(ge=0, json_schema_extra={"duration": True})
     hit_and_run_grace: int = Field(default=0, ge=0, json_schema_extra={"duration": True})
+    hit_and_run_min_downloaded: float | None = Field(default=None, gt=0, le=1)
     alert_threshold: float | None = Field(default=DEFAULT_ALERT_THRESHOLD, ge=0)
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")

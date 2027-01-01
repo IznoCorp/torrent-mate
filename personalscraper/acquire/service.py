@@ -890,6 +890,31 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             waiting_removed=self._only_removed,
         )
 
+    def offers_other_release(self, wanted_id: int, dead_hash: str, dead_name: str) -> bool | None:
+        """Say whether the trackers offer another release than a dead download, writing nothing.
+
+        Args:
+            wanted_id: The grabbed row.
+            dead_hash: The dead torrent's hash, excluded like those tried before.
+            dead_name: The dead torrent's name: a release with no published hash and that very title is it.
+
+        Returns:
+            ``True`` when one is offered, ``False`` when the search concluded there is none takeable,
+            ``None`` when it did not conclude.
+        """
+        item = self._store.wanted.get(wanted_id)
+        if item is None:
+            return None
+        tried = frozenset(self._store.wanted.list_tried_hashes(wanted_id)) | {dead_hash.lower()}
+        verdict = self._orchestrator.search(item, self._resolve_profile(item), exclude_hashes=tried)
+        if verdict.disposition == "available":
+
+            def plain(title: str) -> str:
+                return "".join(one for one in title.casefold() if one.isalnum())
+
+            return any(one.info_hash or plain(one.title) != plain(dead_name) for one, _score in verdict.ranked)
+        return False if verdict.disposition == "not_found" or verdict.outcome == "no_seeders" else None
+
     def _split_rows(self, season: WantedItem, queue: list[WantedItem], *, limit: int | None) -> list[WantedItem]:
         """The episode rows a season just split into, that the pass does not hold yet.
 

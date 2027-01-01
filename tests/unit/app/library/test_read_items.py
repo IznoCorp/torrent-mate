@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import unicodedata
+from dataclasses import replace
 from datetime import date
 
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.actor import RoleId, RoleKind
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.library.reads import LIBRARY_PAGE_SIZE, LibrarySort
 from personalscraper.conf.models.config import Config
@@ -368,3 +371,17 @@ def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(wor
     assert read(LibrarySort.AZ, " - ") == [("A", 0), ("K", 1), ("Z", 2)]
     assert read(LibrarySort.AZ, "zod") is None, "the best answers come first: no letter runs through them"
     assert read(LibrarySort.MISSING) is None
+
+
+def test_an_account_that_cannot_identify_a_folder_is_served_no_path_of_the_machine(world: World) -> None:
+    """Without ``pipeline.control`` the folder is still listed, by its title; where it stands is not said."""
+    nameless = world.index.item("Home Video", year=None)
+    world.index.movie_file(nameless, "films/Home Video")
+    world.index.attribute(nameless, "dispatch_path", "/disk1/films/Home Video")
+    member = replace(
+        world.actor, role_kind=RoleKind.ORDINARY, role_rights=frozenset({Right.LIBRARY_READ}), role_id=RoleId("member")
+    )
+
+    found = world.library.read_unidentified(member)
+
+    assert [(one.title, one.folder) for one in found] == [("Home Video", None)]

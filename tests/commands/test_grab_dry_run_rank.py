@@ -90,17 +90,18 @@ _CANDIDATE_A = TrackerResult(
     download_url="https://c411.test/t/a",
 )
 
-# Candidate B — SECOND in the results, a distinct release (different codec +
+# Candidate B — SECOND in the results, another quality (2160p: one quality would
+# put the lighter first, whatever its seeders), a distinct release (different
 # group ⇒ different fuzzy key ⇒ no merge with A). 800 seeders ⇒ rank() scores
 # it 1000 and floats it to the top. This is the release the REAL grab acts on.
 _CANDIDATE_B = TrackerResult(
     provider="c411",
     tracker_id="b2",
-    title="Alpha 2024 MULTi 1080p BluRay x265-QTB",
+    title="Alpha 2024 MULTi 2160p BluRay x265-QTB",
     size=ByteSize(9_000_000_000),
     seeders=800,
     leechers=0,
-    resolution="1080p",
+    resolution="2160p",
     source="BluRay",
     info_hash="b2b2b2",
     download_url="https://c411.test/t/b",

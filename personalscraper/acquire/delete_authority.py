@@ -27,7 +27,15 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
-from personalscraper.acquire.obligations import binding_rule, deadline_of, judge, rules_unwritten
+from personalscraper.acquire.obligations import (
+    SeedHold,
+    binding_rule,
+    deadline_of,
+    judge,
+    leaving_of,
+    rules_unwritten,
+    seed_hold,
+)
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.acquire.unplaced_obligations import may_be_filed_in
 from personalscraper.api.torrent._base import lookup_scoped, scoped
@@ -311,6 +319,26 @@ class DeleteAuthority:
             rule_unknown=rule_unknown,
             economies=self._economies_now(),
         )
+
+    def seed_hold(self, torrent: TorrentItem) -> SeedHold | None:
+        """Say why *torrent*, which received data, must stay in the client (:func:`~.obligations.seed_hold`).
+
+        Args:
+            torrent: The torrent, as the client lists it.
+
+        Returns:
+            ``seeding_owed``, ``rules_unknown``, or ``None`` when taking it out breaks nothing; a store that
+            cannot be read is ``rules_unknown``.
+        """
+        if self._store is None:
+            return "rules_unknown"
+        try:
+            rows = self._store.seed.list_active_by_hash(torrent.hash)
+        except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: the torrent stays
+            log.warning("acquire.delete_authority.obligation_unreadable", info_hash=torrent.hash, error=str(exc))
+            return "rules_unknown"
+        tracker = None if self._entry_tracker is None else self._entry_tracker.of(torrent)
+        return seed_hold(rows, tracker, self._economies_now(), leaving_of(torrent))
 
     def _economies_now(self) -> Mapping[str, TrackerEconomyConfig]:
         """The economy map the row's arm of « unknown » reads; none held reads every row unknown.

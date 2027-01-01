@@ -90,10 +90,12 @@ _LEAVE_IT: Final = frozenset(
     "updateConfigurationFile restartWeb pausePipeline resumePipeline killPipeline setWatcher "
     # The follows, the searches and the downloads: what they bring is filed by a journey.
     "createFollow updateFollow deleteFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
-    "grabSeasonForFollow grabForFollow rejectSuggestion undoSuggestionRejection runDetection requeueJourney "
-    "setJourneyYear answerJourneyAudio resolvePlexMatch abandonJourney dismissClosure removeDownload previewRanking "
-    "setAcquisitionProfile setAcquisitionPause createFollowRule updateFollowRule deleteFollowRule requestRuleMatches "
-    "refuseRuleMatch undoRuleMatchRefusal "
+    "grabSeasonForFollow takeSeasonEpisodes grabForFollow rejectSuggestion undoSuggestionRejection runDetection "
+    "requeueJourney setJourneyYear answerJourneyAudio resolvePlexMatch abandonJourney dismissClosure removeDownload "
+    "previewRanking setAcquisitionProfile setAcquisitionPause createFollowRule updateFollowRule deleteFollowRule "
+    "requestRuleMatches refuseRuleMatch undoRuleMatchRefusal "
+    # RWK keeps its torrents for the ratio alone: none is ever filed.
+    "runRatioPass takeRatioCandidate "
     # The trackers.
     "markBrokenObligationSeen cutCrossSeed searchCrossSeed writeCrossSeedExclusion undoCrossSeedExclusion "
     "uploadCrossSeed settleCrossSeedUpload discardCrossSeedDraft "
@@ -140,6 +142,7 @@ _JOBS: Final[dict[JobId, tuple[_Said, ...]]] = {
     JobId.SEED_SWEEP: (),
     JobId.SEED_PURGE: (),
     JobId.CROSS_SEED_SWEEP: (),
+    JobId.RWK: (),
 }
 
 _SAID: Final = sorted({one for table in (_ACTS, _RUNS, _JOBS) for said in table.values() for one in said})

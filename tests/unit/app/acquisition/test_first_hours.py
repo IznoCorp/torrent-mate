@@ -83,6 +83,7 @@ def _film(world: FollowWorld, *, year: int | None, outcome: str | None = None, a
     world.settle_all()
     followed = world.store.follow.list_all()[0].id
     assert followed is not None
+    world.store._conn.execute("DELETE FROM wanted")  # the ask the follow opened gives way to the reprise's
     world.store.wanted.add(
         WantedItem(
             media_ref=FILM,

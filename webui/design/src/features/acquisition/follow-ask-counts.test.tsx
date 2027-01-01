@@ -147,7 +147,7 @@ describe("a followed show whose next episode is dated", () => {
 describe("the follow sheet of the same follow", () => {
   it("adds the same line, with the next search", () => {
     const at = new Date(2026, 7, 10, 9, 45).toISOString();
-    expect(panelWords(unknownSerialKillers, at)).toContain("18 demandes · rien trouvé. Prochaine recherche à 9 h 45."); // french-ok: the rendered line the test asserts, from fr.json's words
+    expect(panelWords(unknownSerialKillers, at)).toContain("18 demandes · rien trouvé. Prochaine recherche à 9\u00a0h\u00a045."); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says none is scheduled, where the server schedules none", () => {

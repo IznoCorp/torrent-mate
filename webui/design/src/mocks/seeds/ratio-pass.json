@@ -1,0 +1,94 @@
+{
+  "runUid": "ratio-pass-1",
+  "mode": "trial",
+  "byHand": false,
+  "startedAt": 1798804800,
+  "endedAt": 1798804806,
+  "stoppedReason": "trial",
+  "trackers": [
+    {
+      "name": "c411",
+      "outcome": "searched",
+      "reason": null,
+      "seen": 100,
+      "free": 6,
+      "refused": [
+        {
+          "reason": "not_free",
+          "count": 94
+        },
+        {
+          "reason": "too_many_seeders",
+          "count": 3
+        },
+        {
+          "reason": "followed",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "v3x",
+      "outcome": "searched",
+      "reason": null,
+      "seen": 100,
+      "free": 2,
+      "refused": [
+        {
+          "reason": "not_free",
+          "count": 98
+        },
+        {
+          "reason": "no_seeder",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "draupnirr",
+      "outcome": "skipped",
+      "reason": "tracker_off",
+      "seen": 0,
+      "free": 0,
+      "refused": []
+    }
+  ],
+  "candidates": [
+    {
+      "id": "c411-amber-lantern",
+      "tracker": "c411",
+      "title": "The.Amber.Lantern.2019.1080p.WEB.x264-DEMO",
+      "sizeBytes": 4294967296,
+      "seeders": 2,
+      "pointsPerGibDay": 0.14,
+      "pointsSource": "estimate",
+      "rankedBy": "points",
+      "taken": false,
+      "notTaken": "trial"
+    },
+    {
+      "id": "v3x-paper-harbour",
+      "tracker": "v3x",
+      "title": "Paper.Harbour.S01E03.720p.WEB-DEMO",
+      "sizeBytes": 115343360,
+      "seeders": 1,
+      "pointsPerGibDay": 56.4,
+      "pointsSource": "published",
+      "rankedBy": "points",
+      "taken": false,
+      "notTaken": "trial"
+    },
+    {
+      "id": "c411-quiet-orchard",
+      "tracker": "c411",
+      "title": "Quiet.Orchard.2021.1080p.BluRay-DEMO",
+      "sizeBytes": 6442450944,
+      "seeders": 4,
+      "pointsPerGibDay": 0.11,
+      "pointsSource": "estimate",
+      "rankedBy": "points",
+      "taken": false,
+      "notTaken": "trial"
+    }
+  ]
+}

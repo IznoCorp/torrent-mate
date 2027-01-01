@@ -36,7 +36,7 @@ describe("momentOf", () => {
 
   it("says the day, then the time, before it — never a bare hour a past day shares (M4)", () => {
     // french-ok: the rendered moment the test asserts, from fr.json's words
-    expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 02 h 00");
+    expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 02\u00a0h\u00a000");
   });
 });
 
@@ -61,7 +61,7 @@ describe("dayStampOf", () => {
     freezeClock("2026-08-10");
     // french-ok: the rendered moments the test asserts, from fr.json's words
     expect([dayStampOf(MORNING), dayStampOf(EVENING_BEFORE), dayStampOf(WEEKS_BEFORE)])
-      .toEqual(["aujourd'hui, 06 h 16", "hier, 22 h 51", "15 juillet, 14 h 52"]); // french-ok: rendered copy
+      .toEqual(["aujourd'hui, 06\u00a0h\u00a016", "hier, 22\u00a0h\u00a051", "15 juillet, 14\u00a0h\u00a052"]); // french-ok: rendered copy
   });
 });
 
@@ -86,7 +86,7 @@ describe("dayStampOf, on the real clock", () => {
     const LATE_EVENING_BEFORE = Date.parse("2026-08-10T21:00:00Z") / 1000;
     // french-ok: the rendered moments the test asserts, from fr.json's words
     expect([thawed.dayStampOf(JUST_AFTER_MIDNIGHT), thawed.dayStampOf(LATE_EVENING_BEFORE)])
-      .toEqual(["aujourd'hui, 00 h 15", "hier, 23 h 00"]); // french-ok: rendered copy
+      .toEqual(["aujourd'hui, 00\u00a0h\u00a015", "hier, 23\u00a0h\u00a000"]); // french-ok: rendered copy
   });
 });
 

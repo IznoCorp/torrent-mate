@@ -8,7 +8,7 @@ its streak.
 
 from __future__ import annotations
 
-from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, record_client_connection, reswitch_stalled
+from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, record_client_connection
 from personalscraper.acquire._stall_watch import CONNECTION_READ_GAP_S
 from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.core.event_bus import EventBus
@@ -19,6 +19,7 @@ from tests.acquire.test_reswitch import (  # noqa: F401 — the fixtures are use
     _ListingClient,
     _lone_broken_past_deadline,
     _positive_readings,
+    reswitch_stalled,
     store,
 )
 

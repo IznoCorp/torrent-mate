@@ -530,3 +530,19 @@ class TestExtractLegacyMovieIds:
         nfo = tmp_path / "x.nfo"
         nfo.write_text("<movie><id>tt0000001</id><tmdbid>12345</tmdbid></movie>")
         assert is_nfo_complete(nfo) is False
+
+
+def test_extract_nfo_metadata_reads_a_zero_of_both_as_unknown(tmp_path: Path) -> None:
+    """NFOs already written say 0 for what nobody answered: no rating, and no vote count, is read from them."""
+    nfo = tmp_path / "movie.nfo"
+    nfo.write_text(
+        "<movie><ratings>"
+        '<rating name="themoviedb" max="10"><value>0</value><votes>0</votes></rating>'
+        '<rating name="imdb" max="10"><value>0.0</value><votes>0</votes></rating>'
+        '<rating name="trakt" max="10"><value>7.4</value><votes>0</votes></rating>'
+        "</ratings></movie>"
+    )
+
+    meta = extract_nfo_metadata(nfo)
+
+    assert meta["ratings"] == [{"source": "trakt", "score": "7.4", "votes": None}]

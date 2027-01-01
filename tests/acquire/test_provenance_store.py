@@ -348,7 +348,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 65  # latest: 065 an account's points
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 66  # latest: 066 RWK's passes
 
 
 class TestRunLinkage:

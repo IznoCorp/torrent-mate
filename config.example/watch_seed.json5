@@ -9,9 +9,11 @@
     // verify_timeout_s: 900,
   },
   // RWK, the Ratio Warm Keeper: torrents kept for the ratio alone (docs/features/rwk/DESIGN.md).
-  // Nothing downloads yet. Sizes in GiB; download_dir is absolute, outside the completed downloads
+  // Arrives off: nothing searches or downloads until mode and a tracker are turned on. Sizes in GiB; download_dir is absolute, outside the completed downloads
   // and the staging area.
   rwk: {
+    // mode: "off", // "off" | "trial" | "on"
+    // trackers: { v3x: { enabled: false, batch: 10 }, draupnirr: { enabled: false, batch: 10 } },
     disk_ceiling_gb: 100,
     free_space_floor_gb: 150,
     // download_dir: "/path/to/rwk",

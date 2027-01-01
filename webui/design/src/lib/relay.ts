@@ -232,7 +232,7 @@ function receive(raw: string): void {
 function retry(): void {
   disarmLiveness();
   const attempts = countAttempt();
-  reportCondition({ condition: isLost(attempts) ? "lost" : "reconnecting" });
+  reportCondition({ condition: isLost(attempts) || offline() ? "lost" : "reconnecting" });
   if (attempts === 1) awaySince = Date.now();
   if (!mayCall()) {
     parked = true;
@@ -243,7 +243,7 @@ function retry(): void {
 
 /** Whether a call is worth making: somebody sees the page, and the device says it has a network. */
 function mayCall(): boolean {
-  return globalThis.document?.visibilityState !== "hidden" && globalThis.navigator?.onLine !== false;
+  return globalThis.document?.visibilityState !== "hidden" && !offline();
 }
 
 /** The scheduled attempt, unless the page was put away or the network lost while it waited. */
@@ -372,8 +372,27 @@ function connect(): void {
  */
 export function installRelay(): void {
   globalThis.document?.addEventListener("visibilitychange", callWhenBack);
+  // THE BROWSER KNOWS BEFORE THE SILENCE DOES: the deadline left the light « connected » for the length of it.
+  globalThis.addEventListener?.("offline", cutOff);
   globalThis.addEventListener?.("online", callWhenBack);
-  connect();
+  if (offline()) cutOff();
+  else connect();
+}
+
+/** Whether the browser says it has no network. Only a plain « no » counts: unsaid is not offline. */
+function offline(): boolean {
+  return globalThis.navigator?.onLine === false;
+}
+
+/** Lets the socket go and says the link is lost; nothing is dialled until the network is back or asked for. */
+function cutOff(): void {
+  if (retryTimer !== null) {
+    globalThis.clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  parked = true;
+  letGo("the browser is offline");
+  reportCondition({ condition: "lost" });
 }
 
 

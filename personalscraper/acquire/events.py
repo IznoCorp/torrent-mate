@@ -24,6 +24,17 @@ from personalscraper.core.identity import MediaRef
 
 
 @dataclass(frozen=True, kw_only=True)
+class RatioPassChanged(Event):
+    """RWK's pass moved on: it started, a candidate was judged or taken, or it ended.
+
+    Attributes:
+        run_uid: The request whose results moved.
+    """
+
+    run_uid: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class SeriesFollowed(Event):
     """A TV series or movie was added to the follow list.
 
@@ -807,7 +818,8 @@ class DownloadsMoved(Event):
     """What the queue says of the downloads under way changed at one reading, batched.
 
     A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
-    client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
+    client falling silent or answering again, a torrent the client did not hold, whoever added it. It names no torrent:
+    the reads it refreshes say what their reader may see.
 
     Attributes:
         coming: Whether WHAT COMES changed too: a torrent read as removed, or back in the client. The figures of a show
@@ -836,6 +848,7 @@ __all__ = [
     "PreprodPurgeCompleted",
     "RatioAlertRaised",
     "RatioMeasured",
+    "RatioPassChanged",
     "SeasonAbsorbedEpisodes",
     "SeasonEscalatedAfterEpisodeFailures",
     "SeasonFellBackToEpisodes",

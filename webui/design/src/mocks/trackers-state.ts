@@ -7,6 +7,7 @@
 import DOWNLOADS from "./seeds/downloads.json";
 import OBLIGATIONS from "./seeds/obligations.json";
 import TRACKERS from "./seeds/trackers.json";
+import RATIO_PASS from "./seeds/ratio-pass.json";
 import { mockState } from "./state";
 import { CROSS_SEED_OBLIGATIONS, nowSeconds } from "./cross-seed-state";
 import type { components } from "../contract/types";
@@ -34,6 +35,8 @@ export type TrackersHeld = {
   clientOff: boolean;
   /** The reason a state POSED for a tracker's unknown ratio, by tracker; the read derives the others. */
   ratioReasons: Record<string, NonNullable<Schemas["Tracker"]["ratioUnknownReason"]>>;
+  /** RWK's last pass, `null` before the first one. */
+  ratioPass: Schemas["RatioPass"] | null;
 };
 
 // WHAT A FIRST MEASURE STARTS FROM for an account the layer held UNKNOWN: no volume read yet.
@@ -99,6 +102,7 @@ export function trackersState(): TrackersHeld {
       clientAvailable: true,
       clientOff: false,
       ratioReasons: {},
+      ratioPass: structuredClone(RATIO_PASS) as Schemas["RatioPass"],
     };
     loseFiles(subject);
     held.set(owner, subject);

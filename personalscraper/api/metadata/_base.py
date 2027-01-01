@@ -164,7 +164,7 @@ class MediaDetails:
         overview: Full plot summary.
         genres: List of genre names.
         runtime_minutes: Runtime in minutes.
-        rating: Average rating (0-10 scale).
+        rating: Average rating (0-10 scale), ``None`` when nobody rated it: never 0.
         images: List of associated artwork items.
         external_ids: External identifiers keyed by source (e.g. "imdb" → "tt1234567").
         seasons: For TV shows, the season catalog summary (season number,
@@ -252,6 +252,8 @@ class MediaDetails:
     directors: list[str] = field(default_factory=list)
     creators: list[str] = field(default_factory=list)
     production_country_names: list[str] = field(default_factory=list)
+    #: How many votes stand behind ``rating``, ``None`` when the provider says none: never 0.
+    vote_count: int | None = None
 
 
 def names_in_order(names: Iterable[object]) -> list[str]:

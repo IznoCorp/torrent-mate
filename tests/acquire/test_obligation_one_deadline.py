@@ -78,6 +78,7 @@ class _Client:
                     state="uploading",
                     progress=1.0,
                     completion_on=None,
+                    downloaded_bytes=None,
                     content_path=None,
                     save_path="",
                 )

@@ -27,11 +27,11 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, 
 
 describe("what is said of one thing missing", () => {
   it.each([
-    [{}, "Bande-annonce à venir, prochain essai le 6 janvier."], // french-ok: the sentence the reader must see
-    [{ cause: null, nextTryAt: at(-1) }, "Bande-annonce à venir, prochain essai dans l'heure."], // french-ok: idem
-    [{ cause: "none_found" }, "Aucune bande-annonce trouvée, nouvel essai le 6 janvier."], // french-ok: idem
-    [{ cause: "none_found", nextTryAt: null }, "Aucune bande-annonce trouvée."], // french-ok: idem
-    [{ nextTryAt: null }, "La bande-annonce n'a pas pu être récupérée."], // french-ok: idem
+    [{}, "Fichier de la bande-annonce à venir, prochain essai le 6 janvier."], // french-ok: the sentence the reader must see
+    [{ cause: null, nextTryAt: at(-1) }, "Fichier de la bande-annonce à venir, prochain essai dans l'heure."], // french-ok: idem
+    [{ cause: "none_found" }, "Aucun fichier de bande-annonce trouvé, nouvel essai le 6 janvier."], // french-ok: idem
+    [{ cause: "none_found", nextTryAt: null }, "Aucun fichier de bande-annonce trouvé."], // french-ok: idem
+    [{ nextTryAt: null }, "Le fichier de la bande-annonce n'a pas pu être récupéré."], // french-ok: idem
     [{ kind: "episode_images_untold" }, "Image d'épisode que Plex ne montre pas encore, prochain essai le 6 janvier."], // french-ok: idem
     [{ kind: "poster_language" }, "Affiche dans la langue d'origine à venir, prochain essai le 6 janvier."], // french-ok: idem
   ] as [Partial<Thing>, string][])("%j", (over, said) => {
@@ -62,7 +62,7 @@ describe("the maintenance section", () => {
     const html = drawn([{
       ref: { provider: "tmdb", providerId: "603" }, kind: "movie", title: "Demo", year: 1999, things: [trailer()],
     }]);
-    expect(text(html)).toContain("Demo (1999) Bande-annonce à venir, prochain essai le 6 janvier."); // french-ok: idem
+    expect(text(html)).toContain("Demo (1999) Fichier de la bande-annonce à venir, prochain essai le 6 janvier."); // french-ok: idem
     expect(html).toContain('data-mediasheet="Demo" data-provider="tmdb" data-provider-id="603" data-kind="movie"');
   });
 
@@ -102,12 +102,12 @@ describe("the medium's sheet", () => {
 
   it("says when the trailer is tried again, in place of « none »", () => {
     const said = drawn({ owed: [trailer()] });
-    expect(said).toContain("Bande-annonce à venir"); // french-ok: idem
+    expect(said).toContain("Fichier de la bande-annonce à venir"); // french-ok: idem
     expect(said).not.toContain(NONE);
   });
 
   it("says it over a provider's trailer too: the file is what is missing", () => {
-    expect(drawn({ owed: [trailer()] }, { key: "abcdef", name: "Trailer" })).toContain("Bande-annonce à venir"); // french-ok: idem
+    expect(drawn({ owed: [trailer()] }, { key: "abcdef", name: "Trailer" })).toContain("Fichier de la bande-annonce à venir"); // french-ok: idem
   });
 
   it("leaves the images to the library block, which names them", () => {

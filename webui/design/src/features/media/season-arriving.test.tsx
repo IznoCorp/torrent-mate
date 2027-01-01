@@ -103,7 +103,7 @@ async function drawn(
     aired: { 3: 10, 2: 10, 1: 10 }, owned: { ...(inLibrary ? { 1: NUMBERS } : {}), ...(listed.held ? { 3: NUMBERS } : {}) }, missing: { 2: NUMBERS, ...(listed.held ? {} : { 3: NUMBERS }) },
     tally: null, heldAired: {}, onItsWay: only ? stale.onlyAsked ?? {} : listed.coming ? { 3: NUMBERS } : {}, ...stale,
   };
-  client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status }]);
+  client.setQueryData(["/api/v1/acquisition/followed", ""], [{ title: TITLE, status, kind: "show", ids: { tvdb: 9001 } }]);
   client.setQueryData(completenessQuery(TITLE, "tvdb:9001").queryKey, completeness);
   client.setQueryData(seasonsQuery("tvdb", "9001", "show").queryKey, answer as never);
   client.setQueryData(mediaSheetQuery("tvdb", "9001", "show").queryKey, { ids: { tvdb: 9001 }, owned: inLibrary, seasons: [], episodes: {} } as never);

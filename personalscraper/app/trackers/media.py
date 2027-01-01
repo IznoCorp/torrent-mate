@@ -12,7 +12,7 @@ of being threaded through each of the five readers that call it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
@@ -22,11 +22,13 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.nfo_utils import parse_title_year
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.app.library.one_title import MediumKind, OneTitle
+    from personalscraper.app.tunnels.model import FiledRelease, Tunnel, TunnelId
 
 __all__ = [
     "HeldMedium",
@@ -36,7 +38,9 @@ __all__ = [
     "held_instead",
     "ids_of",
     "ids_of_keys",
+    "journey_medium",
     "library_title",
+    "numbered",
     "say_library_titles",
     "shares_an_id",
     "taken_instead",
@@ -46,15 +50,19 @@ __all__ = [
 
 @dataclass(frozen=True)
 class HeldMedium:
-    """The medium a grabbed torrent holds, when something says it better than the request that took it.
+    """The medium a torrent holds, when something says it better than the request that took it, or none took it.
 
     Attributes:
         title: Its title; ``None`` when nothing gives one.
         ids: Its provider ids, if any.
+        season: The season the torrent carries, where no request says it.
+        episode: The episode it carries, where no request says it.
     """
 
     title: str | None
     ids: MediaRef | None
+    season: int | None = None
+    episode: int | None = None
 
 
 #: The titles the library says, given by the composition; ``None`` until then (a follow reads its own title).
@@ -154,6 +162,60 @@ def library_poster(ref: MediaRef | None, kind: MediumKind) -> str | None:
     return None if _library_titles is None else _library_titles.book().poster(ref, kind)
 
 
+def journey_medium(
+    store: AcquireStore, tunnel: Tunnel | None, filed_by: Callable[[TunnelId], Sequence[FiledRelease]]
+) -> HeldMedium | None:
+    """Name a torrent's medium by its own journey: the one rule for a torrent no acquisition grabbed.
+
+    Its title is its follow's, else the library's of the medium it was identified as, else the one the folder it was
+    filed in says. A journey that holds no medium of its own is read from the records of what its release filed:
+    one another journey's filing ended may hold none.
+
+    Args:
+        store: The open store.
+        tunnel: The torrent's journey, if any.
+        filed_by: Reads the records in place that carry a journey.
+
+    Returns:
+        The medium; ``None`` when nothing of the journey names one.
+    """
+    if tunnel is None:
+        return None
+    key, season, episode = tunnel.media_key, tunnel.season, tunnel.episode
+    if key is None and (records := filed_by(tunnel.id)):
+        key = records[0].unit.media_key
+        seasons = {record.unit.season for record in records}
+        if season is None and len(seasons) == 1:
+            season = records[0].unit.season
+            episode = records[0].unit.episode if len(records) == 1 else None
+    kind: MediumKind | None = None
+    if tunnel.kind is not None:
+        kind = "movie" if tunnel.kind.value == "movie" else "show"
+    elif season is not None:
+        kind = "show"
+    title = follow_title(store, tunnel.followed_id) or library_title(key, kind)
+    if title is None and tunnel.filed_path is not None:
+        title = parse_title_year(PurePosixPath(tunnel.filed_path).name)[0] or None
+    ids = ids_of(key)
+    return None if title is None and ids is None else HeldMedium(title, ids, season, episode)
+
+
+def numbered(title: str, season: int | None, episode: int | None) -> str:
+    """Say a title with what of it a torrent carries.
+
+    Args:
+        title: The medium's title.
+        season: The season, if any.
+        episode: The episode, if any.
+
+    Returns:
+        ``"<title> S01E10"`` for an episode, ``"<title> S01"`` for a season, else the title.
+    """
+    if season is None:
+        return title
+    return f"{title} S{season:02d}" if episode is None else f"{title} S{season:02d}E{episode:02d}"
+
+
 def held_instead(store: AcquireStore, wanted: WantedItem | None, since: str | None) -> str | None:
     """Say which medium a torrent's corrected folder holds in place of the one it was grabbed for.
 
@@ -225,7 +287,8 @@ def composed_title(
         store: The open store.
         wanted: The acquisition that grabbed the torrent, if any.
         dispatched_path: Where the dispatch filed the files, if it did.
-        held: The medium it holds, when a correction or its identification says it (``CorrectedMediaRead.held``).
+        held: The medium it holds, when a correction or its identification says it, or its own journey for a torrent
+            nothing grabbed (``CorrectedMediaRead.held``).
 
     Returns:
         The title, or ``None`` when neither names one.
@@ -236,12 +299,9 @@ def composed_title(
         title = held.title
     else:
         title = None if wanted is None else follow_title(store, wanted.followed_id)
-    if wanted is not None and title is not None:
-        if wanted.season is not None and wanted.episode is not None:
-            return f"{title} S{wanted.season:02d}E{wanted.episode:02d}"
-        if wanted.season is not None:
-            return f"{title} S{wanted.season:02d}"
-        return title
+    carried = wanted if wanted is not None else held
+    if carried is not None and title is not None:
+        return numbered(title, carried.season, carried.episode)
     if not dispatched_path:
         return None
     path = PurePosixPath(dispatched_path)

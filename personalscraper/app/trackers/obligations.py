@@ -186,7 +186,7 @@ class ObligationsRead:
             hashes = {record.obligation.info_hash for record in records}
             hashes |= {record.obligation.cross_seed_of for record in records if record.obligation.cross_seed_of}
             wanted = wanted_by_hash(store, hashes)
-            held = {} if self._corrected is None else self._corrected.held(store, wanted)
+            held = {} if self._corrected is None else self._corrected.held(store, wanted, hashes)
             by_hash = {record.obligation.info_hash.lower(): record.obligation for record in records}
             origins = {record.obligation.cross_seed_of.lower() for record in records if record.obligation.cross_seed_of}
             names = self._client_names(origins)

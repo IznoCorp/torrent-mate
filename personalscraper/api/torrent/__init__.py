@@ -10,10 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentErrorCode as TorrentErrorCode
+    from personalscraper.api.torrent._base import TorrentLimits as TorrentLimits
+    from personalscraper.api.torrent._base import TorrentSource as TorrentSource
     from personalscraper.api.torrent._base import client_name as client_name
     from personalscraper.api.torrent._base import in_sandbox as in_sandbox
     from personalscraper.api.torrent._base import is_ratio as is_ratio
     from personalscraper.api.torrent._base import list_whole as list_whole
+    from personalscraper.api.torrent._base import parse_torrent_layout as parse_torrent_layout
     from personalscraper.api.torrent._base import scoped as scoped
     from personalscraper.api.torrent._base import scoped_hashes as scoped_hashes
     from personalscraper.api.torrent._base import triage_skip_reason as triage_skip_reason
@@ -23,11 +26,16 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._errors import TorrentAuthError as TorrentAuthError
     from personalscraper.api.torrent._errors import TorrentClientError as TorrentClientError
     from personalscraper.api.torrent._errors import TorrentUnreachableError as TorrentUnreachableError
+    from personalscraper.api.torrent._errors import add_refused as add_refused
     from personalscraper.api.torrent._factory import build_active_torrent_client as build_active_torrent_client
 
 #: Public name -> the module that defines it, imported on first access: an eager import here would
 #: pull that module's tree into every ``import`` of the package (``--help`` included).
 _LAZY: dict[str, str] = {
+    "add_refused": "personalscraper.api.torrent._errors",
+    "parse_torrent_layout": "personalscraper.api.torrent._base",
+    "TorrentSource": "personalscraper.api.torrent._base",
+    "TorrentLimits": "personalscraper.api.torrent._base",
     "TORRENT_LISTING_ERRORS": "personalscraper.api.torrent._errors",
     "TorrentAdder": "personalscraper.api.torrent._contracts",
     "TorrentAuthError": "personalscraper.api.torrent._errors",
@@ -46,6 +54,10 @@ _LAZY: dict[str, str] = {
 }
 
 __all__ = [
+    "add_refused",
+    "parse_torrent_layout",
+    "TorrentSource",
+    "TorrentLimits",
     "TORRENT_LISTING_ERRORS",
     "TorrentAdder",
     "TorrentAuthError",

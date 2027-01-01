@@ -309,7 +309,8 @@ All from the rules and the FAQ; nothing here is verified by a capture.
 
 For the config's `economy` block (DESIGN T-4): `account_min_ratio` = 0.5 (the account's required
 ratio), `min_seed_time` = 5 days, `hit_and_run_grace` = 10 days are the site's figures; the ratio target stays the
-operator's choice. These replace the older public hint
+operator's choice. `hit_and_run_min_downloaded` = 0.1 is the site's 10 %: a dead download at or above it stays in the
+client until its obligation is met, instead of being replaced. These replace the older public hint
 « ratio 1.0, seed 5 days » of the Jackett definition, which the site's own pages contradict.
 
 Because TorrentMate cannot read this account's marks, the 5-day seed is a rule the engine must **respect by design**

@@ -18,6 +18,9 @@ import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import type { Action } from "../../ui/panel/contract";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
+// The rights under which an account asks for media or sees what others asked: without one it has no follow to be told of.
+const FOLLOW_READERS = ["acquisition.request", "acquisition.follow", "acquisition.see.others"] as const;
+
 /**
  * The attributes a panel's act carries on a button of the sheet: its verb first, then what it names.
  *
@@ -161,34 +164,29 @@ export function MediaDetails({
     ) : null}
   </>);
   const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
-  // WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season. ON A
-  // DESKTOP IT IS DRAWN LAST: it comes and goes with a season's asking, and above them it pushed every other button
-  // down, at the top of the page where nothing can be scrolled back (2027-01-01).
-  const journey = journeys === null ? null : (
-    <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
-      <Icon paths={journeys.icone ?? icons.list} />
-      {journeys.text}
-    </button>
-  );
   const information = (
       <div key="information">
         <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
           {t("screens.media.information")}
         </h2>
         <div className={factsPanel()} data-part="panel">
-          <div className={keyValueRow()} data-part="key-value">
-            <span>{t("screens.media.follow")}</span>
-            {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
-                had a stricter test of its own (the exact title, or the title cut at
-                « ( »), so a follow recorded under its year read « actif » in the
-                header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
-                inactif », in its chip — and « en pause » for a paused follow (D12). */}
-            <span>
-              {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
-              {followUnread ? t("screens.media.unread") : kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
-                : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
-            </span>
-          </div>
+          {/* AN ACCOUNT WITH NO FOLLOW TO SEE IS TOLD NONE: « inactif » of a followed medium is a verdict
+              nobody gave it. */}
+          {!rights.holdsAny(FOLLOW_READERS) ? null : (
+            <div className={keyValueRow()} data-part="key-value">
+              <span>{t("screens.media.follow")}</span>
+              {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
+                  had a stricter test of its own (the exact title, or the title cut at
+                  « ( »), so a follow recorded under its year read « actif » in the
+                  header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
+                  inactif », in its chip — and « en pause » for a paused follow (D12). */}
+              <span>
+                {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
+                {followUnread ? t("screens.media.unread") : kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
+                  : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
+              </span>
+            </div>
+          )}
           {inFlight && Object.keys(prov).length === 0 ? (
             <div className={keyValueRow()} data-part="key-value">
               <span><SkeletonLine width="short" /></span>
@@ -229,7 +227,6 @@ export function MediaDetails({
   );
   const acts = (
       <div key="acts" className={`${sheetActions({ secondary: true })} ${sheetActsPlace()}`} data-part="sheet/actions">
-        {desk ? null : journey}
         {join}
         {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
@@ -366,7 +363,14 @@ export function MediaDetails({
           {profileDoor}
         </>)}
         {identified && !owns && !settling ? pauseButtons : null}
-        {desk ? journey : null}
+        {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season.
+            LAST: it comes and goes with a season's asking, and above the others it pushed them from under the finger. */}
+        {journeys === null ? null : (
+          <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
+            <Icon paths={journeys.icone ?? icons.list} />
+            {journeys.text}
+          </button>
+        )}
       </div>
   );
   // THE DOCUMENT FOLLOWS WHAT IS SEEN (Tab, a screen reader): a desktop's second column draws the acts first.

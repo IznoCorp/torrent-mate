@@ -75,6 +75,16 @@ type RequestCard = {
 };
 
 /**
+ * Whether anything was taken for the card's request.
+ *
+ * @param card The card.
+ * @returns True once a rung from « attrapé » on is reached.
+ */
+export function somethingTaken(card: Pick<RequestCard, "ladder">): boolean {
+  return (card.ladder ?? []).some((rung) => TAKEN_RUNGS.has(rung.rung) && !UNREACHED.has(rung.state));
+}
+
+/**
  * The follow key a one-off request is dropped by, where the account may drop it.
  *
  * @param card The card, as the queue serves it.
@@ -96,7 +106,7 @@ export function droppableRequestKey(card: RequestCard, accountId: string | undef
     return card.kind === "movie" || viaOf(card) === ASKED_ONCE || askRemoved(card) ? followKeyOf(card) : null;
   }
   if (viaOf(card) !== ASKED_ONCE) return null;
-  if ((card.ladder ?? []).some((rung) => TAKEN_RUNGS.has(rung.rung) && !UNREACHED.has(rung.state))) return null;
+  if (somethingTaken(card)) return null;
   return followKeyOf(card);
 }
 

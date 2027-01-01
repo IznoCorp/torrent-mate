@@ -55,7 +55,9 @@ def blind(tmp_path: Path) -> OwnershipChecker:
     """The engine's ownership checker over a ``library.db`` that is not a database (cannot be read)."""
     library = tmp_path / "library.db"
     library.write_bytes(b"this is not a sqlite database" * 64)
-    return build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library)))  # type: ignore[arg-type]
+    return build_ownership_checker(
+        SimpleNamespace(indexer=SimpleNamespace(db_path=library), paths=SimpleNamespace(data_dir=library.parent))
+    )  # type: ignore[arg-type]
 
 
 def _detect(store: ConcreteAcquireStore, ownership: OwnershipChecker, episodes: list[AiredEpisode]):  # noqa: ANN202

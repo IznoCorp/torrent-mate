@@ -17,7 +17,7 @@
 // and error surfaces) and `state.maintTopic` (which rubric is open, `null` for the
 // list) — and the delegation is what writes them.
 import { useTranslation } from "react-i18next";
-import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import type { ReactElement } from "react";
 import { useUiState } from "../../lib/store-access";
 import { useDeletionJournal, useMaintenanceActions } from "./queries";
@@ -67,7 +67,7 @@ export function MaintenancePage(): ReactElement | null {
     return state.phase === "error" || refused ? (
       <SurfaceError subject={t("screens.maintenance.errorSubject")} failure={actions.error ?? journal.error ?? undefined} />
     ) : (
-      <div className={section()} data-part="section"><Skeletons count={3} shape="card" /></div>
+      <div className={section()} data-part="section"><Reading count={3} /></div>
     );
   }
 

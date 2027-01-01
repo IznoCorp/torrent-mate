@@ -96,5 +96,6 @@ export const LEDGER_KEY = ["/api/v1/trackers/ledger"] as const;
 export const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"] as const;
 /** The room the ratio torrents take (RWK). */
 export const RATIO_KEEPER_KEY = ["/api/v1/trackers/ratio-keeper"] as const;
+export const RATIO_PASS_KEY = ["/api/v1/trackers/ratio-keeper/pass"] as const;
 /** What each torrent gives back. */
 export const YIELDS_KEY = ["/api/v1/trackers/yields"] as const;

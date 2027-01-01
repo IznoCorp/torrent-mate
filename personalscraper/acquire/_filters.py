@@ -66,7 +66,7 @@ from personalscraper.api.tracker._language import (
     parse_language,
     tier_of,
 )
-from personalscraper.api.tracker._quality import after_title, parse_title_quality
+from personalscraper.api.tracker._quality import after_title, parse_title_quality, stereo_3d_stated
 from personalscraper.core.letters import SPELT, without_accents
 from personalscraper.core.whole_work import EXTRAS_WORDS, MAKING_OF_WORDS, WITH_EXTRAS_RE
 from personalscraper.logger import get_logger
@@ -79,17 +79,6 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.filters")
-
-# Stereoscopic-3D release markers. A 2D library never wants a Side-By-Side /
-# Over-Under encode (two half-width or half-height images), so these are dropped
-# by default (QualityProfile.exclude_3d). Anchored with \b to avoid matching
-# inside unrelated tokens; bare "SBS" is intentionally NOT matched (it collides
-# with the SBS broadcaster tag) — the real 3D releases always carry the
-# Full-/Half-/H- prefix or an explicit "3D" token.
-_STEREO_3D_RE = re.compile(
-    r"\b(3D|(?:Full|Half|H)[.\-]?SBS|Over[.\-_]Under)\b",
-    re.IGNORECASE,
-)
 
 
 def _parse_resolution(token: str | None) -> Resolution | None:
@@ -385,10 +374,14 @@ def _too_small(releases: Sequence[TrackerResult], takeable: Callable[[TrackerRes
     return small
 
 
-#: The least a film of a resolution weighs, in kilobits a second: under it, its name lies or its picture is worthless.
-#: Half of the lightest film of a library of 461 (1 300 in 1080p, 1 172 in 720p, 3 257 in 2160p, read 2026-12-30), and
-#: under each of its 10 919 episodes, animation and short formats included, but two damaged files of a megabyte.
+#: The least an episode of a resolution weighs, in kilobits a second: under it, its name lies or its picture is
+#: worthless. Under each of the 10 919 episodes of a library, animation and short formats included, but two damaged
+#: files of a megabyte (the lightest in 1080p, a cartoon in HEVC, weighs 806; read 2026-12-30).
 _FLOOR_KBPS: Final = {Resolution.R720P: 400, Resolution.R1080P: 600, Resolution.R2160P: 1_800}
+#: The same of a FILM, which no cartoon of ten minutes holds down: some 60 % of the lightest of that library's 461
+#: films (1 300 in 1080p, 1 172 in 720p, 3 257 in 2160p). Whatever a codec or a source, the lightest release is taken,
+#: so this floor alone stands between a person and a two-hour « 1080p » of 600 MB.
+_FILM_FLOOR_KBPS: Final = {Resolution.R720P: 500, Resolution.R1080P: 800, Resolution.R2160P: 2_100}
 #: What a codec weighs against HEVC: H.264 needs more, AV1 and VP9 less. A NAME THAT STATES NONE is a doubt by itself
 #: (none of the 62 films in 1080p the trackers offered, read 2026-12-30), and a fake of 600 MB of an hour and a half
 #: passed as HEVC: it needs the most, still a third under the lightest film of that library.
@@ -402,17 +395,19 @@ _UNSTATED_WEIGHT: Final = 1.5
 _LONGEST_MINUTES: Final = 240
 
 
-def _least_bytes(release: TrackerResult, minutes: int) -> int:
+def _least_bytes(release: TrackerResult, minutes: int, film: bool) -> int:
     """Say what a video of a length weighs at the least, for what a release's name states.
 
     Args:
         release: The release.
         minutes: The length of what it is to hold.
+        film: Whether it is to hold a film.
 
     Returns:
         The bytes; 0 for a resolution that is not judged, or that the name does not state.
     """
-    floor = _FLOOR_KBPS.get(_parse_resolution(release.resolution) or Resolution.UNKNOWN, 0)
+    floors = _FILM_FLOOR_KBPS if film else _FLOOR_KBPS
+    floor = floors.get(_parse_resolution(release.resolution) or Resolution.UNKNOWN, 0)
     # A tracker may state on its row the codec the name leaves out.
     tags = f"{after_title(release.title)} {release.codec or ''}"
     stated = ((_LIGHT_CODEC_RE, _LIGHT_CODEC_WEIGHT), (_H264_RE, _H264_WEIGHT), (_HEVC_RE, 1.0))
@@ -420,21 +415,22 @@ def _least_bytes(release: TrackerResult, minutes: int) -> int:
     return int(floor * weight * 1000 / 8 * 60 * minutes)
 
 
-def undersized(release: TrackerResult, minutes: int | None = None) -> bool:
+def undersized(release: TrackerResult, minutes: int | None = None, *, film: bool) -> bool:
     """Tell whether a release is too light to be whole, by the length of what it is to hold: a film, its episodes.
 
     What :func:`_too_small` cannot say of a release alone for its film. A short film, an old one, an animation or a
-    modern codec passes: the floor is half of what the lightest real ones weigh. So does every real episode of the
+    modern codec passes: the floor is well under what the lightest real ones weigh. So does every real episode of the
     library it was read on, the lightest a cartoon of ten minutes at 1.09 times the floor.
 
     Args:
         release: The release.
         minutes: The length of what it is to hold; ``None`` asks whether a film's is worth reading, 0 is unknown.
+        film: Whether it is to hold a film, whose floor is higher than an episode's.
 
     Returns:
         ``True`` when it weighs less than the least a video of that length does. A size of zero is unknown.
     """
-    return 0 < release.size.bytes < _least_bytes(release, _LONGEST_MINUTES if minutes is None else minutes)
+    return 0 < release.size.bytes < _least_bytes(release, _LONGEST_MINUTES if minutes is None else minutes, film)
 
 
 def _passes_not_adult(result: TrackerResult) -> bool:
@@ -481,7 +477,7 @@ def _passes_not_3d(result: TrackerResult, profile: QualityProfile) -> bool:
     if not profile.exclude_3d:
         # Opt-out: a 3D-capable rig wants these.
         return True
-    return _STEREO_3D_RE.search(result.title) is None
+    return not stereo_3d_stated(result.title)
 
 
 #: The audio a search accepts when neither the profile nor the overlay says otherwise: French.

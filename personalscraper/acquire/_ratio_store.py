@@ -239,3 +239,83 @@ class _TorrentUploadSubStore:
             f"SELECT {_UPLOAD_COLUMNS} FROM torrent_upload ORDER BY info_hash"  # noqa: S608 — constant columns
         )
         return [(kept, days.get(kept.reading.info_hash, [])) for kept in map(_to_upload, rows)]
+
+
+class _RatioSubStore:
+    """``ratio_pass`` and ``ratio_take``: RWK's last passes and what it added (migration 066)."""
+
+    #: The passes kept; older ones are dropped at each write.
+    KEPT: Final = 20
+    #: How long a take stays, seconds: well past the day a tracker's batch counts.
+    TAKES_KEPT_S: Final = 30 * 86400
+
+    def __init__(
+        self, conn: sqlite3.Connection, write_tx: Callable[[sqlite3.Connection], AbstractContextManager[None]]
+    ) -> None:
+        """Bind the sub-store to the shared connection.
+
+        Args:
+            conn: The store's connection.
+            write_tx: The store's write transaction.
+        """
+        self._conn = conn
+        self._write_tx = write_tx
+
+    def save_pass(self, run_uid: str, started_at: int, body: str) -> None:
+        """Write a pass, over its earlier state, and drop the passes beyond those kept.
+
+        Args:
+            run_uid: The request it ran under.
+            started_at: When it started, Unix epoch seconds.
+            body: The pass, JSON.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT INTO ratio_pass(run_uid, started_at, body) VALUES (?, ?, ?) "
+                "ON CONFLICT(run_uid) DO UPDATE SET body = excluded.body",
+                (run_uid, started_at, body),
+            )
+            self._conn.execute(
+                "DELETE FROM ratio_pass WHERE run_uid NOT IN "
+                "(SELECT run_uid FROM ratio_pass ORDER BY started_at DESC, rowid DESC LIMIT ?)",
+                (self.KEPT,),
+            )
+
+    def last_pass(self) -> str | None:
+        """Read the latest pass.
+
+        Returns:
+            Its JSON body, ``None`` when no pass is kept.
+        """
+        row = self._conn.execute("SELECT body FROM ratio_pass ORDER BY started_at DESC, rowid DESC LIMIT 1").fetchone()
+        return None if row is None else str(row[0])
+
+    def record_take(self, info_hash: str, tracker: str, taken_at: int) -> None:
+        """Keep one take.
+
+        Args:
+            info_hash: The torrent's info-hash.
+            tracker: The tracker it came from.
+            taken_at: When, Unix epoch seconds.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT OR REPLACE INTO ratio_take(info_hash, tracker, taken_at) VALUES (?, ?, ?)",
+                (info_hash.lower(), tracker, taken_at),
+            )
+            self._conn.execute("DELETE FROM ratio_take WHERE taken_at < ?", (taken_at - self.TAKES_KEPT_S,))
+
+    def taken_since(self, tracker: str, since: int) -> int:
+        """Count the takes of a tracker since a moment.
+
+        Args:
+            tracker: The tracker.
+            since: Unix epoch seconds; a take at that moment is left out.
+
+        Returns:
+            The count.
+        """
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM ratio_take WHERE tracker = ? AND taken_at > ?", (tracker, since)
+        ).fetchone()
+        return int(row[0])

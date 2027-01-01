@@ -195,9 +195,6 @@ def test_a_film_added_by_hand_says_one_thing_on_the_follows_and_in_the_queue(tmp
         film = AcquisitionKey.parse("tmdb:10001")
         world.follows.create(actor(ALICE), film, title="Nebula", kind="movie", year=2026)
         world.settle_all()
-        world.store.wanted.add(
-            WantedItem(media_ref=film.ref(), kind="movie", status="pending", enqueued_at=NOW, followed_id=1)
-        )
         cards = AcquireFacts(
             open_store=world.open_store,
             name_of=lambda account: (str(account), False),

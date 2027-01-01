@@ -32,6 +32,7 @@ class JobId(StrEnum):
     CROSS_SEED_SWEEP = "cross-seed-sweep"
     OWED_RETRY = "owed-retry"
     PLEX_WATCHLIST = "plex-watchlist-refresh"
+    RWK = "rwk"
 
 
 class JobScheduleConfig(_StrictModel):

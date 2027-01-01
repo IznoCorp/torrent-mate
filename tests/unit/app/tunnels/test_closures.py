@@ -847,7 +847,9 @@ def _blind_lobe(acquire: ConcreteAcquireStore, tmp_path: Path) -> SimpleNamespac
     """
     library = tmp_path / "library.db"
     library.write_bytes(b"this is not a sqlite database" * 64)
-    ownership = build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library)))  # type: ignore[arg-type]
+    ownership = build_ownership_checker(
+        SimpleNamespace(indexer=SimpleNamespace(db_path=library), paths=SimpleNamespace(data_dir=library.parent))
+    )  # type: ignore[arg-type]
     return SimpleNamespace(store=acquire, ownership=ownership)
 
 

@@ -35,19 +35,22 @@ export function UnidentifiedFolders({ folders }: { folders: readonly Unidentifie
     >
       <p className={factDetail()}>{t("screens.library.unidentifiedNote")}</p>
       <ol className={factList()}>
-        {folders.map((folder) => {
+        {folders.map((folder, index) => {
           // ITS IDENTIFICATION ASKED ALREADY, waiting or under way: said in place of the button, which would be refused.
           const asked = queue?.acts.find((act) => act.folder !== null && act.folder === folder.path && isOpenAct(act));
           return (
-            <li className={factRow()} data-part="library/unidentified-folder" key={`${folder.kind}:${folder.path ?? folder.title}`}>
+            <li className={factRow()} data-part="library/unidentified-folder" key={`${folder.kind}:${folder.path ?? `${folder.title}:${index}`}`}>
               <div className={factRowBody()}>
                 <span className={factName({ wraps: true })}>{folder.title}</span>
                 <span className={factDetail()}>
                   {t(folder.kind === "movie" ? "common.film" : "common.series")}
-                  {" · "}
-                  <span className={factKey()} data-part="library/unidentified-path">
-                    {folder.path ?? t("screens.library.unidentifiedNoPath")}
-                  </span>
+                  {/* A READER WHO CANNOT ACT ON THE FOLDER IS SERVED NO PATH: none is said, not « aucun chemin ». */}
+                  {folder.path === null && !mayIdentify ? null : (<>
+                    {" · "}
+                    <span className={factKey()} data-part="library/unidentified-path">
+                      {folder.path ?? t("screens.library.unidentifiedNoPath")}
+                    </span>
+                  </>)}
                 </span>
                 {folder.diskAway || asked ? (
                   <span className={factDetail()} data-part="library/unidentified-standing">

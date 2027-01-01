@@ -340,13 +340,15 @@ class TestReads:
         assert settings["pipeline.tunnels.max_parallel"]["written"] is False
 
     def test_a_tracker_viewer_reads_the_tracker_settings_alone(self, client_for: Callable[..., TestClient]) -> None:
-        """``trackers.view`` without ``configuration.view``: the trackers' settings and RWK's two bounds."""
+        """``trackers.view`` without ``configuration.view``: the trackers' settings, RWK's switches and bounds."""
         response = client_for(frozenset({Right.TRACKERS_VIEW})).get("/config/schema")
 
         keys = [setting["key"] for topic in response.json() for setting in topic["settings"]]
         assert {key for key in keys if not key.startswith("tracker.")} == {
+            "rwk.mode",
             "rwk.disk_ceiling_gb",
             "rwk.free_space_floor_gb",
+            *(f"rwk.trackers.{name}.{one}" for name in ("v3x", "draupnirr", "c411") for one in ("enabled", "batch")),
         }
         assert any(key.startswith("tracker.") for key in keys)
 

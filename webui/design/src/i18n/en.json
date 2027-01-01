@@ -72,13 +72,15 @@
       "label": "Deployed version",
       "dirty": "modified",
       "detached": "detached HEAD — no branch",
-      "unavailable": "identity unavailable",
-      "unavailableReason": "this copy is not served by the design host"
+      "unavailable": "version unknown",
+      "unavailableReason": "the server names none"
     },
     "passwordRule": "At least {{minimum}} characters, with an uppercase letter, a digit and a special character."
   },
   "settings": {
     "labels": {
+      "rwk.mode": "RWK mode",
+      "batch": "Takes a day",
       "torrent_complete_dir": "Folder where qBittorrent drops finished torrents",
       "staging_dir": "Sorting area",
       "data_dir": "Pipeline data folder",
@@ -128,6 +130,7 @@
       "min_seed_time": "Minimum seeding time",
       "alert_threshold": "Ratio alert threshold",
       "hit_and_run_grace": "Grace before counting an abandonment",
+      "hit_and_run_min_downloaded": "Part downloaded from which sharing is owed",
       "cross_seed": "Cross-seed",
       "accepts_uploads": "Accepts uploads",
       "verify_seed_pure": "Check that a share stays intact",
@@ -233,6 +236,7 @@
     "subjects": {
       "c411": "C411",
       "rwk": "RWK",
+      "trackers": "Trackers",
       "lacale": "LaCale",
       "qbittorrent": "qBittorrent",
       "tmdb": "TMDB",
@@ -294,7 +298,7 @@
       "process_clean": "Cleaning",
       "push": "Push notifications",
       "step": "Step",
-      "tunnels": "Tunnels",
+      "tunnels": "Media processing",
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "YouTube API",
@@ -439,6 +443,9 @@
       "unprobeable": "it cannot be checked"
     },
     "notes": {
+      "rwk.mode": "« off »: RWK searches and takes nothing. « trial »: it searches and says what it would take. « on »: it takes.",
+      "rwk.trackers.*.enabled": "RWK searches and takes on this tracker. Off: it leaves it alone.",
+      "rwk.trackers.*.batch": "The most torrents RWK takes from this tracker in a day.",
       "config_version": "Version of the configuration's format.",
       "overlays": "The files the configuration reads, in order. Each holds settings of its own.",
       "paths.torrent_complete_dir": "Where qBittorrent puts finished torrents.",
@@ -524,7 +531,8 @@
       "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
       "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search.",
       "schedules.jobs.owed-retry.cron": "What the filed media miss (trailer, episode titles) is asked for again.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "Each account's Plex watchlist is read again: its titles are offered, nothing is downloaded."
+      "schedules.jobs.plex-watchlist-refresh.cron": "Each account's Plex watchlist is read again: its titles are offered, nothing is downloaded.",
+      "schedules.jobs.rwk.cron": "RWK's search for the ratio: nothing is asked while RWK is off."
     },
     "invalidReasons": {
       "isolation": "This setting was not saved: it points at something that belongs to another environment.",
@@ -655,7 +663,7 @@
         "audio": "Audio track",
         "language": "Language",
         "source": "Source",
-        "seeders": "Seeders",
+        "seeders": "Number of sources",
         "provider": "Tracker",
         "tracker_ratio_state": "Tracker ratio state"
       },
@@ -670,12 +678,15 @@
       "previewLead": "Sample releases, ranked the way the weights shown would rank them — before anything is saved.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Excluded",
-      "previewExcludedReason": "{{seeders}} seeders, below the minimum of {{minimum}}",
+      "previewExcludedReason": "Number of sources: {{seeders}}, below the minimum of {{minimum}}",
       "previewErrorSubject": "the ranking preview"
     },
     "rwk": {
+      "searchNow": "Look now",
+      "take": "Take",
+      "confirmTrial": "On trial, RWK makes real searches on your accounts of the trackers switched on. It takes nothing by itself.",
+      "confirmOn": "Automatic, RWK makes real searches and downloads: the torrents fill the disk and owe seeding under each tracker's rules.",
       "errorSubject": "RWK",
-      "notDownloading": "RWK keeps torrents to raise the ratio, apart from all the others. It downloads nothing for now: the automatic picking is not built yet.",
       "used": "Space taken",
       "usedOf": "{{used}} of {{ceiling}}",
       "unknown": "unknown",
@@ -708,7 +719,182 @@
       "owed_other": "{{count}} still owe seeding",
       "nothingOwed": "no seeding owed any more",
       "empty": "No torrent kept for the ratio",
-      "emptyBody": "The torrents carrying this environment's RWK tag will show here, and nowhere else."
+      "emptyBody": "The torrents carrying this environment's RWK tag will show here, and nowhere else.",
+      "modeLabel": "RWK mode",
+      "modeName": {
+        "off": "Off",
+        "trial": "Trial",
+        "on": "Automatic"
+      },
+      "sentence": {
+        "off": "RWK is off: it looks for nothing and takes nothing, and the torrents it keeps go on being shared.",
+        "trial": "RWK is on trial: it looks for free versions and says what it would take, without downloading anything by itself.",
+        "on": "RWK is automatic: it looks for free versions and downloads them, within the limits written here."
+      },
+      "confirmTrialTitle": "Switch to trial?",
+      "confirmOnTitle": "Switch to automatic?",
+      "confirmTrialAct": "Switch to trial",
+      "confirmOnAct": "Switch to automatic",
+      "cancel": "Cancel",
+      "modeGoing": "Changing the RWK mode…",
+      "modeDone": {
+        "off": "RWK is off.",
+        "trial": "RWK is on trial.",
+        "on": "RWK is automatic."
+      },
+      "savedRestart": "Saved: taken into account after a restart.",
+      "savedConflict": "The settings changed in the meantime: nothing was written. Try again.",
+      "notWritable": "This setting cannot be changed from here: nothing was written.",
+      "trackerState": {
+        "on": "on",
+        "off": "off"
+      },
+      "trackerOffLine": "Off for RWK: neither searched nor taken from.",
+      "batch_one": "{{count}} take a day at most",
+      "batch_other": "{{count}} takes a day at most",
+      "takenToday_one": "{{count}} taken today",
+      "takenToday_other": "{{count}} taken today",
+      "takenUnknown": "number taken today unknown",
+      "noneKept": "no torrent kept",
+      "keptUnknown": "torrents kept: unknown",
+      "switchTracker": "RWK on {{tracker}}",
+      "trackerGoing": "Changing {{tracker}}…",
+      "trackerOnDone": "RWK now takes {{tracker}} in.",
+      "trackerOffDone": "RWK now leaves {{tracker}} aside.",
+      "blockedTitle": "Nothing can be taken for now",
+      "missingTag": "The tag is missing: it is set with the torrent client (« rwk- » followed by the environment's name).",
+      "missingFolder": "No arrival folder is chosen: it is set at the « Arrival folder » row.",
+      "engineStopped": "The engine is stopped: nothing will be searched or taken before it is back.",
+      "engineUnknown": "Whether the engine runs is unknown.",
+      "searchRunning": "Looking…",
+      "takeRunning": "A take is under way…",
+      "searchGoing": "Search asked for…",
+      "searchQueued": "The engine was asked to look.",
+      "why": {
+        "off": "RWK is off: choose « Trial » or « Automatic » to look.",
+        "noTracker": "No tracker is switched on for RWK.",
+        "clientOff": "The torrent client is off.",
+        "clientSilent": "The torrent client does not answer.",
+        "engine": "The engine is stopped.",
+        "busy": "A search or a take is already under way."
+      },
+      "lastTitle": "Last search",
+      "lastErrorSubject": "RWK's last search",
+      "never": "No search yet.",
+      "askedByHand": "asked by hand",
+      "askedBySchedule": "scheduled",
+      "inMode": {
+        "off": "RWK off",
+        "trial": "on trial",
+        "on": "in automatic mode"
+      },
+      "running": "not finished yet",
+      "seen_one": "{{count}} version read",
+      "seen_other": "{{count}} versions read",
+      "freeNone": "none free",
+      "setAside": "Left out: {{list}}",
+      "trackerFailed": "did not answer",
+      "trackerSkipped": "not searched: {{why}}",
+      "refused": {
+        "freeleech_unstated_one": "{{count}} not saying whether it is free",
+        "freeleech_unstated_other": "{{count}} not saying whether they are free",
+        "not_free_one": "{{count}} counted against the ratio",
+        "not_free_other": "{{count}} counted against the ratio",
+        "no_seeder_one": "{{count}} with nobody sharing",
+        "no_seeder_other": "{{count}} with nobody sharing",
+        "too_many_seeders_one": "{{count}} shared by too many",
+        "too_many_seeders_other": "{{count}} shared by too many",
+        "size_unknown_one": "{{count}} of unknown size",
+        "size_unknown_other": "{{count}} of unknown size",
+        "too_large_one": "{{count}} too large",
+        "too_large_other": "{{count}} too large",
+        "in_library_one": "{{count}} already in the library",
+        "in_library_other": "{{count}} already in the library",
+        "followed_one": "{{count}} followed or awaited",
+        "followed_other": "{{count}} followed or awaited",
+        "in_client_one": "{{count}} already in the client",
+        "in_client_other": "{{count}} already in the client"
+      },
+      "nothingTaken": "Nothing was taken: {{why}}.",
+      "nothingMore": "Nothing more was taken: {{why}}.",
+      "nothingJudged": "Nothing was taken: each version says why below.",
+      "reason": {
+        "trial": "on trial, RWK takes nothing by itself",
+        "off": "RWK was switched off meanwhile",
+        "tracker_off": "this tracker is off for RWK",
+        "tracker_breached": "a broken seeding obligation on this tracker has not been seen yet",
+        "rules_unknown": "this tracker's seeding rules are not written in the settings",
+        "held_off": "the engine switched this tracker off after a failure",
+        "batch_reached": "today's number of takes is reached",
+        "held_limit": "this tracker already holds as many torrents as it fully rewards",
+        "ceiling_reached": "the size ceiling is reached",
+        "floor_reached": "the disk has too little free space",
+        "size_unknown": "a torrent's size cannot be read",
+        "client_unavailable": "the torrent client does not answer",
+        "no_folder": "no arrival folder is chosen",
+        "folder_unavailable": "the arrival folder cannot be read or made",
+        "folder_outside_sandbox": "the arrival folder is outside this environment's space",
+        "no_tag": "this environment has no RWK tag",
+        "lock_busy": "another environment is taking right now",
+        "freeleech_gone": "the tracker now says it costs ratio",
+        "no_seeder": "nobody shares it any more",
+        "too_many_seeders": "too many people share it now",
+        "too_large": "it is too large",
+        "in_library": "the library already holds it",
+        "followed": "it is followed or awaited",
+        "freeleech_unconfirmed": "it could not be confirmed that it is still free",
+        "in_client": "it is already in the torrent client",
+        "fetch_failed": "its torrent file could not be read",
+        "obligation_unwritten": "its seeding obligation could not be recorded",
+        "add_failed": "adding it to the torrent client failed or could not be confirmed",
+        "no_free_release": "no tracker listed a free version to take",
+        "library_unreadable": "what the library holds cannot be read"
+      },
+      "candidatesTitle": "Versions found, best first",
+      "candidatesNote": "The trackers take turns, each in its own order.",
+      "noCandidates": "No version to take.",
+      "candidateMeta_one": "{{tracker}} · {{size}} · {{count}} person sharing",
+      "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} people sharing",
+      "points": {
+        "none": "Yield unknown: this tracker publishes no scale.",
+        "published_one": "Should bring {{points}} point per GiB per day, by the tracker's own scale.",
+        "published_other": "Should bring {{points}} points per GiB per day, by the tracker's own scale.",
+        "estimate_one": "Should bring about {{points}} point per GiB per day, by an unofficial estimate.",
+        "estimate_other": "Should bring about {{points}} points per GiB per day, by an unofficial estimate."
+      },
+      "rank": {
+        "points": "Ranked by points per GiB per day.",
+        "seeders": "Ranked by fewest people sharing."
+      },
+      "taken": "Taken",
+      "notTakenWhy": "Not taken: {{why}}.",
+      "taking": "Being taken…",
+      "takeTitle": "Take this version?",
+      "takeBody": "{{title}}, {{size}}: it will fill the disk and owe seeding on {{tracker}} {{rule}}.",
+      "rule": {
+        "ratioOrTime": "up to ratio {{ratio}} or for {{time}}",
+        "time": "for {{time}}",
+        "unknown": "under the tracker's rules"
+      },
+      "takeGoing": "Request sent…",
+      "takeQueued": "Queued: the engine will take it.",
+      "takeDone": "Taken: {{title}}.",
+      "takeRefused": "Not taken: {{why}}.",
+      "takeGone": "The list changed since: see the torrents kept.",
+      "fullTitle": "Ceiling reached: what can be removed to make room",
+      "fullBody": "These torrents have finished the seeding they owed; those that sent the least first.",
+      "fullNone": "No torrent has finished the seeding it owes yet: nothing to remove for now.",
+      "fullOthers": "The other torrents kept",
+      "fullUnfinished": "No complete torrent has finished the seeding it owes yet. Those below that are not complete can be removed.",
+      "unfinishedTitle": "Not complete yet",
+      "unfinishedBody": "These torrents owe nothing until they are complete. If nobody shares them any more, they will never arrive and keep their place.",
+      "keptTitle": "Torrents kept",
+      "trackersTitle": "By tracker",
+      "roomTitle": "Room",
+      "freeCount_one": "{{count}} free",
+      "freeCount_other": "{{count}} free",
+      "startedAt": "Started: {{moment}}",
+      "removeHint": "Tap a torrent to remove it."
     },
     "trackers": {
       "tabTorrents": "Torrents",
@@ -867,7 +1053,7 @@
       "crossSeed": "Cross-seed of a torrent already present",
       "seedOnly": "Kept for seeding only",
       "seedOnlyLine": "Kept for seeding only: it will not be filed in the library.",
-      "ratioKept": "Kept by RWK",
+      "ratioKept": "Kept by RWK for the ratio",
       "ratioKeptLine": "Kept by RWK for the ratio: it will not be filed in the library.",
       "published": "Published by you",
       "draft": "Draft",
@@ -957,6 +1143,7 @@
           "seedTime": "fulfilled on {{date}}, by seed time",
           "ratio": "fulfilled on {{date}}, by ratio"
         },
+        "obligationNotYet": "nothing until the torrent is complete",
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
         "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
@@ -1001,10 +1188,10 @@
       "outcome": {
         "metLead": "Obligation fulfilled on {{date}}",
         "releasedLead": "Obligation released on {{date}}",
-        "seedTime": "The {{hours}} h of seeding the tracker requires are reached.",
+        "seedTime": "The {{hours}} h of sharing the tracker requires are reached.",
         "ratio": "The ratio of {{ratio}} is reached on this tracker (its minimum plus a margin of 0.1).",
         "ratioReached": "The ratio the tracker asks for is reached.",
-        "elapsed": "The {{hours}} h of seeding asked for have elapsed since it was taken; the torrent was not read here.",
+        "elapsed": "The {{hours}} h of sharing asked for have elapsed since it was taken; the torrent was not read here.",
         "unknown": "The reason is not known.",
         "released": {
           "removedHere": "The torrent was removed from qBittorrent through TorrentMate",
@@ -1390,7 +1577,7 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. This title's profile can set versions aside, never have others accepted: what comes first and the VOSTFR exception change nothing here."
+      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
     },
     "add": {
       "back": "Back",
@@ -1481,7 +1668,8 @@
         "Five"
       ],
       "tieNote": "candidates come out with the same score. The ranking cannot decide — which is why the question is put to you.",
-      "noMediaIdentified": "No title identified. Here is what the providers suggest for this name.",
+      "gone": "This folder is not there, or no longer there: there is nothing to identify.",
+      "noMediaIdentified": "No medium identified.",
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
       "plexNotFound": "Plex does not show what was filed: there is nothing to confirm.",
       "plexUnrecognised": "Plex lists it without having recognised it: there is nothing to confirm. “Correct” asks Plex to match it to the title below.",
@@ -1629,7 +1817,7 @@
       "ageHours_other": "{{count}} hours ago",
       "ageDays_one": "a day ago",
       "ageDays_other": "{{count}} days ago",
-      "bound": "Parallel tunnels",
+      "bound": "Media processed at once",
       "boundEdit": "Adjust",
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
@@ -1889,17 +2077,19 @@
         "search": "Release search",
         "grab": "Release grab",
         "health-check": "Health check",
-        "seed-sweep": "Seed obligations follow-up",
+        "seed-sweep": "Sharing obligations follow-up",
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Refresh the aired catalogue",
         "cross-seed-sweep": "Cross-seed catch-up",
         "owed-retry": "Catching up what the media miss",
-        "plex-watchlist-refresh": "Reading the Plex watchlists"
+        "plex-watchlist-refresh": "Reading the Plex watchlists",
+        "rwk": "Ratio search (RWK)"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "command": {
-        "prime": "Follow priming",
+        "prime": "First search of a follow",
+        "rwk": "Ratio search",
         "dispatch": "Filing to the disks",
         "scrape-resolve": "Identification resume",
         "library-search": "Library search",
@@ -2179,6 +2369,9 @@
       "emptySearchNarrow": " The category filter may be too narrow — try “All”.",
       "emptySearchElsewhereLead": "This title may not be in your library.",
       "emptySearchElsewhereAction": "Search for it to add it",
+      "emptyWholeLead": "The library is empty.",
+      "emptyWholeBody": " The films and series added will show here.",
+      "emptyWholeAction": "Add a film or a series",
       "emptyCategoryLead": "No title in {{category}}.",
       "emptyCategoryFallback": "this view",
       "categoryNamed": "“{{label}}”",
@@ -2532,6 +2725,7 @@
       "asks_other": "{{count}} asks",
       "askCount": "{{count}} {{outcome}}",
       "askInconclusive": "inconclusive",
+      "anotherQuality": "Choose another quality",
       "askNotSearched_one": "not searched yet",
       "askNotSearched_other": "not searched yet",
       "followedSince": "followed since ",
@@ -2614,7 +2808,7 @@
       "todoSetAside": "Set aside",
       "todoYearFoot": "Enter the year",
       "todoAudioFoot": "Choose",
-      "todoReplaceFoot": "Another version",
+      "todoReplaceFoot": "Another release",
       "todoRequeueFoot": "Rerun",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
@@ -2716,7 +2910,16 @@
       "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case, accents and punctuation.",
       "pickDoor": "Choose a release",
       "answeredBy": "The file that came for this film was “{{other}}”. This film is neither in the library nor searched for.",
-      "askAgainFoot": "Search “{{title}}” again"
+      "askAgainFoot": "Search “{{title}}” again",
+      "seasonAlone": {
+        "said_one": "No complete season, {{count}} episode found on its own",
+        "said_other": "No complete season, {{count}} episodes found on their own",
+        "wait": "With no action, one by one from {{day}}.",
+        "missing_one": "{{count}} episode is missing ({{episodes}}).",
+        "missing_other": "{{count}} episodes are missing ({{episodes}}).",
+        "missingWhy_one": "{{count}} episode is missing ({{episodes}}): {{why}}.",
+        "missingWhy_other": "{{count}} episodes are missing ({{episodes}}): {{why}}."
+      }
     },
     "accountPage": {
       "install": {
@@ -4105,6 +4308,7 @@
     "error": {
       "again": "Reading again…",
       "lead": "Unable to load {{subject}}.",
+      "unreachable": "No connection to the server. Nothing is lost — what is shown elsewhere remains valid.",
       "body": "\n      The server did not answer in time. Nothing is lost — what is shown\n      elsewhere remains valid.\n      ",
       "retry": "Try again"
     },
@@ -4270,7 +4474,8 @@
       "verifiedEpisode": "episode verified in Plex",
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
-      "undersized": "too light for its length"
+      "undersized": "too light for its length",
+      "noWholeSeason": "no complete season"
     },
     "filingCard": {
       "waiting": "Waiting for its disk to be free",
@@ -4324,6 +4529,7 @@
       "next": {
         "paused": "It goes on once resumed there.",
         "still": "After at least 2 h with nothing received, another release may be searched for.",
+        "stillEmpty": "Nothing received: another release may be taken from {{moment}}, if there is one.",
         "broken": "After at least 2 h with nothing received, another release may be searched for.",
         "removed": "The request is searched for again by itself, once this removal is confirmed."
       },
@@ -4345,7 +4551,7 @@
       "cause": "Cause found on {{readAt}}: {{cause}}",
       "causes": {
         "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",
-        "all_stalled": "every download in progress is stalled: the cause is probably shared; it will be replaced as soon as another one moves",
+        "all_stalled": "every download in progress is stalled; it will be replaced as soon as another one moves, or, if it received nothing, as soon as the network has proved to work",
         "marks_unreadable": "the stall tracking could not be read or written",
         "download_root_absent": "the download folder is missing",
         "download_root_unknown": "the client does not report its download folder",
@@ -4355,12 +4561,16 @@
         "client_disconnected": "qBittorrent has lost its network connection",
         "connection_unreadable": "qBittorrent's connection could not be read",
         "connection_unknown": "qBittorrent's connection is in an unknown state",
-        "client_idle": "qBittorrent is transferring nothing",
+        "client_idle": "qBittorrent is transferring nothing; if it received nothing, it will be replaced as soon as the network has proved to work",
         "transfer_unreadable": "qBittorrent's transfer rate could not be read",
         "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
         "connection_recent": "qBittorrent's connection has been back for too short a time: the stall delay starts over from zero",
         "size_unknown": "qBittorrent does not say this download's size yet: the free space cannot be checked",
         "download_path_unknown": "qBittorrent does not say the folder this download is written to: its disk cannot be checked",
+        "no_other_release": "no other release is offered: this download is kept, it will be searched again",
+        "search_unanswered": "the search for another release did not conclude: this download is kept",
+        "seeding_owed": "its tracker still expects what was downloaded to be shared: it stays in the client, you can remove it yourself",
+        "rules_unknown": "its tracker's sharing rules are not known: it stays in the client, you can remove it yourself",
         "unknown": "unknown cause"
       }
     },
@@ -5026,7 +5236,7 @@
       "yearSend": "Save the year",
       "yearCorrect": "Correct the year",
       "audioKeep": "Keep as it is",
-      "audioReplace": "Look for another version",
+      "audioReplace": "Look for another release",
       "audioLeave": "File the other episodes",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
@@ -5402,7 +5612,9 @@
         "done": "{{unit}} of “{{title}}” is no longer awaited: its torrent keeps seeding, nothing is deleted.",
         "refused": "The request was refused: the episode is still awaited.",
         "held": "Offline: the request will go out when the network is back, {{unit}} of “{{title}}” is awaited until then.",
-        "failed": "The network did not answer: nothing confirms that {{unit}} of “{{title}}” is no longer awaited."
+        "failed": "The network did not answer: nothing confirms that {{unit}} of “{{title}}” is no longer awaited.",
+        "bodyAfterNothing": " will no longer be searched or fetched: nothing was downloaded and nothing will be deleted. The follow goes on for the other seasons. To wait for it again: “Resume”, on its season's row in the follow's panel.",
+        "doneNothing": "{{unit}} of “{{title}}” is no longer awaited: nothing was downloaded."
       },
       "requestDrop": {
         "act": "Drop the request",
@@ -5501,7 +5713,16 @@
       "rescrapeFailedSaid": "The refresh of “{{title}}” failed. {{reason}}",
       "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to refresh until it is identified.",
       "seasonForbidden": "Season {{season}} of “{{title}}”: your role does not give you the right to download it.",
-      "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."
+      "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet.",
+      "seasonEpisodes": {
+        "act": "Take the episodes",
+        "done_one": "Season {{season}} of “{{title}}”: {{count}} episode asked on its own.",
+        "done_other": "Season {{season}} of “{{title}}”: {{count}} episodes asked one by one.",
+        "already": "The episodes of season {{season}} of “{{title}}” are already asked.",
+        "held": "Season {{season}} of “{{title}}”: waiting for the network, the ask of the episodes will go when it returns.",
+        "refused": "Season {{season}} of “{{title}}”: the episodes could not be taken.",
+        "failed": "The network did not answer: nothing confirms the episodes of season {{season}} of “{{title}}” are asked."
+      }
     },
     "journey": {
       "requeueAsked": "Requeued — the passage resumes where it stopped.",
@@ -5542,7 +5763,7 @@
       "replaceFiles": "The files received go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceEpisodes": "The files of {{episodes}} go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceOthers": "The other episodes received are filed.",
-      "replaceNext": "Another version is looked for at once, without “{{release}}”, as “Search now” does. What the search finds is said here.",
+      "replaceNext": "Another release is looked for at once, without “{{release}}”, as “Search now” does. What the search finds is said here.",
       "searchNotStarted": "“{{title}}”: version set aside, but the search did not start. {{why}}",
       "searchNext": "Next automatic search: {{when}}.",
       "searchUnplanned": "No automatic search is planned: use “Search now”.",
@@ -6118,6 +6339,11 @@
     }
   },
   "refusals": {
+    "ratio": {
+      "off": "RWK is off: nothing was queued.",
+      "no_tracker": "No tracker is switched on for RWK: nothing was queued.",
+      "candidate_not_found": "This version is no longer in the list: look again."
+    },
     "suggestion": {
       "not_found": "That suggestion is no longer offered: nothing was changed."
     },
@@ -6230,7 +6456,9 @@
       "still_arriving": "Its download is still awaited: nothing has changed.",
       "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
       "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
-      "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
+      "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server.",
+      "season_pack_found": "A pack of this season was found: its episodes are not taken one by one.",
+      "nothing_to_take": "No episode of this season is left to take one by one."
     },
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
@@ -6294,7 +6522,7 @@
       "started": "Too late to take it back: the identification has started. Use Correct instead.",
       "filing": "This medium is being filed: nothing was changed. Correct it from its sheet once it is in the library.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
-      "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor carried by a tunnel."
+      "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor being processed."
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
@@ -6360,7 +6588,7 @@
       "met": {
         "seed_time": {
           "title": "Obligation fulfilled",
-          "body": "{{title}} on {{tracker}}: the required seed time is reached."
+          "body": "{{title}} on {{tracker}}: the required sharing time is reached."
         },
         "ratio": {
           "title": "Obligation fulfilled",
@@ -7253,10 +7481,10 @@
       "day": "on {{day}}"
     },
     "trailer": {
-      "coming": "Trailer to come, next try {{when}}.",
-      "noneFound": "No trailer found, next try {{when}}.",
-      "noneFoundEnded": "No trailer found.",
-      "failedEnded": "The trailer could not be fetched."
+      "coming": "Trailer file to come, next try {{when}}.",
+      "noneFound": "No trailer file found, next try {{when}}.",
+      "noneFoundEnded": "No trailer file found.",
+      "failedEnded": "The trailer file could not be fetched."
     },
     "episode_titles": {
       "coming": "Episode titles in your language to come, next try {{when}}.",

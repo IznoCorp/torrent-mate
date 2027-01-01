@@ -49,7 +49,10 @@ _ENGINE_ONLY: Final = textwrap.dedent(
 def test_the_run_the_decision_and_the_destruction_of_the_engine_alone_are_served(
     v1_client: Callable[..., TestClient], test_config: Config, tmp_path: Path
 ) -> None:
-    """Each of the three routes serves the line the engine wrote, and the engine loaded no application module."""
+    """Each of the three routes serves the line the engine wrote, and the engine loaded no application module.
+
+    The folder is served by its name alone: the reader may not act on it (``pipeline.control``).
+    """
     category = folder_name(next(one for one in test_config.staging_dirs if one.file_type == "movie"))
     folder = test_config.paths.staging_dir / category / "Engine (2020)"
     folder.mkdir(parents=True)
@@ -72,7 +75,7 @@ def test_the_run_the_decision_and_the_destruction_of_the_engine_alone_are_served
     assert history.status_code == 200 and [run["runUid"] for run in history.json()["runs"]] == ["run-engine"]
     decisions = client.get("/decisions/")
     assert decisions.status_code == 200
-    assert [(one["folder"], one["reason"]) for one in decisions.json()["pending"]] == [(str(folder), "ambiguous")]
+    assert [(one["folder"], one["reason"]) for one in decisions.json()["pending"]] == [(folder.name, "ambiguous")]
     log = client.get("/maintenance/destructive-log")
     assert log.status_code == 200
     assert [(row["op"], row["path"], row["runUid"]) for row in log.json()["rows"]] == [

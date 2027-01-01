@@ -705,12 +705,16 @@ class NFOGenerator:
         if notations:
             self._write_multi_source_ratings(ratings, notations, canonical_source)
             return
+        score = data.get("vote_average")
+        if not score:
+            return  # Nobody rated it: no row, never a score of 0.
         rating = ET.SubElement(ratings, "rating")
         rating.set("name", rating_name)
         rating.set("default", "true")
         rating.set("max", "10")
-        _sub(rating, "value", _figure(data.get("vote_average")))
-        _sub(rating, "votes", _figure(data.get("vote_count")))
+        _sub(rating, "value", str(score))
+        if data.get("vote_count"):
+            _sub(rating, "votes", str(data["vote_count"]))
 
     def _write_multi_source_ratings(
         self,
@@ -757,7 +761,8 @@ class NFOGenerator:
                 default_applied = True
             rating.set("max", str(_NFO_RATING_MAX.get(nfo_name, 10)))
             _sub(rating, "value", str(entry.score))
-            _sub(rating, "votes", str(entry.votes_count))
+            if entry.votes_count:
+                _sub(rating, "votes", str(entry.votes_count))
 
     def _add_inline_images(self, root: ET.Element, data: dict[str, Any], *, tv: bool = False) -> None:
         """Add inline ``<thumb>`` (posters) and ``<fanart>`` (backdrops).

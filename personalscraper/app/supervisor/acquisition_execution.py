@@ -44,6 +44,7 @@ PASS_COMMANDS: Final[dict[JobKind, str]] = {
     JobKind.PRIME: "prime",
     # A detection a person asked, with what became of what it opened: the same row, read by the same screens.
     JobKind.CHECK: "follow-detect",
+    JobKind.RATIO: "rwk",
 }
 
 #: Records one pass's numbers on the job's row: the pass's command, then its counts.

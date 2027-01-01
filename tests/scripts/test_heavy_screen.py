@@ -9,7 +9,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from tests.scripts.test_heavy_lock import SCRIPT, environment
+from tests.scripts.test_heavy_lock import SCRIPT, environment, running
 
 
 def test_a_run_starts_at_a_low_priority(tmp_path: Path) -> None:
@@ -34,3 +34,28 @@ def test_a_run_starts_at_a_low_priority(tmp_path: Path) -> None:
     # Read in a child of the run's command: the priority is inherited.
     assert int((tmp_path / "nice").read_text(encoding="utf-8")) >= 15
     assert (tmp_path / "policy").read_text(encoding="utf-8") == "-c utility\n"
+
+
+def test_low_priority_runs_share_the_cores_until_none_is_idle(tmp_path: Path) -> None:
+    """Runs of 7 cores on 8 leave room for 2 more at a load of 9.5; the cores really idle still decide."""
+    home = tmp_path / "home"
+    signals = environment(home, capacity="8", HEAVY_MAX_WAIT_SECONDS="3", HEAVY_LOAD="9.5")
+    del signals["HEAVY_SHARED_CORES"]
+
+    def demand(idle: str) -> int:
+        return subprocess.run(
+            ["sh", str(SCRIPT), "--class", "test", "tester", "true"],
+            env={**signals, "HEAVY_IDLE_CORES": idle},
+            capture_output=True,
+            timeout=40,
+            check=False,
+        ).returncode
+
+    holder = subprocess.Popen(["sleep", "60"])
+    try:
+        running(home, holder.pid, "three runs", "test", "7")
+        assert demand(idle="2") == 0
+        assert demand(idle="1") == 75
+    finally:
+        holder.kill()
+        holder.wait()

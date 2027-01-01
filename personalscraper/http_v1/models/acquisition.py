@@ -204,6 +204,22 @@ class RefusalCountModel(ContractModel):
     count: int
 
 
+class EpisodesAloneModel(ContractModel):
+    """The contract's ``EpisodesAlone``: on a season that found no pack, the episodes to be had one by one.
+
+    Attributes:
+        found: The wanted episodes a release was read for, which ``takeSeasonEpisodes`` takes.
+        missing: The other wanted episodes, searched one by one once taken.
+        causes: How many releases of the missing episodes each filter refused; empty when none of theirs was read.
+        by_episodes_at: When the season's request goes on by episodes by itself, epoch seconds.
+    """
+
+    found: list[int]
+    missing: list[int]
+    causes: list[RefusalCountModel]
+    by_episodes_at: int
+
+
 class SearchRefusalsModel(ContractModel):
     """The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).
 
@@ -224,6 +240,8 @@ class SearchRefusalsModel(ContractModel):
         season: The season of the row searched; left out for a film.
         episode: The episode of the row searched; left out for a film or a season row.
         searched_at: When the search ran, epoch seconds; left out when the row holds no date.
+        episodes_alone: On a season's search that took no pack, the episodes to be had one by one; left out when
+            there is none.
     """
 
     raw_count: int
@@ -236,6 +254,7 @@ class SearchRefusalsModel(ContractModel):
     season: int | None = None
     episode: int | None = None
     searched_at: int | None = None
+    episodes_alone: EpisodesAloneModel | None = None
 
     @classmethod
     def from_refusals(cls, refused: RefusedSearch) -> SearchRefusalsModel:
@@ -264,6 +283,13 @@ class SearchRefusalsModel(ContractModel):
             if value is not None
         }
         accepted: list[AudioTierName] = [tier for tier in refusals.accepted_audio if tier in _AUDIO_TIERS]  # type: ignore[misc]  # narrowed by the membership test
+        if (alone := refusals.alone) is not None:
+            placed["episodes_alone"] = EpisodesAloneModel(
+                found=list(alone.found),
+                missing=list(alone.missing),
+                causes=[RefusalCountModel(cause=cause, count=count) for cause, count in alone.causes.items()],
+                by_episodes_at=alone.until,
+            )
         return cls(
             raw_count=refusals.raw,
             causes=[RefusalCountModel(cause=cause, count=count) for cause, count in refusals.causes.items()],

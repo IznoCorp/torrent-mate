@@ -81,6 +81,7 @@ beforeEach(async () => {
     },
     querySelectorAll: (selector: string) => (selector === "#sheet" ? [stage.layer] : []),
     getElementById: () => null,
+    documentElement: new FakeElement(),
   });
   vi.stubGlobal("HTMLElement", FakeElement);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined }));
@@ -136,5 +137,39 @@ describe("the entry control of a layer that opens", () => {
     openLayer();
 
     expect(stage.entry.hasAttribute("data-pointer-arrival")).toBe(false);
+  });
+});
+
+describe("a layer a tap opened", () => {
+  /** Presses on a card, which the browser leaves unfocused. */
+  function press(card: FakeElement): void {
+    for (const handler of stage.handlers.get("pointerdown") ?? []) {
+      handler({ target: { closest: () => card } } as never);
+    }
+  }
+
+  /** Closes the layer the way the interface does. */
+  function closeLayer(): void {
+    stage.layer.removeAttribute("data-open");
+    stage.mutation?.();
+  }
+
+  it("gives the focus back to what was pressed", () => {
+    const card = new FakeElement();
+    press(card);
+    openLayer();
+    closeLayer();
+
+    expect(card.focused).toBe(true);
+  });
+
+  it("gives it to nothing pressed before a key opened the layer", () => {
+    const card = new FakeElement();
+    press(card);
+    input("keydown", "/");
+    openLayer();
+    closeLayer();
+
+    expect(card.focused).toBe(false);
   });
 });

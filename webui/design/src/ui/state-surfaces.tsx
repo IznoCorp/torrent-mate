@@ -20,9 +20,10 @@
 // note on `SurfaceError`: a callback was written here and taken back in the
 // same phase, because it made a component write a server-state key.
 import type { Unread } from "../lib/unread";
-import type { ReactElement, ReactNode } from "react";
+import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { failureWords } from "../lib/refusal";
+import { readCondition, subscribeToCondition } from "../lib/relay-condition";
 import { awaitedRoom, guidance, skeleton, skeletonLine, surfaceError } from "./variants";
 
 /**
@@ -132,6 +133,20 @@ type Notice = {
   part: string;
 };
 
+/** The statuses by which a server, or what stands before it, says it stopped waiting. */
+const TIMED_OUT: ReadonlySet<unknown> = new Set([408, 504]);
+
+/**
+ * Whether a read failed by running out of time.
+ *
+ * @param failure What the read was refused with.
+ * @returns True for an aborted deadline, or such a status with no code of its own.
+ */
+function ranOutOfTime(failure: unknown): boolean {
+  const said = failure as { name?: unknown; status?: unknown; code?: unknown } | null | undefined;
+  return said?.name === "TimeoutError" || TIMED_OUT.has(said?.status) && said?.code === undefined;
+}
+
 /**
  * What a surface shows when its data could not be loaded at all — or, given a
  * tone and its words, a notice that is not a failure (TMDB disconnected, a
@@ -155,8 +170,8 @@ type Notice = {
  * AND A FAILURE CARRIES ITS OWN REASON — BY CODE. A server that answered says why
  * in the reader's language: its refusal code read from `fr.json`, and a server
  * failure's own sentence when it carried no code the interface knows. That stands
- * where the body sentence would, which asserts a TIMEOUT and was printed over a
- * 502 that had answered: a constant that cannot change when the reality does is
+ * where the body sentence would: the TIMEOUT one is for a read that ran out of time,
+ * and was once printed over a 502 that had answered: a constant that cannot change when the reality does is
  * the first thing §13 forbids. The wire's `detail` is never drawn — it is an
  * English line for logs, and the sheet printed « An unexpected error occurred. »
  * under a French lead until the surface took the failure instead of its text
@@ -179,6 +194,8 @@ type Notice = {
  */
 export function SurfaceError(props: FailedRead | Notice): ReactElement {
   const { t } = useTranslation();
+  // ONCE PER PAGE, NOT ONCE PER BLOCK: a connection lost is said by the line at the foot, and no block repeats it.
+  const { condition } = useSyncExternalStore(subscribeToCondition, readCondition, readCondition);
   // A NOTICE IS THE SAME SURFACE IN ANOTHER TONE. It says what the caller
   // hands it; only the danger tone is an alert, because only a failure is one.
   if ("children" in props) {
@@ -190,7 +207,8 @@ export function SurfaceError(props: FailedRead | Notice): ReactElement {
     );
   }
   const { subject, failure, onRetry, again = false } = props;
-  const reason = failureWords(failure);
+  const timedOut = ranOutOfTime(failure);
+  const reason = timedOut ? undefined : failureWords(failure);
   return (
     <div className={surfaceError()} data-part="surface-error" role="alert">
       <b>{t("surfaces.error.lead", { subject })}</b>
@@ -199,8 +217,10 @@ export function SurfaceError(props: FailedRead | Notice): ReactElement {
           there says the opposite of what happened. */}
       {again ? <span data-part="surface-error/again">{t("surfaces.error.again")}</span> : reason !== undefined ? (
         <span data-part="surface-error/detail">{reason}</span>
-      ) : (
+      ) : timedOut ? (
         t("surfaces.error.body")
+      ) : condition === "lost" ? null : (
+        t("surfaces.error.unreachable")
       )}
       {/* ONE ELEMENT, AND NO SPREAD. The markup guard SKIPS an element whose
           props are spread, so the contract this button carries — its part name,
