@@ -1620,12 +1620,16 @@ class TestLiftWatch:
         with (
             patch("personalscraper.cli_helpers.get_settings", return_value=settings),
             patch.object(PlexClient, "sections", return_value=[section]) as sections,
+            # With a token the supervisor also hears the server, on threads of its own: started and stopped with it.
+            patch.object(supervise_command, "playback_listener") as listener,
         ):
             built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True))
             answers = built["lift_probes"].answering(BlockReason.PLEX_UNREACHABLE, None)  # type: ignore[attr-defined]
 
         assert answers is True
         assert sections.call_count >= 1
+        listener.return_value.start.assert_called_once_with()
+        listener.return_value.stop.assert_called_once_with()
 
 
 class TestTrackerAnswering:
