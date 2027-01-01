@@ -211,6 +211,8 @@ _WithheldReason = Literal[
     "connection_recent",
     "size_unknown",
     "download_path_unknown",
+    "no_other_release",
+    "search_unanswered",
 ]
 
 

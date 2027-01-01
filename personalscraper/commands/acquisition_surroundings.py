@@ -326,7 +326,9 @@ def reswitch_before_run(
 
     A grabbed torrent whose swarm is dead / that broke / that is stuck past the
     deadline is removed and its row requeued (the failed hash remembered) so the
-    next search+grab picks a DIFFERENT release. Requires the torrent client (only
+    next search+grab picks a DIFFERENT release. A download is switched only when
+    another release is offered, and its row is searched at once so the grab that
+    follows takes it. Requires the torrent client (only
     built for a real run), so a dry-run / clientless config is a silent no-op.
     Fail-soft: a reswitch error never aborts the grab.
 
@@ -348,6 +350,7 @@ def reswitch_before_run(
         return
     # The files of a dead grab are judged with the delete permit's own economies and tracker resolver.
     authority = acquire.delete_authority
+    grab = getattr(acquire, "grab", None)
     try:
         summary = reswitch_stalled(
             store,
@@ -357,6 +360,8 @@ def reswitch_before_run(
             scope=scope,
             journal=_ReswitchJournal(app_db),
             files_reading=authority.files_reading if authority is not None else None,
+            # A dead download is removed only once another release is offered.
+            other_release=grab.service.offers_other_release if grab is not None else None,
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
@@ -379,13 +384,17 @@ def reswitch_before_run(
         else:
             stopped = t("cli_acquisition.grab.reswitch_stopped_after_switch", name=name, error=error)
         console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + stopped)
+    label = "[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] "
+    for name in summary.no_other_release:
+        console.print(label + t("cli_acquisition.grab.reswitch_no_other_release", name=name))
+    for name in summary.search_unanswered:
+        console.print(label + t("cli_acquisition.grab.reswitch_search_unanswered", name=name))
     for name, error in summary.delete_raised:
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)
         console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + raised)
     # A grab judged dead whose size or write folder the client does not say stays: the operator reads how
     # many, then which ones (row 717, the auditor's condition).
-    label = "[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] "
     if summary.size_unknown:
         console.print(label + t("cli_acquisition.grab.reswitch_size_unknown_count", releases=len(summary.size_unknown)))
     for name in summary.size_unknown:
@@ -398,6 +407,12 @@ def reswitch_before_run(
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)
+    if summary.switched_rows and grab is not None:
+        # Searched at once, so the grab that follows takes the other release: the next search pass is hours away.
+        try:
+            grab.service.run_search(wanted_ids=frozenset(summary.switched_rows))
+        except Exception as exc:  # noqa: BLE001 — the next search pass takes them
+            grab_log.warning("cli.grab.reswitch_search_failed", error=str(exc))
 
 
 def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, console: Console) -> ReconcileSummary:

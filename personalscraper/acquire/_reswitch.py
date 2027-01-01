@@ -49,7 +49,8 @@ nothing about the swarm of the downloads that stall; another incomplete grab tha
 confirmed dead swarms alone are one tracker's shared answer, not two dead releases). Otherwise it burns no hash
 and says why in its summary's ``withheld``; a pass with nothing incomplete has nothing to judge and withholds
 nothing. A pass withheld for the connection, the transfers or every incomplete grab judged dead KEEPS every mark
-and dates it now (ruling D): a grab is
+and dates it now (ruling D; the exception for a
+download that received nothing is below): a grab is
 switched only after a FULL deadline without progress counted from the last withheld pass, so the end of an
 outage deletes nothing. A pass withheld for the download root or the broken grabs deletes the marks, as the
 time it could not judge is no stall time. The first pass that reads the client connected after a silence longer
@@ -69,6 +70,19 @@ decision and changes nothing of it. A withholding dates the marks again, so the 
 merely stalled: the record STAYS, as it was, until a pass switches the download, reads it with progress beyond
 what it had, complete or neither stalled nor broken, or no longer finds it among the grabbed torrents the client
 reports. A pass that read nothing of the grabs (``client_unavailable``) leaves it as it was.
+
+A DOWNLOAD THAT RECEIVED NOTHING (0 %, no byte) owes its tracker nothing and loses nothing by being replaced:
+the ``client_idle`` and ``all_stalled`` withholdings, which judge one instant, do not hold it back once it has
+stood the whole deadline and the network is PROVED to have worked since its stall began (:func:`_network_proved_at`:
+a byte moving now or seen by the frequent reader, or a torrent that received data and completed). Its mark is
+then kept, never dated again by those two. Every other withholding (connection, disk, pass gap, client down)
+stands whatever was proved. A download that received anything keeps the rules above.
+
+A switch given ``other_release`` asks it BEFORE anything is written: no other release (or a search that did not
+conclude) keeps the torrent, said ``no_other_release`` / ``search_unanswered``.
+
+:func:`reswitch_due` is what the supervisor's frequent reader asks between two scheduled passes: whether a pass
+asked now would date a new stall of an empty download, or switch one.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -167,6 +181,12 @@ type WithheldBecause = Literal[
     "pass_gap",
     "connection_recent",
 ]
+
+#: The shortest time between two passes :func:`reswitch_due` asks for.
+ASK_EVERY_S = 30 * 60
+
+#: The withholdings a proof of the network lifts for a download that received nothing.
+_LIFTED_BY_PROOF = frozenset({"client_idle", "all_stalled"})
 
 #: What qBittorrent's transfer info reads while its network connection works: the deadline rule runs only then.
 _CONNECTED = frozenset({"connected", "firewalled"})
@@ -269,6 +289,92 @@ class ReswitchSummary:
     size_unknown: tuple[str, ...] = field(default=(), compare=False)
     download_path_unknown: tuple[str, ...] = field(default=(), compare=False)
     stopped: tuple[str, str, StoppedWhere] | None = field(default=None, compare=False)
+    #: The name of each dead download kept because no other release is offered (compared by no equality).
+    no_other_release: tuple[str, ...] = field(default=(), compare=False)
+    #: The name of each dead download kept because the search for another release did not conclude.
+    search_unanswered: tuple[str, ...] = field(default=(), compare=False)
+    #: The wanted rows switched, for the caller to search at once (compared by no equality).
+    switched_rows: tuple[int, ...] = field(default=(), compare=False)
+
+
+def _received_nothing(item: TorrentItem) -> bool:
+    """Say whether the client states the torrent received not one byte: it then owes its tracker nothing.
+
+    Args:
+        item: The torrent as read from the client.
+
+    Returns:
+        ``True`` only on both readings stated: 0 % progress and 0 bytes downloaded. A doubt is ``False``.
+    """
+    return item.progress == 0.0 and item.downloaded_bytes == 0
+
+
+def _network_proved_at(store: AcquireStore, torrent_client: _StallClient, now: float) -> float | None:
+    """Return when the client's network was last PROVED to work, ``None`` when nothing proves it.
+
+    Three facts count, each read positively: bytes moving now; bytes the frequent reader saw move
+    (:func:`record_client_connection`, kept in the store across restarts); a torrent of the whole client that
+    received data and completed (a cross-seed is « completed » on adding, having received nothing). A
+    reading that fails is no proof.
+
+    Args:
+        store: The acquire store.
+        torrent_client: The torrent client.
+        now: Current Unix epoch seconds.
+
+    Returns:
+        Unix epoch seconds of the latest proof, or ``None``.
+    """
+    seen: list[float] = []
+    if _transfer_withheld(torrent_client) is None:
+        seen.append(now)
+    moved = store.stall_watch.moved_at()
+    if moved is not None:
+        seen.append(moved)
+    try:
+        listed = list_whole(torrent_client)
+    except Exception as exc:  # noqa: BLE001 — a listing that fails proves nothing
+        log.warning("acquire.reswitch.proof_unread", error=type(exc).__name__)
+        listed = []
+    seen.extend(one.completion_on for one in listed if one.completion_on and one.downloaded_bytes)
+    return max((at for at in seen if at <= now), default=None)
+
+
+def _proved_dead(
+    store: AcquireStore,
+    torrent_client: _StallClient,
+    readings: Collection[_Reading] | None,
+    now: float,
+    dead_after_s: float,
+) -> frozenset[str]:
+    """List the dead downloads a proof of the network lets switch though the pass's instant reading would not.
+
+    Args:
+        store: The acquire store.
+        torrent_client: The torrent client.
+        readings: The pass's readings, ``None`` when they could not be read.
+        now: Current Unix epoch seconds.
+        dead_after_s: The hard deadline of a stall, which the download must have stood whatever the rule
+            that read it dead.
+
+    Returns:
+        The lower-case hash of each that received nothing, stalled past the deadline, with a proof newer
+        than the start of its stall.
+    """
+    candidates = [
+        (read, read.stalled_for)
+        for read in readings or ()
+        if read.verdict is StallVerdict.STALLED_DEAD
+        and _received_nothing(read.item)
+        and read.stalled_for is not None
+        and read.stalled_for > dead_after_s
+    ]
+    if not candidates:
+        return frozenset()
+    proved_at = _network_proved_at(store, torrent_client, now)
+    if proved_at is None:
+        return frozenset()
+    return frozenset(read.grabbed_hash.lower() for read, stalled in candidates if proved_at > now - stalled)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -524,13 +630,16 @@ def record_client_connection(
             few cycles apart, whatever the cadence. ``None`` keeps the default gap.
     """
     up = _connection_withheld(torrent_client) is None  # type: ignore[arg-type]
+    moving = up and _transfer_withheld(torrent_client) is None  # type: ignore[arg-type]
     try:
         store.stall_watch.record_connection(int(now), up, connection_read_gap(cadence_s))
+        if moving:
+            store.stall_watch.record_moved(int(now))
     except Exception as exc:  # noqa: BLE001 — the watch cycle goes on; a stale read withholds by itself
         log.warning("acquire.reswitch.connection_unrecorded", error=type(exc).__name__)
 
 
-def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float) -> None:
+def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float, *, keep_empty: bool = False) -> None:
     """Date every stall mark now, after a pass that withheld (audit 12 RS-3, ruling D): kept, never pruned.
 
     The time the pass could not judge is no stall time, and a grab is switched only after a FULL deadline
@@ -540,9 +649,14 @@ def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float) ->
         store: The acquire store (writes ``stall_watch``).
         items: The torrents the pass read.
         now: Current Unix epoch seconds.
+        keep_empty: Keep the mark of a download that received nothing (the ``client_idle`` and
+            ``all_stalled`` withholdings): its stall is dated once, and a proof of the network ends its wait.
     """
     for item in items:
-        if is_stalled(item):
+        if keep_empty and is_stalled(item) and _received_nothing(item):
+            if _stalled_for_s(store, item, now, None) is None:
+                store.stall_watch.mark(item.hash.lower(), int(now), item.progress)
+        elif is_stalled(item):
             store.stall_watch.mark(item.hash.lower(), int(now), item.progress)
         else:
             store.stall_watch.clear(item.hash.lower())
@@ -668,7 +782,7 @@ def _pass_withheld(
             withheld = "connection_recent"
         withheld = withheld or _transfer_withheld(torrent_client)
         if withheld is not None:
-            _restamp(store, by_hash.values(), now)
+            _restamp(store, by_hash.values(), now, keep_empty=withheld in _LIFTED_BY_PROOF)
             if connection is None:
                 # Read connected, its marks dated: the next pass counts from here (recorded last, finding 3).
                 store.stall_watch.record_read_pass(int(now))
@@ -874,6 +988,7 @@ def reswitch_stalled(
     dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
     journal: ReswitchJournal | None = None,
     files_reading: Callable[[TorrentItem], FilesReading] | None = None,
+    other_release: Callable[[int, str, str], bool | None] | None = None,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).
 
@@ -900,6 +1015,8 @@ def reswitch_stalled(
             and tracker resolver (:meth:`DeleteAuthority.files_reading`). ``None`` (no authority wired)
             reads the store with no tracker's rules known: nothing is then read free, so only a known
             unmet obligation lets the files go.
+        other_release: Says, for a wanted row, its dead hash and its torrent's name, whether another release
+            is offered; ``None`` when the search did not conclude. ``None`` for the argument asks nothing.
 
     Returns:
         A :class:`ReswitchSummary` with the checked / reswitched counts, why the pass switched nothing
@@ -928,6 +1045,9 @@ def reswitch_stalled(
         store.stall_watch.restamp_all(int(now))
         return ReswitchSummary(withheld="client_unavailable")
     early: list[_Reading] | None = None
+    # ``None``: every dead download is judged. Else the proved ones alone, and why the others are held back.
+    only: frozenset[str] | None = None
+    lifted: WithheldBecause | None = None
     try:
         store.stall_watch.prune(hashes)
         # Nothing incomplete, nothing to judge (doubt e): the marks of the complete ones are cleared below.
@@ -936,6 +1056,10 @@ def reswitch_stalled(
         early = _try_read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s) if judged else None
         if judged:
             withheld = _pass_withheld(store, torrent_client, by_hash, now, dead_after_s)
+            if withheld == "client_idle":
+                proved = _proved_dead(store, torrent_client, early, now, dead_after_s)
+                if proved:
+                    only, lifted, withheld = proved, withheld, None
             if withheld is not None:
                 _record_withheld(store, early, withheld, now)
                 return ReswitchSummary(checked=len(by_hash), withheld=withheld)
@@ -945,10 +1069,15 @@ def reswitch_stalled(
             if early is not None
             else _read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s)
         )
-        if _all_stalled(readings):
+        if only is None and _all_stalled(readings):
+            proved = _proved_dead(store, torrent_client, readings, now, dead_after_s)
+            if proved:
+                only, lifted = proved, "all_stalled"
+                _restamp(store, by_hash.values(), now, keep_empty=True)
+        if only is None and _all_stalled(readings):
             # Every incomplete grab judged dead together: the marks are kept and dated now (ruling D), as the
             # connection's withholding does; the client was read connected, so this is a read pass.
-            _restamp(store, by_hash.values(), now)
+            _restamp(store, by_hash.values(), now, keep_empty=True)
             store.stall_watch.record_read_pass(int(now))
             log.warning("acquire.reswitch.withheld", reason="all_stalled", count=len(by_hash))
             _record_withheld(store, readings, "all_stalled", now)
@@ -969,8 +1098,14 @@ def reswitch_stalled(
     # A switch that raised stops the pass: what it did is said, and the pass is no read pass (round 2 finding 1).
     failed = False
     stopped: tuple[str, str, StoppedWhere] | None = None
+    no_other: list[str] = []
+    unanswered: list[str] = []
+    switched_rows: list[int] = []
     for read in dead:
         item, info_hash = read.item, read.grabbed_hash.lower()
+        if only is not None and info_hash not in only:
+            left[info_hash] = str(lifted)
+            continue
         unread = _room_unread(item)
         if unread == "download_path_unknown":
             # The volume an incomplete torrent writes to is its stated download path (auditor ruling 2): one the
@@ -986,6 +1121,19 @@ def reswitch_stalled(
             size_unknown.append(item.name)
             left[info_hash] = "size_unknown"
             continue
+
+        if other_release is not None:
+            try:
+                offered = other_release(read.wanted_id, info_hash, item.name)
+            except Exception as exc:  # noqa: BLE001 — a search that raises has not concluded: the torrent stays
+                log.warning("acquire.reswitch.search_failed", info_hash=info_hash, error=type(exc).__name__)
+                offered = None
+            if offered is not True:
+                cause = "no_other_release" if offered is False else "search_unanswered"
+                log.info("acquire.reswitch.kept_without_replacement", info_hash=info_hash, reason=cause)
+                (no_other if offered is False else unanswered).append(item.name)
+                left[info_hash] = cause
+                continue
 
         try:
             # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
@@ -1048,6 +1196,7 @@ def reswitch_stalled(
         reason = read.reason or "deadline"  # a STALLED_DEAD verdict always names its rule
         event_bus.emit(GrabReswitched(media_ref=read.media_ref, old_hash=read.grabbed_hash, reason=reason))
         reswitched += 1
+        switched_rows.append(read.wanted_id)
         log.info(
             "acquire.reswitch.switched",
             wanted_id=read.wanted_id,
@@ -1073,4 +1222,68 @@ def reswitch_stalled(
         size_unknown=tuple(size_unknown),
         download_path_unknown=tuple(download_path_unknown),
         stopped=stopped,
+        no_other_release=tuple(no_other),
+        search_unanswered=tuple(unanswered),
+        switched_rows=tuple(switched_rows),
     )
+
+
+#: The causes a held-back download is looked at again for as soon as a proof comes, without waiting.
+_RETRIED_ON_PROOF = frozenset({"client_idle", "all_stalled"})
+
+
+def reswitch_due(
+    store: AcquireStore,
+    torrent_client: _StallClient,
+    now: float,
+    *,
+    scope: ClientScope | None,
+    dead_after_s: float = DEFAULT_DEAD_AFTER_S,
+) -> bool:
+    """Say whether a grab pass asked NOW would date the stall of an empty download, or switch one.
+
+    The scheduled passes are twelve hours apart; the supervisor's frequent reader asks this, so a download
+    that received nothing is switched once its deadline and a proof of the network are there. It is asked at
+    most every :data:`ASK_EVERY_S`. A download held back for another cause than the missing proof (no other
+    release, a disk…) asks again only one deadline after that cause was last read. It decides nothing: the
+    pass judges everything again.
+
+    Args:
+        store: The acquire store (writes when it last asked).
+        torrent_client: The torrent client.
+        now: Current Unix epoch seconds.
+        scope: What this instance owns in a shared client, or ``None``.
+        dead_after_s: The hard deadline of a stall.
+
+    Returns:
+        ``True`` when a pass is to be asked; the ask is then recorded.
+    """
+    asked_at = store.stall_watch.asked_at()
+    if asked_at is not None and 0 <= now - asked_at < ASK_EVERY_S:
+        return False
+    rows = {row.grabbed_hash.lower(): row for row in store.wanted.list_grabbed() if row.grabbed_hash}
+    if not rows:
+        return False
+    own, _foreign = lookup_scoped(torrent_client, set(rows), scope)
+    held = store.stall_watch.withheld(list(rows))
+    proved_at: float | None = None
+    proof_read = False
+    for item in own:
+        info_hash = item.hash.lower()
+        if triage_skip_reason(item, scope) in _KEPT_MARKS or not (is_stalled(item) and _received_nothing(item)):
+            continue
+        record = held.get(info_hash)
+        if record is not None and record.reason not in _RETRIED_ON_PROOF and now - record.read_at < dead_after_s:
+            continue
+        row = rows[info_hash]
+        stalled_for = _stalled_for_s(store, item, now, row.last_search_at or row.enqueued_at)
+        if stalled_for is not None:
+            if stalled_for <= dead_after_s:
+                continue
+            if not proof_read:
+                proved_at, proof_read = _network_proved_at(store, torrent_client, now), True
+            if proved_at is None or proved_at <= now - stalled_for:
+                continue
+        store.stall_watch.record_asked(int(now))
+        return True
+    return False

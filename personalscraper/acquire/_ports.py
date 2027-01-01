@@ -764,6 +764,22 @@ class StallWatchSubStore(Protocol):
         """Record that a reswitch pass read the client connected at *at*."""
         ...
 
+    def record_moved(self, at: int) -> None:
+        """Record that the frequent reader saw the client move bytes."""
+        ...
+
+    def moved_at(self) -> int | None:
+        """Return when bytes were last seen moving, or ``None``."""
+        ...
+
+    def record_asked(self, at: int) -> None:
+        """Record that the frequent reader asked a pass."""
+        ...
+
+    def asked_at(self) -> int | None:
+        """Return when the frequent reader last asked a pass, or ``None``."""
+        ...
+
     def record_connection(self, at: int, up: bool, gap_s: int = ...) -> None:
         """Record one read of the client's network connection by its frequent reader (row 732)."""
         ...

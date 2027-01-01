@@ -4324,6 +4324,7 @@
       "next": {
         "paused": "Il continue une fois relancé là-bas.",
         "still": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
+        "stillEmpty": "Rien reçu : une autre version peut être prise à partir de {{moment}}, s'il en existe une.",
         "broken": "Après au moins 2 h sans rien recevoir, une autre release peut être cherchée.",
         "removed": "La demande est cherchée de nouveau seule, une fois ce retrait confirmé."
       },
@@ -4345,7 +4346,7 @@
       "cause": "Cause constatée le {{readAt}} : {{cause}}",
       "causes": {
         "all_broken": "tous les téléchargements en cours sont en erreur : la cause est sans doute commune (disque, dossier)",
-        "all_stalled": "tous les téléchargements en cours sont bloqués : la cause est sans doute commune ; il sera remplacé dès qu'un autre progresse",
+        "all_stalled": "tous les téléchargements en cours sont bloqués ; il sera remplacé dès qu'un autre progresse, ou, s'il n'a rien reçu, dès que le réseau a fait ses preuves",
         "marks_unreadable": "le suivi du blocage n'a pas pu être lu ou écrit",
         "download_root_absent": "le dossier de téléchargement est absent",
         "download_root_unknown": "le client n'indique pas le dossier de téléchargement",
@@ -4355,12 +4356,14 @@
         "client_disconnected": "qBittorrent n'a plus de connexion réseau",
         "connection_unreadable": "la connexion de qBittorrent n'a pas pu être lue",
         "connection_unknown": "la connexion de qBittorrent est dans un état inconnu",
-        "client_idle": "qBittorrent ne transfère rien",
+        "client_idle": "qBittorrent ne transfère rien ; s'il n'a rien reçu, il sera remplacé dès que le réseau a fait ses preuves",
         "transfer_unreadable": "le débit de qBittorrent n'a pas pu être lu",
         "pass_gap": "le passage précédent est trop ancien : le délai de blocage repart de zéro",
         "connection_recent": "la connexion de qBittorrent est revenue depuis trop peu de temps : le délai de blocage repart de zéro",
         "size_unknown": "qBittorrent n'indique pas encore la taille de ce téléchargement : la place libre ne peut pas être vérifiée",
         "download_path_unknown": "qBittorrent n'indique pas le dossier où ce téléchargement s'écrit : son disque ne peut pas être vérifié",
+        "no_other_release": "aucune autre version n'est proposée : ce téléchargement est gardé, la recherche sera refaite",
+        "search_unanswered": "la recherche d'une autre version n'a pas abouti : ce téléchargement est gardé",
         "unknown": "cause inconnue"
       }
     },
