@@ -6522,7 +6522,7 @@
         "read": "voir la médiathèque",
         "delete": "supprimer de la médiathèque",
         "rescrape": "actualiser les métadonnées d'un média",
-        "identification": "voir comment un média a été identifié"
+        "details": "voir les informations avancées d'un média"
       },
       "acquisition": {
         "request": "demander un média",
@@ -6569,7 +6569,7 @@
         "read": "Par défaut, tous les rôles le détiennent.",
         "delete": "Par défaut, seul le rôle Admin le détient.",
         "rescrape": "Par défaut, seul le rôle Admin le détient.",
-        "identification": "Par défaut, seul le rôle Admin le détient."
+        "details": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
         "request": "Par défaut : Admin, Membre du foyer et Demandeur.",

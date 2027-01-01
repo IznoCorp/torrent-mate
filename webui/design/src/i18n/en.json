@@ -6522,7 +6522,7 @@
         "read": "view the library",
         "delete": "delete from the library",
         "rescrape": "refresh a title's metadata",
-        "identification": "see how a medium was identified"
+        "details": "see the advanced information of a medium"
       },
       "acquisition": {
         "request": "request a title",
@@ -6569,7 +6569,7 @@
         "read": "By default, every role holds it.",
         "delete": "By default, only the Admin role holds it.",
         "rescrape": "By default, only the Admin role holds it.",
-        "identification": "By default, only the Admin role holds it."
+        "details": "By default, only the Admin role holds it."
       },
       "acquisition": {
         "request": "By default: Admin, Household member and Requester.",

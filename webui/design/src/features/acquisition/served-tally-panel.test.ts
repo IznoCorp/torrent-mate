@@ -78,11 +78,11 @@ describe("the follow panel of a show nobody follows prints the served tally", ()
     expect(facts?.seasons).toEqual([[1, 27, 13]]);
   });
 
-  it("an incomplete show reads « À récupérer » and offers « Suivre », which searches what is missing, beside an incomplete figure", () => {
+  it("an incomplete show reads « À récupérer » and offers « Relancer le suivi », which searches what is missing, beside an incomplete figure", () => {
     const facts = followFacts({ title: TITLE, own: () => true, identity: { ids: { tvdb: 5101 }, kind: "show" } }, cacheOf(scattered(), [{ title: TITLE, owned: 13, aired: 27, ids: { tvdb: 5101 } } as never]));
     expect(facts?.incomplete).toBe(true);
     expect(facts?.follow.status).toBe("to_grab");
-    expect(primaryAction(facts!)?.text).toBe(i18next.t("panels.follow.offerFollow"));
+    expect(primaryAction(facts!)?.text).toBe(i18next.t("panels.follow.relaunchFollow"));
     expect(facts?.fraction).not.toBe("27/27");
   });
 
@@ -93,6 +93,6 @@ describe("the follow panel of a show nobody follows prints the served tally", ()
     const facts = followFacts({ title: TITLE, own: () => true, identity: { ids: { tvdb: 5101 }, kind: "show" } }, cacheOf(whole, []));
     expect(facts?.fraction).toBe("27/27");
     expect(facts?.incomplete).toBe(false);
-    expect(primaryAction(facts!)?.text).not.toBe(i18next.t("panels.follow.offerFollow"));
+    expect(primaryAction(facts!)?.text).not.toBe(i18next.t("panels.follow.relaunchFollow"));
   });
 });

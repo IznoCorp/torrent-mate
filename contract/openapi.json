@@ -20493,7 +20493,7 @@
           "library.read",
           "library.delete",
           "library.rescrape",
-          "library.identification",
+          "library.details",
           "acquisition.request",
           "acquisition.follow",
           "acquisition.pilot.own",
