@@ -153,7 +153,8 @@ class Quarantined:
     Attributes:
         id: Its name there: what a deletion names.
         title: The folder it was in the staging; its name there when the journal does not say.
-        origin: Where it was, relative to the staging; ``None`` when the journal does not say.
+        origin: Where it was: relative to the staging, or for a library folder's files the name it had when they left it,
+            with its category and disk; ``None`` when nothing says.
         set_aside_at: When it was put aside; ``None`` when the journal does not say.
         size_bytes: What its files weigh.
         files: How many they are.
@@ -319,7 +320,8 @@ class Quarantine:
                 Quarantined(
                     id=one.place.name,
                     title=one.title,
-                    origin=None if one.folder is None else f"{disk}:{one.folder.parent.name}/{one.folder.name}",
+                    # THE NAME THEY LEFT: the record's folder bears the one the correction gave it.
+                    origin=None if one.folder is None else f"{one.title} ({one.folder.parent.name}, {disk})",
                     set_aside_at=one.at or None,
                     size_bytes=0 if content is None else content.size_bytes,
                     files=0 if content is None else content.files,

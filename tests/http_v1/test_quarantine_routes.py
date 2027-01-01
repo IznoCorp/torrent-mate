@@ -688,3 +688,18 @@ def test_a_disk_away_is_said_with_the_list(v1_client: Callable[..., TestClient],
 
     assert answer["entries"] == []
     assert answer["disksAway"] == [disk.id for disk in staging.disks]
+
+
+def test_what_a_correction_moved_says_the_name_the_files_came_from(
+    v1_client: Callable[..., TestClient], staging: Config
+) -> None:
+    """The record's folder bears the NEW name: « medias1:films/New » said the files came from where they did not."""
+    client = v1_client(rights=_RIGHTS)
+    folder, place = _kept_apart(client, staging)
+    told = json.loads((place / RECORD).read_text())
+    (place / RECORD).write_text(json.dumps({**told, "title": "Old Heat (1994)"}))
+
+    [shown] = _entries(client)
+
+    assert shown["origin"] == f"Old Heat (1994) (films, {staging.disks[0].id})"
+    assert folder.name not in shown["origin"]

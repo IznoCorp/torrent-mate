@@ -21841,7 +21841,7 @@
               "string",
               "null"
             ],
-            "description": "where it was: relative to the staging, or `<disk>:<category>/<folder>` for a corrected folder's files; null when nothing says"
+            "description": "where it was: relative to the staging, or for a corrected folder's files the name the folder had when they left it, then its category and disk in parentheses; null when nothing says"
           },
           "setAsideAt": {
             "type": [

@@ -5622,7 +5622,7 @@ export interface components {
             id: string;
             /** @description the staged folder it was; its name in the quarantine when the deletion journal does not say */
             title: string;
-            /** @description where it was: relative to the staging, or `<disk>:<category>/<folder>` for a corrected folder's files; null when nothing says */
+            /** @description where it was: relative to the staging, or for a corrected folder's files the name the folder had when they left it, then its category and disk in parentheses; null when nothing says */
             origin: string | null;
             /** @description when it was set aside, Unix-epoch seconds; null when the journal does not say */
             setAsideAt: number | null;
