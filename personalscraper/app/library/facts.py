@@ -247,7 +247,7 @@ class MediaSheetFacts:
             it lists none.
         cast_portraits: Each cast member's portrait URL keyed by name, only for members
             the provider gives one; a name listed twice keeps its first portrait.
-        trailer_key: The YouTube key of the provider's first trailer, or ``None``.
+        trailer_key: The YouTube key of the provider's first trailer, else of the one filed, or ``None``.
         trailer_name: That trailer's title, or ``None``.
         trailer_language: That trailer's language code as the provider gives it, or ``None``.
         ids: Every provider id known (the library's row merged with the provider's answer).
@@ -380,9 +380,19 @@ def trailer_key_of(details: MediaDetails) -> str | None:
     Returns:
         The key, or ``None`` when there is no trailer or the URL names none.
     """
-    if not details.trailer_url:
-        return None
-    found = _YOUTUBE_KEY.search(details.trailer_url)
+    return youtube_key(details.trailer_url)
+
+
+def youtube_key(address: str | None) -> str | None:
+    """Read the key of a video out of its YouTube address.
+
+    Args:
+        address: The address, or ``None``.
+
+    Returns:
+        The key, or ``None`` when the address names none.
+    """
+    found = _YOUTUBE_KEY.search(address) if address else None
     return found.group(1) if found else None
 
 

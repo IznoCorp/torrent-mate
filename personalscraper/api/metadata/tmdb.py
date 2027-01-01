@@ -58,6 +58,7 @@ from personalscraper.api.transport._policy import (
     RetryPolicy,
     TransportPolicy,
 )
+from personalscraper.core.trailer_title import french_of
 from personalscraper.logger import get_logger
 from personalscraper.text_utils import media_processor
 
@@ -288,11 +289,13 @@ class TMDBClient(
             "language": self._language,
             "append_to_response": "videos,images,keywords,external_ids,credits",
             "include_image_language": f"{self._language},{self._fallback_language},en,null",
+            "include_video_language": ",".join(self._video_languages()),
         }
         raw = self._transport.get(f"/movie/{movie_id}", params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response, got {type(raw).__name__}")
         self._name_in_latin(raw, f"/movie/{movie_id}", "credits")
+        self._own_language_first(raw)
         return parse_media_details(raw, "tmdb")
 
     def get_tv(self, tv_id: str | int) -> MediaDetails:
@@ -310,12 +313,48 @@ class TMDBClient(
             "language": self._language,
             "append_to_response": "videos,images,keywords,external_ids,aggregate_credits",
             "include_image_language": f"{self._language},{self._fallback_language},en,null",
+            "include_video_language": ",".join(self._video_languages()),
         }
         raw = self._transport.get(f"/tv/{tv_id}", params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response, got {type(raw).__name__}")
         self._name_in_latin(raw, f"/tv/{tv_id}", "aggregate_credits")
+        self._own_language_first(raw)
         return parse_media_details(raw, "tmdb")
+
+    def _video_languages(self) -> list[str]:
+        """The languages a medium's videos are asked in, the first one preferred.
+
+        Asked in the sheet's language alone, TMDB gives no trailer for a show whose trailer it holds in English.
+
+        Returns:
+            Their two-letter codes, each once, then ``null``: the videos with no language.
+        """
+        codes = (self._language.split("-")[0], self._fallback_language.split("-")[0], "en")
+        return [*dict.fromkeys(codes), "null"]
+
+    def _own_language_first(self, raw: dict[str, Any]) -> None:
+        """Order an answer's videos: the sheet's language, then those subtitled in French, then the other languages.
+
+        Each group keeps TMDB's order.
+
+        Args:
+            raw: The details response, changed in place.
+        """
+        videos = raw.get("videos")
+        listed = videos.get("results") if isinstance(videos, dict) else None
+        if not isinstance(listed, list):
+            return
+        places = {code: place for place, code in enumerate(self._video_languages())}
+
+        def rank(one: object) -> float:
+            if not isinstance(one, dict):
+                return len(places)
+            if french_of(str(one.get("name") or "")) == "subtitled":
+                return 0.5
+            return places.get(str(one.get("iso_639_1")), len(places))
+
+        listed.sort(key=rank)
 
     def _name_in_latin(self, raw: dict[str, Any], path: str, credits: str) -> None:
         """Spell in Latin letters the people an answer names in another script (« 于仁泰 »: Ronny Yu).

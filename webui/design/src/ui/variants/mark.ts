@@ -14,26 +14,6 @@ export const cornerMark = cva(
         held: "absolute top-[6px] right-[6px] h-[26px] min-w-[26px] px-2 [background:var(--color-success)]",
         followed: "absolute top-[6px] right-[6px] h-[26px] min-w-[26px] px-2 [background:var(--color-info)] [&_svg]:fill-current",
         partial: "absolute top-[6px] right-[6px] h-[26px] min-w-[26px] px-2 [background:var(--color-warning)]",
-        add: "h-[32px] w-[32px] [background:var(--color-primary)] [&_svg]:w-[18px] [&_svg]:h-[18px]",
-      },
-    },
-  },
-);
-
-/** The finger's target around the « + »: 44 px, over the poster's corner. */
-export const cornerPress = cva(
-  "absolute top-0 right-0 grid h-[44px] w-[44px] place-items-center [border:0] bg-transparent p-0",
-);
-
-/** The selection's ring, in the corner the selection of the library uses. */
-export const pickMark = cva(
-  "pointer-events-none absolute top-[6px] left-[6px] grid h-[26px] w-[26px] place-items-center rounded-full border-2 " +
-    "[&_svg]:w-[15px] [&_svg]:h-[15px]",
-  {
-    variants: {
-      picked: {
-        true: "border-primary [background:var(--color-primary)] text-primary-foreground",
-        false: "border-white [background:var(--color-scrim-soft)] text-transparent",
       },
     },
   },

@@ -3005,26 +3005,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/followed/estimate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * What following some titles would ask for
-         * @description For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.
-         */
-        get: operations["estimateFollows"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/remote/devices": {
         parameters: {
             query?: never;
@@ -6814,7 +6794,7 @@ export interface components {
             heldSeasons?: number;
             /** @description the seasons it has out; absent likewise */
             totalSeasons?: number;
-            /** @description a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s */
+            /** @description a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show */
             estimatedBytes?: number;
         };
         PersonJob: {
@@ -6942,25 +6922,6 @@ export interface components {
             possessionUnknown: boolean;
             /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
             keptFrom?: string;
-        };
-        /** @description what following one title would ask for, about */
-        FollowEstimateItem: {
-            /** @description the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>` */
-            medium: string;
-            /** @enum {string} */
-            kind: "movie" | "show";
-            /** @description a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about */
-            seasons: number | null;
-            /** @description the episodes of those seasons; null likewise */
-            episodes: number | null;
-            /** @description about what it would weigh, from what the library's own titles weigh; null when nothing tells */
-            bytes: number | null;
-        };
-        /** @description what following a few titles would ask for; nothing is followed or stored */
-        FollowEstimate: {
-            /** @description one for each title asked, in the order asked */
-            items: components["schemas"]["FollowEstimateItem"][];
-            estimate: components["schemas"]["SizeEstimate"];
         };
         /** @description One device of the remote's list. */
         RemoteDevice: {
@@ -13740,35 +13701,6 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    estimateFollows: {
-        parameters: {
-            query: {
-                /** @description the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>` */
-                medium: string[];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description the estimate */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FollowEstimate"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

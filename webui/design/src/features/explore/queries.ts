@@ -8,7 +8,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { PEOPLE_KEY, STUDIOS_KEY } from "../../lib/query-keys";
 import { RULES_ADDRESS } from "../../lib/follow-rules";
 import { read } from "../../lib/query-client";
-import type { FollowEstimate, Job, Kind, Person, PersonTitles, Studio, StudioTitles } from "./types";
+import type { Job, Kind, Person, PersonTitles, Studio, StudioTitles } from "./types";
 
 /** A person's sections: the dated past, what is to come, what has no date, and the two folded at the bottom. */
 export type Section = "released" | "upcoming" | "undated" | "self" | "minor";
@@ -87,29 +87,6 @@ export const studioTitlesQuery = ({ id, of, kind, section, all, year }: StudioAs
   })),
   initialPageParam: 1,
   getNextPageParam: pageAfter,
-});
-
-/** The operation that says what some follows would ask for. */
-export const ESTIMATE_ADDRESS = "/api/v1/acquisition/followed/estimate";
-
-/**
- * What following some titles would ask for: the seasons already out, and about what they weigh.
- *
- * @param keys The titles, as `<kind>:tmdb:<id>`.
- * @returns The answer.
- */
-export const readEstimate = (keys: readonly string[]) =>
-  read<FollowEstimate>(ESTIMATE_ADDRESS, new URLSearchParams(keys.map((key): [string, string] => ["medium", key])));
-
-/**
- * The same, for a selection still being made.
- *
- * @param keys The titles taken.
- * @returns The query.
- */
-export const estimateQuery = (keys: readonly string[]) => queryOptions({
-  queryKey: [ESTIMATE_ADDRESS, ...keys] as const,
-  queryFn: () => readEstimate(keys),
 });
 
 /**

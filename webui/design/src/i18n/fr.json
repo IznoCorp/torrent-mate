@@ -1543,7 +1543,9 @@
       "seasonQueued": "en file",
       "seasonRequested": "Demandée",
       "seasonOnItsWay": "En route",
-      "seasonStopped": "Arrêtée",
+      "seasonStopped": "À traiter",
+      "seasonToCheck": "À vérifier",
+      "seasonInPlace": "bien rangée, reste son affichage dans Plex",
       "episodeState": {
         "in_library": "En médiathèque",
         "to_grab": "À récupérer",
@@ -4189,8 +4191,7 @@
         "actor": "Acteur",
         "collection": "Saga",
         "title": "Titre",
-        "imdb": "Identifiant IMDb",
-        "actor": "Acteur"
+        "imdb": "Identifiant IMDb"
       },
       "kinds": {
         "both": "Films et séries",
@@ -4323,13 +4324,6 @@
       "allYears": "Toutes les années",
       "year": "Année",
       "undated": "sans date",
-      "add": "Suivre « {{title}} »",
-      "pick": "Choisir « {{title}} »",
-      "select": "Sélectionner",
-      "selectDone": "Terminer",
-      "barLabel": "Titres choisis",
-      "full": "Dix au plus à la fois",
-      "weight": "environ {{size}}",
       "kept": "Liste du {{date}} : le catalogue ne répond pas.",
       "possessionUnknown": "La médiathèque n’a pas pu être lue : ce que vous avez déjà n’est peut-être pas marqué.",
       "incomplete": "La liste s’arrête avant la fin du catalogue : un titre que vous avez peut manquer.",
@@ -4382,28 +4376,6 @@
         "male": "{{role}} · né en {{year}}",
         "unknown": "{{role}} · naissance en {{year}}"
       },
-      "followPerson": {
-        "actor": {
-          "female": "Suivre cette actrice",
-          "male": "Suivre cet acteur",
-          "unknown": "Suivre cette personne"
-        },
-        "director": {
-          "female": "Suivre cette réalisatrice",
-          "male": "Suivre ce réalisateur",
-          "unknown": "Suivre cette personne"
-        }
-      },
-      "followStudio": "Suivre ce studio",
-      "followSaga": "Suivre cette saga",
-      "rule": {
-        "stands": "Nouveautés suivies",
-        "hint": "Les nouveaux titres vous seront proposés. Rien n’est téléchargé sans votre accord.",
-        "set": "Régler",
-        "made": "Les nouveautés de « {{name}} » vous seront proposées.",
-        "undone": "« {{name}} » n’est plus suivi.",
-        "failed": "La règle n’a pas pu être créée."
-      },
       "word": {
         "held": "chez vous",
         "followed": "suivi",
@@ -4431,31 +4403,8 @@
           "hint": "Apparitions, doublages"
         }
       },
-      "confirm": {
-        "weight": "Environ {{size}} en tout.",
-        "heading": "Suivre « {{title}} » ?",
-        "headingMany_one": "Suivre {{count}} titre ?",
-        "headingMany_other": "Suivre les {{count}} titres ?",
-        "reading": "Lecture des saisons déjà sorties…",
-        "seasons_one": "{{count}} saison déjà sortie sera cherchée.",
-        "seasons_other": "{{count}} saisons déjà sorties seront cherchées.",
-        "unknown": "Toutes les saisons déjà sorties seront cherchées.",
-        "failed": "Les saisons n’ont pas pu être lues. Rien n’a été demandé.",
-        "cancel": "Annuler",
-        "go": "Suivre"
-      },
       "ahead_one": "À venir · {{count}}",
-      "ahead_other": "À venir · {{count}}",
-      "picked_one": "{{count}} choisi",
-      "picked_other": "{{count}} choisis",
-      "followPicked_one": "Suivre",
-      "followPicked_other": "Suivre les {{count}}",
-      "followedMany_one": "{{count}} titre suivi.",
-      "followedMany_other": "{{count}} titres suivis.",
-      "followedSome": "Suivis : {{done}}. Refusés : {{failed}}.",
-      "undoneMany_one": "{{count}} titre n’est plus suivi.",
-      "undoneMany_other": "{{count}} titres ne sont plus suivis.",
-      "undoRefused": "L’annulation a été refusée pour une partie des titres."
+      "ahead_other": "À venir · {{count}}"
     }
   },
   "surfaces": {
@@ -5263,7 +5212,7 @@
           "corrected": "Médias corrigés",
           "problems": "Médias à corriger",
           "copies_deleted": "Copies supprimées",
-"media_to_move": "Médias à déplacer",
+          "media_to_move": "Médias à déplacer",
           "media_moved": "Médias déplacés",
           "media_refused": "Refusés",
           "media_not_judged": "Non jugés",
@@ -5521,7 +5470,7 @@
     },
     "journeys": {
       "meta": "Parcours en cours",
-      "stopped": "Arrêté : {{state}}",
+      "stopped": "À traiter : {{state}}",
       "none": "Plus aucun parcours en cours."
     },
     "journey": {
@@ -6467,10 +6416,17 @@
     "others": "D'autres suggestions",
     "restarted": "Vous avez tout vu : on reprend depuis le début.",
     "othersRefused": "Les autres suggestions n'ont pas pu être affichées.",
-    "noneOf": {"movie": "Aucun film à découvrir pour le moment.", "show": "Aucune série à découvrir pour le moment."},
+    "noneOf": {
+      "movie": "Aucun film à découvrir pour le moment.",
+      "show": "Aucune série à découvrir pour le moment."
+    },
     "noneOfRest": "Vous n'affichez qu'une partie des titres.",
     "showAll": "Tout afficher",
-    "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
+    "standing": {
+      "held": "En médiathèque",
+      "followed": "Suivi",
+      "requested": "Demandé"
+    },
     "notInterested": "Pas intéressé",
     "skip": "Passer",
     "more": "Lire la suite",
@@ -6509,7 +6465,9 @@
       "show": "Série"
     },
     "reason": {
-      "popular_now": {"unnamed": "Populaire en ce moment."},
+      "popular_now": {
+        "unnamed": "Populaire en ce moment."
+      },
       "on_plex_watchlist": {
         "unnamed": "Dans votre liste de lecture Plex."
       },

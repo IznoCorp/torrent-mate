@@ -108,8 +108,6 @@ __all__ = [
     "RuleMatches",
     "RuleRefresh",
     "RuleView",
-    "FollowCost",
-    "FollowsEstimate",
     "SizeEstimate",
 ]
 
@@ -260,38 +258,6 @@ class SizeEstimate:
 
     bytes: int
     unknown: int
-
-
-@dataclass(frozen=True)
-class FollowCost:
-    """What following one title would ask for, about.
-
-    Attributes:
-        medium: The title, as it was asked.
-        kind: ``movie`` or ``show``.
-        seasons: A show's seasons already out; ``None`` for a film and for a show not read.
-        episodes: Their episodes; ``None`` likewise.
-        bytes: What it would weigh; ``None`` when nothing tells.
-    """
-
-    medium: str
-    kind: str
-    seasons: int | None
-    episodes: int | None
-    bytes: int | None
-
-
-@dataclass(frozen=True)
-class FollowsEstimate:
-    """What following a few titles would ask for.
-
-    Attributes:
-        items: One per title, in the order asked.
-        estimate: Their sum.
-    """
-
-    items: tuple[FollowCost, ...]
-    estimate: SizeEstimate
 
 
 @dataclass(frozen=True)
@@ -696,41 +662,6 @@ class FollowRules:
             return finder(typed)
         except TRANSPORT_FAILURES as exc:
             raise provider_refusal(_PROVIDER, exc) from exc
-
-    @requires("estimateFollows")
-    def estimate_follows(self, actor: Actor, media: Sequence[str]) -> FollowsEstimate:
-        """Say what following some titles would ask for, following none.
-
-        A show's follow asks for every season already out. A film costs no call to the provider; a show one.
-
-        Args:
-            actor: Who asks.
-            media: The titles, each ``movie:tmdb:<id>`` or ``show:tmdb:<id>``.
-
-        Returns:
-            Each title's seasons, episodes and weight, and their sum.
-
-        Raises:
-            AppUnavailable: ``provider.unavailable`` when a show is asked and no client is built.
-        """
-        film, episode = self._typical_sizes()
-        today = self._today().isoformat()
-        items: list[FollowCost] = []
-        for one in media:
-            kind, _, number = one.split(":")
-            if kind == "movie":
-                items.append(FollowCost(one, "movie", None, None, film))
-                continue
-            try:
-                out = [count for aired, count in self._client().show_seasons(int(number)) if aired and aired <= today]
-            except TRANSPORT_FAILURES as exc:
-                log.warning("app.follow_rules.seasons_unread", medium=one, error=str(exc))
-                items.append(FollowCost(one, "show", None, None, None))
-                continue
-            episodes = sum(out)
-            items.append(FollowCost(one, "show", len(out), episodes, None if episode is None else episode * episodes))
-        known = [item.bytes for item in items if item.bytes is not None]
-        return FollowsEstimate(tuple(items), SizeEstimate(sum(known), len(items) - len(known)))
 
     @requires("previewFollowRule")
     def preview(self, actor: Actor, draft: RuleDraft) -> RuleMatches:

@@ -131,7 +131,9 @@ const PLEX_ANSWER = "plex_match";
  * @returns True when it asks somebody something.
  */
 export function asksSomebody(rung: { state: string; reason?: string | null }): boolean {
-  return rung.state === "waiting" && (rung.reason === PLEX_ANSWER || TRIAGE_WAITS.has(rung.reason ?? ""));
+  // A PLEX CHECK THAT ASKS IS SERVED AS A STOP, and nothing failed: the folder is filed (operator, 2027-01-01).
+  return rung.reason === PLEX_ANSWER ? rung.state === "waiting" || rung.state === "blocked"
+    : rung.state === "waiting" && TRIAGE_WAITS.has(rung.reason ?? "");
 }
 
 /** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */

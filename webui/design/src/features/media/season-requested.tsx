@@ -70,6 +70,9 @@ export function SeasonMark({ title, season, recovery, standing, counted }: {
   );
 }
 
+/** The ladder's last rung: the folder is filed, and Plex is asked what it shows. */
+const PLEX_CHECK = "verified";
+
 /**
  * The mark of a season whose whole recovery is live: the info chip, the same
  * the release picker's refusal wears. Who launched it is not drawn: an automatic
@@ -81,7 +84,10 @@ export function SeasonMark({ title, season, recovery, standing, counted }: {
  * rung. THE RUNG IS NAMED AS ITS CARD NAMES IT (`rungStanding`): « téléchargement » while it runs, and « téléchargé » only
  * once it is done — the finished name stood over every step under way (2026-12-30).
  *
- * STOPPED, IT SAYS SO, and at what: « Demandée · rangé dans la médiathèque » stood on a season nothing had filed.
+ * STOPPED, IT SAYS WHO MOVES NEXT, in the name of the list its card waits in: « À traiter », and at what.
+ *
+ * FILED, ITS PLEX CHECK WAITING FOR AN ANSWER, nothing went wrong: « Arrêtée », in red, over « vérification dans Plex »
+ * frightened for a season well in place (operator, 2027-01-01). It is said in place, and what is left to look at.
  *
  * ITS TORRENT REMOVED FROM THE CLIENT, it says what its card says: that it was, and what comes next.
  *
@@ -102,16 +108,18 @@ export function SeasonRequested({ title, season, recovery, figures }: {
 }): ReactElement {
   const { t } = useTranslation();
   const removed = recovery.removed ? recovery.download : null;
+  const inPlace = recovery.stopped === true && recovery.rung === PLEX_CHECK;
+  const tone = inPlace ? "neutral" : recovery.stopped ? "danger" : "info";
   return (
     <span className={seasonLeadMark()} data-before-count>
-      <span className={chip({ tone: recovery.stopped ? "danger" : "info" })} data-tone={recovery.stopped ? "danger" : "info"} data-part="season/asked" data-asked-season={`${title}|${season}`}>
-        {removed != null ? downloadChip(removed) : recovery.stopped ? t("screens.media.seasonStopped")
+      <span className={chip({ tone })} data-tone={tone} data-part="season/asked" data-asked-season={`${title}|${season}`}>
+        {removed != null ? downloadChip(removed) : recovery.stopped ? t(inPlace ? "screens.media.seasonToCheck" : "screens.media.seasonStopped")
           : figures ?? t(recovery.asked ? "screens.media.seasonRequested" : "screens.media.seasonOnItsWay")}
       </span>
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={figures == null ? upcomingMark() : besideFiguresMark()} data-part="season/standing">{removed != null ? downloadCardLine(removed) : recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
+          <span className={figures == null ? upcomingMark() : besideFiguresMark()} data-part="season/standing">{removed != null ? downloadCardLine(removed) : inPlace ? t("screens.media.seasonInPlace") : recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
         </>
       )}
     </span>

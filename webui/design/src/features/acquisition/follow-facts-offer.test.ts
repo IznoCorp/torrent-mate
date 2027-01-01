@@ -6,7 +6,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { PanelCache } from "../../ui/panel/contract";
-import { followFacts } from "./follow-facts";
+import { primaryAction, secondaryActions } from "./follow-actions";
+import { followFacts, type MediumTarget } from "./follow-facts";
 
 vi.mock("../../lib/shell-doors", () => ({
   icons: new Proxy({}, { get: (_, name) => String(name) }),
@@ -17,6 +18,10 @@ vi.mock("../../lib/store-access", () => ({
   useUiState: () => ({ phase: "ready", scen: "" }),
   useStoreContent: () => 0,
   store: { read: () => ({ state: { scen: "" } }) },
+}));
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 vi.mock("../../lib/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/queue")>()),
@@ -55,4 +60,33 @@ describe("the follow offered on a season asked once", () => {
   it("is not offered on a follow", () => {
     expect(followFacts({ title: TITLE, own: () => true }, cacheOf(asked("follow")))?.followOffer).toBeNull();
   });
+});
+
+describe("a title of a catalogue's list nobody asked for", () => {
+  const EMPTY = { takeable: [], inFlight: [], blocked: [], arrivals: [] };
+  /** The panel's facts of a title, over this membership and this queue. */
+  const facts = (kind: string, inLibrary: boolean, queue: unknown = EMPTY) => {
+    const target: MediumTarget = { title: TITLE, own: (card) => card.title === TITLE, follow: null, identity: { ids: { tmdb: "7" }, kind } };
+    const cache = {
+      held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue ?? undefined
+        : JSON.stringify(key).includes("membership") ? { inLibrary, kind: null }
+        : /status|season|media/i.test(JSON.stringify(key)) ? undefined : []) as Result,
+    } as PanelCache;
+    return followFacts(target, cache)!;
+  };
+
+  it.each([["movie", "movie"], ["show", undefined]])("is asked for from its panel, a %s by its own verb", (kind, fkind) => {
+    const lead = primaryAction(facts(kind, false))!;
+    expect(lead.target).toEqual({ follow: TITLE, "follow-ids": JSON.stringify({ tmdb: "7" }), ...(fkind ? { fkind } : {}) });
+    expect(secondaryActions(facts(kind, false)).some((act) => act?.target?.mediasheet === TITLE)).toBe(true);
+  });
+
+  it("is read by the kind its address names, never as a film for want of a word", () => {
+    expect(facts("show", false).isFilm).toBe(false);
+  });
+
+  it.each([["is held", true, EMPTY], ["is on its way", false, { ...EMPTY, inFlight: [asked("request")] }], ["has its queue unread", false, null]])(
+    "is not asked for again while it %s", (_, inLibrary, queue) => {
+      expect(facts("show", inLibrary, queue).absent).toBeNull();
+    });
 });

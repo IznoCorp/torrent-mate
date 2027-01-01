@@ -1,9 +1,6 @@
-// WHAT A LIST SHOWS OF ITS TITLES, decided in one place: where each stands, what is taken or given back, what is counted.
+// WHAT A LIST SHOWS OF ITS TITLES, decided in one place: where each stands, what is kept, what is counted.
 import type { PosterMark } from "../../ui/marked-poster";
 import type { ExploreTitle } from "./types";
-
-/** The titles one selection asks for at most. */
-export const MOST_PICKED = 10;
 
 /** Which titles the reader keeps: all, the ones he lacks, the ones he holds. */
 export type Only = "all" | "missing" | "held";
@@ -12,10 +9,10 @@ export type Only = "all" | "missing" | "held";
 export type FollowedKeys = ReadonlySet<string> | undefined;
 
 /**
- * The key one title is followed, marked and picked by.
+ * The key one title is followed and marked by.
  *
  * @param title The title.
- * @returns `<kind>:tmdb:<id>`, the spelling an estimate asks with.
+ * @returns `<kind>:tmdb:<id>`.
  */
 export const titleKey = (title: Pick<ExploreTitle, "kind" | "tmdbId">): string => `${title.kind}:tmdb:${title.tmdbId}`;
 
@@ -34,14 +31,6 @@ export function markOf(title: ExploreTitle, followed: FollowedKeys): PosterMark 
   const mine = followed === undefined ? title.followed || title.state === "followed" : followed.has(titleKey(title));
   return mine ? "followed" : "missing";
 }
-
-/**
- * Whether one tap may ask for the title: nothing of it is held or asked.
- *
- * @param mark Where it stands.
- * @returns True for an absent one.
- */
-export const askable = (mark: PosterMark): boolean => mark === "missing";
 
 /**
  * The titles a filter keeps.
@@ -80,16 +69,4 @@ export function tallied(tally: Tally, titles: readonly ExploreTitle[], followed:
     if (served === "followed" && now === "missing") moved -= 1;
   }
   return { held: tally.held, followed: tally.followed + moved, missing: tally.missing - moved };
-}
-
-/**
- * The selection after a tap on a tile: taken, given back, or full and unchanged.
- *
- * @param picked What is taken.
- * @param key The tile's title.
- * @returns What is taken now.
- */
-export function picking(picked: readonly string[], key: string): string[] {
-  if (picked.includes(key)) return picked.filter((one) => one !== key);
-  return picked.length >= MOST_PICKED ? [...picked] : [...picked, key];
 }

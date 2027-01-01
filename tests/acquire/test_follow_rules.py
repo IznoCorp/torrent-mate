@@ -93,13 +93,6 @@ class PosedCatalogue:
         self.calls.append(("actor", person_id, str(media_type)))
         return self._of(media_type)
 
-    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
-        """Two seasons out, one to come; or fail for a show with no record posed."""
-        self.calls.append(("seasons", tv_id))
-        if tv_id == 500:
-            raise ApiError(provider="tmdb", http_status=500, message="down")
-        return [("2020-01-01", 8), ("2021-01-01", 10), ("2999-01-01", 12), (None, 3)]
-
     def find_actors(self, name: str) -> list[NamedSubject]:
         """Answer one actor."""
         return [NamedSubject(4, name)]

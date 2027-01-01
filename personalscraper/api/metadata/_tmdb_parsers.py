@@ -695,6 +695,7 @@ def parse_video(raw: dict[str, Any]) -> Video | None:
         official=bool(raw.get("official", False)),
         size=raw.get("size"),
         iso_639_1=raw.get("iso_639_1", "") or "",
+        name=_optional_text(raw.get("name")) or "",
     )
 
 

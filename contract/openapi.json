@@ -13616,65 +13616,6 @@
         "x-unseeded": "invented people, studios and titles: the layer asks no provider."
       }
     },
-    "/acquisition/followed/estimate": {
-      "get": {
-        "operationId": "estimateFollows",
-        "x-rights": "acquisition.request",
-        "summary": "What following some titles would ask for",
-        "description": "For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.",
-        "tags": [
-          "acquisition"
-        ],
-        "responses": {
-          "200": {
-            "description": "the estimate",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FollowEstimate"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "500": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "name": "medium",
-            "in": "query",
-            "required": true,
-            "description": "the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^(movie|show):tmdb:[0-9]{1,9}$"
-              },
-              "minItems": 1,
-              "maxItems": 10
-            }
-          }
-        ],
-        "x-unseeded": "invented sizes: the layer measures no library."
-      }
-    },
     "/remote/devices": {
       "get": {
         "operationId": "readRemoteDevices",
@@ -26162,7 +26103,7 @@
           },
           "estimatedBytes": {
             "type": "integer",
-            "description": "a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s"
+            "description": "a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show"
           }
         },
         "required": [
@@ -26581,71 +26522,6 @@
           "total",
           "complete",
           "possessionUnknown"
-        ]
-      },
-      "FollowEstimateItem": {
-        "type": "object",
-        "description": "what following one title would ask for, about",
-        "properties": {
-          "medium": {
-            "type": "string",
-            "description": "the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>`"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "movie",
-              "show"
-            ]
-          },
-          "seasons": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about"
-          },
-          "episodes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "the episodes of those seasons; null likewise"
-          },
-          "bytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "about what it would weigh, from what the library's own titles weigh; null when nothing tells"
-          }
-        },
-        "required": [
-          "medium",
-          "kind",
-          "seasons",
-          "episodes",
-          "bytes"
-        ]
-      },
-      "FollowEstimate": {
-        "type": "object",
-        "description": "what following a few titles would ask for; nothing is followed or stored",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FollowEstimateItem"
-            },
-            "description": "one for each title asked, in the order asked"
-          },
-          "estimate": {
-            "$ref": "#/components/schemas/SizeEstimate"
-          }
-        },
-        "required": [
-          "items",
-          "estimate"
         ]
       },
       "RemoteDevice": {

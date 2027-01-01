@@ -1,6 +1,5 @@
 // The parts every exploration page is made of: its frame, its head, its figures, its filters and what stands folded.
 import type { ReactElement, ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { bridge } from "../../lib/shell-doors";
@@ -9,10 +8,8 @@ import { Icon } from "../../ui/icon";
 import { Tabs } from "../../ui/tabs";
 import { PosterArtwork } from "../../ui/poster";
 import { initials } from "../../lib/titles";
-import {
-  actionButton, backAction, filterPill, screen, screenBar,
-} from "../../ui/variants";
-import { wordAct, exploreFace, exploreName, explorePage, explorePort, foldHead, meterTrack, pickBar } from "./variants";
+import { backAction, filterPill, screen, screenBar } from "../../ui/variants";
+import { exploreFace, exploreName, explorePage, explorePort, foldHead, meterTrack } from "./variants";
 import type { Only, Tally } from "./shape";
 import type { Kind } from "./types";
 
@@ -22,14 +19,12 @@ import type { Kind } from "./types";
  * @param props.screenKey What the screen is.
  * @param props.head The head, beside the list on a wide port.
  * @param props.children The list.
- * @param props.selecting Whether a selection's bar covers the foot.
  * @returns The screen.
  */
-export function ExploreFrame({ screenKey, head, children, selecting = false }: {
+export function ExploreFrame({ screenKey, head, children }: {
   screenKey: string;
   head: ReactNode;
   children: ReactNode;
-  selecting?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
@@ -41,7 +36,7 @@ export function ExploreFrame({ screenKey, head, children, selecting = false }: {
           {t("screens.explore.back")}
         </button>
       </div>
-      <div className={explorePort({ selecting })} data-part="viewport">
+      <div className={explorePort()} data-part="viewport">
         <div className={explorePage()}>
           <div className="min-w-0 flex flex-col gap-5">{head}</div>
           <div className="min-w-0 flex flex-col gap-5">{children}</div>
@@ -193,57 +188,13 @@ export function ExploreFold({ label, count, hint, open, onToggle, children, part
 }
 
 /**
- * The line over a list: how it is ordered, and the word that starts or ends a selection.
+ * The line over a list: how it is ordered.
  *
- * @param props.said What the line says.
- * @param props.selecting Whether a selection is being made.
- * @param props.onSelect Starts or ends one; none for an account that may not ask.
+ * @param props.children What the line says.
  * @returns The line.
  */
-export function SortLine({ said, selecting, onSelect }: { said: ReactNode; selecting: boolean; onSelect?: () => void }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center justify-between gap-5 text-2 text-muted-foreground" data-part="explore/sort">
-      <span>{said}</span>
-      {onSelect ? (
-        <button type="button" className={wordAct()} data-part="explore/select" aria-pressed={selecting} onClick={onSelect}>
-          {t(selecting ? "screens.explore.selectDone" : "screens.explore.select")}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The selection's bar: how many, about what they weigh, and the one button.
- *
- * @param props.count How many are taken.
- * @param props.weight About what they weigh, empty while unknown.
- * @param props.full Whether no more can be taken.
- * @param props.onFollow Asks for them.
- * @returns The bar, over the tab bar.
- */
-export function PickBar({ count, weight, full, onFollow }: {
-  count: number;
-  weight: string;
-  full: boolean;
-  onFollow: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  const bar = (
-    <div className={pickBar()} role="region" aria-label={t("screens.explore.barLabel")} data-part="explore/pick-bar">
-      <span className="min-w-0 flex-1 text-3">
-        <b className="block font-semibold">{t("screens.explore.picked", { count })}</b>
-        <span className="text-2 text-muted-foreground">{full ? t("screens.explore.full") : weight}</span>
-      </span>
-      <button type="button" className={`${actionButton({ kind: "submit" })} !w-auto`} disabled={count === 0} onClick={onFollow}
-        data-part="explore/follow-picked">
-        {t("screens.explore.followPicked", { count })}
-      </button>
-    </div>
-  );
-  // OUTSIDE THE SCREEN, over the tab bar, where there is a document.
-  return typeof document === "undefined" ? bar : createPortal(bar, document.body);
+export function SortLine({ children }: { children: ReactNode }): ReactElement {
+  return <p className="m-0 text-2 text-muted-foreground" data-part="explore/sort">{children}</p>;
 }
 
 /**
