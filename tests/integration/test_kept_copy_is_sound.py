@@ -206,6 +206,36 @@ def test_the_video_an_episode_keeps_is_proved_the_same_way(shelf: Shelf, videos:
     assert best.exists() and lesser.exists()
 
 
+@pytest.mark.parametrize("cut", [False, True])
+def test_an_avi_cut_short_keeps_every_copy(
+    shelf: Shelf, videos: dict[str, bytes], tmp_path_factory: pytest.TempPathFactory, cut: bool
+) -> None:
+    """Its header still promises the whole length, which the index takes: what it holds is shorter. A sound one settles.
+
+    Args:
+        shelf: The library.
+        videos: The real videos.
+        tmp_path_factory: Where the AVI is made.
+        cut: Whether its last 30 % are missing.
+    """
+    folder = tmp_path_factory.mktemp("avi")
+    made = _encode(folder / "best.avi", "1920x1080").read_bytes()
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.avi", video=_FULL_HD, audio=_FRENCH, duration=60_000)
+    lesser = shelf.file(release, 2, _FOLDER, "Film.avi", video=_HD_720, audio=_FRENCH, duration=60_000)
+    best.write_bytes(made[: int(len(made) * 0.7)] if cut else made)
+    lesser.write_bytes(_encode(folder / "lesser.avi", "1280x720").read_bytes())
+    for path in (best, lesser):
+        _scanned(shelf, path)
+
+    dry = shelf.payload()
+    done = shelf.payload("--apply")
+
+    assert (dry["to_delete"], done["deleted"]) == ((0, 0) if cut else (1, 1))
+    assert _reason(dry) == _reason(done) == ("damaged" if cut else None)
+    assert best.exists() and lesser.exists() is cut
+
+
 def test_the_folder_kept_is_held_while_it_is_proved_and_the_others_go(
     shelf: Shelf, videos: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
 ) -> None:

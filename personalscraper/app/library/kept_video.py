@@ -19,18 +19,42 @@ from __future__ import annotations
 import os
 import stat
 from pathlib import Path
+from typing import Final
 
 from personalscraper.app.library.copies import KeptWhole, changed_since_read
-from personalscraper.core.video_length import Damage, damage_of
+from personalscraper.core.video_length import Damage, damage_of, each_length_read_once, end_is_read, video_minutes
 from personalscraper.indexer.duplicates import IndexFile
 from personalscraper.logger import get_logger
 
 log = get_logger("app.library.kept_video")
 
+#: How much less than its index row says a video may hold, where its container only announces what it holds.
+_MISSING_END_S: Final = 10
+
 
 def _state(found: os.stat_result) -> tuple[int, int, int]:
     """What says a file is the same: its size, modification time and change time."""
     return found.st_size, found.st_mtime_ns, found.st_ctime_ns
+
+
+def _cut_short(video: Path, indexed: IndexFile) -> bool:
+    """Whether a file whose end is not read holds less than its header promised the index.
+
+    An AVI cut short keeps the length its header was written with, which the index takes; read by what it holds, it is
+    shorter.
+
+    Args:
+        video: The file.
+        indexed: Its index row.
+
+    Returns:
+        Whether it is; ``False`` when either length is not known, which the judgement says on its own.
+    """
+    said = next((one.duration_ms for one in indexed.streams if one.kind == "video"), None)
+    if not said or end_is_read(video.name):
+        return False
+    held = video_minutes(video)
+    return bool(held) and said / 1000 - (held or 0) * 60 > _MISSING_END_S
 
 
 def unproved(video: Path, indexed: IndexFile) -> KeptWhole | None:
@@ -54,7 +78,12 @@ def unproved(video: Path, indexed: IndexFile) -> KeptWhole | None:
             indexed.mtime_ns // 1_000_000_000,
         ):
             return KeptWhole.FILES_DIFFER
-        damage = damage_of(video)
+        with each_length_read_once():
+            damage = damage_of(video)
+            cut = damage is None and _cut_short(video, indexed)
+        if cut:
+            log.warning("app.library.kept_video_cut_short", path=str(video))
+            return KeptWhole.DAMAGED
         if damage is not None:
             log.warning("app.library.kept_video_unsound", path=str(video), damage=damage.value)
             return KeptWhole.UNREAD if damage is Damage.UNREAD else KeptWhole.DAMAGED
