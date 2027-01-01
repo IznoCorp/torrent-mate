@@ -126,14 +126,21 @@ def test_a_removed_follow_holds_no_id_against_a_live_one(
     store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A removed follow is not a second follow of the show: the live one learns its ids, and nothing is warned."""
-    removed = _follow(store, BOTH)
+    live = _follow(store, TMDB_ONLY)
+    # Under the other id alone, so that the two rows are not one when the second is added.
+    removed = _follow(store, MediaRef(tvdb_id=468000))
     store.wanted.add(
         WantedItem(
-            followed_id=removed, media_ref=BOTH, kind="episode", status="done", season=1, episode=1, enqueued_at=1
+            followed_id=removed,
+            media_ref=MediaRef(tvdb_id=468000),
+            kind="episode",
+            status="done",
+            season=1,
+            episode=1,
+            enqueued_at=1,
         )
     )
     store.follow.delete(removed)
-    live = _follow(store, TMDB_ONLY)
     assert live != removed
 
     with caplog.at_level(logging.WARNING):

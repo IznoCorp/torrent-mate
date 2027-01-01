@@ -1390,7 +1390,7 @@
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
       "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
-      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que la vôtre : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
+      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que la vôtre : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
     },
     "add": {
       "back": "Retour",
