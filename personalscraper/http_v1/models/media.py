@@ -311,9 +311,12 @@ class MediaSheet(ContractModel):
         Args:
             base: The address the season and the episode are written after.
         """
-        for season, episodes in (self.episodes or {}).items():
-            for episode in episodes:
-                episode.still = f"{base}/{season}/{episode.number}/still"
+        listed = self.episodes or {}
+        # The bodies are frozen: each episode is copied with its address, in the sheet's own table.
+        for season, episodes in list(listed.items()):
+            listed[season] = [
+                one.model_copy(update={"still": f"{base}/{season}/{one.number}/still"}) for one in episodes
+            ]
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:

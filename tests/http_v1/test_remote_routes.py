@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.rights import Right
+from personalscraper.http_v1.models.media import EpisodeModel, MediaSheet
 
 _COMMAND = frozenset({Right.PLAYBACK_VIEW, Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP})
 _ACTS = (
@@ -78,3 +79,13 @@ def test_the_remote_is_the_household_s_and_the_admin_s_by_default(
 def test_the_account_says_whether_the_remote_is_on(v1_client: Callable[..., TestClient]) -> None:
     """The entry « Lecture » is drawn for the remote's right only once it is switched on."""
     assert v1_client().get("/auth/me").json()["remoteOn"] is False
+
+
+def test_a_sheet_s_episodes_are_given_their_pictures() -> None:
+    """With the remote on, a show sheet listing episodes is served: each row gains its picture's address."""
+    sheet = MediaSheet.model_construct(episodes={1: [EpisodeModel(number=2, title="t")]})
+
+    sheet.draw_stills("/api/v1/media/tvdb/77/episodes")
+
+    assert sheet.episodes is not None
+    assert [one.still for one in sheet.episodes[1]] == ["/api/v1/media/tvdb/77/episodes/1/2/still"]
