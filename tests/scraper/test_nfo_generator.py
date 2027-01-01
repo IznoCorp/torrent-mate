@@ -1240,3 +1240,25 @@ def test_a_film_with_no_release_date_takes_the_year_its_folder_carries(
     root = ET.fromstring(NFOGenerator().generate_movie_nfo(data, known_year=known_year))
 
     assert (root.findtext("year") or None) == expected
+
+
+class TestAnUnknownRating:
+    """A figure nobody answered is left out, never written as 0."""
+
+    @staticmethod
+    def _rows(xml: str) -> list[ET.Element]:
+        return ET.fromstring(xml.split("\n", 1)[1]).findall(".//rating")
+
+    @pytest.mark.parametrize("unknown", [None, 0, 0.0])
+    def test_no_rating_row_is_written(self, generator: NFOGenerator, unknown: float | None) -> None:
+        """No score: no ``<rating>`` at all."""
+        xml = generator.generate_movie_nfo({**SAMPLE_MOVIE_DATA, "vote_average": unknown, "vote_count": 0})
+        assert self._rows(xml) == []
+
+    def test_a_score_without_a_count_names_no_votes(self, generator: NFOGenerator) -> None:
+        """A score whose votes nobody counted is written without ``<votes>``."""
+        (row,) = self._rows(
+            generator.generate_movie_nfo({**SAMPLE_MOVIE_DATA, "vote_average": 7.2, "vote_count": None})
+        )
+        assert row.findtext("value") == "7.2"
+        assert row.find("votes") is None

@@ -15,6 +15,9 @@ import { useParams, useSearch } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
+import { nextSearchSentence } from "../acquisition/follow-vocabulary";
+import { useGrabNextSearch } from "../acquisition/queries";
+import { nothingSought } from "../../lib/follow-outcome";
 import { useTakenBelow } from "./taken-below-read";
 import { Icon } from "../../ui/icon";
 import { type Release, type Resolution } from "../../features/releases/types";
@@ -77,20 +80,26 @@ const NOTHING: ProfileOverride = {};
 /**
  * What a save says: each part written, as the server now holds it, and what the change made it search again.
  *
- * A SEARCH IS SAID ONLY WHERE THE SERVER MADE A REQUEST DUE: those the profile had refused. Every other keeps its hour.
+ * A SEARCH IS SAID ONLY WHERE THE SERVER MADE A REQUEST DUE: those the profile had refused. Every other keeps its hour,
+ * and where something is still sought that hour is said: « Enregistré » alone read as a search under way.
  *
  * @param sent What was written.
  * @param before The follow as it stood.
  * @param now The follow the server answered.
  * @param t The catalogue.
  * @param below Whether something of the show is already taken or held below the floor written (`taken-below.ts`).
+ * @param fire The scheduler's next fire as `nextSearch` carries it: null when none is scheduled, undefined while unread.
  * @returns The sentences.
  */
 export function profileSaved(
-  sent: ProfileParts, before: Pick<Schemas["Follow"], "refusedByProfile">, now: Partial<Schemas["Follow"]>, t: TFunction,
-  below = false,
+  sent: ProfileParts, before: Partial<Schemas["Follow"]>, now: Partial<Schemas["Follow"]>, t: TFunction,
+  below = false, fire?: string | null,
 ): string {
   const changes = overrideWords(now.profileOverride, t);
+  const searched = (before.refusedByProfile ?? 0) > (now.refusedByProfile ?? 0);
+  const follow = { ...before, ...now };
+  const next = searched || follow.status === undefined || nothingSought(follow.status) ? null
+    : nextSearchSentence(follow, fire);
   return [
     t("screens.profile.saved"),
     sent.floor === undefined ? "" : t("screens.profile.savedFloor", { floor: now.quality ?? t("screens.profile.inForceDefault") }),
@@ -99,7 +108,8 @@ export function profileSaved(
       : t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException"),
     sent.override === undefined ? ""
       : changes === "" ? t("screens.profile.savedNoOverride") : t("screens.profile.savedOverride", { changes }),
-    (before.refusedByProfile ?? 0) > (now.refusedByProfile ?? 0) ? t("screens.profile.searchedAgain") : "",
+    searched ? t("screens.profile.searchedAgain") : "",
+    next ?? "",
   ].filter((one) => one !== "").join(" ");
 }
 
@@ -230,6 +240,7 @@ function FollowProfile({ subject }: { subject: string }) {
     title ? [] : null,
   );
   const releases = listed ?? [];
+  const { data: nextFire } = useGrabNextSearch();
   // WHAT IS ALREADY TAKEN OR HELD STAYS: a floor raised over it is said not to ask for it again.
   const keptBelow = useTakenBelow(follow);
   // NO FOLLOW STANDS AT THIS ADDRESS: the screen says so alone — no count of candidates that is never asked, no scope
@@ -263,7 +274,7 @@ function FollowProfile({ subject }: { subject: string }) {
       taken = answered.kind !== "refused";
       if (answered.kind === "held") await rereadWaiting();
       if (taken) setDraft(UNTOUCHED);
-      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t, keptBelow(answered.follow.quality))
+      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t, keptBelow(answered.follow.quality), nextFire)
         : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     } finally {
       setSaving(false);

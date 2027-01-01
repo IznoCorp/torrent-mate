@@ -1390,7 +1390,7 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. This title's profile can set versions aside, never have others accepted: what comes first and the VOSTFR exception change nothing here."
+      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
     },
     "add": {
       "back": "Back",
@@ -2532,6 +2532,7 @@
       "asks_other": "{{count}} asks",
       "askCount": "{{count}} {{outcome}}",
       "askInconclusive": "inconclusive",
+      "anotherQuality": "Choose another quality",
       "askNotSearched_one": "not searched yet",
       "askNotSearched_other": "not searched yet",
       "followedSince": "followed since ",

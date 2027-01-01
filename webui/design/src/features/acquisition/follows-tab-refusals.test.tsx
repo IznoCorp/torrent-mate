@@ -216,6 +216,15 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(floor)).toContain('data-profile="Quiet Harbour"');
   });
 
+  it("offers another quality in one tap where a replacement found nothing better", async () => {
+    const nothing = refusedFor(10, [{ cause: "not_better", count: 10 }], { replacing: true });
+    const markup = await markupOf(nothing);
+    expect(markup).toContain('data-profile="Quiet Harbour"');
+    expect(await textOf(nothing)).toContain(i18next.t("screens.acquisition.anotherQuality"));
+    // NOTHING IS BEING REPLACED: nothing to want otherwise.
+    expect(await markupOf(refusedFor(10, [{ cause: "not_better", count: 10 }]))).not.toContain("data-profile=");
+  });
+
   it.each(["source", "codec", "track"] as const)("says the title's own %s refused every release, and offers its profile", async (cause) => {
     const kept = refusedFor(2, [{ cause, count: 2 }]);
     expect(await textOf(kept)).toContain(i18next.t(`screens.acquisition.refused.${cause}.notKept`, { count: 2 }));

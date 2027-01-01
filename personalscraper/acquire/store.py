@@ -521,7 +521,7 @@ class _FollowSubStore:
         return target.id
 
     def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
-        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set.
+        """Add to a row the provider ids it lacks, unless another standing row already names exactly the widened set.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -534,7 +534,7 @@ class _FollowSubStore:
         with _write_tx(self._conn):
             self._conn.execute(
                 "UPDATE followed_series SET media_ref_json = ? WHERE id = ? AND NOT EXISTS "
-                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ?)",
+                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ? AND removed_at IS NULL)",
                 (_media_ref_to_json(widened), followed_id, _media_ref_to_json(widened), followed_id),
             )
 

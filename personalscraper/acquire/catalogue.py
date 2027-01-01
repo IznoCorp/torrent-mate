@@ -220,7 +220,8 @@ def learn_library_ids(follows: FollowSubStore, index_conn: sqlite3.Connection) -
                 held.append((canonical, MediaRef(tvdb_id=tvdb, tmdb_id=tmdb, imdb_id=ids["imdb"] or None)))
         except (ValueError, AttributeError):
             continue  # a row whose ids cannot be read names no show
-    rows = [row for row in follows.list_all() if row.kind == "show" and row.id is not None]
+    # A removed follow is kept for its history alone: it is no second follow of the show.
+    rows = [row for row in follows.list_all() if row.kind == "show" and row.id is not None and row.removed_at is None]
     learnt = 0
     for row in rows:
         ref = joined_identity(row.media_ref, held)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import date
@@ -14,7 +15,7 @@ import pytest
 
 from personalscraper.acquire.catalogue import follow_keys, learn_library_ids
 from personalscraper.acquire.detect import DetectService
-from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
@@ -119,3 +120,24 @@ def test_two_rows_of_one_show_are_left_as_they_are(store: ConcreteAcquireStore) 
 
     assert learn_library_ids(store.follow, _library(("tvdb", BOTH))) == 0
     assert (_ref(store, first), _ref(store, second)) == (TMDB_ONLY, MediaRef(tvdb_id=468000))
+
+
+def test_a_removed_follow_holds_no_id_against_a_live_one(
+    store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A removed follow is not a second follow of the show: the live one learns its ids, and nothing is warned."""
+    removed = _follow(store, BOTH)
+    store.wanted.add(
+        WantedItem(
+            followed_id=removed, media_ref=BOTH, kind="episode", status="done", season=1, episode=1, enqueued_at=1
+        )
+    )
+    store.follow.delete(removed)
+    live = _follow(store, TMDB_ONLY)
+    assert live != removed
+
+    with caplog.at_level(logging.WARNING):
+        assert learn_library_ids(store.follow, _library(("tvdb", BOTH))) == 1
+
+    assert _ref(store, live) == BOTH
+    assert "identity_held_twice" not in caplog.text

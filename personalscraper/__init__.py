@@ -14,6 +14,12 @@ from dotenv import load_dotenv as _load_dotenv
 #: needs it to tell a cron app PM2 started early from one the imports merely delayed).
 PROCESS_START_EPOCH = _time.time()
 
+# PM2 hands every app it starts its own IPC channel (``NODE_CHANNEL_FD=3``). A node or deno child (yt-dlp's
+# JavaScript runtime, pm2 itself) inherits it, takes that descriptor for its parent's channel and exits 1. This
+# process never speaks on it, so no child it starts is told of one.
+for _name in [name for name in _os.environ if name.startswith("NODE_CHANNEL_")]:
+    del _os.environ[_name]
+
 # Load .env into os.environ at package import time so any subsequent module
 # that reads credentials (api/_activation.py, api/torrent/_factory.py, etc.)
 # sees them. Without this, the CLI starts without .env and every provider

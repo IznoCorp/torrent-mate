@@ -123,7 +123,7 @@ class _Library:
         read: Decisions = self.service.read(_SYSTEM)
         media = DecisionMedia(self.store.tunnels, _NothingStaged(), staging_root=self.place.parent)
         places = media.places([*(one.folder for one in read.pending), *(one.folder for one in read.settled)])
-        body = DecisionsModel.from_decisions(read, places)
+        body = DecisionsModel.from_decisions(read, places, located=True)
         return next(one.model_dump() for one in body.settled if one.id == str(decision))
 
 

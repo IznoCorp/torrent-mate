@@ -201,7 +201,7 @@ class TestReadDecisions:
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
         """Its folder, kind, title, year, reason, epoch ``at`` and candidates; no ``kept`` on one never settled."""
-        client = v1_client(rights=_READER)
+        client = v1_client(rights=_CONTROL)
         folder, media_id = _movie_folder(test_config)
         _pending(test_config, folder)
 
@@ -272,7 +272,23 @@ class TestReadDecisions:
         _resolved(test_config, folder)
         shutil.rmtree(folder)
 
-        assert [one["folder"] for one in client.get("/decisions/").json()["settled"]] == [str(folder)]
+        assert [one["folder"] for one in client.get("/decisions/").json()["settled"]] == ["Dune (2021)"]
+
+    def test_an_account_that_cannot_act_on_a_folder_reads_its_name_alone(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """No path of the machine without ``pipeline.control``: the folder is named, never located."""
+        client = v1_client(rights=_READER)
+        folder, _ = _movie_folder(test_config)
+        _resolved(test_config, folder)
+        other, _ = _movie_folder(test_config, "Arrival (2016)")
+        _pending(test_config, other)
+
+        response = client.get("/decisions/")
+
+        assert [one["folder"] for one in response.json()["pending"]] == ["Arrival (2016)"]
+        assert [one["folder"] for one in response.json()["settled"]] == ["Dune (2021)"]
+        assert str(folder.parent) not in response.text
 
     def test_a_settled_decision_names_its_id_its_choice_and_who_settled_it(
         self, v1_client: Callable[..., TestClient], test_config: Config
