@@ -3,6 +3,7 @@
 // THE TITLES ARE THE SUGGESTIONS' SEED, its posters and its identities with it: no provider is asked here, so a studio
 // is given a stable slice of them, a title's words the ones that hold them. What a title's state is comes from the same
 // records the other surfaces read — the follows, the library, the account's rejections — as the server derives it.
+import EXPLORE from "../seeds/explore.json" with { type: "json" };
 import SUGGESTIONS from "../seeds/suggestions.json";
 import type { components } from "../../contract/types";
 import { today } from "../../lib/clock";
@@ -60,7 +61,7 @@ const SUBJECTS: Record<string, Omit<Schemas["RuleSubject"], "image">[]> = {
     { value: "608", name: "Hayao Miyazaki", detail: "Le Voyage de Chihiro" },
   ],
   actor: [
-    { value: "900001", name: "Léonie Marchetti", detail: "Les Marées de verre · La Lanterne" },
+    { value: "900001", name: EXPLORE.people["900001"].name, detail: `${EXPLORE.words[0]} ${EXPLORE.tails[0]}` },
   ],
   collection: [
     { value: "468552", name: "Wonder Woman — Saga", detail: "" },

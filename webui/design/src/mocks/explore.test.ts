@@ -62,4 +62,10 @@ describe("the exploration mocks", () => {
     expect(ask("readStudio", { studioId: "9002" }).payload.totals).toBeDefined();
     expect(ask("readStudio", { studioId: "9001" }).payload.totals).toBeUndefined();
   });
+
+  it("counts the held, the followed and the missing apart", () => {
+    const { items, tally } = ask("readPersonTitles", { personId: "900002" }, "job=directing").payload;
+    expect(tally.held + tally.followed + tally.missing).toBeLessThanOrEqual(items.length);
+    expect(tally.missing).toBe(items.filter((one: { state: string }) => one.state === "none").length);
+  });
 });

@@ -49,11 +49,11 @@ const kept = (down: boolean | undefined) => (down ? { keptFrom: SEED.keptFrom } 
 const full = () => signedInRights().holds("acquisition.request");
 const held = (one: Title) => one.state === "held" || one.state === "partial";
 
-/** How some titles stand; one in doubt is neither held nor missing. */
+/** How some titles stand, in three groups that never overlap; one in doubt is in none. */
 const tallied = (all: Title[]) => ({
   held: all.filter(held).length,
-  followed: all.filter((one) => one.followed).length,
-  missing: all.filter((one) => one.state === "none" || one.state === "followed").length,
+  followed: all.filter((one) => one.followed && !held(one)).length,
+  missing: all.filter((one) => one.state === "none").length,
 });
 
 /** One invented title, the same at every read for the same place in the same list. */
