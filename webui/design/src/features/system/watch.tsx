@@ -202,7 +202,8 @@ export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): Rea
   const { data: run, isError: runUnread } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
-  const sees = useRights().holds("system.view");
+  const rights = useRights();
+  const sees = !rights.known || rights.holds("system.view");
   const { data: schedulers, isError: unread } = useSchedulers(sees);
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   const searchAt = schedulers?.find((one) => one.id === SEARCH_JOB)?.nextAt;
