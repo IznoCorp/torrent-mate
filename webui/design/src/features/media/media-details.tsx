@@ -41,7 +41,6 @@ export function MediaDetails({
   pauses = [],
   prov,
   inFlight,
-  settling = false,
   identified,
   metadataRefreshedAt,
   acquiring = false,
@@ -68,8 +67,6 @@ export function MediaDetails({
   prov: Record<string, string | number>;
   /** Whether the sheet's read is still out — identifiers not yet known are a skeleton row, never an absence. */
   inFlight: boolean;
-  /** Whether a block above the actions is still being read: they are drawn once they stand where they will stay. */
-  settling?: boolean;
   /** Whether a medium was identified at all. With none, ownership is unknown, not false. */
   identified: boolean;
   /**
@@ -150,7 +147,7 @@ export function MediaDetails({
   ));
   // OTHERS FOLLOW IT, and the account may too (operator, 2026-12-30): said whatever else the sheet offers, since the
   // seasons on their way are theirs. NOT FOR A FILM THE LIBRARY HOLDS, which is replaced and never followed again.
-  const joins = theirs !== null && asked === null && request && identified && !settling && isFilm !== null
+  const joins = theirs !== null && asked === null && request && identified && isFilm !== null
     && !(isFilm && owns) && Object.keys(prov).length > 0;
   const join = theirs === null ? null : (<>
     <NoInfo>{t("panels.follow.followedBy", { names: theirs })}</NoInfo>
@@ -229,7 +226,7 @@ export function MediaDetails({
       <div key="acts" className={`${sheetActions({ secondary: true })} ${sheetActsPlace()}`} data-part="sheet/actions">
         {join}
         {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
-        {settling ? <SkeletonLine width="half" /> : !identified ? (
+        {!identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and
           // not the follow, which would ask the machine to watch a title no
@@ -362,7 +359,7 @@ export function MediaDetails({
           </button>{" "}
           {profileDoor}
         </>)}
-        {identified && !owns && !settling ? pauseButtons : null}
+        {identified && !owns ? pauseButtons : null}
         {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season.
             LAST: it comes and goes with a season's asking, and above the others it pushed them from under the finger. */}
         {journeys === null ? null : (

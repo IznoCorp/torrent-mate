@@ -42,7 +42,6 @@ import { bridge } from "../../lib/shell-doors";
 import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
-import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
 import { useShowJourneys } from "../acquisition/show-journeys";
 import { useLiveCard, useRequestsUnread } from "./film-acquisition";
@@ -120,9 +119,6 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const { t } = useTranslation();
   const { icons } = reference;
   const rights = useRights();
-  // THE ACTIONS WAIT FOR « IDENTIFICATION », which stands above them: it moved them down as they were tapped, or up
-  // where the medium has none.
-  const settling = useDecisionsAwaited();
 
   // FROM THE CACHE, BY ADDRESS (invariant 4, DOIT-11). The engine looked its
   // sheet up by TITLE out of a fixture keyed by title; the address is the
@@ -453,15 +449,17 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             servedPending={followedTitle !== null && servedStates === undefined}
           />
 
-          {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
-              S1, § 13): found here by the medium's provider ids and its kind. */}
-          <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
           </div>
           </div>
 
           <div className={sheetColumn()} data-part="media/aside">
           <div className={sheetPart({ waits: inFlight || heldInFlight })} data-part="media/acts">
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+
+          {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
+              S1, § 13): found here by the medium's provider ids and its kind. BELOW THE FACTS AND THE ACTS: the engine
+              settles it while the sheet is open, and above them it pushed what was being read or tapped by 245 px. */}
+          <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

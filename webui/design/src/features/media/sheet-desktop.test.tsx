@@ -82,7 +82,7 @@ describe("a medium's sheet on a desktop", () => {
   });
 
   // A JOURNEY COMES AND GOES while a season is asked: drawn above the other acts it pushed each of them down.
-  it("draws the way to a journey after every other act, and first on a phone", async () => {
+  it("draws the way to a journey after every other act, at every width", async () => {
     const { MediaDetails } = await import("./media-details");
     const props = {
       title: "Harbour Lights", isFilm: false, owns: true, followed: true, standing: "active" as const,
@@ -97,9 +97,9 @@ describe("a medium's sheet on a desktop", () => {
       return html.slice(html.indexOf(ACTS)).split("<button").slice(1).map((one) => (one.includes("JOURNEY") ? "journey" : "act"));
     };
 
-    expect(acts(true).filter((act) => act === "journey")).toHaveLength(1);
-    expect(acts(true).at(-1)).toBe("journey");
-    expect(acts(true).length).toBeGreaterThan(1);
-    expect(acts(false)[0]).toBe("journey");
+    for (const wide of [true, false]) {
+      expect(acts(wide).length, String(wide)).toBeGreaterThan(1);
+      expect(acts(wide).indexOf("journey"), String(wide)).toBe(acts(wide).length - 1);
+    }
   });
 });
