@@ -217,6 +217,8 @@ def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
     page.mouse.down()
     page.wait_for_timeout(200)
     assert card.evaluate(OPACITY) == 1
+    # Held by its poster as by its words: shrunk alone, the poster showed the card white around it.
+    assert card.locator("[data-mediasheet]").evaluate("(poster) => getComputedStyle(poster).scale") == "none"
     page.mouse.move(middle + side * 95, height, steps=6)
     page.wait_for_timeout(300)
     word = card.locator(".dhint.r" if side > 0 else ".dhint.l")
