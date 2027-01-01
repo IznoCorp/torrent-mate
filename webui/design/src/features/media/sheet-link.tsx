@@ -44,7 +44,7 @@ function open(target: SheetTarget): void {
  * @param props.className Its shape.
  * @returns It.
  */
-export function SheetLink({ target, children, className }: {
+export function SheetNameLink({ target, children, className }: {
   target: SheetTarget;
   children: ReactNode;
   className?: string;

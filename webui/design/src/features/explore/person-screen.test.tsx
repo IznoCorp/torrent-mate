@@ -68,8 +68,12 @@ describe("an account that may ask for a title", () => {
     expect(html).not.toContain('aria-expanded="true"');
   });
 
+  it("draws films and shows as tabs where there are both", () => {
+    expect(drawn({}, { kinds: { movies: 3, shows: 2 } })).toContain('data-explore-tab="show"');
+  });
+
   it("draws no tabs where one kind is empty", () => {
-    expect(drawn()).not.toContain('role="tablist"');
+    expect(drawn()).not.toContain('data-part="view/tabs"');
   });
 });
 

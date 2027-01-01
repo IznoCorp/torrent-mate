@@ -22,7 +22,7 @@ export const cornerMark = cva(
 
 /** The finger's target around the « + »: 44 px, over the poster's corner. */
 export const cornerPress = cva(
-  "absolute top-0 right-0 z-[1] grid h-[44px] w-[44px] place-items-center [border:0] bg-transparent p-0",
+  "absolute top-0 right-0 grid h-[44px] w-[44px] place-items-center [border:0] bg-transparent p-0",
 );
 
 /** The selection's ring, in the corner the selection of the library uses. */

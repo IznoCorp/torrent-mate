@@ -6,10 +6,11 @@ import { useTranslation } from "react-i18next";
 import { bridge } from "../../lib/shell-doors";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
+import { Tabs } from "../../ui/tabs";
 import { PosterArtwork } from "../../ui/poster";
 import { initials } from "../../lib/titles";
 import {
-  actionButton, backAction, filterPill, screen, screenBar, segment, segmentTab,
+  actionButton, backAction, filterPill, screen, screenBar,
 } from "../../ui/variants";
 import { wordAct, exploreFace, exploreName, explorePage, explorePort, foldHead, meterTrack, pickBar } from "./variants";
 import type { Only, Tally } from "./shape";
@@ -120,13 +121,16 @@ export function KindTabs({ kind, movies, shows, onKind }: {
 }): ReactElement | null {
   const { t } = useTranslation();
   if (movies === 0 || shows === 0) return null;
-  const tab = (one: Kind, count: number | undefined) => (
-    <button type="button" role="tab" className={segmentTab()} aria-selected={kind === one} data-part={`explore/tab/${one}`}
-      onClick={() => onKind(one)}>
-      {t(`screens.explore.tab.${one}`)}{count === undefined ? "" : ` ${count}`}
-    </button>
+  const kinds = [["movie", movies], ["show", shows]] as const;
+  return (
+    <div onClick={(event) => {
+      const tapped = (event.target as Element).closest("[data-explore-tab]")?.getAttribute("data-explore-tab");
+      if (tapped === "movie" || tapped === "show") onKind(tapped);
+    }}>
+      <Tabs selected={kind} attribute="data-explore-tab"
+        tabs={kinds.map(([id, count]) => ({ id, label: t(`screens.explore.tab.${id}`), count }))} />
+    </div>
   );
-  return <div className={segment()} role="tablist">{tab("movie", movies)}{tab("show", shows)}</div>;
 }
 
 /**
@@ -163,7 +167,7 @@ export function Filters({ only, onOnly, children }: { only: Only; onOnly: (only:
  * @param props.children What it holds.
  * @returns The fold.
  */
-export function Fold({ label, count, hint, open, onToggle, children, part }: {
+export function ExploreFold({ label, count, hint, open, onToggle, children, part }: {
   label: string;
   count: number;
   hint: string;

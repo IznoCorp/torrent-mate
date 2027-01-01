@@ -11,7 +11,7 @@ import { filterPill } from "../../ui/variants";
 import { followedKeys } from "./follow-keys";
 import type { FollowPorts } from "./follow-acts";
 import { useAllPages } from "./pages";
-import { ExploreFrame, Filters, Fold, Head, KindTabs, Meter, Note } from "./parts";
+import { ExploreFrame, Filters, ExploreFold, Head, KindTabs, Meter, Note } from "./parts";
 import { personQuery, personTitlesQuery, type Section } from "./queries";
 import { RuleButton, type RuleOn } from "./rule-button";
 import { useSelection } from "./selection";
@@ -153,7 +153,7 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
         const count = (name === "own" ? sections?.self : sections?.minor) ?? 0;
         if (count === 0) return null;
         return (
-          <Fold key={name} part={`explore/fold/${name}`} label={t(`screens.explore.fold.${name}.label`)}
+          <ExploreFold key={name} part={`explore/fold/${name}`} label={t(`screens.explore.fold.${name}.label`)}
             hint={t(`screens.explore.fold.${name}.hint`)} count={count} open={view[name] === true}
             onToggle={() => set({ [name]: !view[name] })}>
             {section.isError ? (
@@ -161,7 +161,7 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
             ) : section.data === undefined ? <ReadingPosters />
               : <TitleGallery titles={kept(held(itemsOf(section)), view.only ?? "all", followed)} marking={marking} role
                 question={`person:${id}:${kind}:${job}:${name}`} />}
-          </Fold>
+          </ExploreFold>
         );
       })}
     </ExploreFrame>

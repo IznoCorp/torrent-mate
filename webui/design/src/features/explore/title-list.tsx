@@ -165,7 +165,7 @@ function AheadTitle({ title, when, marking }: { title: ExploreTitle; when: strin
         onClick={(event) => {
           if (!plainClick(event)) return;
           event.preventDefault();
-          screens?.mediaSheet(title.title, { ids: title.ids, kind: title.kind, poster: title.poster });
+          screens?.mediaSheet(title.title, { title: title.title, ids: title.ids, kind: title.kind, poster: title.poster });
         }}>
         <PosterArtwork artwork={posterArtwork(icons, title.poster, title.title, title.kind)} />
       </a>

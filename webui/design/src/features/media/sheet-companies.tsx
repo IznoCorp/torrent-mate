@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { useRights } from "../../lib/account";
 import { keyValueRow } from "../../ui/variants";
-import { SheetLink, type SheetTarget } from "./sheet-link";
+import { SheetNameLink, type SheetTarget } from "./sheet-link";
 import type { MediaSheet } from "./types";
 
 /**
@@ -20,7 +20,7 @@ function Row({ label, named, part }: { label: string; named: { name: string; tar
     <div className={keyValueRow()} data-part={part}>
       <span>{label}</span>
       <span className="flex flex-col items-end">
-        {named.map(({ name, target }) => <SheetLink key={target.id} target={target}>{name}</SheetLink>)}
+        {named.map(({ name, target }) => <SheetNameLink key={target.id} target={target}>{name}</SheetNameLink>)}
       </span>
     </div>
   );

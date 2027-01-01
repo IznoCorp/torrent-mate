@@ -10,7 +10,7 @@ import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPl
 import { initials } from "../../lib/titles";
 import { roleWords } from "./role-words";
 import { SheetCompanies } from "./sheet-companies";
-import { SheetLink } from "./sheet-link";
+import { SheetNameLink } from "./sheet-link";
 
 export function MediaCast({
   sheet,
@@ -72,7 +72,7 @@ export function MediaCast({
           </span>
           <span className={people?.length ? "flex flex-col items-end" : undefined}>
             {people?.length ? people.map((person) => (
-              <SheetLink key={person.id} target={{ to: "/person/$personId", id: person.id }}>{person.name}</SheetLink>
+              <SheetNameLink key={person.id} target={{ to: "/person/$personId", id: person.id }}>{person.name}</SheetNameLink>
             )) : credited?.join(", ") ||
               (inFlight
               ? <SkeletonLine width="short" />
@@ -118,7 +118,7 @@ export function MediaCast({
             return (
               <figure key={cast.name} className={castFigure()}>
                 {cast.personId ? (
-                  <SheetLink target={{ to: "/person/$personId", id: cast.personId }} className="block">{face}</SheetLink>
+                  <SheetNameLink target={{ to: "/person/$personId", id: cast.personId }} className="block">{face}</SheetNameLink>
                 ) : face}
               </figure>
             );
