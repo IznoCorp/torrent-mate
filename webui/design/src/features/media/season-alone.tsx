@@ -2,7 +2,7 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { actionButton } from "../../ui/variants";
-import { seasonGrabSpacing, seasonGrabTaken } from "./variants";
+import { seasonAloneNote, seasonGrabSpacing, seasonGrabTaken } from "./variants";
 import { runVerb } from "../../lib/verbs";
 import { episodesAloneMissingSaid, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
 import { takeSeasonEpisodes } from "../../lib/season-episodes";
@@ -28,7 +28,7 @@ export function SeasonAlone({ title, season, recovery, mediumKey, offered }: {
   const missing = episodesAloneMissingSaid(refusals, t);
   return (
     <div data-part="season/alone">
-      <p className={seasonGrabSpacing()}>
+      <p className={seasonAloneNote()}>
         {`${episodesAloneSaid(alone, t)}.`} {missing === null ? null : `${missing} `}{episodesAloneWaitSaid(alone, t)}
       </p>
       {!offered || mediumKey === null ? null : (

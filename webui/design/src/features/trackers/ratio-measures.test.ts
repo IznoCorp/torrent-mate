@@ -40,7 +40,7 @@ describe("since when the downloads are counted", () => {
   it("says the hour: the recording started in the course of a day", () => {
     const at = new Date(2026, 11, 26, 14, 5).getTime() / 1000;
     const drawn = JSON.stringify(countedBlocks("c411", { since: at, periods: [{ days: null, startsAt: at, trackers: [] }] }));
-    expect(drawn).toContain("Depuis le 26 décembre à 14 h 05"); // french-ok: the rendered words
+    expect(drawn).toContain("Depuis le 26 décembre à 14\u00a0h\u00a005"); // french-ok: the rendered words
   });
 });
 
