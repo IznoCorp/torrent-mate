@@ -89,6 +89,9 @@ const KNOWN_VALUE: Record<string, string> = {
   // and the write names it.
   name: "ranking.json5",
   id: "1",
+  // A person and a studio the exploration seeds hold.
+  personId: "900001",
+  studioId: "9001",
   runUid: "2b598104071b470fb27ea0dd2c357a0f",
 };
 

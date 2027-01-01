@@ -547,6 +547,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A person
+         * @description One call to TMDB, which also serves every list of the person. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readPerson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{personId}/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A person's titles
+         * @description One section of one kind and one job, paged; no further call to TMDB once the page is open. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readPersonTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studios/{studioId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A studio or a network
+         * @description Three calls to TMDB for a studio (its record, its films' count, its shows'), two for a network. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readStudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studios/{studioId}/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A studio's or a network's titles
+         * @description One call to TMDB a page. A network has shows only. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readStudioTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{provider}/{providerId}/rescrape": {
         parameters: {
             query?: never;
@@ -599,6 +679,26 @@ export interface paths {
         put?: never;
         /** Follow a title */
         post: operations["createFollow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/followed/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What following some titles would ask for
+         * @description For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.
+         */
+        get: operations["estimateFollows"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3592,6 +3692,8 @@ export interface components {
         CastMember: {
             name: string;
             role: string;
+            /** @description the person's TMDB id, their page's address; absent when nothing says it, and no link is drawn then */
+            personId?: number;
         };
         Trailer: {
             /** @description the YouTube key */
@@ -3667,6 +3769,15 @@ export interface components {
             providerRefusal?: "provider.unavailable" | "provider.key_refused" | "media.not_found";
             /** @description the title the sheet is filed under */
             title: string;
+            /** @description `directors` again, each with the id its page opens by; absent when TMDB numbers none (a held medium whose provider is silent, a show with no TMDB record) */
+            directorPeople?: components["schemas"]["SheetPerson"][];
+            /** @description `creators`, likewise; shows only */
+            creatorPeople?: components["schemas"]["SheetPerson"][];
+            /** @description the production companies, in TMDB's order; absent when none is known. A network is never one */
+            studios?: components["schemas"]["SheetCompany"][];
+            /** @description a show's broadcasters; absent on a film and when none is known */
+            networks?: components["schemas"]["SheetCompany"][];
+            saga?: components["schemas"]["SagaRef"];
         };
         /** @description one season of the provider catalogue, as the media sheet carries it; what the library holds of it is the answer's own `owned`, and what has aired its `aired` */
         Season: {
@@ -5850,7 +5961,7 @@ export interface components {
              * @description what it matches on; never changed after its creation
              * @enum {string}
              */
-            criterion: "studio" | "director" | "collection" | "title" | "imdb";
+            criterion: "studio" | "director" | "actor" | "collection" | "title" | "imdb";
             /** @description what it matches: the TMDB id of a studio, a director or a collection, the words of a title, or an IMDb id */
             value: string;
             /** @description its name, as every screen says it */
@@ -6112,6 +6223,210 @@ export interface components {
             runUid: string | null;
             /** @description the `RefusalCode` it was refused with, null when it was asked: what `searchForFollow` refuses with, or `internal` when it could not be asked */
             refused: string | null;
+        };
+        /** @description a person a page can be opened for */
+        SheetPerson: {
+            /** @description the person's TMDB id */
+            id: number;
+            name: string;
+        };
+        /** @description a studio or a network, as TMDB names it */
+        SheetCompany: {
+            /** @description the TMDB id; a studio and a network are numbered apart */
+            id: number;
+            name: string;
+            /** @description its logo's address */
+            logo: string | null;
+        };
+        /** @description the saga a film belongs to; its films are read as a follow rule's (`previewFollowRule`, criterion `collection`) */
+        SagaRef: {
+            /** @description the saga's TMDB id */
+            id: number;
+            name: string;
+        };
+        /** @description one title of an exploration list, and where it stands */
+        ExploreTitle: {
+            /** @enum {string} */
+            kind: "movie" | "show";
+            tmdbId: number;
+            title: string;
+            /** @description of its release date; null when undated */
+            year: number | null;
+            /** @description release, or first air, ISO */
+            releaseDate: string | null;
+            poster: string | null;
+            /** @description the characters played or the jobs done, joined from every credit; empty in a studio's list */
+            roles: string[];
+            /**
+             * @description the part's weight; `main` in a studio's list
+             * @enum {string}
+             */
+            group: "main" | "self" | "minor";
+            /** @description dated after today */
+            upcoming: boolean;
+            /**
+             * @description `held`; `partial`: a show with aired episodes missing; `followed`: not held, followed by the account; `none`: neither; `unknown`: the library could not be read whole, or holds a title of that name with no TMDB id. A doubt is never said `none`. An account that may not ask for a title is served `held` and `partial` alone
+             * @enum {string}
+             */
+            state: "held" | "partial" | "followed" | "none" | "unknown";
+            /** @description the signed-in account follows it */
+            followed: boolean;
+            /** @description another account follows it; present only for an account that may see others' asks (`acquisition.see.others`) */
+            followedByOthers?: boolean;
+            /** @description the account refused it, here, among the suggestions or in a rule; it stays listed and may still be followed */
+            refused: boolean;
+            /** @description `tmdb`, and the library's own ids for one it holds: what its sheet opens by */
+            ids: components["schemas"]["ProviderIds"];
+            /** @description a show held in part: the seasons held whole; absent otherwise */
+            heldSeasons?: number;
+            /** @description the seasons it has out; absent likewise */
+            totalSeasons?: number;
+            /** @description a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s */
+            estimatedBytes?: number;
+        };
+        PersonJob: {
+            /** @enum {string} */
+            job: "acting" | "directing" | "writing" | "producing";
+            movies: number;
+            shows: number;
+        };
+        /** @description a person's page header */
+        ExplorePerson: {
+            id: number;
+            name: string;
+            /**
+             * @description absent when TMDB says neither
+             * @enum {string}
+             */
+            gender?: "female" | "male";
+            portrait: string | null;
+            /** @description ISO */
+            birthDate: string | null;
+            /** @description ISO */
+            deathDate: string | null;
+            /**
+             * @description the job the page opens on: the one TMDB knows them for
+             * @enum {string}
+             */
+            defaultJob: "acting" | "directing" | "writing" | "producing";
+            /** @description the jobs with at least one title the account is served; empty when it is served none */
+            jobs: components["schemas"]["PersonJob"][];
+            /** @description every title of the person, each once; absent for an account that may not ask for a title */
+            totals?: components["schemas"]["PossessionTally"];
+            /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
+            keptFrom?: string;
+        };
+        SectionCounts: {
+            released: number;
+            upcoming: number;
+            undated: number;
+            /** @description appearances as oneself; talk, news and reality shows */
+            self: number;
+            /** @description voices outside animation, a film's part past the twentieth name, a show's part of one episode */
+            minor: number;
+        };
+        CatalogueKinds: {
+            movies: number;
+            shows: number;
+        };
+        /** @description how titles stand */
+        PossessionTally: {
+            /** @description held, whole or in part */
+            held: number;
+            followed: number;
+            /** @description a title in doubt is neither held nor missing */
+            missing: number;
+        };
+        /** @description one page of one section of a person's titles */
+        PersonTitles: {
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @enum {string} */
+            job: "acting" | "directing" | "writing" | "producing";
+            /** @enum {string} */
+            section: "released" | "upcoming" | "undated" | "self" | "minor";
+            /** @description twenty at most: newest first; `upcoming` nearest first; `undated` by title */
+            items: components["schemas"]["ExploreTitle"][];
+            /** @description from 1 */
+            page: number;
+            pageCount: number;
+            /** @description titles of this section */
+            total: number;
+            sections: components["schemas"]["SectionCounts"];
+            kinds: components["schemas"]["CatalogueKinds"];
+            /** @description absent for an account that may not ask for a title: nothing says what is missing */
+            tally?: components["schemas"]["PossessionTally"];
+            /** @description the library could not be read whole */
+            possessionUnknown: boolean;
+            /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
+            keptFrom?: string;
+        };
+        CompanyRef: {
+            id: number;
+            name: string;
+        };
+        /** @description a studio's or a network's page header */
+        ExploreStudio: {
+            id: number;
+            /** @enum {string} */
+            of: "studio" | "network";
+            name: string;
+            logo: string | null;
+            /** @description two letters, possibly empty */
+            country: string;
+            /** @description possibly empty */
+            headquarters: string;
+            parent: components["schemas"]["CompanyRef"] | null;
+            /** @description every film TMDB counts for it, unfiltered; absent for an account that may not ask for a title */
+            movies?: number;
+            /** @description every show, likewise */
+            shows?: number;
+            /** @description how its released titles stand, for a studio of at most two hundred films and shows together; absent for a larger one (no bar is drawn) and for an account that may not ask for a title */
+            totals?: components["schemas"]["PossessionTally"];
+            /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
+            keptFrom?: string;
+        };
+        /** @description one page of a studio's or a network's titles. An account that may not ask for a title is served the held ones alone, and `upcoming` and `undated` are empty for it */
+        StudioTitles: {
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @enum {string} */
+            section: "released" | "upcoming" | "undated";
+            /** @description false: the released list holds the known titles only (at least ten votes, and for a film sixty minutes) */
+            all: boolean;
+            /** @description the year asked */
+            year: number | null;
+            /** @description twenty at most: newest first; `upcoming` nearest first; `undated` by title */
+            items: components["schemas"]["ExploreTitle"][];
+            /** @description from 1 */
+            page: number;
+            pageCount: number;
+            /** @description titles answering what was asked; the studio's whole count is `ExploreStudio.movies` or `shows` */
+            total: number;
+            /** @description false when the list stops short of what the studio has (a held title may be missing from it) */
+            complete: boolean;
+            possessionUnknown: boolean;
+            /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
+            keptFrom?: string;
+        };
+        /** @description what following one title would ask for, about */
+        FollowEstimateItem: {
+            /** @description the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>` */
+            medium: string;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @description a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about */
+            seasons: number | null;
+            /** @description the episodes of those seasons; null likewise */
+            episodes: number | null;
+            /** @description about what it would weigh, from what the library's own titles weigh; null when nothing tells */
+            bytes: number | null;
+        };
+        /** @description what following a few titles would ask for; nothing is followed or stored */
+        FollowEstimate: {
+            /** @description one for each title asked, in the order asked */
+            items: components["schemas"]["FollowEstimateItem"][];
+            estimate: components["schemas"]["SizeEstimate"];
         };
     };
     responses: {
@@ -7130,6 +7445,151 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the person's TMDB id */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorePerson"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPersonTitles: {
+        parameters: {
+            query?: {
+                /** @description films or shows; the first that has titles when absent */
+                kind?: "movie" | "show";
+                /** @description the job; the one the person is known for when absent */
+                job?: "acting" | "directing" | "writing" | "producing";
+                /** @description the section; `released` when absent */
+                section?: "released" | "upcoming" | "undated" | "self" | "minor";
+                /** @description the page, from 1 */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description the person's TMDB id */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A person's titles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonTitles"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readStudio: {
+        parameters: {
+            query?: {
+                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
+                of?: "studio" | "network";
+            };
+            header?: never;
+            path: {
+                /** @description the TMDB id of the studio, or of the network */
+                studioId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A studio or a network */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreStudio"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readStudioTitles: {
+        parameters: {
+            query?: {
+                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
+                of?: "studio" | "network";
+                /** @description films or shows; the first that has titles when absent */
+                kind?: "movie" | "show";
+                /** @description the section; `released` when absent */
+                section?: "released" | "upcoming" | "undated";
+                /** @description lift the released list's floors */
+                all?: boolean;
+                /** @description only that year's titles */
+                year?: number;
+                /** @description the page, from 1 */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description the TMDB id of the studio, or of the network */
+                studioId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A studio's or a network's titles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioTitles"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     rescrapeMedia: {
         parameters: {
             query?: {
@@ -7321,6 +7781,35 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    estimateFollows: {
+        parameters: {
+            query: {
+                /** @description the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>` */
+                medium: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowEstimate"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -11924,7 +12413,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    criterion: "studio" | "director" | "collection" | "title" | "imdb";
+                    criterion: "studio" | "director" | "actor" | "collection" | "title" | "imdb";
                     /** @description what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`) */
                     value: string;
                     /** @description its name; the words themselves, or the title found, when left out */
@@ -11959,7 +12448,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description what is looked for */
-                criterion: "studio" | "director" | "collection";
+                criterion: "studio" | "director" | "actor" | "collection";
                 /** @description what was typed */
                 query: string;
             };
@@ -11990,7 +12479,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description what the rule matches on */
-                criterion: "studio" | "director" | "collection" | "title" | "imdb";
+                criterion: "studio" | "director" | "actor" | "collection" | "title" | "imdb";
                 /** @description what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`) */
                 value: string;
                 /** @description films, shows or both */

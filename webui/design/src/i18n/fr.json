@@ -3849,6 +3849,7 @@
       "criteria": {
         "studio": "Studio",
         "director": "Réalisateur",
+        "actor": "Acteur",
         "collection": "Saga",
         "title": "Titre",
         "imdb": "Identifiant IMDb",
