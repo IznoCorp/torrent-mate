@@ -120,6 +120,7 @@
     "escalation": "The role would give rights your own role lacks.",
     "name_required": "A role needs a name.",
     "name_taken": "Another role already has this name.",
+    "changed": "This role was renamed meanwhile: your name was not saved.",
     "in_use": "An account holds this role: it cannot be deleted.",
     "default": "New accounts start on this role: it cannot be deleted."
   },
