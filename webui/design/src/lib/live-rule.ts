@@ -104,15 +104,24 @@ export function showFiguresRules(key: readonly unknown[]): readonly LiveRule[] {
     {
       types: ["GrabSucceeded", "GrabFailed", "GrabReswitched", "TorrentRemoved",
               "TunnelQueued", "TunnelProgressed", "TunnelClosed", "TunnelDone",
-              "WantedEnqueued", "WantedAbandoned", "SeasonAbsorbedEpisodes",
+              "WantedEnqueued", "SeasonAbsorbedEpisodes",
               "SeasonEscalatedAfterEpisodeFailures", "SeasonFellBackToEpisodes",
-              "AcquisitionChanged", "SeriesFollowed", "SeriesUnfollowed", "FilmAcquired",
+              "FilmAcquired",
               "LibraryScanCompleted", "LibraryEpisodesCorrected", "BackfillCompleted", "LibraryItemsDeleted"],
       keys: [key],
       everyMs: FIGURES_EVERY_MS,
       because:
         "a season asked, a release taken or a journey opened puts episodes on their way, its sort says which, its end, "
-        + "an ask given up or a torrent removed takes them off, and the index told is the moment the library counts them",
+        + "a torrent removed takes them off, and the index told is the moment the library counts them",
+    },
+    {
+      // A PERSON'S GESTURE COMES ALONE, and the other screens open show it at once: behind the filing's 2 s a follow
+      // reached them 2.8 to 3 s late. At `LIVE_EVERY_MS`, which a search pass saying each season keeps under too.
+      types: ["SeriesFollowed", "SeriesUnfollowed", "AcquisitionChanged", "WantedAbandoned"],
+      keys: [key],
+      because:
+        "a follow taken or left, paused or resumed, an ask given up: a figure moves, or the follow itself, and the "
+        + "list is not held behind the filing's spacing",
     },
     {
       types: ["RunSettled"],

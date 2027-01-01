@@ -547,6 +547,9 @@ export const disclosure = cva(
           "[&>summary]:flex-wrap [&>summary]:gap-4 [&>summary]:py-2 [&>summary]:text-2 [&>summary]:font-bold " +
           "[&>summary]:uppercase [&>summary]:[letter-spacing:0.06em] [&>summary]:text-muted-foreground",
       },
+      // A LINE THAT MAY TAKE A SECOND ONE KEEPS ITS ROOM: where the season is narrow, the mark of a step stands on a
+      // line of its own, and the line went from 28 to 55 px under the finger as its recovery began (2027-01-01).
+      room: { true: "[&>summary]:@max-[560px]/season:min-h-[55px]", false: "" },
     },
     defaultVariants: { kind: "plain" },
   },
