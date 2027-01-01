@@ -6,6 +6,7 @@
 // read on every page and says each end.
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { alreadyDoneWords, type AlreadyDonePlace } from "./already-done";
 import { takeAct } from "./act-taken";
 import { askedHere, askedOutcomes, claimAsked, keepAsked, sayInTurn, takeAsked } from "./asked-outcomes";
 import type { Schemas } from "./contract-schemas";
@@ -136,13 +137,21 @@ const CHANGED: readonly string[] = [
   "library.file_not_waiting",
 ];
 
+/** The acts whose object another person may have dealt with first, and what was asked of it. */
+const DONE_ALREADY: Readonly<Partial<Record<QueuedAct["verb"], AlreadyDonePlace>>> = {
+  reclassify_staged: "setAside", restore_reclassified: "restored", enqueue_staged: "sorted", return_quarantined: "quarantine",
+};
+
 /**
  * Why an act was refused at its turn.
  *
  * @param act The act.
  * @returns The interface's words for it: a file that cannot be renamed says why, as it does when refused at once.
  */
-function refusedBecause({ reason: code, correctionBlock }: QueuedAct): string {
+function refusedBecause({ verb, reason: code, correctionBlock }: QueuedAct): string {
+  const place = DONE_ALREADY[verb];
+  const done = place === undefined ? undefined : alreadyDoneWords({ code }, place);
+  if (done !== undefined) return done;
   if (correctionBlock !== null) return refusalWords({ code, params: { reason: correctionBlock } }, "acts.end.refusedPlain");
   if (code === "library.folders_changed") return say("end.changed");
   const key = code === null ? null : refusalKey(code as RefusalCode);

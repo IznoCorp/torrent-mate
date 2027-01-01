@@ -3,10 +3,11 @@
 // WHAT MAKES THIS NON-VACUOUS. The tokens are read from `theme.css` itself and mixed as the chip mixes them (a fifth
 // of the tone over the card). A media sheet's fact value paints its chip's word muted, whatever the chip's tone: on
 // the success and warning grounds it read 4.46 and 4.22.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
+import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+const css: string = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
 const dark = css.slice(0, css.indexOf(':root[data-theme="light"] {'));
 
 /** A dark token, as linear sRGB. */

@@ -5852,6 +5852,12 @@
     }
   },
   "acts": {
+    "alreadyDone": {
+      "setAside": "Already set aside: this folder is no longer waiting to be sorted. The list is up to date.",
+      "restored": "Already put back or deleted: this folder is no longer set aside. The list is up to date.",
+      "sorted": "Already dealt with: this folder is no longer waiting to be sorted. The list is up to date.",
+      "quarantine": "Already out of the quarantine: this folder was deleted or put back meanwhile. The list is up to date."
+    },
     "heading": "Queued requests",
     "subject": "the queued requests",
     "guidance": "A request that cannot run right now waits here, then runs by itself. It is checked again when its turn comes: if anything changed, nothing is touched.",

@@ -60,6 +60,13 @@ describe("« Laisser tel quel »", () => {
     expect(net.bodies).toEqual([{ outcome: "left" }]);
   });
 
+  it("says a folder someone else dealt with already was, never that a medium is unknown", async () => {
+    net.refusal = { status: 404, code: "media.not_found" };
+    expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("refused");
+    await settled();
+    expect(net.said).toEqual([i18next.t("acts.alreadyDone.sorted")]);
+  });
+
   it("says the refusal", async () => {
     net.refusal = { status: 409, body: {} };
     expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("refused");

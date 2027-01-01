@@ -31,6 +31,7 @@ import { followSegment } from "./follow-key";
 import i18next from "i18next";
 import { HELD, isRequestFailure, keepWrite, read, send, sharedQueryClient } from "./query-client";
 import { failureWords, refusalWords } from "./refusal";
+import { AlreadyDone, alreadyDoneWords } from "./already-done";
 import { sayWriteHeld } from "./say-write-failure";
 import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
@@ -652,7 +653,7 @@ function resolveOutcome(sending: Promise<Delivered>): Promise<ResolveOutcome> {
     (applied): ResolveOutcome =>
       typeof applied === "object" ? { refused: applied.partly } : applied === "resolved" ? "identified" : applied,
     (refusal): ResolveOutcome => {
-      const reason = refusal instanceof NotAssociable ? refusal.message : isRequestFailure(refusal) ? failureWords(refusal) : undefined;
+      const reason = refusal instanceof NotAssociable || refusal instanceof AlreadyDone ? refusal.message : isRequestFailure(refusal) ? failureWords(refusal) : undefined;
       return reason === undefined ? "refused" : { refused: reason };
     },
   );
@@ -665,9 +666,11 @@ function resolveOutcome(sending: Promise<Delivered>): Promise<ResolveOutcome> {
  */
 function sayRefused(refusal: unknown): void {
   toast?.show({
-    message: isRequestFailure(refusal)
-      ? refusalWords(refusal, "verbs.acquisition.refused")
-      : i18next.t("verbs.acquisition.failed"),
+    message: refusal instanceof AlreadyDone
+      ? refusal.message
+      : isRequestFailure(refusal)
+        ? refusalWords(refusal, "verbs.acquisition.refused")
+        : i18next.t("verbs.acquisition.failed"),
   });
 }
 
@@ -707,6 +710,8 @@ export function installQueueActions(queryClient: QueryClient): void {
       restore();
       void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
       void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
+      // DONE BY SOMEONE ELSE: its question went with the folder.
+      if (refusal instanceof AlreadyDone) void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
       throw refusal;
     }
     const { aim, answer } = sent;
@@ -735,10 +740,16 @@ export function installQueueActions(queryClient: QueryClient): void {
   };
 
   const continueAt = (mediaId: string) => stagedMediaAddress(mediaId, "continue");
+  // A STAGED FOLDER THAT IS GONE was dealt with by someone else; elsewhere « not found » is a library's medium.
+  const onStaged = <T>(aim: Aim, sending: Promise<T>): Promise<T> =>
+    sending.catch((refusal: unknown) => {
+      const done = aim.path.startsWith(stagedMediaAddress("")) ? alreadyDoneWords(refusal, "sorted") : undefined;
+      throw done === undefined ? refusal : new AlreadyDone(done);
+    });
   // SENT AT THE TAP: what an act with no undo window does.
   const atOnce = async (subject: Subject, act: Parameters<typeof aimOf>[2]) => {
     const aim = await aimOf(queryClient, subject, act, continueAt);
-    return { aim, answer: await send("POST", aim.path, aim.body) };
+    return { aim, answer: await onStaged(aim, send("POST", aim.path, aim.body)) };
   };
 
   // THE CARD'S OWN MEDIUM, or the waiting decision's, when the act carried it; else the one the
@@ -805,7 +816,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       kept.catch(() => undefined); // said when the pick is sent, not before its undo has passed
       const leave = async (leaving: boolean) => {
         const { aim, write } = await kept;
-        return { aim, answer: await write.send(leaving) };
+        return { aim, answer: await onStaged(aim, write.send(leaving)) };
       };
       return heldActions.hold({
         // THE FOLDER'S OWN ID, which two cards of one title do not share; a card naming none is refused at the send.

@@ -5852,6 +5852,12 @@
     }
   },
   "acts": {
+    "alreadyDone": {
+      "setAside": "Déjà mis de côté : ce dossier n'est plus à trier. La liste est à jour.",
+      "restored": "Déjà remis ou supprimé : ce dossier n'est plus de côté. La liste est à jour.",
+      "sorted": "Déjà traité : ce dossier n'est plus à trier. La liste est à jour.",
+      "quarantine": "Déjà retiré de la quarantaine : ce dossier a été supprimé ou rendu entre-temps. La liste est à jour."
+    },
     "heading": "Demandes en file",
     "subject": "les demandes en file",
     "guidance": "Une demande qui ne peut pas se faire tout de suite attend ici, puis se fait seule. Elle est vérifiée de nouveau à son tour : si quelque chose a changé, rien n'est touché.",

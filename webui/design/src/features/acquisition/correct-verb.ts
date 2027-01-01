@@ -22,6 +22,7 @@
 // for that kind of refusal — never the server's text, which is English and
 // written for a log (« reopenDecision is set to answer 404 »).
 import i18next from "i18next";
+import { alreadyDoneWords } from "../../lib/already-done";
 import type { QueryClient } from "@tanstack/react-query";
 import { whileTaken } from "../../lib/act-taken";
 import { identityName, identityQuery, type IdentityTarget } from "../../lib/library-identity";
@@ -125,7 +126,9 @@ async function correct(client: QueryClient, decisionId: string, control?: Elemen
     const { folder } = answered as { folder?: unknown };
     screens.resolution(typeof folder === "string" ? folder : decision.folder);
   } catch (error) {
-    toast?.show({ message: refusalSentence(error) });
+    const done = address.startsWith(stagedMediaAddress("")) ? alreadyDoneWords(error, "sorted") : undefined;
+    if (done !== undefined) await client.refetchQueries({ queryKey: DECISIONS_KEY });
+    toast?.show({ message: done ?? refusalSentence(error) });
   }
 }
 

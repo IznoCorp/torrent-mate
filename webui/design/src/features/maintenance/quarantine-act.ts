@@ -4,6 +4,7 @@
 // each entry was shown in, so one that changed since is kept.
 import i18next from "i18next";
 import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
+import { alreadyDoneWords } from "../../lib/already-done";
 import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
@@ -181,8 +182,8 @@ async function giveBack(entry: QuarantinedEntry, control?: Element | null): Prom
       ].join(" ") });
     } catch (failure) {
       // A REQUEST WITH NO ANSWER MAY HAVE BEEN DONE: only a refusal says that nothing moved.
-      toast?.show({ message: isDeletionRefused(failure)
-        ? refusalWords(failure, "screens.maintenance.quarantine.returnRefused") : say("returnUnknown") });
+      toast?.show({ message: alreadyDoneWords(failure, "quarantine") ?? (isDeletionRefused(failure)
+        ? refusalWords(failure, "screens.maintenance.quarantine.returnRefused") : say("returnUnknown")) });
     } finally {
       await sharedQueryClient?.invalidateQueries({ queryKey: quarantineQuery.queryKey });
     }
