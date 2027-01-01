@@ -45,6 +45,7 @@ from personalscraper.http_v1.models.acquisition import (
     UpdateFollowBody,
     floor_of,
 )
+from personalscraper.http_v1.models.acquisition_reads import SuggestionsShownModel, SuggestionsTurnModel
 
 router = APIRouter()
 
@@ -604,6 +605,35 @@ def read_follow_completeness(
     return FollowCompletenessModel.from_completeness(
         app_services.acquisition.completeness.read(signed_in, AcquisitionKey.parse(followed_id))
     )
+
+
+@router.post(
+    "/acquisition/suggestions/others",
+    operation_id="showOtherSuggestions",
+    response_model=SuggestionsTurnModel,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def show_other_suggestions(
+    body: SuggestionsShownModel,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> SuggestionsTurnModel:
+    """Put the cards the reader was shown behind those they were not, for their account alone.
+
+    Args:
+        body: The cards in front of the reader, and the kind read alone.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether every card had been shown, so the deck starts again.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``suggestionId`` for a malformed handle.
+    """
+    restarted = app_services.acquisition.suggestions.show_others(signed_in, body.shown, body.kind)
+    return SuggestionsTurnModel(restarted=restarted)
 
 
 @router.post(

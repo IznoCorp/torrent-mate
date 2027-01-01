@@ -40,6 +40,10 @@ is the account. `playback.stop` ends a playback, and means nothing without `play
 `remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on. Neither
 Plex's identifiers, session ids nor tokens are served.
 
+A medium's viewings are asked by provider, id and kind (`readViewings`, « Vu par »): matched on the id the viewing
+names, or one its Plex item carries (`plex_item_id`, every guid kept when the item is read), a show's being its
+episodes'; never on a title. « Vu par » also says the show's aired total, the seasons read's figure.
+
 ## The remote
 
 Nothing below was tried on a real device, and nothing was sent to the real server. It is built on python-plexapi's

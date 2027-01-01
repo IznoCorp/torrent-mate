@@ -36,7 +36,7 @@ export function filedTitle(title: string): string {
  * @returns The comparison; the whole titles decide between two filed the same.
  */
 export function compareTitles(left: string, right: string): number {
-  return filedTitle(left).localeCompare(filedTitle(right), "fr") || left.localeCompare(right, "fr");
+  return filedTitle(left).localeCompare(filedTitle(right), "fr") || left.localeCompare(right, "fr"); // title-ok: the order two titles are listed in
 }
 
 /**

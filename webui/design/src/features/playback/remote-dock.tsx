@@ -94,7 +94,7 @@ export function TransportLine({ remote, at, lost }: { remote: Remote; at: number
   const { pending } = useRemoteState();
   const now = remote.now;
   if (!now) return null;
-  const film = now.played?.kind === "movie";
+  const film = remote.played?.kind === "movie";
   const chapters = film ? remote.chapters : [];
   const drawn = transportOf(remote.controls, now, film ? "movie" : "episode", chapters);
   // NOTHING LEAVES WHILE THE SERVER IS LOST: the buttons say so.

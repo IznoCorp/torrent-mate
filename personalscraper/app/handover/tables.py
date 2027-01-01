@@ -51,6 +51,7 @@ ACQUIRE: Final[dict[str, tuple[str, str]]] = {
     "stall_watch": (REBUILT, "read from the client"),
     "suggestion": (REBUILT, _PROVIDER),
     "suggestion_seed": (REBUILT, _PROVIDER),
+    "suggestion_seen": (LEFT, "what an account asked to see others than, about nothing that leaves"),
     "suggestion_source": (REBUILT, _PROVIDER),
     "torrent_upload": (CARRIED, "what a torrent uploaded"),
     "torrent_upload_day": (CARRIED, "what a torrent uploaded, by day"),

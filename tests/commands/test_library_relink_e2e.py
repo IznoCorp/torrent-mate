@@ -54,13 +54,16 @@ def _seed_null_release_files(
     )
     disk_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
 
-    # Media item — title match strategy (strategy 2 in find_item_for_path).
+    # Media item, owning the folder (strategy 1 in find_item_for_path: a folder saying no year takes no title).
     conn.execute(
         "INSERT INTO media_item (kind, title, title_sort, category_id, date_created, date_modified) "
         "VALUES ('movie', ?, ?, 'movies', ?, ?)",
         (item_title, item_title, now, now),
     )
-    conn.execute("SELECT last_insert_rowid()").fetchone()  # item_id consumed by release linker later
+    conn.execute(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (last_insert_rowid(), 'dispatch_path', ?)",
+        (str(dir_path.parent if dir_path.name.startswith("Saison") else dir_path),),
+    )
 
     # Path row.
     conn.execute(
@@ -391,6 +394,10 @@ def _seed_linked_span_file_without_end(db_path: Path, mount: Path) -> None:
         (now, now),
     )
     item_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)",
+        (item_id, str(mount / "series" / "Friends (1994)")),
+    )
     conn.execute("INSERT INTO season (item_id, number) VALUES (?, 9)", (item_id,))
     season_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     conn.execute("INSERT INTO episode (season_id, number) VALUES (?, 23)", (season_id,))
@@ -480,6 +487,10 @@ def _seed_year_season_files_on_item_release(db_path: Path, mount: Path) -> None:
         (now, now),
     )
     item_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)",
+        (item_id, str(mount / "series" / "Looney Tunes")),
+    )
     conn.execute("INSERT INTO season (item_id, number) VALUES (?, 1934)", (item_id,))
     conn.execute("INSERT INTO media_release (item_id) VALUES (?)", (item_id,))
     release_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]

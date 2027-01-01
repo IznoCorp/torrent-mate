@@ -15,6 +15,7 @@ import { askedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 
 const TITLE = "The Rookie : Le Flic de Los Angeles"; // french-ok: a media title
+const SHOW = { title: TITLE, kind: "show", ids: { tvdb: 41 } };
 
 /**
  * The ladder of a season's card standing on « arrived », the rungs before it passed.
@@ -28,7 +29,7 @@ function arrivedLadder() {
 }
 
 const QUEUE = {
-  inFlight: [{ title: TITLE, season: 8, episode: null, trigger: "automatic", ladder: arrivedLadder() }],
+  inFlight: [{ title: TITLE, kind: "show", ids: { tvdb: 41 }, season: 8, episode: null, trigger: "automatic", ladder: arrivedLadder() }],
   arrivals: [],
   blocked: [],
 } as unknown as AcquisitionQueue;
@@ -38,12 +39,12 @@ describe("a season's recovery on its row", () => {
     const [asked] = QUEUE.inFlight;
     const queue = { ...QUEUE, inFlight: [], arrivals: [{ ...asked, folderHolds: ["S08E01", "S08E02", "S09E01"] }] };
 
-    expect([...askedSeasons(queue as unknown as AcquisitionQueue, TITLE).keys()]).toEqual([8]);
+    expect([...askedSeasons(queue as unknown as AcquisitionQueue, SHOW).keys()]).toEqual([8]);
   });
 
   it("says the rung its card stands on beside the one chip", () => {
     void i18next.changeLanguage("fr");
-    const recovery = askedSeasons(QUEUE, TITLE).get(8);
+    const recovery = askedSeasons(QUEUE, SHOW).get(8);
     expect(recovery).toBeDefined();
     const html = renderToStaticMarkup(
       createElement(SeasonRequested, { title: TITLE, season: 8, recovery: recovery! }),

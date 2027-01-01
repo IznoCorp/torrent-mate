@@ -178,6 +178,8 @@ function refusedWith(failure: unknown, verb: Pending["verb"], deviceId: number, 
     tell(say(verb === "next" || verb === "previous" ? "movedNeighbour" : "moved"));
   } else if (code === "remote.no_answer") {
     tell(say("notAnswered"), { tone: "warn", actText: say("retry"), act: "retry", run: retry }, ANSWER_MS * 2);
+  } else if (code === "remote.episode_needed") {
+    tell(i18next.t("refusals.remote.episode_needed"), { tone: "warn" });
   } else if (code === "remote.not_accepted") {
     tell(say("refused"), { tone: "warn" });
   } else {
@@ -243,8 +245,8 @@ export function command(
   const retry = () => command(lastRead.get(deviceId) ?? remote, verb, fields, before, then);
   if (verb === "stop") stopAsked.add(deviceId);
   let true_ = then;
-  if (before && now?.played && (verb === "next" || verb === "previous" || verb === "jump")) {
-    const was = { played: now.played, item: now.item, at: before.at };
+  if (before && now && remote.played && (verb === "next" || verb === "previous" || verb === "jump")) {
+    const was = { played: remote.played, item: now.item, at: before.at };
     true_ = () => offerBack(deviceId, was);
   }
   hold({ verb, item: now?.item, value: fields.value }, deviceId, retry, true_);
@@ -269,9 +271,9 @@ function againAt(played: Played, positionMs: number, replaces: string | null): P
 
 /** « Back to S02E05, 21:14 », for twenty seconds. */
 function offerBack(deviceId: number, was: { played: Played; at: number }): void {
-  const now = lastRead.get(deviceId)?.now;
-  const request = againAt(was.played, was.at, now?.item ?? null);
-  const code = codeOf(now?.played?.season, now?.played?.episode);
+  const read = lastRead.get(deviceId);
+  const request = againAt(was.played, was.at, read?.now?.item ?? null);
+  const code = codeOf(read?.played?.season, read?.played?.episode);
   const words = was.played.kind === "movie" ? say("backToFilm")
     : say("backToEpisode", { code: codeOf(was.played.season, was.played.episode), time: placeOf(was.at) });
   tell(code ? say("launched", { code }) : say("started"), request
@@ -317,8 +319,8 @@ export function play(
   later("starting", STUCK_MS, () => {
     if (state.starting) write({ starting: { ...state.starting, stuck: true } });
   });
-  const undo = before?.now?.played && !quiet
-    ? { played: before.now.played, at: before.now.positionMs } : null;
+  const undo = before?.now && before.played && !quiet
+    ? { played: before.played, at: before.now.positionMs } : null;
   startedThen.set(deviceId, () => {
     if (undo) {
       const back = againAt(undo.played, undo.at, lastRead.get(deviceId)?.now?.item ?? null);
@@ -446,9 +448,9 @@ export function observe(deviceId: number, remote: Remote): void {
     startedThen.get(deviceId)?.();
     startedThen.delete(deviceId);
   }
-  if (before?.now?.played && !remote.now && !state.starting) {
+  if (before?.now && before.played && !remote.now && !state.starting) {
     const by = stopAsked.has(deviceId) || remote.lastAct?.verb === "stop" ? "stop" : "end";
-    write({ ended: { ...state.ended, [deviceId]: { played: before.now.played, positionMs: before.now.positionMs, by } } });
+    write({ ended: { ...state.ended, [deviceId]: { played: before.played, positionMs: before.now.positionMs, by } } });
     stopAsked.delete(deviceId);
   }
   if (remote.now && state.ended[deviceId]) {

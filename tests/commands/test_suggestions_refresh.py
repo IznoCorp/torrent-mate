@@ -24,7 +24,7 @@ from typer.testing import CliRunner
 
 from personalscraper.acquire.domain import FollowedSeries, SourceOutcomeRow, SuggestionRow
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S
+from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S, SuggestionsRefreshReport
 from personalscraper.acquire.suggestions_refresh import refresh_suggestions as _refresh
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
@@ -384,7 +384,7 @@ class TestDeck:
             ("c2", "imdb:tt3"),
             ("b1", "imdb:tt2"),
         ]
-        assert [call[0] for call in provider.calls] == ["tt1", "tt2", "tt3"], "the seeds are asked in their order"
+        assert [call[0] for call in provider.calls] == ["tt1", "tt3", "tt2"], "a film and a show are asked in turn"
 
     def test_a_refresh_replaces_the_previous_deck(self, store: ConcreteAcquireStore) -> None:
         """The deck is the last refresh's, whole."""
@@ -1705,6 +1705,22 @@ def test_the_calls_the_cards_leave_fill_the_librarys_synopses(configured: Path, 
 
     assert figures == [(False, 2, 1), (True, 1, 0)]
     assert asked == ["1", "2", "3"]
+
+
+def test_the_job_completes_the_deck_for_the_accounts_that_rejected(configured: Path, test_config) -> None:
+    """The job hands the refresh what is popular and what each account rejected."""
+    with (
+        patch("personalscraper.app.jobs.suggestions.popular_titles", return_value="popular"),
+        patch("personalscraper.app.jobs.suggestions._rejections", return_value=[{("tmdb", "1", "movie")}]),
+        patch(
+            "personalscraper.app.jobs.suggestions.refresh_suggestions", return_value=SuggestionsRefreshReport()
+        ) as run,
+    ):
+        result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    assert run.call_args.kwargs["popular"] == "popular"
+    assert run.call_args.kwargs["rejected"] == [{("tmdb", "1", "movie")}]
 
 
 def test_a_card_whose_title_waits_has_the_job_asked_after_a_start(configured: Path, test_config) -> None:

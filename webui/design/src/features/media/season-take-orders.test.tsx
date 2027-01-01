@@ -81,11 +81,11 @@ async function offered([held, count, read]: Instant, failed: Failed = {}, cards:
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: cards, arrivals: [], outages: [] });
   client.setQueryData([...FOLLOWS_KEY, ""], [one]);
   client.setQueryData(seasonsQuery("tvdb", "7", "show").queryKey, catalogue);
-  if (completeness !== undefined) client.setQueryData(completenessQuery(TITLE, "tvdb:7").queryKey, completeness);
+  if (completeness !== undefined) client.setQueryData(completenessQuery("tvdb:7").queryKey, completeness);
   const fail = (queryKey: readonly unknown[]) => client.getQueryCache().find({ queryKey, exact: true })
     ?.setState({ status: "error", error: new Error("refused") });
   if (failed.follows) fail([...FOLLOWS_KEY, ""]);
-  if (failed.completeness) fail(completenessQuery(TITLE, "tvdb:7").queryKey);
+  if (failed.completeness) fail(completenessQuery("tvdb:7").queryKey);
   const draw = (node: ReturnType<typeof createElement>) =>
     renderToStaticMarkup(createElement(QueryClientProvider, { client }, node)).includes("data-grab-season");
   const sheet = draw(createElement(SeasonList, {

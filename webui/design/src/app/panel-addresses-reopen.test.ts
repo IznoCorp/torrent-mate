@@ -111,7 +111,7 @@ describe("a panel opened by a tap, then reloaded", () => {
     ["a follow's reassignment", "reassign", "follow:show:tvdb:1", "Silo"],
     ["a card's reassignment", "reassign", "card:movie:tmdb:3", "Asked once"],
     ["a show's journeys", "journeys", "show:tvdb:1", "Silo"],
-    ["a library medium nobody follows", "media", "Held", "Held"],
+    ["a library medium nobody follows", "media", "movie:tmdb:5", "Held"],
   ])("reopens %s from the address it wrote", async (_, kind, subject, title) => {
     // THE LIST THE CARD WAS DRAWN FROM is held at the tap, and only then.
     (client.value as QueryClient).setQueryData(["/api/v1/library/items", "drawn"], { pages: [{ items: [HELD] }] });

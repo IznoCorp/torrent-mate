@@ -28,7 +28,7 @@ const isOutdated = (one: Television) => remoteDials.outdated && one === televisi
 const isSilent = (one: Television) => one.seen === true || (remoteDials.silent && one === televisions.held[0]);
 
 /** Where the playback stands now: it moves while it plays. */
-function place(one: Television): Schemas["RemoteNow"] | undefined {
+function place(one: Television): Television["now"] {
   if (!one.now) return undefined;
   const moved = one.now.state === "playing" ? Date.now() - one.at : 0;
   return { ...one.now, positionMs: Math.min(one.now.positionMs + moved, one.now.durationMs ?? Number.MAX_SAFE_INTEGER) };
@@ -50,6 +50,11 @@ function devices() {
   };
 }
 
+/** As the contract says it: what is on it stands beside `now`. */
+function said({ played, ...now }: NonNullable<Television["now"]>) {
+  return { now, ...(played ? { played } : {}) };
+}
+
 function remote(request: MockRequest) {
   if (remoteDials.off) return off();
   const one = found(request);
@@ -61,7 +66,7 @@ function remote(request: MockRequest) {
   return {
     device: one.device, state: "ready", controls: one.controls, audio: one.audio, subtitles: one.subtitles,
     ...(one.volume === undefined ? {} : { volume: one.volume }),
-    ...(now ? { now } : {}),
+    ...(now ? said(now) : {}),
     ...(now && one.queue ? {
       queue: {
         version: one.version, items: one.queue, shuffled: one.shuffled, mayShuffle: true,

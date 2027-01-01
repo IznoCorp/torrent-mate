@@ -69,6 +69,19 @@ def medium_ref(kind: str, guids: tuple[str, ...]) -> tuple[str, str] | None:
     return next(((provider, ids[provider]) for provider in _ORDER.get(kind, ()) if ids.get(provider)), None)
 
 
+def item_ids(guids: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Read every id of a Plex item that names its medium.
+
+    Args:
+        guids: Plex's, ``tmdb://…``.
+
+    Returns:
+        ``(provider, id)``, each provider once.
+    """
+    ids = dict(one.split("://", 1) for one in guids if "://" in one)
+    return [(provider, value) for provider, value in ids.items() if provider in _ORDER["movie"] and value]
+
+
 class PlaybackHistory:
     """Writes the people and Plex's history into ``app.db``."""
 
@@ -240,6 +253,7 @@ class PlaybackHistory:
                 guids.update(self._client.library_ids(section.key) or {})
         with self._store.immediate():
             for (kind, item), viewings in pending.items():
+                self._store.playback.put_item_ids(item, item_ids(guids.get(item, ())))
                 ref = medium_ref(kind, guids.get(item, ()))
                 if ref is not None:
                     self._store.playback.set_identity(viewings, *ref)

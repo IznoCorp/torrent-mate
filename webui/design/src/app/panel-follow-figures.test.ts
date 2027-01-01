@@ -26,7 +26,7 @@ import { installPanelHost } from "./panel-host";
 import { createStore } from "./store";
 
 const server = { held: 10, reads: 0, open: undefined as undefined | (() => void), slow: false };
-const { queryKey } = completenessQuery("Kestrel", "tvdb:9001");
+const { queryKey } = completenessQuery("tvdb:9001");
 const completeness = {
   queryKey, staleTime: () => Infinity,
   queryFn: async () => {
@@ -139,9 +139,11 @@ describe("the reads each panel of a medium draws beyond its needs", () => {
       const address = String(key[0]);
       if (address.endsWith("/followed") && key.length <= 2) return [follow];
       if (address.endsWith("/to-handle")) return { takeable: [], blocked: [], inFlight: [card], arrivals: [] };
+      // The sheet of the medium a `media:` address names by its ids.
+      if (address === "/api/v1/media") return { title: "Kestrel", ids: { tvdb: 9001 } };
       return undefined;
     };
-    const subject = { follow: "tvdb:9001", media: "Kestrel", acquisition: "7" }[kind]!;
+    const subject = { follow: "tvdb:9001", media: "show:tvdb:9001", acquisition: "7" }[kind]!;
     const reads = furtherReadsOf(kind, subject, { held: held as never }).map((one) => String(one.queryKey[0]));
 
     expect(reads).toEqual(expect.arrayContaining([expect.stringContaining("/api/v1/media"), expect.stringContaining("/followed")]));

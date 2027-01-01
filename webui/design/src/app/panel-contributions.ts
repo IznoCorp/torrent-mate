@@ -56,6 +56,8 @@ import "../features/acquisition/verbs";
 import "../features/acquisition/todo-pill-verbs";
 import "../features/acquisition/now-pill-verbs";
 import "../features/acquisition/follows-pill-verbs";
+import "../features/acquisition/discover-kind-verbs";
+import "../features/acquisition/discover-others";
 import "../features/acquisition/add-verbs";
 import "../features/acquisition/replace-film";
 // And the follow rules': their doors, the answers to what they propose, and their deletion.

@@ -44,26 +44,26 @@ const queueOf = (card: Record<string, unknown>): AcquisitionQueue =>
 describe("a film's live card", () => {
   it("is found by the medium's provider id when its title is the release's", () => {
     const card = { title: "Nosferatu.1922.MULTi.1080p", ids: { tmdb: 653 }, journeyId: "j-1", ladder: [] };
-    expect(liveCardOf(queueOf(card), "Nosferatu", { tmdb: "653" })?.journeyId).toBe("j-1");
+    expect(liveCardOf(queueOf(card), { title: "Nosferatu", kind: "movie", ids: { tmdb: "653" } })?.journeyId).toBe("j-1");
   });
 
   it("is none for another medium", () => {
     const card = { title: "Dracula", ids: { tmdb: 138 }, journeyId: "j-2", ladder: [] };
-    expect(liveCardOf(queueOf(card), "Nosferatu", { tmdb: 653 })).toBeNull();
+    expect(liveCardOf(queueOf(card), { title: "Nosferatu", kind: "movie", ids: { tmdb: 653 } })).toBeNull();
   });
 
   it("is never a series' card: a provider numbers films and series apart, and two media share a title", () => {
     const sameNumber = { title: "Nosferatu: The Series", kind: "show", ids: { tmdb: 653 }, journeyId: "j-3", ladder: [] };
     const sameTitle = { title: "Nosferatu", kind: "show", ids: { tmdb: 9001 }, journeyId: "j-4", ladder: [] };
-    expect(liveCardOf(queueOf(sameNumber), "Nosferatu", { tmdb: 653 })).toBeNull();
-    expect(liveCardOf(queueOf(sameTitle), "Nosferatu", { tmdb: 653 })).toBeNull();
+    expect(liveCardOf(queueOf(sameNumber), { title: "Nosferatu", kind: "movie", ids: { tmdb: 653 } })).toBeNull();
+    expect(liveCardOf(queueOf(sameTitle), { title: "Nosferatu", kind: "movie", ids: { tmdb: 653 } })).toBeNull();
   });
 
   it("is a card nothing says the kind of, and a film's", () => {
-    const unsaid = { title: "Nosferatu", kind: null, ids: null, journeyId: "j-5", ladder: [] };
+    const unsaid = { title: "Nosferatu", kind: null, ids: { tmdb: 653 }, journeyId: "j-5", ladder: [] };
     const film = { title: "Nosferatu.1922", kind: "movie", ids: { tmdb: 653 }, journeyId: "j-6", ladder: [] };
-    expect(liveCardOf(queueOf(unsaid), "Nosferatu", { tmdb: 653 })?.journeyId).toBe("j-5");
-    expect(liveCardOf(queueOf(film), "Nosferatu", { tmdb: 653 })?.journeyId).toBe("j-6");
+    expect(liveCardOf(queueOf(unsaid), { title: "Nosferatu", kind: "movie", ids: { tmdb: 653 } })?.journeyId).toBe("j-5");
+    expect(liveCardOf(queueOf(film), { title: "Nosferatu", kind: "movie", ids: { tmdb: 653 } })?.journeyId).toBe("j-6");
   });
 });
 

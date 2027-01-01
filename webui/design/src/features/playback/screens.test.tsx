@@ -194,3 +194,15 @@ describe("the remote's right alone", () => {
     expect(page()).toContain("Historique");
   });
 });
+
+describe("« Vu par » with no total from the sheet", () => {
+  it("takes the read's own, so « n sur N » has its N", () => {
+    ui.rights = ["playback.view"];
+    const html = drawn(createElement(SeenBy, { provider: "tvdb", id: "7", kind: "show" }), [
+      [viewersQuery("tvdb", "7", "show").queryKey, { episodes: 27, people: [
+        { person: { id: 1, name: "Nadia", circle: "home", me: false }, finished: true, episodes: 8, lastAt: 0, playing: false },
+      ] }],
+    ]);
+    expect(html).toContain("8 sur 27");
+  });
+});

@@ -8190,8 +8190,19 @@
       },
       "MediumViewingsAnswer": {
         "additionalProperties": false,
-        "description": "Who saw a film or a show.\n\nAttributes:\n    people: Those the reader may see, the latest first.",
+        "description": "Who saw a film or a show.\n\nAttributes:\n    people: Those the reader may see, the latest first.\n    episodes: How many episodes of the show have aired; absent for a film, or where it is not known.",
         "properties": {
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/MediumPersonModel"
@@ -18274,7 +18285,8 @@
             "enum": [
               "similar_to_owned",
               "similar_to_followed",
-              "on_plex_watchlist"
+              "on_plex_watchlist",
+              "popular_now"
             ],
             "title": "Code",
             "type": "string"
@@ -18346,6 +18358,55 @@
           "cron"
         ],
         "title": "SuggestionsRefreshModel",
+        "type": "object"
+      },
+      "SuggestionsShownModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsShown``: the cards in front of a reader who asks for others.\n\nAttributes:\n    shown: Their handles.\n    kind: The kind read alone, ``None`` for both.",
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "shown": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Shown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shown"
+        ],
+        "title": "SuggestionsShownModel",
+        "type": "object"
+      },
+      "SuggestionsTurnModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsTurn``: how asking for others ended.\n\nAttributes:\n    restarted: Every card had been shown: the deck starts again.",
+        "properties": {
+          "restarted": {
+            "title": "Restarted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restarted"
+        ],
+        "title": "SuggestionsTurnModel",
         "type": "object"
       },
       "SuggestionsUnavailableModel": {
@@ -26262,7 +26323,7 @@
     },
     "/acquisition/suggestions": {
       "get": {
-        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
+        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n    kind: ``\"movie\"`` or ``\"show\"`` to read that kind alone.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
         "operationId": "readSuggestions",
         "parameters": [
           {
@@ -26281,6 +26342,28 @@
               ],
               "description": "continue a deck already started: the `nextCursor` of the page before, sent back as it came \u2014 opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid`",
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same",
+              "title": "Kind"
             }
           }
         ],
@@ -26357,6 +26440,118 @@
           }
         },
         "summary": "Read Suggestions"
+      }
+    },
+    "/acquisition/suggestions/others": {
+      "post": {
+        "description": "Put the cards the reader was shown behind those they were not, for their account alone.\n\nArgs:\n    body: The cards in front of the reader, and the kind read alone.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether every card had been shown, so the deck starts again.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``suggestionId`` for a malformed handle.",
+        "operationId": "showOtherSuggestions",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionsShownModel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsTurnModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Show Other Suggestions"
       }
     },
     "/acquisition/suggestions/{suggestionId}/rejection": {
@@ -35526,7 +35721,7 @@
     },
     "/playback/viewings": {
       "get": {
-        "description": "The viewings the reader may see, newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    person: One person alone.\n    kind: Films or episodes alone.\n    since: Ended after.\n    until: Ended before.\n    device: One device alone.\n    typed: Words of a title.\n    limit: How many.\n    offset: How many to skip.\n\nReturns:\n    The page, and how many match.",
+        "description": "The viewings the reader may see, newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    person: One person alone.\n    kind: Films or episodes alone.\n    since: Ended after.\n    until: Ended before.\n    device: One device alone.\n    typed: Words of a title.\n    provider: One film or show alone: its provider, with ``providerId`` and ``kind``.\n    provider_id: Its id there.\n    limit: How many.\n    offset: How many to skip.\n\nReturns:\n    The page, and how many match.\n\nRaises:\n    AppBadRequest: ``request.invalid`` for a medium named in part: a provider, an id and a kind go together.",
         "operationId": "readViewings",
         "parameters": [
           {
@@ -35638,6 +35833,40 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "providerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Providerid"
             }
           },
           {

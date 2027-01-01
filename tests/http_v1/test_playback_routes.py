@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -123,3 +124,36 @@ def test_the_history_is_filtered_and_paged(v1_client: Callable[..., TestClient])
     assert client.get("/playback/viewings?to=1").json()["total"] == 0
     assert client.get("/playback/viewings?limit=201").status_code == 400
     assert client.get("/playback/viewings/999/poster").status_code == 404
+
+
+def test_the_viewings_are_asked_by_a_medium_and_a_show_says_its_total(
+    v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A medium is a provider, an id and a kind, all three; « n of N » has its N from the library's seasons."""
+    client = v1_client(role="admin", server_access="owner")
+    _seed(client)
+    asked = "/playback/viewings?provider=tmdb&providerId=42&kind=movie"
+
+    assert client.get(asked).json()["total"] == 2
+    assert client.get(asked.replace("42", "43")).json()["total"] == 0
+    for partial in ("provider=tmdb&kind=movie", "providerId=42&kind=movie", "provider=tmdb&providerId=42"):
+        assert client.get(f"/playback/viewings?{partial}").status_code == 400
+
+    library = client.app.state.services.library  # type: ignore[attr-defined]
+    monkeypatch.setattr(library, "read_seasons", lambda *_: SimpleNamespace(tally=SimpleNamespace(aired=27)))
+    person = client.app.state.services.app_store.playback.people()[0].id  # type: ignore[attr-defined]
+    client.app.state.services.app_store.playback.add_viewing(  # type: ignore[attr-defined]
+        {
+            "person_id": person,
+            "source": "plex",
+            "kind": "episode",
+            "provider": "tvdb",
+            "provider_id": "7",
+            "season": 1,
+            "episode": 1,
+            "ended_at": time.time(),
+            "finished": True,
+        }
+    )
+    assert client.get("/media/tvdb/7/viewings?kind=show").json()["episodes"] == 27
+    assert client.get("/media/tmdb/42/viewings?kind=movie").json().get("episodes") is None

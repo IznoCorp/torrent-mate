@@ -43,7 +43,7 @@ function card(stop: { failedStep?: string; failedReason?: { code: string; params
 function factsOf(blocked: QueueCard[], arrivals: QueueCard[] = [], journeyId?: string): FollowFacts {
   const queue = { takeable: [], inFlight: [], blocked, arrivals };
   const own = (one: QueueCard) => one.journeyId === journeyId;
-  const facts = followFacts(journeyId === undefined ? TITLE : { title: TITLE, own }, {
+  const facts = followFacts({ title: TITLE, own: journeyId === undefined ? () => true : own }, {
     held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue
       : JSON.stringify(key).includes("membership") ? { inLibrary: false }
       : /status|season/i.test(JSON.stringify(key)) ? undefined : []) as Result,

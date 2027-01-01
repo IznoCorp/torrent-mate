@@ -9,7 +9,7 @@ from pathlib import Path
 from personalscraper._fs_utils import fold_ntfs_question_mark, name_key, name_variants
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.disks import DiskConfig
-from personalscraper.dispatch.media_index import _normalize_key
+from personalscraper.dispatch.media_index import MediaIndex, _normalize_key
 from personalscraper.dispatch.post_maintenance import _rel_path_variants
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
@@ -115,10 +115,18 @@ def test_dispatch_lookup_finds_a_row_whose_key_holds_the_private_use_character()
     conn = _migrated_db()
     existing_id = _insert_pre_fold_movie(conn)
 
-    found = item_repo.find_by_normalized_name(conn, _normalize_key("Who Is Robin? (2020)"), "movie")
+    conn.executemany(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (1, ?, ?)",
+        (("dispatch_disk", "drive_a"), ("dispatch_path", f"/Volumes/D/films/{_PRE_FOLD_TITLE} (2020)")),
+    )
+    index = MediaIndex.__new__(MediaIndex)
+    index._conn = conn
+    found = index.find("Who Is Robin? (2020)", "movie")
 
     assert found is not None
-    assert found[0].id == existing_id
+    assert (
+        conn.execute("SELECT item_id FROM item_attribute WHERE value = ?", (found.path,)).fetchone()[0] == existing_id
+    )
 
 
 def test_scanner_dispatch_key_equals_the_dispatch_normalisation(tmp_path: Path) -> None:

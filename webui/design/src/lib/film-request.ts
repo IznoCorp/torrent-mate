@@ -3,9 +3,8 @@
 //
 // A film added, then un-followed while its download runs, has no follow and is not in the library
 // yet: its sheet read « Dans votre médiathèque non », « Suivi inactif », and offered « Ajouter »
-// over the running acquisition. Its card is live in the queue, and it is the medium's by its
-// title or by a provider id it shares with it — the test the season rows use (`askedSeasons`) —
-// and by its kind: a series' card is never a film's.
+// over the running acquisition. Its card is live in the queue, and it is the medium's by the
+// interface's one rule (`same-medium.ts`), the test the season rows use (`askedSeasons`).
 import i18next from "i18next";
 import { awaitsRelease, isBlock, leftByTheTriage, liveCards } from "./arrival-slots";
 import { dateLabel } from "./clock";
@@ -16,43 +15,24 @@ import type { ChipTone } from "../ui/variants";
 import type { QueueCard } from "./engine-queue";
 import type { AcquisitionQueue } from "./queue";
 import type { Rights } from "./rights";
-
-/**
- * Whether a card is the medium's: by a provider id where one provider names both, else by its title.
- *
- * TWO MEDIA SHARE A TITLE: where one provider numbers both apart, the title they share says nothing.
- *
- * @param card A live card.
- * @param title The medium, as the queue names it.
- * @param ids The medium's provider identity, when known.
- * @returns True when it is.
- */
-export function ofMedium(card: QueueCard, title: string, ids: Record<string, unknown> | undefined): boolean {
-  const own = (card.ids ?? {}) as Record<string, unknown>;
-  const shared = Object.keys(own).filter((provider) => own[provider] != null && ids?.[provider] != null);
-  if (shared.length === 0) return card.title === title;
-  return shared.some((provider) => String(ids?.[provider]) === String(own[provider]));
-}
+import { ofTheSameMedium, type Medium } from "./same-medium";
 
 /**
  * The live card of a film: its acquisition, on its way or stopped for a hand.
  *
  * NEVER A SERIES' CARD. A series' folder card has no season either, a provider numbers films and
- * series apart (the same `tmdb` number names one of each) and two media may share a title: read
- * without its kind, such a card made the film's sheet say « en cours » and withdrew « Ajouter ».
- * A card nothing says the kind of (a folder no acquisition asked for) stays eligible.
+ * series apart (the same `tmdb` number names one of each): read without its kind, such a card made
+ * the film's sheet say « en cours » and withdrew « Ajouter ». A card nothing says the kind of (a
+ * folder no acquisition asked for) stays eligible.
  *
  * @param queue The queue as the server answered it.
- * @param title The medium, as the queue names it.
- * @param ids The medium's provider identity, when known: a card titled by its release is matched by it.
- * @returns The card, or null when no acquisition of the medium is live.
+ * @param medium The medium, as its sheet or its result says it.
+ * @returns The card, or null when no acquisition of the medium is known to be live.
  */
-export function liveCardOf(
-  queue: AcquisitionQueue | undefined, title: string, ids?: Record<string, unknown>,
-): QueueCard | null {
+export function liveCardOf(queue: AcquisitionQueue | undefined, medium: Medium): QueueCard | null {
   if (queue === undefined) return null;
-  return liveCards(queue)
-    .find((card) => card.kind !== "show" && card.season == null && ofMedium(card, title, ids)) ?? null;
+  const films = liveCards(queue).filter((card) => card.kind !== "show" && card.season == null);
+  return ofTheSameMedium(medium, films)[0] ?? null;
 }
 
 /**

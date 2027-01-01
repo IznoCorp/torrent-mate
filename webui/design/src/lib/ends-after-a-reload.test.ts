@@ -10,7 +10,7 @@ const world = vi.hoisted(() => ({ said: [] as string[], reads: [] as unknown[], 
 
 vi.mock("./shell-doors", () => ({
   toast: { show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || world.said.push(message)) },
-  panel: { redraw: () => undefined }, dialog: undefined, followedTitles: undefined,
+  panel: { redraw: () => undefined }, dialog: undefined, followedMedia: undefined,
 }));
 vi.mock("./query-client", async (importOriginal) => ({
   isRequestFailure: (await importOriginal<typeof import("./query-client")>()).isRequestFailure,

@@ -16,10 +16,6 @@ vi.mock("../../lib/store-access", () => ({
   useStoreContent: () => 0,
   store: { read: () => ({ state: { scen: "" } }) },
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ ids: { tmdb: 87108 } }),
-}));
 vi.mock("../../lib/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/queue")>()),
   queueKey: (scenario: string) => ["queue", scenario],
@@ -79,23 +75,23 @@ beforeEach(async () => {
 
 describe("the follow panel's figure of a show whose seasons are mostly undated (Show Undated Seasons)", () => {
   it("reads 1/2, the figure Incomplets reads, not « 129 épisodes en médiathèque »", () => {
-    const facts = followFacts("Show Undated Seasons", cacheOf(showUndatedSeasons()));
+    const facts = followFacts({ title: "Show Undated Seasons", own: () => true, identity: { ids: { tmdb: 87108 }, kind: "show" } }, cacheOf(showUndatedSeasons()));
     expect(facts?.fraction).toBe("1/2");
   });
 
   it("counts apart what its fraction leaves out", () => {
-    const facts = followFacts("Show Undated Seasons", cacheOf(showUndatedSeasons()));
+    const facts = followFacts({ title: "Show Undated Seasons", own: () => true, identity: { ids: { tmdb: 87108 }, kind: "show" } }, cacheOf(showUndatedSeasons()));
     expect(facts?.apart).toBe(49 + 128 + 1);
   });
 });
 
 describe("the follow panel's figure of a show whose only file is in an unlisted season (Show Unlisted Season)", () => {
   it("reads 0/26, not « 1 épisode en médiathèque »", () => {
-    const facts = followFacts("Show Unlisted Season", cacheOf(showUnlistedSeason()));
+    const facts = followFacts({ title: "Show Unlisted Season", own: () => true, identity: { ids: { tmdb: 87108 }, kind: "show" } }, cacheOf(showUnlistedSeason()));
     expect(facts?.fraction).toBe("0/26");
   });
 
   it("counts its one file apart", () => {
-    expect(followFacts("Show Unlisted Season", cacheOf(showUnlistedSeason()))?.apart).toBe(1);
+    expect(followFacts({ title: "Show Unlisted Season", own: () => true, identity: { ids: { tmdb: 87108 }, kind: "show" } }, cacheOf(showUnlistedSeason()))?.apart).toBe(1);
   });
 });

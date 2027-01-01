@@ -158,7 +158,7 @@ def test_year_backfill_preserves_stored_facts(tmp_path: Path) -> None:
 
     # A later caller brings the first explicit year but no facts: the year is
     # backfilled and the facts already stored survive.
-    assert item_repo.upsert(conn, _row(year=2009)) == item_id
+    assert item_repo.upsert(conn, _row(year=2009), existing_id=item_id) == item_id  # its own folder
 
     stored = conn.execute(
         "SELECT year, overview, poster_url, date_provider_read FROM media_item WHERE id = ?", (item_id,)

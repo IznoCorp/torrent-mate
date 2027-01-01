@@ -81,7 +81,7 @@ export function installPullIndicator(
         const oneTurn = turnIcon ? parseFloat(getComputedStyle(turnIcon).animationDuration) * 1000 || 0 : 0;
         const oneTurnShown = new Promise((resolve) => window.setTimeout(resolve, oneTurn));
         void Promise.all([Promise.resolve(refresh()).catch(() => undefined), oneTurnShown])
-          .then(() => {
+          .then(([said]) => {
             if (currentPull !== generation) return;
             refreshing = false;
             indicator.classList.remove(LOADING_MARK, ARMED_MARK);
@@ -90,7 +90,8 @@ export function installPullIndicator(
             // transition, read from the drawing, which reduced motion sets to 0.
             const closing = parseFloat(getComputedStyle(indicator).transitionDuration) * 1000 || 0;
             window.setTimeout(() => {
-              if (currentPull === generation) toast?.show({ message: i18next.t("message.refreshed") });
+              if (currentPull === generation) // A REFRESH THAT HAS ITS OWN WORDS says them in place of « Actualisé ».
+              toast?.show({ message: typeof said === "string" && said ? said : i18next.t("message.refreshed") });
             }, closing);
           });
       } else {

@@ -45,7 +45,8 @@ vi.mock("../../lib/query-client", () => ({
       key[0] === "ref" ? { rows: ROWS[key[1]] ?? 1, inLibrary: (ROWS[key[1]] ?? 1) > 0 } : undefined,
   },
 }));
-vi.mock("../../lib/membership", () => ({
+vi.mock("../../lib/membership", async (original) => ({
+  ...await original<typeof import("../../lib/membership")>(),
   membershipByRefQuery: (ref: MediaRef) => ({ queryKey: ["ref", `${ref.provider}:${ref.providerId}`] }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
@@ -72,20 +73,22 @@ vi.mock("../../lib/shell-doors", () => ({
     // THE OUTCOMES: the standing sentence saying an act is in progress is read by `lib/act-taken.test.ts`.
     show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || said.push(message)),
   },
-  get followedTitles() {
-    return () => followsRead ? followed : undefined;
+  // Each follow, and each row of a medium, carry one identifier: the one its title without a folder's year makes.
+  get followedMedia() {
+    return () => followsRead ? followed.map((title) => ({
+      title, kind: "show", ids: { tvdb: `id-${title}` }, filedSinceAsked: brought.includes(title),
+    })) : undefined;
   },
-  readFollowedTitles: async () => { asked += 1; },
-  broughtTitles: () => brought,
-  stopFollow: (title: string) => stopped.push(title),
-  othersFollowing: (title: string) => sharing[title] ?? null,
+  readFollows: async () => { asked += 1; },
+  stopFollow: (key: string) => stopped.push(key.replace("tvdb:id-", "")),
+  othersFollowing: (key: string) => sharing[key.replace("tvdb:id-", "")] ?? null,
   get searchScheduled() {
     return () => scheduled;
   },
 }));
 
 /** A medium a row was drawn with: its title and an identity of its own. */
-function row(title: string, providerId = `id-${title}`, provider = "tvdb") {
+function row(title: string, providerId = `id-${title.replace(/ \(\d{4}\)$/, "")}`, provider = "tvdb") {
   return { title, ref: { provider, providerId } as MediaRef };
 }
 
@@ -488,7 +491,7 @@ describe("the library's delete flow", () => {
 
     it("keeps the follow of a medium that stayed, and stops the one of a medium that went", async () => {
       followed = ["Silo", "Furious"];
-      kept = { "tvdb:id-Furious (2026)": { reason: "seed_owed", owedUntil: null } };
+      kept = { "tvdb:id-Furious": { reason: "seed_owed", owedUntil: null } };
       await openDeleteDialog(rows("Silo (2023)", "Furious (2026)"));
       await opened[0].actions.find((action) => action.run)?.run?.();
       expect(stopped).toEqual(["Silo"]);

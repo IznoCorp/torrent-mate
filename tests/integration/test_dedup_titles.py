@@ -646,3 +646,24 @@ def test_among_rows_holding_no_file_the_newest_refresh_survives_and_is_reported(
 
     assert data["plan"] == [{"survivor": newer, "reason": "newest_refresh", "deleted": [older]}]
     assert _ids(db_path) == {newer}
+
+
+def test_apply_keeps_two_films_of_one_title_and_year_under_two_ids(tmp_path: Path) -> None:
+    """Two ids of one provider are two films, whatever their title, year and folder: neither row is deleted."""
+    db_path = make_synthetic_db(tmp_path)
+    conn = sqlite3.connect(str(db_path))
+    seed_disk(conn, "Disk1", tmp_path)
+    for provider_id in ("11", "22"):
+        item_id = _insert_item(conn, "Amber Tide", dispatch_path=str(tmp_path / "Amber Tide (1996)"))
+        conn.execute(
+            "UPDATE media_item SET external_ids_json = ? WHERE id = ?",
+            (json.dumps({"tmdb": {"series_id": provider_id}}), item_id),
+        )
+    conn.commit()
+    conn.close()
+
+    result = run_cli(["library-dedup-titles", "--db", str(db_path), "--apply"])
+
+    assert result.exit_code == 0, result.output
+    with sqlite3.connect(str(db_path)) as check:
+        assert check.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 2

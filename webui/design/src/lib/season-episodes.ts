@@ -76,7 +76,7 @@ export async function takeSeasonEpisodes(title: string, season: number | null, k
         toast?.show({ message: refusalWords(error, "verbs.media.seasonEpisodes.refused") });
       }
     }
-    await sharedQueryClient?.invalidateQueries({ queryKey: completenessQuery(title).queryKey });
+    await sharedQueryClient?.invalidateQueries({ queryKey: completenessQuery(key).queryKey });
     for (const queryKey of [QUEUE_KEY, FOLLOWS_KEY]) await sharedQueryClient?.invalidateQueries({ queryKey });
     panel?.redraw();
   });

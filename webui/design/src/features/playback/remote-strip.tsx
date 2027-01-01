@@ -36,7 +36,7 @@ export function RemoteStrip(): ReactElement | null {
   if (!shown || !television) return null;
   const id = television.device.id;
   const device = television.device.name;
-  const played = now?.played ?? television.playing;
+  const played = (now ? remote?.played : undefined) ?? television.playing;
   const title = starting ? ui.starting!.title : played ? titleOf(played) : "";
   const others = playing.length - 1;
   const line = lost ? t(`${say}strip.lost`)

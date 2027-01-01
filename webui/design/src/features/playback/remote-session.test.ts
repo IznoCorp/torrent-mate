@@ -14,8 +14,8 @@ const REMOTE: Remote = {
   audio: [{ id: 1, label: "Français", selected: true }], subtitles: [{ id: 1, label: "Français", selected: false }],
   now: {
     item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_002_000,
-    played: { kind: "episode", showTitle: "Les Veilleurs de brume", season: 2, episode: 5, medium: { provider: "tvdb", providerId: "990101" } },
   },
+  played: { kind: "episode", showTitle: "Les Veilleurs de brume", season: 2, episode: 5, medium: { provider: "tvdb", providerId: "990101" } },
   queue: { version: 3, items: [], shuffled: false, mayShuffle: true, stopAfter: false, editable: true },
   chapters: [], markers: [],
 };
@@ -130,7 +130,7 @@ describe("undo rather than confirm", () => {
   it("offers to go back where one was for twenty seconds after a next", async () => {
     command(REMOTE, "next", {}, { at: 1_274_000 });
     await settle();
-    observe(1, with_({ item: "q2", positionMs: 0, played: { ...REMOTE.now!.played!, episode: 6 } }));
+    observe(1, { ...with_({ item: "q2", positionMs: 0 }), played: { ...REMOTE.played!, episode: 6 } });
     expect(remoteState().message).toMatchObject({ text: "S02E06 lancé", actText: "Revenir à S02E05, 21:14" });
     remoteState().message!.run!();
     await settle();

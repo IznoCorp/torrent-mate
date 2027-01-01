@@ -1176,3 +1176,45 @@ class TestPreviewRanking:
 
         assert refused.status_code == 403
         assert refused.json()["params"] == {"rights": ["configuration.write"]}
+
+
+class TestReadSuggestionsOfOneKind:
+    """``?kind=`` reads films or shows alone, page after page."""
+
+    def test_the_films_alone_are_served_over_every_page(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """The deck's 25 films of 50 titles: two pages of films, and no show among them."""
+        _deck(acquire, 50)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions", params={"kind": "movie"}).json()
+        second = client.get("/acquisition/suggestions", params={"kind": "movie", "cursor": first["nextCursor"]}).json()
+
+        cards = first["suggestions"] + second["suggestions"]
+        assert (len(cards), {card["kind"] for card in cards}, second["nextCursor"]) == (25, {"movie"}, None)
+        assert first["totals"] == {"movies": 25, "shows": 25}
+
+    def test_a_kind_that_is_none_is_a_bad_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """Only ``movie`` and ``show`` are kinds."""
+        answer = v1_client(rights=_REQUEST).get("/acquisition/suggestions", params={"kind": "anime"})
+
+        assert answer.status_code == 400
+
+
+class TestShowOtherSuggestions:
+    """``POST /acquisition/suggestions/others``."""
+
+    def test_the_cards_shown_go_behind(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """The next first page opens on titles not shown."""
+        _deck(acquire, 50)
+        client = v1_client(rights=_REQUEST)
+        shown = [card["id"] for card in client.get("/acquisition/suggestions").json()["suggestions"]]
+
+        answer = client.post("/acquisition/suggestions/others", json={"shown": shown})
+        after = [card["id"] for card in client.get("/acquisition/suggestions").json()["suggestions"]]
+
+        assert (answer.status_code, answer.json()) == (200, {"restarted": False})
+        assert set(after).isdisjoint(shown) and len(after) == len(shown)

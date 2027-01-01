@@ -43,7 +43,7 @@ const ALL: Schemas["RemoteVerb"][] = ["play", "pause", "stop", "seek", "next", "
 const remote = (patch: Partial<Remote> = {}): Remote => ({
   device: LIVING.device, state: "ready", controls: ALL, chapters: [], markers: [],
   audio: [{ id: 1, label: "Français", selected: true }], subtitles: [{ id: 1, label: "Anglais", selected: false }], volume: 40,
-  now: { item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_000_000, played: EPISODE },
+  now: { item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_000_000 }, played: EPISODE,
   ...patch,
 });
 const OFF: Devices = { devices: [], everReady: false };

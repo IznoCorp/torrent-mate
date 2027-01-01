@@ -39,7 +39,7 @@ await import("./panel-follow");
 const { FollowsTab } = await import("./follows-tab");
 const { followsQuery, incompleteShowsQuery } = await import("./queries");
 const { queueKey } = await import("../../lib/queue");
-const { membershipByRefQuery, membershipQuery } = await import("../../lib/membership");
+const { membershipByRefQuery, unidentifiedMembershipQuery } = await import("../../lib/membership");
 
 // An invented film, followed, its download stopped on a failed step.
 const TITLE = "Le Phare d'Orme";
@@ -61,8 +61,8 @@ function served(queue: Record<string, unknown>): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(followsQuery("").queryKey, [FOLLOW]);
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [], ...queue });
-  client.setQueryData(membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "movie" });
-  client.setQueryData(membershipByRefQuery({ ids: FOLLOW.ids, kind: "movie" } as never).queryKey,
+  client.setQueryData(unidentifiedMembershipQuery().queryKey, { inLibrary: false, kind: "movie" });
+  client.setQueryData(membershipByRefQuery({ provider: "tmdb", providerId: String(FOLLOW.ids.tmdb) }).queryKey,
     { inLibrary: false, kind: "movie" });
   client.setQueryData(incompleteShowsQuery.queryKey, []);
   held.client = client;
@@ -78,7 +78,7 @@ function cardWords(client: QueryClient): string {
 /** The chip of the follow's panel. */
 function panelChip(client: QueryClient): unknown {
   const cache: PanelCache = { held: (key) => client.getQueryData(key as unknown[]) as never };
-  return producerFor("media")?.(TITLE, cache)?.puce;
+  return producerFor("follow")?.(`tmdb:${FOLLOW.ids.tmdb}`, cache)?.puce;
 }
 
 describe("a follow whose journey waits for a person", () => {

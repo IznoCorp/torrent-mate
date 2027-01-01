@@ -54,7 +54,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     expect(render).not.toBeNull();
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, COMPLETENESS);
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, COMPLETENESS);
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
@@ -78,7 +78,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     const render = rendererFor("saisons");
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
@@ -134,7 +134,7 @@ describe("the follow panel's cell of an episode with no date", () => {
     client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, {
       seasons: [], owned: { "1": [1] }, aired: { "1": 1 + missing.length }, tally: null, heldAired: { "1": 1 }, missing: { "1": missing },
     } as never);
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [
       { ...COMPLETENESS.seasons[0], episodes: [{ episode: 1, state: "in_library" }, { episode: 2, state: "unverified" }] },
     ] });
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
@@ -153,7 +153,7 @@ describe("The follow panel's seasons while the queue could not be read", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false, staleTime: Infinity } } });
     if (state === null) client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
     else client.getQueryCache().build(client, { queryKey: queueKey("") }).setState(state);
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, COMPLETENESS);
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, COMPLETENESS);
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
       type: "saisons", follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 77041 }, requesters: [] },
       seasons: [[1, 3, 1]],
@@ -182,7 +182,7 @@ describe("the row of a season filed since the panel was last drawn", () => {
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
     client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: true } as never);
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, {
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, {
       ...COMPLETENESS, seasons: [{ season: 1, total: 3, owned: 3, queued: 0, announced: 0, onItsWay: 0, episodes: [] }],
     } as never);
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
@@ -208,7 +208,7 @@ describe("the open panel of a show that has just left the follows", () => {
     client.setQueryData([...FOLLOWS_KEY, ""], followed ? [follow] : []);
     const episodes = [1, 2, 3].map((number) => ({ number, title: null, airDate: "2002-01-01" }));
     client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: true, status: "ended", episodes: { "2": episodes } } as never);
-    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
     client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, {
       seasons: [], owned: { "2": [1, 2, 3] }, aired: { "2": 3 }, tally: null, heldAired: { "2": 3 }, missing: {},
     } as never);

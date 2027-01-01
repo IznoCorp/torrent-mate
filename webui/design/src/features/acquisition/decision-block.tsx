@@ -29,7 +29,10 @@ import type { SettledDecision } from "./types";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    decision: { subject: string };
+    decision: {
+      subject: string; journeyId?: string | null; mediaId?: string | null;
+      ids?: Record<string, string | number>; kind?: string | null;
+    };
   }
 }
 
@@ -45,7 +48,25 @@ export type DecisionSubject = {
   owned?: boolean;
   /** Whether the read that says it is still out. */
   unread?: boolean;
+  /** The staged folder, the journey or the path it stands at, where it has one. */
+  mediaId?: string | null;
+  journeyId?: string | null;
+  folder?: string;
 };
+
+/**
+ * Whether a decision is of the very folder or journey a medium stands at: an identity, where its title is none.
+ *
+ * @param decision The decision.
+ * @param subject The medium.
+ * @returns True when one of its ids names it.
+ */
+const standsAt = (
+  decision: { mediaId: string | null; journeyId?: string | null; folder: string }, subject: DecisionSubject,
+): boolean =>
+  (subject.mediaId != null && decision.mediaId === subject.mediaId) ||
+  (subject.journeyId != null && decision.journeyId === subject.journeyId) ||
+  (subject.folder !== undefined && decision.folder === subject.folder);
 
 /** The states of a decision the server opens again: one another replaced is not. */
 const REOPENABLE = new Set<string>(["resolved", "dismissed"]);
@@ -77,7 +98,7 @@ const namesOf = (subject: DecisionSubject) =>
  *
  * THE ONE DERIVATION both sheets read. A decision is the medium's when its
  * choice names one of the medium's provider ids under its kind (TMDB numbers films
- * and shows apart), or, lacking ids, when its folder or its title is the medium's.
+ * and shows apart), or when it stands at the medium's very folder or journey.
  * The settled list is newest first, so the first match is the latest.
  *
  * A CHOICE NOT APPLIED IS NOT WHAT ITS FOLDER IS (`heldAs`): the decision stays on the
@@ -91,17 +112,14 @@ const namesOf = (subject: DecisionSubject) =>
 export function settledDecisionOf(decisions: Decisions | undefined, subject: DecisionSubject): SettledDecision | null {
   if (decisions === undefined) return null;
   const known = namesOf(subject);
-  // BY ITS TITLE ONLY WHERE NOTHING ELSE NAMES IT: a question on another medium of that title hid this one's decision.
-  if (known.length === 0 && decisions.pending.some((pending) => pending.title === subject.title)) return null;
+  // WHERE NOTHING ELSE NAMES IT, a question still asked of its folder hides what was settled of it.
+  if (known.length === 0 && decisions.pending.some((pending) => standsAt(pending, subject))) return null;
   const byId = (decision: SettledDecision) => {
     const named = decision.heldAs === undefined ? decision.choice : decision.heldAs;
     return named != null && decision.kind === subject.kind &&
       known.some(([provider, id]) => provider === named.provider && String(id) === String(named.id));
   };
-  const byTitle = (decision: SettledDecision) =>
-    decision.folder === subject.title || decision.title === subject.title ||
-    (decision.heldAs === undefined && decision.choice?.title === subject.title);
-  return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
+  return decisions.settled.find(byId) ?? decisions.settled.find((decision) => standsAt(decision, subject)) ?? null;
 }
 
 /** The providers a medium of the library is named at, the first that names it wins. */
@@ -332,4 +350,6 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   );
 }
 
-registerBlock("decision", (block) => <DecisionBlock subject={{ title: block.subject }} />);
+registerBlock("decision", (block) => <DecisionBlock subject={{
+  title: block.subject, journeyId: block.journeyId, mediaId: block.mediaId, ids: block.ids, kind: block.kind,
+}} />);

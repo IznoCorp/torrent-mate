@@ -35,5 +35,5 @@ export async function titleAtTheEnd(client: QueryClient, journeyId: string): Pro
   const { settled } = await client.fetchQuery(DECISIONS_QUERY).catch(() => ({ settled: [] }));
   const choice = settled.find((one) => one.journeyId === journeyId)?.choice;
   // A CHOICE WHOSE TITLE WAS NEVER KEPT is served under its number: that is no title.
-  return choice === undefined || choice.title === numberSaid(choice.provider, choice.id) ? undefined : choice.title;
+  return choice === undefined || choice.title === numberSaid(choice.provider, choice.id) ? undefined : choice.title; // title-ok: a choice whose title is its number has none
 }

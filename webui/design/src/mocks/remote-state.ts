@@ -11,7 +11,8 @@ export type Television = {
   audio: Schemas["RemoteTrack"][];
   subtitles: Schemas["RemoteTrack"][];
   volume?: number;
-  now?: Schemas["RemoteNow"];
+  /** What it plays; the answer says `played` beside `now`. */
+  now?: Schemas["RemoteNow"] & { played?: Schemas["MediumPlayed"] };
   queue?: Schemas["RemoteQueueItem"][];
   /** What `stopAfter` holds aside. */
   held?: Schemas["RemoteQueueItem"][];

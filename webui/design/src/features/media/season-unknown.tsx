@@ -14,49 +14,49 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { refusalKey } from "../../lib/refusal";
 import { NoInfo } from "./no-info";
 
-/** The cache key holding one medium's seasons refused as unknown. */
-function keyFor(title: string): [string, string] {
-  return ["unknown-seasons", title];
+/** The cache key holding one medium's seasons refused as unknown: its key, never a title two media may share. */
+function keyFor(mediumKey: string | null): [string, string | null] {
+  return ["unknown-seasons", mediumKey];
 }
 
 /**
  * Records that a season's ask was refused as unknown.
  *
  * @param client The cache the surfaces read.
- * @param title The medium.
+ * @param mediumKey The medium's key.
  * @param season The season, 1-based.
  */
-export function markSeasonUnknown(client: QueryClient, title: string, season: number): void {
-  const held = (client.getQueryData(keyFor(title)) as number[] | undefined) ?? [];
-  if (!held.includes(season)) client.setQueryData(keyFor(title), [...held, season]);
+export function markSeasonUnknown(client: QueryClient, mediumKey: string | null, season: number): void {
+  const held = (client.getQueryData(keyFor(mediumKey)) as number[] | undefined) ?? [];
+  if (!held.includes(season)) client.setQueryData(keyFor(mediumKey), [...held, season]);
 }
 
 /**
  * Forgets a season's refusal, as it is asked again.
  *
  * @param client The cache the surfaces read.
- * @param title The medium.
+ * @param mediumKey The medium's key.
  * @param season The season, 1-based.
  */
-export function forgetUnknownSeason(client: QueryClient, title: string, season: number): void {
-  const held = client.getQueryData(keyFor(title)) as number[] | undefined;
-  if (held?.includes(season)) client.setQueryData(keyFor(title), held.filter((one) => one !== season));
+export function forgetUnknownSeason(client: QueryClient, mediumKey: string | null, season: number): void {
+  const held = client.getQueryData(keyFor(mediumKey)) as number[] | undefined;
+  if (held?.includes(season)) client.setQueryData(keyFor(mediumKey), held.filter((one) => one !== season));
 }
 
 /**
  * The refusal's words on one season's row, when its last ask was refused as unknown.
  *
- * @param props.title The medium.
+ * @param props.mediumKey The medium's key, null where nothing identifies it.
  * @param props.season The season, 1-based.
  * @returns The note, or null.
  */
-export function SeasonUnknown({ title, season }: { title: string; season: number }): ReactElement | null {
+export function SeasonUnknown({ mediumKey, season }: { mediumKey: string | null; season: number }): ReactElement | null {
   const { t } = useTranslation();
   const client = useQueryClient();
   const { data } = useQuery({
-    queryKey: keyFor(title),
+    queryKey: keyFor(mediumKey),
     // IT ASKS NOBODY: no endpoint serves what an answer already said.
-    queryFn: () => (client.getQueryData(keyFor(title)) as number[]) ?? [],
+    queryFn: () => (client.getQueryData(keyFor(mediumKey)) as number[]) ?? [],
     enabled: false,
     initialData: [] as number[],
   });

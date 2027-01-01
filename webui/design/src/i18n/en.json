@@ -739,14 +739,14 @@
           "nextUp": "Right after",
           "seasonNumber": "season {{season}}",
           "grip": "Move {{title}}. Up and down arrows change its place.",
-          "notEditable": "This television does not say what comes next, and does not let it be changed. Pick the episode in « Episodes ».",
+          "notEditable": "This television does not say what comes next, and does not let it be changed. Pick the episode in « Episodes ».",
           "notEditableFilm": "This television does not say what comes next, and does not let it be changed.",
           "stopTitle": "Playback stops after this",
           "stopEpisode": "At the end of this episode.",
           "stopFilm": "At the end of this film.",
           "goOn": "Go on after all",
           "nothing": "Nothing after",
-          "nothingBody": "Playback stops at the end. To add a title, open its sheet, then « Play next ».",
+          "nothingBody": "Playback stops at the end. To add a title, open its sheet, then « Play next ».",
           "season": "Season",
           "seasonN": "Season {{season}}",
           "randomSeason": "Shuffle the season",
@@ -764,7 +764,7 @@
           "outdatedUnknown": "Its Plex app is too old.",
           "outdatedMore": "Nothing else to do: it will appear by itself.",
           "missing": "A television is missing?",
-          "missingOpen": "Turn it on and open Plex on it. If it still does not appear, open in Plex on the television: Settings, Advanced, « Allow remote control ».",
+          "missingOpen": "Turn it on and open Plex on it. If it still does not appear, open in Plex on the television: Settings, Advanced, « Allow remote control ».",
           "missingPhones": "Phones, tablets and browsers cannot be commanded.",
           "language": "Language",
           "subtitles": "Subtitles",
@@ -804,7 +804,6 @@
         "sheet": {
           "continueEpisode": "Continue · {{code}}",
           "continue": "Continue",
-          "play": "Play",
           "fromStart": "From the start",
           "random": "Shuffle the show",
           "addNext": "Play next",
@@ -1882,7 +1881,6 @@
       "notFollowed": "This medium is not followed: it has no floor to set.",
       "notOwn": "You do not set this follow's quality: only an account that asked for it, whose role chooses its quality, can.",
       "floorNotOwn": "You did not ask for this follow: its minimum resolution is set by the accounts that did.",
-      "ambiguous": "Several follows carry this title: open the profile from the card of the follow you mean.",
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
       "audioSubject": "the audio tracks setting",
@@ -2824,6 +2822,11 @@
       "unidentifiedActOf": "Identify {{title}}"
     },
     "acquisition": {
+      "discoverFilterTitle": "Show in “Discover”",
+      "discoverFilterMeta": "Movies and series to discover, with their count.",
+      "discoverFilterCount_one": "{{count}} title",
+      "discoverFilterCount_other": "{{count}} titles",
+      "headerOnly": "{{figure}} to discover",
       "tabNow": "In progress",
       "tabFollows": "Follows",
       "tabTodo": "To handle",
@@ -5868,7 +5871,7 @@
       "resumeOwn": "Resume for me",
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
       "pausedOwn": "Paused for you.",
-      "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
+      "folderAmbiguous": "Several library folders carry this one identifier: this panel cannot tell which one to open.",
       "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
       "replacing": "Replacement asked: the version in place stays in your library until the new one is filed.",
       "profileOverride": "Profile adapted for this acquisition: {{changes}}. The rest follows the default profile."
@@ -6683,6 +6686,12 @@
     "cancelRefused": "The cancellation was refused."
   },
   "discover": {
+    "others": "Other suggestions",
+    "restarted": "You have seen them all: starting again from the top.",
+    "othersRefused": "The other suggestions could not be shown.",
+    "noneOf": {"movie": "No movie to discover for the moment.", "show": "No series to discover for the moment."},
+    "noneOfRest": "Only some of the titles are shown.",
+    "showAll": "Show all",
     "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
     "notInterested": "Not interested",
     "skip": "Skip",
@@ -6722,6 +6731,7 @@
       "show": "Series"
     },
     "reason": {
+      "popular_now": {"unnamed": "Popular right now."},
       "on_plex_watchlist": {
         "unnamed": "On your Plex watchlist."
       },

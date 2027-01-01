@@ -212,10 +212,11 @@ def _download_one(context: OwedContext, item: ScanItem) -> Attempt:
     state_file = Path(str(config.trailers.state_file))
     key = make_state_key(
         media_type=MediaType.from_legacy(item.media_type),
-        ids={"tmdb": item.tmdb_id, "tvdb": None},
+        ids={"tmdb": item.tmdb_id, "tvdb": item.tvdb_id, "imdb": item.imdb_id},
         title=item.title,
         year=item.year,
         season_number=item.season_number,
+        path=item.path,
     )
     download = TrailersOrchestrator(
         config, None, event_bus=context.event_bus, registry=context.registry, holding=context.holding

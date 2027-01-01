@@ -19,7 +19,7 @@ import {
   cancelStart, command, followingItems, jump, play, queueAct, seekTo, useRemoteState, type RemoteState,
 } from "./remote-session";
 import {
-  dockActs, emptyState, head, listScroll, pane, paneLists, panePlayer, paneSplit, plate, plateAct, platePlace,
+  dockActs, emptyState, head, listScroll, note, pane, paneLists, panePlayer, paneSplit, plate, plateAct, platePlace,
   recentTiles, remoteDock, remoteScreen, remoteUpper,
 } from "./remote-variants";
 import { useRemote, useTelevisions } from "./use-remote";
@@ -183,7 +183,7 @@ function useEmpty(
 
 /** The line the model derives, from what is read. */
 function lineFrom(remote: Remote, ui: RemoteState, at: number, clock: number, lost: boolean): Line {
-  const film = remote.now?.played?.kind === "movie";
+  const film = remote.played?.kind === "movie";
   const message = ui.message;
   return lineOf({
     connected: !lost,
@@ -237,7 +237,7 @@ function MessageLine({ line, remote, ui, at, layout }: {
 /** What plays, its name and its state; the whole opens its sheet. */
 function RemoteHead({ remote, layout }: { remote: Remote; layout: Layout }): ReactElement {
   const { t } = useTranslation();
-  const played = remote.now!.played;
+  const played = remote.played;
   const title = played ? titleOf(played) : "";
   const sub = played ? subOf(played) : "";
   const film = played?.kind === "movie";
@@ -261,7 +261,7 @@ function Lists({ remote, at, lost, layout }: { remote: Remote; at: number; lost:
   const rights = useRights();
   const [chosen, setTab] = useState<string | null>(null);
   const [season, setSeason] = useState<number | null>(null);
-  const played = remote.now!.played;
+  const played = remote.played;
   const film = played?.kind === "movie";
   // THE EPISODES ARE THE LIBRARY'S SHEET, read by whoever may read the library.
   const tabs = film
@@ -404,7 +404,12 @@ export function RemoteView({ device, layout }: { device: Device; layout: Layout 
             <RemoteHead remote={remote!} layout="screen" />
             <Lists remote={remote!} at={at} lost={lost} layout="screen" />
           </>
-        ) : <div className="flex-1 min-h-0 overflow-y-auto">{empty.body}</div>}
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            {ui.message ? <p className={note()} role="status">{ui.message.text}</p> : null}
+            {empty.body}
+          </div>
+        )}
         {player ? <MessageLine line={line!} remote={remote!} ui={ui} at={at} layout="screen" /> : null}
       </div>
       <div className={remoteDock()} role="group" aria-label={t(`${say}dock.group`, { device: device.device.name })}

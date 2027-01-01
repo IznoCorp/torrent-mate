@@ -43,7 +43,8 @@ vi.mock("../../lib/query-client", () => ({
     getQueryData: () => ({ rows, inLibrary: true }),
   },
 }));
-vi.mock("../../lib/membership", () => ({
+vi.mock("../../lib/membership", async (original) => ({
+  ...await original<typeof import("../../lib/membership")>(),
   membershipByRefQuery: (ref: MediaRef) => ({ queryKey: ["ref", `${ref.provider}:${ref.providerId}`] }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
@@ -60,9 +61,8 @@ vi.mock("../../lib/shell-doors", () => ({
   redraw: () => undefined,
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => toasts.push(message) },
-  broughtTitles: undefined,
-  followedTitles: () => followedNow, readFollowedTitles: undefined,
-  stopFollow: (title: string) => stopped.push(title),
+  followedMedia: () => followedNow.map((title) => ({ title, kind: "show", ids: { tvdb: SAMBRE.ref.providerId } })), readFollows: undefined,
+  stopFollow: (key: string) => stopped.push(key.replace(`tvdb:${SAMBRE.ref.providerId}`, "Sambre")),
   othersFollowing: () => null,
   searchScheduled: () => undefined,
 }));

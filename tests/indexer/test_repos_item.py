@@ -471,7 +471,7 @@ class TestUpsertUpdatePersistsDateMetadataRefreshed:
             is_locked=0,
             preferred_lang="fr",
         )
-        returned_id = item_repo.upsert(conn, updated)
+        returned_id = item_repo.upsert(conn, updated, existing_id=item_id)  # its own folder
         assert returned_id == item_id
 
         row_after = item_repo.get_by_id(conn, item_id)

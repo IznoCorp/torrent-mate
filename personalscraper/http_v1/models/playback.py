@@ -364,6 +364,8 @@ class MediumViewingsAnswer(ContractModel):
 
     Attributes:
         people: Those the reader may see, the latest first.
+        episodes: How many episodes of the show have aired; absent for a film, or where it is not known.
     """
 
     people: list[MediumPersonModel]
+    episodes: int | None = None

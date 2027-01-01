@@ -70,7 +70,7 @@ export function QueueList({ remote, lost }: { remote: Remote; lost: boolean }): 
   const queue = remote.queue;
   const [drag, setDrag] = useState<{ from: number; to: number; dy: number; height: number } | null>(null);
   const start = useRef(0);
-  const film = now?.played?.kind === "movie";
+  const film = remote.played?.kind === "movie";
   if (!queue) {
     return <p className={note()} data-part="remote/queue-note">{t(`${say}${film ? "notEditableFilm" : "notEditable"}`)}</p>;
   }
@@ -153,13 +153,13 @@ export function QueueList({ remote, lost }: { remote: Remote; lost: boolean }): 
       <div className={listRows()} data-part="remote/queue">
         {items.slice(0, 40).map((one, index) => {
           const { played } = one;
-          const other = played.medium?.providerId !== now?.played?.medium?.providerId;
+          const other = played.medium?.providerId !== remote.played?.medium?.providerId;
           const name = played.kind === "movie" ? titleOf(played)
             : t(`${say}episode`, { number: two(played.episode ?? 0), title: played.title ?? "" });
           const sub = [
             index === 0 ? t(`${say}nextUp`) : "",
             other && played.kind === "episode" ? titleOf(played) : "",
-            played.kind === "episode" && (other || played.season !== now?.played?.season)
+            played.kind === "episode" && (other || played.season !== remote.played?.season)
               ? t(`${say}seasonNumber`, { season: played.season ?? 0 }) : "",
             one.durationMs ? spokenOf(Math.round(one.durationMs / 60_000) * 60) : "",
           ].filter(Boolean).join(" · ");
@@ -193,7 +193,7 @@ export function EpisodeList({ remote, lost, season, onSeason }: {
 }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const current = remote.now?.played;
+  const current = remote.played;
   const medium = current?.medium;
   const { read, bySeason, seasons } = useShowEpisodes(medium);
   if (read.isLoading) return <Reading count={3} />;

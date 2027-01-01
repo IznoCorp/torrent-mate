@@ -14,7 +14,7 @@ import i18next from "../../lib/unit-words";
 import type { QueueCard } from "../../lib/engine-queue";
 import { holderFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { queueKey, stagingKey } from "../../lib/queue";
-import { membershipByRefQuery, membershipQuery } from "../../lib/membership";
+import { membershipByRefQuery, unidentifiedMembershipQuery } from "../../lib/membership";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 
 const client = vi.hoisted(() => ({ value: undefined as unknown }));
@@ -42,6 +42,7 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 }));
 
 await import("./panel-follow");
+const { folderSubject } = await import("../../lib/medium-address");
 
 const FOLDER = "BoJack Horseman";
 const MEDIA_ID = "0123456789abcdef";
@@ -59,13 +60,17 @@ function cacheWith(rows: { title: string; ids: null | Record<string, string> }[]
   held.setQueryData(queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] });
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled });
   held.setQueryData(followsQuery().queryKey, []);
-  held.setQueryData(membershipQuery(FOLDER).queryKey, { inLibrary: true, kind: "show" });
+  held.setQueryData(unidentifiedMembershipQuery().queryKey, { inLibrary: true, kind: "show" });
   held.setQueryData(membershipByRefQuery({ provider: "tvdb", providerId: "7" }).queryKey, { inLibrary: true, kind: "show" });
   held.setQueryData(incompleteShowsQuery.queryKey, []);
   held.setQueryData(["/api/v1/library/items", "", "all", "", false], { pages: [{ items: rows }] });
   client.value = held;
   return { held: (key: readonly unknown[]) => held.getQueryData(key as unknown[]) } as unknown as PanelCache;
 }
+
+/** The address of the one folder nothing numbers and nothing dates, and of one that says its kind and year. */
+const AT = folderSubject({ title: FOLDER });
+const ROW = { title: FOLDER, ids: null, kind: "show", year: 2014 };
 
 /** Every act target a descriptor carries. */
 function targets(panel: PanelDescriptor | null | undefined): Record<string, string>[] {
@@ -87,8 +92,8 @@ beforeEach(async () => {
 });
 
 describe("a library folder's panel", () => {
-  it("opens by the folder's title, the one folder of that title the listing holds", () => {
-    expect(producerFor("dossier")?.(FOLDER, cacheWith([{ title: FOLDER, ids: null }]))?.title).toBe(FOLDER);
+  it("opens for the one folder the listing holds under that address", () => {
+    expect(producerFor("dossier")?.(AT, cacheWith([{ title: FOLDER, ids: null }]))?.title).toBe(FOLDER);
   });
 
   it("resolves a staged card by its medium's id, never by a library folder of its title", () => {
@@ -98,9 +103,9 @@ describe("a library folder's panel", () => {
     expect(targets(panel).length).toBeGreaterThan(0);
   });
 
-  it("says the ambiguity and offers nothing where two library folders share the title", () => {
+  it("says the ambiguity and offers nothing where two library folders cannot be told apart", () => {
     const cache = cacheWith([{ title: FOLDER, ids: null }, { title: FOLDER, ids: null }]);
-    const panel = producerFor("dossier")?.(FOLDER, cache);
+    const panel = producerFor("dossier")?.(AT, cache);
     // SAID ON THE SCREEN, never a silent nothing (auditor, 2026-12-23): transient, no address, no act.
     expect(panel?.address).toBeUndefined();
     expect(targets(panel)).toEqual([]);
@@ -110,7 +115,7 @@ describe("a library folder's panel", () => {
   it("offers no primary act where the folder's title is an incomplete show's", () => {
     const cache = cacheWith([{ title: FOLDER, ids: null }]);
     (client.value as QueryClient).setQueryData(incompleteShowsQuery.queryKey, [{ title: FOLDER, owned: 3, aired: 8 }]);
-    expect(targets(producerFor("dossier")?.(FOLDER, cache))).toEqual([]);
+    expect(targets(producerFor("dossier")?.(AT, cache))).toEqual([]);
   });
 
   it("reads no identity of the folder's title off an identified item that shares it", () => {
@@ -118,7 +123,7 @@ describe("a library folder's panel", () => {
       { title: FOLDER, ids: null },
       { title: FOLDER, ids: { tvdb: "9" }, kind: "show", poster: "identified.jpg" } as never,
     ]);
-    const panel = producerFor("dossier")?.(FOLDER, cache);
+    const panel = producerFor("dossier")?.(AT, cache);
     expect(panel?.title).toBe(FOLDER);
     // NO SHEET STATE: the folder wears its folder, never the identified item's poster, and offers no act.
     expect(panel?.poster?.source ?? null).toBeNull();
@@ -127,18 +132,18 @@ describe("a library folder's panel", () => {
   });
 
   it("offers no act, each being addressed by the title alone", () => {
-    expect(targets(producerFor("dossier")?.(FOLDER, cacheWith([{ title: FOLDER, ids: null }])))).toEqual([]);
+    expect(targets(producerFor("dossier")?.(AT, cacheWith([{ title: FOLDER, ids: null }])))).toEqual([]);
   });
 
   // THE AUDITOR'S ROUND 2 ON torrent-mate#1416, point 5: the panel shows what its own row serves, never what a
   // follow or an incomplete show of the same title says.
   it("shows no follow status and no fraction where a followed, incomplete show shares the folder's title", () => {
-    const cache = cacheWith([{ title: FOLDER, ids: null, kind: "show", year: 2014 } as never]);
+    const cache = cacheWith([ROW as never]);
     const held = client.value as QueryClient;
     held.setQueryData(followsQuery().queryKey,
       [{ title: FOLDER, kind: "show", status: "pending", year: 2020, ids: { tvdb: 9 }, poster: null }]);
     held.setQueryData(incompleteShowsQuery.queryKey, [{ title: FOLDER, owned: 3, aired: 8 }]);
-    const panel = producerFor("dossier")?.(FOLDER, cache);
+    const panel = producerFor("dossier")?.(folderSubject(ROW), cache);
     expect(panel?.title).toBe(FOLDER);
     expect(panel?.puce ?? null).toBeNull();
     // ITS ROW'S YEAR AND KIND, and nothing after them: no « 3/8 », no follow's year.
@@ -146,12 +151,12 @@ describe("a library folder's panel", () => {
   });
 
   it("opens with no membership read of its title: the row it was drawn from is what it says", () => {
-    const cache = cacheWith([{ title: FOLDER, ids: null, kind: "show", year: 2014 } as never]);
-    (client.value as QueryClient).removeQueries({ queryKey: membershipQuery(FOLDER).queryKey });
-    expect(producerFor("dossier")?.(FOLDER, cache)?.title).toBe(FOLDER);
+    const cache = cacheWith([ROW as never]);
+    (client.value as QueryClient).removeQueries({ queryKey: unidentifiedMembershipQuery().queryKey });
+    expect(producerFor("dossier")?.(folderSubject(ROW), cache)?.title).toBe(FOLDER);
   });
 
   it("is not held for a cold reopen by its title", () => {
-    expect(holderFor("dossier")?.(FOLDER, cacheWith([{ title: FOLDER, ids: null }]))).toBe(false);
+    expect(holderFor("dossier")?.(AT, cacheWith([{ title: FOLDER, ids: null }]))).toBe(false);
   });
 });

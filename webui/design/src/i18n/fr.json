@@ -665,9 +665,9 @@
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",
           "refused": "La télé a refusé la commande. Rien n'a changé.",
-          "moved": "La lecture vient de changer : votre appui n'a pas été envoyé.",
-          "movedNeighbour": "Un autre téléphone l'a fait au même instant : un seul épisode a été passé.",
-          "notSent": "Connexion perdue : rien n'a été envoyé.",
+          "moved": "La lecture vient de changer : votre appui n'a pas été envoyé.",
+          "movedNeighbour": "Un autre téléphone l'a fait au même instant : un seul épisode a été passé.",
+          "notSent": "Connexion perdue : rien n'a été envoyé.",
           "lostAfter": "Connexion perdue avant la réponse. Regardez la télé.",
           "otherPause": "Mis en pause depuis un autre téléphone.",
           "otherPlay": "Lecture reprise depuis un autre téléphone.",
@@ -693,7 +693,7 @@
           "cancel": "Annuler",
           "stopAfterOn": "La lecture s'arrêtera ensuite.",
           "stopAfterOff": "La suite s'enchaînera.",
-          "addedNext": "{{title}} : juste après, sur {{device}}."
+          "addedNext": "{{title}} : juste après, sur {{device}}."
         },
         "act": {
           "previousEpisode": "Épisode précédent",
@@ -715,7 +715,7 @@
         },
         "dock": {
           "group": "Commandes de {{device}}",
-          "chooser": "Télé commandée : {{device}}. Changer de télé",
+          "chooser": "Télé commandée : {{device}}. Changer de télé",
           "more": "Autres actions",
           "back": "Retour",
           "language": "Langue",
@@ -725,7 +725,7 @@
           "noTracks": "Pour la langue et les sous-titres, prenez la télécommande de la télé.",
           "sheet": "{{title}}, {{sub}}. Voir la fiche",
           "sheetOf": "Voir la fiche de {{title}}",
-          "keys": "Au clavier : espace pause, ← reculer de 10 s, → avancer de 30 s",
+          "keys": "Au clavier : espace pause, ← reculer de 10 s, → avancer de 30 s",
           "region": "Télécommande"
         },
         "list": {
@@ -739,14 +739,14 @@
           "nextUp": "Juste après",
           "seasonNumber": "saison {{season}}",
           "grip": "Déplacer {{title}}. Flèches haut et bas pour changer sa place.",
-          "notEditable": "Cette télé ne dit pas ce qui vient ensuite, et n'accepte pas qu'on le change. Choisissez l'épisode voulu dans « Épisodes ».",
+          "notEditable": "Cette télé ne dit pas ce qui vient ensuite, et n'accepte pas qu'on le change. Choisissez l'épisode voulu dans « Épisodes ».",
           "notEditableFilm": "Cette télé ne dit pas ce qui vient ensuite, et n'accepte pas qu'on le change.",
           "stopTitle": "La lecture s'arrêtera ensuite",
           "stopEpisode": "À la fin de cet épisode.",
           "stopFilm": "À la fin de ce film.",
           "goOn": "Continuer finalement",
           "nothing": "Rien après",
-          "nothingBody": "La lecture s'arrêtera à la fin. Pour ajouter un titre, ouvrez sa fiche puis « Lire ensuite ».",
+          "nothingBody": "La lecture s'arrêtera à la fin. Pour ajouter un titre, ouvrez sa fiche puis « Lire ensuite ».",
           "season": "Saison",
           "seasonN": "Saison {{season}}",
           "randomSeason": "Saison au hasard",
@@ -755,16 +755,16 @@
           "episode": "E{{number}} {{title}}"
         },
         "panel": {
-          "devices": "Quelle télé commander ?",
+          "devices": "Quelle télé commander ?",
           "televisions": "Télés",
           "silent": "Éteinte, ou Plex fermé dessus",
           "plays": "Joue {{title}}",
           "ready": "Prête, rien ne joue",
-          "outdated": "Application Plex {{version}} : il faut la version {{required}} ou plus récente.",
+          "outdated": "Application Plex {{version}} : il faut la version {{required}} ou plus récente.",
           "outdatedUnknown": "Son application Plex est trop ancienne.",
-          "outdatedMore": "Rien d'autre à faire : elle apparaîtra d'elle-même.",
-          "missing": "Une télé manque ?",
-          "missingOpen": "Allumez-la et ouvrez Plex dessus. Si elle n'apparaît toujours pas, ouvrez dans Plex, sur la télé : Réglages, Avancé, « Autoriser le contrôle à distance ».",
+          "outdatedMore": "Rien d'autre à faire : elle apparaîtra d'elle-même.",
+          "missing": "Une télé manque ?",
+          "missingOpen": "Allumez-la et ouvrez Plex dessus. Si elle n'apparaît toujours pas, ouvrez dans Plex, sur la télé : Réglages, Avancé, « Autoriser le contrôle à distance ».",
           "missingPhones": "Les téléphones, les tablettes et les navigateurs ne se commandent pas à distance.",
           "language": "Langue",
           "subtitles": "Sous-titres",
@@ -804,7 +804,6 @@
         "sheet": {
           "continueEpisode": "Continuer · {{code}}",
           "continue": "Continuer",
-          "play": "Lire",
           "fromStart": "Depuis le début",
           "random": "Série au hasard",
           "addNext": "Lire ensuite",
@@ -822,7 +821,7 @@
           "openPlex": "Ouvrez Plex dessus.",
           "silentAfter": "Cette page repart toute seule dès que la télé répond.",
           "stuckTitle": "La télé n'a pas commencé",
-          "stuckBody": "Regardez-la : demande-t-elle qui regarde ? Choisissez le profil avec sa télécommande, puis recommencez.",
+          "stuckBody": "Regardez-la : demande-t-elle qui regarde ? Choisissez le profil avec sa télécommande, puis recommencez.",
           "again": "Recommencer",
           "giveUp": "Abandonner",
           "starting": "Démarrage sur {{device}}…",
@@ -1882,7 +1881,6 @@
       "notFollowed": "Ce média n'est pas suivi : il n'a pas de plancher à régler.",
       "notOwn": "Vous ne réglez pas la qualité de ce suivi : seul un compte qui l'a demandé, et dont le rôle choisit sa qualité, le peut.",
       "floorNotOwn": "Vous n'avez pas demandé ce suivi : sa résolution minimale se règle par les comptes qui l'ont demandé.",
-      "ambiguous": "Plusieurs suivis portent ce titre : ouvrez le profil depuis la carte du suivi voulu.",
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
       "audioSubject": "le réglage des pistes audio",
@@ -2824,6 +2822,11 @@
       "unidentifiedActOf": "Identifier {{title}}"
     },
     "acquisition": {
+      "discoverFilterTitle": "Afficher dans « Découvrir »",
+      "discoverFilterMeta": "Les films et les séries à découvrir, avec leur nombre.",
+      "discoverFilterCount_one": "{{count}} titre",
+      "discoverFilterCount_other": "{{count}} titres",
+      "headerOnly": "{{figure}} à découvrir",
       "tabNow": "En cours",
       "tabFollows": "Suivis",
       "tabTodo": "À traiter",
@@ -6684,6 +6687,12 @@
     "cancelRefused": "L'annulation a été refusée."
   },
   "discover": {
+    "others": "D'autres suggestions",
+    "restarted": "Vous avez tout vu : on reprend depuis le début.",
+    "othersRefused": "Les autres suggestions n'ont pas pu être affichées.",
+    "noneOf": {"movie": "Aucun film à découvrir pour le moment.", "show": "Aucune série à découvrir pour le moment."},
+    "noneOfRest": "Vous n'affichez qu'une partie des titres.",
+    "showAll": "Tout afficher",
     "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
     "notInterested": "Pas intéressé",
     "skip": "Passer",
@@ -6723,6 +6732,7 @@
       "show": "Série"
     },
     "reason": {
+      "popular_now": {"unnamed": "Populaire en ce moment."},
       "on_plex_watchlist": {
         "unnamed": "Dans votre liste de lecture Plex."
       },

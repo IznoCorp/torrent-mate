@@ -136,6 +136,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readSuggestions: "acquisition.request",
   readRecommendationSources: ["acquisition.request", "system.view", "configuration.view"],
   rejectSuggestion: "acquisition.request",
+  showOtherSuggestions: "acquisition.request",
   undoSuggestionRejection: "acquisition.request",
   // THE FOLLOW RULES ARE THEIR ACCOUNT'S OWN: stating one is following ahead of time, asking for a proposal is « Suivre ».
   readFollowRules: "acquisition.request",

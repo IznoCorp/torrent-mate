@@ -265,6 +265,7 @@ class PlaybackService:
         until: float | None = None,
         device: int | None = None,
         typed: str | None = None,
+        medium: tuple[str, str] | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[int, list[Viewing]]:
@@ -278,6 +279,7 @@ class PlaybackService:
             until: Ended before.
             device: One device alone.
             typed: Words of a title.
+            medium: One film or show alone, as ``(provider, id)``, with its ``kind``.
             limit: How many.
             offset: How many to skip.
 
@@ -294,6 +296,7 @@ class PlaybackService:
                 since=since,
                 until=until,
                 typed=typed,
+                medium=medium,
                 limit=limit,
                 offset=offset,
             )

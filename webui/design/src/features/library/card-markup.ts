@@ -5,6 +5,7 @@
 // opens the panel, and a title no sheet stands behind wears a folder instead.
 // No handler is attached here; the document-level delegation reads the
 // attributes.
+import { folderSubject } from "../../lib/medium-address";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { posterArtwork } from "../../lib/engine-drawing";
@@ -25,6 +26,8 @@ export type LibraryCard = {
   ids?: Record<string, number | string> | null;
   /** What the medium is, which its address names beside its provider's number. */
   kind?: string | null;
+  /** The medium's year, which tells apart two folders nothing numbers. */
+  year?: number | null;
 };
 
 /**
@@ -37,9 +40,9 @@ export function libraryCardMarkup(medium: LibraryCard): string {
   const title = medium.title;
   const hasSheet = providerAddress(medium.ids, medium.kind) !== null;
   // A LIBRARY FOLDER SERVES NO STAGED FOLDER'S ID (`mediaId`, served-state P2): its `dossier:` panel is named
-  // by its title, which the dossier producer resolves as the title interim until an id is served.
+  // by its kind and the identifier its row serves, else by its kind, year and title together.
   // french-ok: a panel ADDRESS and the non-medium marker, contract values the delegation and R46 read
-  const folderAddress = `dossier:${title}`;
+  const folderAddress = `dossier:${folderSubject(medium)}`;
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value

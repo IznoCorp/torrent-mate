@@ -198,6 +198,7 @@ class ViewingQuery:
         since: Ended after.
         until: Ended before.
         typed: Words of a title.
+        medium: One film or show alone, as ``(provider, id)``; with :attr:`kind`, which says which of the two.
         limit: How many.
         offset: How many to skip.
     """
@@ -208,6 +209,7 @@ class ViewingQuery:
     since: float | None = None
     until: float | None = None
     typed: str | None = None
+    medium: tuple[str, str] | None = None
     limit: int = 50
     offset: int = 0
 

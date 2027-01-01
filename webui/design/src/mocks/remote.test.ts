@@ -57,6 +57,6 @@ describe("the mocked televisions", () => {
     const body = { medium: { provider: "tvdb", providerId: "990101" }, kind: "show", scope: "episode", season: 1, episode: 2 };
     expect(ask("playOnDevice", body).status).toBe(409);
     expect(ask("playOnDevice", { ...body, replaces: "q5" }).status).toBe(200);
-    expect(ask("readRemote").payload.now.played).toMatchObject({ season: 1, episode: 2 });
+    expect(ask("readRemote").payload.played).toMatchObject({ season: 1, episode: 2 });
   });
 });

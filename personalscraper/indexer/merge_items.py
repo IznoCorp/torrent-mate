@@ -32,6 +32,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 
+from personalscraper.core.same_medium import Medium, Sameness, compare
 from personalscraper.indexer.repos import item_repo
 from personalscraper.logger import get_logger
 
@@ -335,20 +336,45 @@ def _merge_item(conn: sqlite3.Connection, duplicate_id: int, keeper_id: int, now
     canonical = item_repo._canonical_title(keeper.title)
     # No index keeps (title, kind, year) unique any more (K2): a canonical title another row of the
     # same kind and year already holds is looked for, not left to a constraint.
-    held = conn.execute(
-        "SELECT 1 FROM media_item AS other, media_item AS keeper WHERE keeper.id = ? AND other.id != keeper.id"
-        " AND other.title = ? AND other.kind = keeper.kind AND COALESCE(other.year, 0) = COALESCE(keeper.year, 0)",
-        (keeper_id, canonical),
-    ).fetchone()
-    if held is None:
+    row = conn.execute("SELECT kind, year, external_ids_json FROM media_item WHERE id = ?", (keeper_id,)).fetchone()
+    work = Medium(row[0], item_repo.row_ids(row[2]), (canonical,), row[1])
+    held = _namesake_holds(conn, work, canonical, (keeper_id, duplicate_id))
+    if not held:
         conn.execute("UPDATE media_item SET title = ? WHERE id = ?", (canonical, keeper_id))
     log.info("indexer.merge_items.merged", keeper_id=keeper_id, duplicate_id=duplicate_id)
-    if held is not None:
+    if held:
         # The canonical (title, kind, year) belongs to a third row: the keeper
         # keeps its drifted title, which the operator must know about.
         log.warning("indexer.merge_items.title_kept", keeper_id=keeper_id, title=keeper.title, canonical=canonical)
         return keeper.title
     return None
+
+
+def _namesake_holds(conn: sqlite3.Connection, work: Medium, title: str, excluded: tuple[int, ...]) -> bool:
+    """Tell whether a row outside *excluded* bearing *title* in *work*'s year may be the same medium.
+
+    A namesake whose provider names another id is another medium: it holds nothing back. A year neither says is
+    the same as another year neither says.
+
+    Args:
+        conn: Open SQLite connection.
+        work: The medium being merged.
+        title: The title it would take.
+        excluded: The ids of its own rows.
+
+    Returns:
+        ``True`` when such a row stands.
+    """
+    placeholders = ",".join("?" for _ in excluded)
+    rows = conn.execute(
+        "SELECT external_ids_json FROM media_item WHERE title = ? AND kind = ? AND COALESCE(year, 0) = ? "
+        f"AND id NOT IN ({placeholders})",  # noqa: S608 — placeholders only
+        (title, work.kind, work.year or 0, *excluded),
+    ).fetchall()
+    return any(
+        compare(work, Medium(work.kind, item_repo.row_ids(row[0]), (title,), work.year)) is not Sameness.OTHER
+        for row in rows
+    )
 
 
 def _skip_reason(conn: sqlite3.Connection, group: DuplicateGroup) -> str | None:
@@ -390,11 +416,9 @@ def _skip_reason(conn: sqlite3.Connection, group: DuplicateGroup) -> str | None:
                 return "conflicting_provider_ids"
     keeper = next(row for row in rows if row[0] == group.keeper_id)
     if keeper[3] is None and years:
-        taken = conn.execute(
-            f"SELECT 1 FROM media_item WHERE title = ? AND kind = ? AND year = ? AND id NOT IN ({placeholders})",  # noqa: S608 — placeholders only
-            (keeper[1], keeper[2], next(iter(years)), *member_ids),
-        ).fetchone()
-        if taken is not None:
+        ids = frozenset().union(*(item_repo.row_ids(row[4]) for row in rows))
+        work = Medium(keeper[2], ids, (keeper[1],), next(iter(years)))
+        if _namesake_holds(conn, work, keeper[1], member_ids):
             return "year_taken"
     return None
 

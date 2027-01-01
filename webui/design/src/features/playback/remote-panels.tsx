@@ -219,7 +219,7 @@ function openSheet(played: Schemas["MediumPlayed"]): void {
 function MoreChoices({ remote }: { remote: Remote }): ReactElement {
   const { t } = useTranslation();
   const now = remote.now;
-  const played = now?.played;
+  const played = remote.played;
   const film = played?.kind === "movie";
   const stopAfter = Boolean(remote.queue?.stopAfter);
   return (
@@ -289,7 +289,7 @@ function QueueItem({ remote, item }: { remote: Remote; item: string }): ReactEle
 /** One episode of the show that plays. */
 function EpisodeChoice({ remote, argument }: { remote: Remote; argument: string }): ReactElement | null {
   const { t } = useTranslation();
-  const played = remote.now?.played;
+  const played = remote.played;
   const { bySeason } = useShowEpisodes(played?.medium);
   const [season, number] = argument.split(".").map(Number);
   const episode = (bySeason[String(season)] ?? []).find((one) => one.number === number);
@@ -392,7 +392,7 @@ registerProducer("remote", {
       subtitles: () => i18next.t(`${say}subtitles`), volume: () => i18next.t(`${say}volume`),
       playon: () => i18next.t(`${say}playOnTitle`), add: () => i18next.t(`${say}addTitle`),
       busy: () => i18next.t(`${say}busy`, { device: name }),
-      more: () => (remote?.now?.played ? titleOf(remote.now.played) : name),
+      more: () => (remote?.played ? titleOf(remote.played) : name),
       queue: () => {
         const played = remote?.queue?.items.find((one) => one.item === argument)?.played;
         return played ? played.title || titleOf(played) : name;

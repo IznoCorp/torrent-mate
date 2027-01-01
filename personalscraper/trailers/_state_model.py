@@ -19,6 +19,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+from pathlib import Path
 
 
 def _validate_season_number(value: int | None, owner: str) -> None:
@@ -180,13 +181,16 @@ def make_state_key(
     title: str | None = None,
     year: int | None = None,
     season_number: int | None = None,
+    path: Path | None = None,
 ) -> str:
     """Build a composite state key for a media item.
 
     Precedence:
         1. ``ids["tmdb"]``  → ``"{media_type}:tmdb:{id}"``
         2. ``ids["tvdb"]``  → ``"{media_type}:tvdb:{id}"``
-        3. Fallback         → ``"manual:{sha256(NFC+casefold(title)|year|media_type)}"``
+        3. ``ids["imdb"]``  → ``"{media_type}:imdb:{id}"``
+        4. Fallback         → ``"manual:{sha256(NFC+casefold(title)|year|media_type)}"``, the folder's
+           path added when no year is known: a title alone names no medium.
 
     When ``season_number`` is provided **and** a TMDB/TVDB id is present, the
     season suffix is appended::
@@ -210,6 +214,7 @@ def make_state_key(
         year: Release year (integer) used only for the manual fallback.
         season_number: When not ``None``, appends a ``:season:{N}`` suffix
             to TMDB/TVDB keys (1-indexed, per TMDB convention).
+        path: The medium's folder, used only for the manual fallback of a year-less medium.
 
     Returns:
         A stable string key such as ``"movie:tmdb:550"``,
@@ -234,11 +239,21 @@ def make_state_key(
             return f"{base}:season:{season_number}"
         return base
 
+    # Then the IMDb id, a medium's own as much as the two above.
+    imdb_id = ids.get("imdb")
+    if imdb_id:
+        base = f"{media_type}:imdb:{imdb_id}"
+        if season_number is not None:
+            return f"{base}:season:{season_number}"
+        return base
+
     # Fallback: manual hash of normalized title + year + media_type
     if title is None:
         raise ValueError("Cannot build manual state key: title is required when no external ID is present.")
     normalized = _normalize_title(title)
     payload = f"{normalized}|{year}|{media_type}"
+    if year is None and path is not None:
+        payload = f"{payload}|{str(path).casefold()}"
     digest = hashlib.sha256(payload.encode(), usedforsecurity=False).hexdigest()
     return f"manual:{digest}"
 

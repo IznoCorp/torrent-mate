@@ -27,10 +27,6 @@ vi.mock("../../lib/queue", async (importOriginal) => ({
   queueKey: (scenario: string) => ["queue", scenario],
   queueNow: () => ({ takeable: now.takeable, blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => undefined,
-}));
 
 const TITLE = "Lucky";
 
@@ -55,7 +51,7 @@ function cacheOf(cards: QueueCard[]): PanelCache {
 
 /** The primary act the panel leads with over these cards, or null where it leads with none. */
 function leading(cards: QueueCard[]) {
-  const facts = followFacts(TITLE, cacheOf(cards));
+  const facts = followFacts({ title: TITLE, own: () => true }, cacheOf(cards));
   if (facts === null) throw new Error("the panel read nothing");
   return primaryAction(facts);
 }

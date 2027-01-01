@@ -46,13 +46,14 @@ export function PlayOnTelevision({ provider, providerId, kind, title, poster }: 
   const film = kind === "movie";
   const known = !film && resume?.season != null && resume.episode != null;
   const code = known ? codeOf(resume.season, resume.episode) : "";
-  const resumed = Boolean(resume?.positionMs) || known;
-  const word = known ? t(`${say}continueEpisode`, { code }) : resumed ? t(`${say}continue`) : t(`${say}play`);
+  // WHERE NOTHING IS KNOWN — the television's profile is not the reader's own — the button says « continue » alone.
+  const word = known ? t(`${say}continueEpisode`, { code }) : t(`${say}continue`);
   const offer = (request: Partial<Offer["request"]> & Pick<Offer["request"], "scope">): Offer => ({
     request: { medium, kind, ...request }, title, sub: code || undefined, poster,
   });
-  // A SHOW CONTINUES FROM ITS FIRST UNFINISHED EPISODE and goes on after it; where none is known it starts as aired.
-  const main = offer(film ? { scope: "film" } : { scope: known ? "next" : "show" });
+  // A SHOW CONTINUES FROM ITS FIRST UNFINISHED EPISODE and goes on after it; where nobody knows which, the server says
+  // so and the remote asks for an episode.
+  const main = offer(film ? { scope: "film" } : { scope: "next" });
   const from = resume?.positionMs ? resumeWords(code, placeOf(resume.positionMs)) : "";
   return (
     <div className="flex flex-col gap-4 py-4" data-part="remote/play-on">

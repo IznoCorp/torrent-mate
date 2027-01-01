@@ -3,7 +3,7 @@
 // reborn as a real route (`/releases/$title`) and a final component. Markup
 // is TRANSPLANTED, not translated: every tag, class and data-attribute below
 // is the one the legacy screen drew, so the same stylesheet applies
-// unchanged. `data-key="releases:" + titre` is an identity this screen never
+// unchanged. `data-key="releases:" + key` is an identity this screen never
 // had — the legacy `openScreen(html, undefined, () => openReleases(titre))`
 // passed no `cle` at all — added here because a router-owned screen needs one
 // to answer `.screen.open[data-key^="releases:"]` the way every other
@@ -43,19 +43,19 @@ import { followKeyOf } from "../../lib/follow-key";
 import { costDoor, heldPickSentence, keptForTheirSize, nothingOnTrackers, nothingSought, ownNextSearchSentence, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
 /**
- * The whole-season recoveries live for one title — a series' alone: a film has
+ * The whole-season recoveries live for one medium — a series' alone: a film has
  * no season, and its release list is never refused.
  *
- * @param title The medium.
+ * @param followKey The medium's key.
  * @returns Each season recovered, with the dial that lands on its card.
  */
-function useSeasonsRecovered(title: string): Map<number, string> {
+function useSeasonsRecovered(followKey: string): Map<number, string> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data: queue } = useAcquisitionQueue(scenario);
   const recovered = new Map<number, string>();
   if (queue === undefined) return recovered;
   for (const card of liveCards(queue)) {
-    if (card.title !== title || card.season == null || card.episode != null || card.acquisitionId == null) continue;
+    if (!ofMedium(card, followKey) || card.season == null || card.episode != null || card.acquisitionId == null) continue;
     // THE DIAL NAMES THE CARD BY THE ID IT SERVES (served-state P2), as `data-acquisition` carries it.
     recovered.set(card.season, `${tabHolding(queue, card.acquisitionId) ?? "now"}:${card.acquisitionId}`);
   }
@@ -108,10 +108,10 @@ export function ReleasesScreen() {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data: queue, isError: queueFailed, error: queueError, refetch: readQueue } = useAcquisitionQueue(scenario);
   // THE MEDIUM IS THE KEY ITS ADDRESS CARRIES (rows 736, 643): the cards, the follow and the search are read by
-  // it, so two media of one title never share a picker. An address with no key reads by the title, as before.
+  // it, so two media of one title never share a picker. An address with no key names no medium: nothing is read.
   const { key: followKey = "" } = useSearch({ from: "/releases/$title" });
-  const items = openItemsOf(queue, baseTitle(title), followKey);
-  const { data: answered, isError: releasesFailed, error: releasesError, refetch: readReleases } = useReleases(baseTitle(title), items, followKey);
+  const items = openItemsOf(queue, followKey);
+  const { data: answered, isError: releasesFailed, error: releasesError, refetch: readReleases } = useReleases(items, followKey);
   // THE SEARCH WAITS ON THE QUEUE'S READ: it is not asked until the queue answers, so a failed queue read leaves it
   // unasked for good, and « Recherche des releases… » would be said for ever. Either read failing is the search failing.
   const searchFailed = releasesFailed || queueFailed;
@@ -125,7 +125,7 @@ export function ReleasesScreen() {
   // « aucun téléchargement d'épisode de la saison … en parallèle »): each release
   // of one of them keeps its row, and says why it cannot be taken — VISIBLE, never
   // quietly left out (DOIT-2, DOIT-12). A pack keeps its act.
-  const recovered = useSeasonsRecovered(baseTitle(title));
+  const recovered = useSeasonsRecovered(followKey);
   const coveredBy = (release: Release) => {
     const season = episodeSeason(release);
     return season !== null && recovered.has(season) ? season : null;
@@ -134,7 +134,7 @@ export function ReleasesScreen() {
   const allCovered = RELEASES.length > 0 && covered.every((season) => season !== null && season === covered[0]);
   // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
-  const follow = useFollowOf(baseTitle(title), followKey);
+  const follow = useFollowOf(followKey);
   // A SEASON ASKED ONCE is no follow, and has the same quality page.
   const request = useRequestOf(follow === undefined && followKey !== "" ? followKey : null).data?.[0];
   const profiled = follow ?? request;
@@ -157,7 +157,7 @@ export function ReleasesScreen() {
   // THE QUEUE IS READ BEFORE THE FOLLOWS ARE BELIEVED: a one-off request is never among the follows, nor is
   // another account's follow for an account that does not see the others', while their cards are in the queue.
   const followsRead = useFollowsRead();
-  const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, baseTitle(title), followKey));
+  const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, followKey));
   // KEPT FOR A PERSON'S PICK: no name says which film of the title it is, so none is « retenue » and the engine takes none.
   // NOR IS ONE TAKEN THAT IS TOO LIGHT FOR ITS LENGTH, alone for its film, its episode or its season: it may be a fake.
   // A SERIES LISTS SEVERAL REQUESTS: only the releases of the one whose search said so are, by its own card.
@@ -191,7 +191,7 @@ export function ReleasesScreen() {
       className={screen({ open: true })}
       data-part="screen"
       data-open=""
-      data-key={`releases:${title}`}
+      data-key={`releases:${followKey}`}
       aria-label={title}
     >
       <div className={screenBar()} data-part="screen/bar">

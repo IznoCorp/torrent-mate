@@ -96,6 +96,7 @@ import { resumeAskedCrossSeeds } from "../features/trackers/cross-seed-end";
 import { installVerbs } from "../lib/verbs";
 import { installSwipeArbitration } from "../lib/swipe-arbitration";
 import { installPullIndicator } from "./pull-indicator";
+import { turnShownDeck } from "../features/acquisition/discover-others";
 import { installDiscoverSwipe } from "../features/acquisition/card-gestures";
 import { installHeldDeparture } from "../lib/held-actions";
 import { installQueueActions } from "../lib/queue";
@@ -279,7 +280,8 @@ if (device) {
 const port = document.getElementById("port");
 if (port)
   installPullIndicator(port, document.getElementById("ptr"), () =>
-    queryClient.refetchQueries({ type: "active" }),
+    // OVER DÉCOUVRIR A PULL ASKS FOR OTHER TITLES; elsewhere it reads the page again.
+    turnShownDeck() ?? queryClient.refetchQueries({ type: "active" }),
   );
 // The tap registry, and the verbs registering into it — both before a panel
 // can be raised, which is why they sit here and not inside a component.

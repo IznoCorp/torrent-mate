@@ -200,3 +200,28 @@ class TestSubsetTitle:
         grabbed = _grabbed(382389, 12, [(3, 9), (3, 10)])
         titles = {12: "Battlestar Galactica"}  # no token overlap ⇒ no force
         assert resolve_followed_tvdb(show, grabbed, titles) is None
+
+
+class TestOneTitleTwoShows:
+    """A title two followed shows bear names neither (invented titles)."""
+
+    def test_a_folder_without_a_year_is_not_the_one_that_grabbed(self, tmp_path: Path) -> None:
+        """« Amber Tide » of 2005 and of 2023 followed, the later one grabbing: a year-less folder may be either's."""
+        show = _show_dir(tmp_path, "Amber Tide", [(1, 1)])
+        grabbed = _grabbed(222, 2, [(1, 1)])
+
+        assert resolve_followed_tvdb(show, grabbed, {1: "Amber Tide", 2: "Amber Tide"}, {1: 2005, 2: 2023}) is None
+
+    def test_the_year_tells_them_apart(self, tmp_path: Path) -> None:
+        """The folder's year leaves one."""
+        show = _show_dir(tmp_path, "Amber Tide (2023)", [(1, 1)])
+        grabbed = _grabbed(222, 2, [(1, 1)])
+
+        assert resolve_followed_tvdb(show, grabbed, {1: "Amber Tide", 2: "Amber Tide"}, {1: 2005, 2: 2023}) == 222
+
+    def test_a_show_bearing_the_folders_very_title_beats_a_longer_one(self, tmp_path: Path) -> None:
+        """A partial title is not the show while another followed show is called exactly so."""
+        show = _show_dir(tmp_path, "Amber Tide", [(1, 1)])
+        grabbed = _grabbed(222, 2, [(1, 1)])
+
+        assert resolve_followed_tvdb(show, grabbed, {1: "Amber Tide", 2: "Amber Tide: Deep Water"}) is None

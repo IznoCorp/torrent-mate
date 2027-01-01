@@ -48,6 +48,8 @@ function Viewers({ provider, id, kind, total }: {
   const { t } = useTranslation();
   const read = useQuery(viewersQuery(provider, id, kind));
   const film = kind === "movie";
+  // THE SHEET'S FIGURE, and where it has none the read's own.
+  const known = total ?? read.data?.episodes;
   return (
     <div className="flex flex-col gap-4" data-part="playback/seen-by">
       <h2 className={sectionHeading()} data-part="heading">{t("screens.playback.seenBy")}</h2>
@@ -67,8 +69,8 @@ function Viewers({ provider, id, kind, total }: {
               <span className={`${factValue({})} flex-none whitespace-nowrap`} data-part="playback/seen">
                 {film
                   ? t(`screens.playback.${one.finished ? "seenFilm" : "startedFilm"}`)
-                  : total && total >= (one.episodes ?? 0)
-                    ? t("screens.playback.seenOf", { count: one.episodes ?? 0, total })
+                  : known && known >= (one.episodes ?? 0)
+                    ? t("screens.playback.seenOf", { count: one.episodes ?? 0, total: known })
                     : t("screens.playback.episodes", { count: one.episodes ?? 0 })}
               </span>
             </li>

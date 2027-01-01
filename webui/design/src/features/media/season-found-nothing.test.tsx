@@ -14,7 +14,7 @@ const TITLE = "The Dick Van Dyke Show"; // french-ok: a media title
 
 const QUEUE = {
   inFlight: [{
-    title: TITLE, season: 1, episode: null, trigger: "manual", foundNothing: true,
+    title: TITLE, kind: "show", ids: { tvdb: 41 }, season: 1, episode: null, trigger: "manual", foundNothing: true,
     ladder: ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"]
       .map((rung, index) => ({ rung, state: index < 2 ? "done" : "pending" })),
   }],
@@ -25,7 +25,7 @@ const QUEUE = {
 describe("a season whose search found nothing, on its row", () => {
   it("says the search found nothing, never a grab", () => {
     void i18next.changeLanguage("fr");
-    const recovery = askedSeasons(QUEUE, TITLE).get(1);
+    const recovery = askedSeasons(QUEUE, { title: TITLE, kind: "show", ids: { tvdb: 41 } }).get(1);
     const html = renderToStaticMarkup(createElement(SeasonRequested, { title: TITLE, season: 1, recovery: recovery! }));
     const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
     expect(text).toContain(`|${i18next.t("surfaces.ladder.foundNothing")}|`);

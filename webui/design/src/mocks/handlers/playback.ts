@@ -75,11 +75,14 @@ function asked({ query }: MockRequest) {
   const from = number("from");
   const to = number("to");
   const kind = query.get("kind");
+  const provider = query.get("provider");
+  const providerId = query.get("providerId");
   const words = (query.get("q") ?? "").trim().toLocaleLowerCase();
   const found = history().filter((one) =>
     (who === null || one.person.id === who) && (on === null || one.device?.id === on)
     && (from === null || ended(one) >= from) && (to === null || ended(one) < to)
     && (kind === null || one.played.kind === kind)
+    && (provider === null || (one.played.medium?.provider === provider && one.played.medium.providerId === providerId))
     && (words === "" || `${one.played.showTitle ?? ""} ${one.played.title ?? ""}`.toLocaleLowerCase().includes(words)));
   const offset = number("offset") ?? 0;
   const limit = Math.min(number("limit") ?? DEFAULT_LIMIT, MOST);

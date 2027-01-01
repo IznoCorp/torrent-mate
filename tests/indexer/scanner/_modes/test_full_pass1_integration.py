@@ -39,7 +39,7 @@ from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._modes._item_stage import build_item_row
-from personalscraper.indexer.schema import MediaItemRow
+from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "personalscraper" / "indexer" / "migrations"
@@ -118,12 +118,13 @@ def _fresh_db() -> sqlite3.Connection:
     return conn
 
 
-def _seed_indexed_movie(conn: sqlite3.Connection, title: str) -> None:
+def _seed_indexed_movie(conn: sqlite3.Connection, title: str, folder: Path) -> None:
     """Index a year-less movie holding an id, as an earlier scan of a valid NFO left it.
 
     Args:
         conn: Writer connection on the index.
         title: Its folder name.
+        folder: Its folder: what a re-scan without an NFO knows it by.
     """
     row = build_item_row(
         title=title,
@@ -134,7 +135,8 @@ def _seed_indexed_movie(conn: sqlite3.Connection, title: str) -> None:
         tmdb_id="1234",
         nfo_status="valid",
     )
-    item_repo.upsert(conn, MediaItemRow(**row))
+    item_id = item_repo.upsert(conn, MediaItemRow(**row))
+    item_repo.upsert_attr(conn, ItemAttributeRow(item_id=item_id, key="dispatch_path", value=str(folder)))
     conn.commit()
 
 
@@ -157,7 +159,7 @@ def test_scan_full_with_config_fires_pass1(tmp_path: Path) -> None:
     """
     cfg = _build_mini_library(tmp_path)
     conn = _fresh_db()
-    _seed_indexed_movie(conn, "Incomplete Movie")
+    _seed_indexed_movie(conn, "Incomplete Movie", cfg.disks[0].path / "films" / "Incomplete Movie")
 
     # disks=[] → the per-disk file walk (pass 2) is a no-op (no mount point,
     # no sentinel). The full-mode branch still calls stage_items_pass1 ONCE,

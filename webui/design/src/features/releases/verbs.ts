@@ -24,7 +24,7 @@ import { registerVerb } from "../../lib/verbs";
 import { bridge, screens, toast, redraw } from "../../lib/shell-doors";
 import { queueActions, queueNow, type TakeTarget } from "../../lib/queue";
 import { whileTaken } from "../../lib/act-taken";
-import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";
+import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { asMediaKind } from "../../lib/held-identity";
 import { releases } from "./queries";
@@ -51,26 +51,6 @@ function titleOnScreen(): string | null {
   if (!path.startsWith(RELEASES_ADDRESS)) return null;
   const title = decodeURIComponent(path.slice(RELEASES_ADDRESS.length));
   return title === "" ? null : title.normalize("NFC");
-}
-
-/**
- * The one acquisition id the takeable cards of a title serve.
- *
- * Two cards share a title (two episodes of a show, two films of one name), so the card a take leaves the
- * queue by is named only when the title names a single id.
- *
- * Args:
- *     title: The title the picker is open on.
- *
- * Returns:
- *     The id; null when no card answers or the one that does serves none (a direct add), in which case no card
- *     is taken out; undefined when cards of several ids answer, which refuses the act.
- */
-function oneAcquisitionOf(title: string): string | null | undefined {
-  const served = new Set(queueNow().takeable.filter((one) => one.title === title).map((one) => one.acquisitionId ?? null));
-  if (served.size > 1) return undefined;
-  const [only] = served;
-  return only ?? null;
 }
 
 /**
@@ -155,27 +135,18 @@ registerVerb("pick-release", (value, element) => {
   const title = titleOnScreen();
   if (title === null) return;
   const carried = keyOnScreen();
-  const chosen = (releases?.(title, carried ?? "") ?? [])[value as unknown as number];
-  if (chosen === undefined) return;
+  // AN ADDRESS WITH NO KEY NAMES NO MEDIUM: nothing was listed, and nothing is taken.
+  const chosen = carried === null ? undefined : (releases?.(carried) ?? [])[value as unknown as number];
+  if (carried === null || chosen === undefined) return;
   const underWay = i18next.t("message.underWay", { act: (element?.textContent ?? "").replace(/\s+/g, " ").trim() });
   const refuse = () => void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
   // BY THE KEY ITS ADDRESS CARRIES (rows 736, 643): the take names the medium and the row's own card, and the
   // title is never crossed again — two media of one title, or two episodes of one show, each keep their take.
-  const acquisitionId = carried !== null ? acquisitionOfKey(carried, chosen) : oneAcquisitionOf(title);
-  // A TITLE OR A ROW that cards of different ids answer to is refused, never taken for the first of them.
+  const acquisitionId = acquisitionOfKey(carried, chosen);
+  // A ROW that cards of different ids answer to is refused, never taken for the first of them.
   if (acquisitionId === undefined) return refuse();
-  return whileTaken(`pick-release:${carried ?? title}`, underWay, null, async () => {
-    // AN ADDRESS WITH NO KEY: the follow's key is crossed from its title here, at the door, once (served-state P4).
-    // A title no read identifies has no key, and the act does not leave.
-    let followKey = carried;
-    try {
-      followKey ??= await followKeyOfTitle(title);
-    } catch {
-      return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
-    }
-    if (followKey === null) return refuse();
-    await takeChosen({ followKey, acquisitionId }, chosen, title);
-  });
+  return whileTaken(`pick-release:${carried}`, underWay, null,
+    () => takeChosen({ followKey: carried, acquisitionId }, chosen, title));
 });
 
 /* THE TWO SURFACE-OPENERS. Each opens its screen at once: the screen's door
