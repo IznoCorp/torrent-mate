@@ -15,15 +15,16 @@
 # serve someone hold a reserve only while they serve; each class declares what
 # it costs; several runs coexist while the sum fits. A run is admitted when
 #
-#   capacity − reserves − the admitted runs' costs ≥ its cost   (declared)
+#   budget − reserves − the admitted runs' costs ≥ its cost     (declared;
+#   the budget is the capacity and SHARED_CORES)
 #   the idle cores measured by `top` ≥ its cost                 (measured)
 #   the memory pressure is normal, the free memory above the class's floor,
-#   and the one-minute load at capacity − 1 or below
+#   and the one-minute load at the budget − 1 or below
 #
 # THE IDLE CORES MEASURE THE ROOM, THE LOAD ONLY KEEPS A MARGIN (2026-12-31).
 # The one-minute load lags and counts every short run started beside the queue:
 # a ceiling of capacity − cost refused runs with cores idle. It now stops one
-# below the capacity, the machine guard's threshold.
+# below the budget, under the machine guard's threshold.
 #
 # PLEX IS FOLLOWED ON ITS OWN SIGNAL, NOT A CALIBRATED SHARE (2026-10-01).
 # Nobody has the time to measure what a transcode costs under rising load;
@@ -40,7 +41,11 @@
 # THE OPERATOR'S SCREEN COMES FIRST (2027-01-01: at 13:03 he could not click).
 # Every run starts at `nice -n 15` and, on macOS, in the utility class, which
 # its children inherit (measured: 7 % on a 2 s loop; the background class took
-# 4 times as long, so it is not used).
+# 4 times as long, so it is not used). So the runs may hold SHARED_CORES more
+# than the machine has (the operator, 2027-01-01): a declared cost is a peak,
+# and a program of normal priority takes a core back at once. Measured that day
+# with three runs, 13 to 42 % idle: such a program's work took 18 to 24 ms, as
+# with one run, while nine demands waited behind cores idle.
 #
 # A run that drops the machine under HARD_FLOOR_MB for 45 s is stopped: only
 # what this script started is ever touched. `HEAVY_HOME` moves the script's
@@ -100,6 +105,8 @@ SUSPENDED="$HOME_DIR/suspended"
 ADMIT="$HOME_DIR/admit"
 
 CAPACITY_CORES=${HEAVY_CAPACITY_CORES:-8}
+SHARED_CORES=${HEAVY_SHARED_CORES:-3}
+BUDGET_CORES=$((CAPACITY_CORES + SHARED_CORES))
 MACOS_RESERVE_CORES=1
 # What a transcode holds at its start; its speed says the rest.
 PLEX_TRANSCODE_START_CORES=1
@@ -393,8 +400,8 @@ if [ "${1:-}" = "--budget" ]; then
     echo "reserves: $reserves_said"
     echo "admitted runs: $admitted_cores"
     echo "plex: slowest transcode $(printf '%s' "$plex_status" | plex_slowest | grep . || echo none), $(printf '%s' "$plex_status" | plex_decision "$stopped_run" "$latest_run")"
-    left=$(add "$CAPACITY_CORES" "-$(add "$reserved_cores" "$admitted_cores")")
-    echo "free $left of $CAPACITY_CORES"
+    left=$(add "$BUDGET_CORES" "-$(add "$reserved_cores" "$admitted_cores")")
+    echo "free $left of $BUDGET_CORES"
     exit 0
 fi
 
@@ -432,7 +439,7 @@ esac
 ASKED=$(date +%s)
 COST=${HEAVY_COST:-$CLASS_COST}
 FREE_FLOOR_MB=${HEAVY_FREE_FLOOR_MB:-$CLASS_FLOOR_MB}
-LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$CAPACITY_CORES" -1)}
+LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$BUDGET_CORES" -1)}
 PASS_SECONDS=${HEAVY_PASS_SECONDS:-300}
 MAX_WAIT_SECONDS=${HEAVY_MAX_WAIT_SECONDS:-3600}
 MAX_RUN_SECONDS=${HEAVY_MAX_RUN_SECONDS:-3600}
@@ -451,7 +458,7 @@ CPU_LIMIT_PERCENT=${HEAVY_CPU_LIMIT_PERCENT:-$(awk -v cost="$COST" -v factor="$C
 room_fits() {
     admitted
     reserves
-    left=$(add "$CAPACITY_CORES" "-$(add "$reserved_cores" "$admitted_cores")")
+    left=$(add "$BUDGET_CORES" "-$(add "$reserved_cores" "$admitted_cores")")
     idle=$(idle_cores)
     level=$(pressure)
     free=$(free_megabytes)
@@ -472,7 +479,7 @@ room_fits() {
             ;;
     esac
     [ "$(at_least "$left" "$COST")" = 0 ] &&
-        refuse budget "$left of $CAPACITY_CORES cores free, $RUN_CLASS needs $COST ($reserves_said; admitted $admitted_cores)"
+        refuse budget "$left of $BUDGET_CORES cores free, $RUN_CLASS needs $COST ($reserves_said; admitted $admitted_cores)"
     [ -n "$idle" ] && [ "$(at_least "$idle" "$COST")" = 0 ] &&
         refuse idle "$idle cores idle, $RUN_CLASS needs $COST"
     [ "$level" != normal ] && refuse pressure "memory pressure $level"
@@ -816,7 +823,7 @@ while :; do
 done
 
 rm -f "$ticket"
-say "$WHO starts after $(( $(date +%s) - ASKED )) s waiting ($left of $CAPACITY_CORES cores free before it, ${free}MB free, load $load)"
+say "$WHO starts after $(( $(date +%s) - ASKED )) s waiting ($left of $BUDGET_CORES cores free before it, ${free}MB free, load $load)"
 # Job control puts the child in its own process group, so the watchdog can
 # stop the whole tree (browsers, workers), not only the direct child; the tag
 # finds the descendants that leave the group.
