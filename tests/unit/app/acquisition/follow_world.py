@@ -35,7 +35,13 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.tunnels.facts import AcquireFacts, queued_follow_passes, searches_under_way, takes_under_way
+from personalscraper.app.tunnels.facts import (
+    AcquireFacts,
+    held_searches_under_way,
+    queued_follow_passes,
+    searches_under_way,
+    takes_under_way,
+)
 from personalscraper.app.tunnels.filed_index import index_owed
 from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.on_its_way import OnItsWay
@@ -351,9 +357,11 @@ class FollowWorld:
             owner=lambda: OWNER,
             queued_follows=lambda: queued_follow_passes(self.app_store.runs),
             searches=lambda: searches_under_way(self.app_store.runs),
+            searched_rows=lambda: held_searches_under_way(self.app_store.runs),
             takes=lambda: takes_under_way(self.app_store.runs),
             holds=lambda: account_rights(self.app_store),
         )
+        self.facts = facts
         self.on_its_way = OnItsWay(
             app_db=tmp_path / "app.db",
             acquire_db=self.acquire_db,

@@ -99,6 +99,8 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/remote/devices": ("readRemoteDevices", "readRemote"),
     "/api/v1/playback/viewings": ("readViewings", "readViewingChoices"),
     "/api/v1/media/viewings": ("readMediumViewings",),
+    "/api/v1/people": ("readPerson", "readPersonTitles"),
+    "/api/v1/studios": ("readStudio", "readStudioTitles"),
 }
 
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
@@ -216,6 +218,7 @@ def test_the_rules_are_read() -> None:
     assert features == {
         "account",
         "acquisition",
+        "explore",
         "library",
         "maintenance",
         "media",

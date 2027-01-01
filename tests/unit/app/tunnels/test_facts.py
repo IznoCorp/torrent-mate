@@ -40,6 +40,7 @@ from personalscraper.app.tunnels.facts import (
     ProvenanceGrabDates,
     SharedTorrentClient,
     WatchedDownloads,
+    held_searches_under_way,
     queued_follow_passes,
     searches_under_way,
     takes_under_way,
@@ -415,9 +416,12 @@ class TestSearchQueued:
             _OWNER,
             100.0,
         )
-        queue = SimpleNamespace(running=lambda _lane: (), queued=lambda _lane: (held,))
+        waiting = SimpleNamespace(running=lambda _lane: (), queued=lambda _lane: (held,))
+        running = SimpleNamespace(running=lambda _lane: (replace(held, admitted_at=120.4),), queued=lambda _lane: ())
 
-        assert searches_under_way(queue) == {7: 0.0}  # type: ignore[arg-type]
+        # Waiting, it speaks of its rows alone; running, also of a row of the follow no search has on record.
+        assert (searches_under_way(waiting), held_searches_under_way(waiting)) == ({}, {4: math.inf})  # type: ignore[arg-type]
+        assert (searches_under_way(running), held_searches_under_way(running)) == ({7: 0.0}, {4: 120.0})  # type: ignore[arg-type]
 
     def test_a_search_under_way_is_said_of_the_rows_its_pass_has_not_reached(self, test_config: Config) -> None:
         """« En cours » said « Rien en cours » while 21 episodes were searched (the play of 2026-12-27)."""

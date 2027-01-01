@@ -500,3 +500,29 @@ class TestHeldRowsAreTheirPersons:
         names = [e["event"] for e in events]
         assert "acquire.season.absorb_missed" not in names, "a held row is not missed, it is held"
         assert "acquire.season.held_left_live" in names
+
+
+def test_a_pass_held_to_a_season_takes_the_episodes_it_split_into(store: ConcreteAcquireStore) -> None:
+    """A season tapped, no pack found: its search asks its episodes, and the same pass takes what they found."""
+    _follow(store)
+    season_id = store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=_TVDB),
+            kind="season",
+            status="fallback_episodes",
+            enqueued_at=_ENQUEUED,
+            followed_id=_FID,
+            season=3,
+        )
+    )
+    theirs = [store.wanted.add(_episode(number, status="available")) for number in (1, 2)]
+    asked: list[int | None] = []
+    orch = MagicMock(spec=GrabOrchestrator)
+    orch.grab.side_effect = lambda item, profile, **_: (
+        asked.append(item.id) or GrabOutcome(disposition="retryable", reason="fetch_failed")
+    )
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        _service(store, orch).run(wanted_ids=frozenset({season_id}))
+
+    assert asked == theirs
