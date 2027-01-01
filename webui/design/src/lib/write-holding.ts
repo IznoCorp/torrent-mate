@@ -114,6 +114,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   // A RULE'S ACTS LEAVE NOW OR NOT AT ALL: an ask, or a rule allowed to ask by itself, replayed days later would
   // download what nobody waits for any more.
+  // THE READER'S DECK MOVES UNDER THEIR OWN GESTURE OR NOT AT ALL: replayed later, it would reorder what they read.
+  showOtherSuggestions: {
+    method: "POST", template: "/acquisition/suggestions/others", holding: "never", gesture: "discover.others",
+  },
   createFollowRule: { method: "POST", template: "/acquisition/rules", holding: "never", gesture: "screens.rules.create.go" },
   updateFollowRule: {
     method: "PATCH", template: "/acquisition/rules/{ruleId}", holding: "never", gesture: "screens.rules.settings",

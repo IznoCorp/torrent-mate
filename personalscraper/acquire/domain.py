@@ -54,7 +54,7 @@ WantedTrigger = Literal["manual", "automatic"]
 #: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
 #: an account follows (``suggestion.reason``); or the reader put it on its Plex watchlist, which no row of
 #: the deck says (``app.db``'s ``plex_watchlist``).
-SuggestionReason = Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist"]
+SuggestionReason = Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now"]
 #: How the last suggestions refresh's ask of one recommendation source ended (``suggestion_source.outcome``):
 #: a call answered; none answered and one was refused (401, 403); none answered and none was refused (an outage).
 SourceOutcome = Literal["answered", "refused", "unreachable"]

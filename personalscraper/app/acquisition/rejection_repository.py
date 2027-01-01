@@ -100,6 +100,21 @@ class SuggestionRejectionRepository:
         return {key for one in self.refusals(account_id) for key in one}.intersection(keys) if keys else set()
 
     @serialised
+    def by_account(self) -> list[set[SuggestionKey]]:
+        """Read what each account that rejected anything rejected, every id of each title.
+
+        The deck is every account's: its refresh keeps enough cards for each of them.
+
+        Returns:
+            One set of keys per account.
+        """
+        named: dict[str, set[SuggestionKey]] = {}
+        accounts = self._conn.execute("SELECT DISTINCT account_id FROM suggestion_rejection").fetchall()
+        for (account_id,) in accounts:
+            named[str(account_id)] = {key for one in self.refusals(str(account_id)) for key in one}
+        return list(named.values())
+
+    @serialised
     def refusals(self, account_id: str) -> list[tuple[SuggestionKey, ...]]:
         """Read every title an account rejected, each under every id it is known by.
 

@@ -154,3 +154,20 @@ def test_a_sheet_s_answer_carries_the_ids_it_already_holds() -> None:
     assert (studio.id, studio.image_url is not None) == (420, True)
     assert details.collection is not None and details.collection.id == 9
     assert details.networks == []
+
+
+@pytest.mark.parametrize(
+    ("media_type", "kept_out"),
+    [(MediaType.MOVIE, "with_runtime.gte"), (MediaType.TV, "without_genres")],
+)
+def test_the_popular_page_asks_for_known_series_and_films(media_type: MediaType, kept_out: str) -> None:
+    """Popularity first, votes enough, no adult title; a film's length, a show's programmes left out."""
+    title = "name" if media_type == MediaType.TV else "title"
+    reads, transport = _reads({f"/discover/{media_type}": {"results": [{"id": 7, title: "Invented"}]}})
+
+    (one,) = reads.get_popular(media_type, 2)
+
+    assert (one.provider, one.provider_id, one.title, one.media_type) == ("tmdb", "7", "Invented", media_type)
+    _path, params = transport.asked[0]
+    assert (params["sort_by"], params["page"], params["include_adult"]) == ("popularity.desc", 2, "false")
+    assert params["vote_count.gte"] == 200 and kept_out in params

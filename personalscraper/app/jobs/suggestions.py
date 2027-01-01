@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from personalscraper.acquire._suggestion_popular import PopularReader
 from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses, lacks_synopses
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.suggestions_refresh import (
@@ -26,6 +27,7 @@ from personalscraper.api.metadata.registry import ProviderRegistry, Recommendati
 from personalscraper.app.acquisition.follow_rules import MIN_INTERVAL_S
 from personalscraper.app.acquisition.held_titles import held_titles
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
+from personalscraper.app.store.store import build_app_store
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
@@ -100,6 +102,8 @@ def run(
                 cards=card_reader(app_context.provider_registry),
                 show_titles=show_titles(app_context.provider_registry),
                 max_details=max_details,
+                popular=popular_titles(app_context.provider_registry),
+                rejected=_rejections(config),
             )
             synopses_stored, synopses_remaining = complete_synopses(
                 store,
@@ -214,6 +218,38 @@ def card_reader(registry: ProviderRegistry) -> CardReader | None:
     except UnknownProviderError:
         return None
     return cast("CardReader", tmdb) if callable(getattr(tmdb, "get_title_card", None)) else None
+
+
+def popular_titles(registry: ProviderRegistry) -> PopularReader | None:
+    """Return the client that says what is popular now: the registry's TMDB.
+
+    Args:
+        registry: The provider registry.
+
+    Returns:
+        The TMDB client; ``None`` when TMDB is not built (no key), and nothing completes the deck.
+    """
+    try:
+        tmdb = registry.get("tmdb")
+    except UnknownProviderError:
+        return None
+    return cast("PopularReader", tmdb) if callable(getattr(tmdb, "get_popular", None)) else None
+
+
+def _rejections(config: Config) -> list[set[tuple[str, str, str]]]:
+    """Read what each account rejected, so the deck keeps enough cards for each.
+
+    Args:
+        config: The typed configuration.
+
+    Returns:
+        One set of keys per account that rejected anything.
+    """
+    store = build_app_store(config)
+    try:
+        return store.suggestion_rejections.by_account()
+    finally:
+        store.close()
 
 
 def show_titles(registry: ProviderRegistry) -> SheetTitleReader | None:
