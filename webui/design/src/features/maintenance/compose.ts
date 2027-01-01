@@ -128,6 +128,17 @@ function wholeWords(row: DeletionJournal["rows"][number]): string {
 }
 
 /**
+ * What did a row's act, and who asked for it.
+ *
+ * @param row The entry.
+ * @returns « depuis l'interface, demandé par … ».
+ */
+function actorWords(row: DeletionJournal["rows"][number]): string {
+  const actor = i18next.t(`screens.maintenance.actor.${row.actor}`, { defaultValue: row.actor });
+  return row.askedBy ? i18next.t("screens.maintenance.askedBy", { actor, name: row.askedBy }) : actor;
+}
+
+/**
  * One row of the deletion journal.
  *
  * @param row The entry.
@@ -141,7 +152,7 @@ export function journalRow(row: DeletionJournal["rows"][number]): FactRow {
     value: dayStampOf(row.at),
     secondaryLine: [
       opWords(row),
-      i18next.t(`screens.maintenance.actor.${row.actor}`, { defaultValue: row.actor }),
+      actorWords(row),
     ].join(" · "),
   };
 }
@@ -194,7 +205,7 @@ export function journalLines(rows: DeletionJournal["rows"], more: boolean): Jour
     const last = acts[acts.length - 1];
     const before = last?.[last.length - 1];
     // AN ACT CUT ON THE WAY IS NEVER COUNTED AMONG THOSE DONE: its row stands alone, and says so.
-    const joins = before !== undefined && row.act && row.act === before.act && row.actor === before.actor
+    const joins = before !== undefined && row.act && row.act === before.act && row.actor === before.actor && row.askedBy === before.askedBy
       && !row.partial && !row.unconfirmed && !before.partial && !before.unconfirmed && before.at - row.at <= ACT_PAUSE;
     if (joins) last.push(row);
     else acts.push([row]);
@@ -210,7 +221,7 @@ export function journalLines(rows: DeletionJournal["rows"], more: boolean): Jour
       value: dayStampOf(first.at),
       secondaryLine: [
         more && index === acts.length - 1 ? i18next.t("screens.maintenance.act.more", { sentence }) : sentence,
-        i18next.t(`screens.maintenance.actor.${first.actor}`, { defaultValue: first.actor }),
+        actorWords(first),
       ].join(" · "),
       each: act.map(opWords),
       id: `${first.at} ${first.act}`,

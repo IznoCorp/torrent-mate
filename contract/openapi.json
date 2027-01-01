@@ -14234,6 +14234,13 @@
             ],
             "description": "what did it, as a code: a step of the pipeline (`clean`, `scrape`, `cleanup`, `sort`, `dispatch`, `crash-recovery` for what an interrupted filing left), the reswitch of a release, a maintenance action, the disk clean, the preprod purge, the interface, or a command typed by hand (`cli`, also said of a value no writer of the engine records). The engine stores some with the account that asked (`web:<account>`, `cli:<account>`): the server serves the code without that suffix"
           },
+          "askedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the name of the account that asked for what the row says: the one who launched the run, or the one the row bears; null when no account asked (a schedule, a command typed on the machine) or none is known"
+          },
           "runUid": {
             "type": [
               "string",

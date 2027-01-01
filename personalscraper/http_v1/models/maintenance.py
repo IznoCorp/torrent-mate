@@ -307,6 +307,7 @@ class JournalRow(ContractModel):
         kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a
             show's differently.
         actor: What did it, as a code.
+        asked_by: The name of the account that asked for it; ``None`` when none did, or none is known.
         run_uid: The run it belongs to.
         rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does
             not say, and for another operation.
@@ -357,6 +358,7 @@ class JournalRow(ContractModel):
     renamed_to: str | None = None
     kept: Literal["kept-apart", "vertical-trailer", "put-back", "given-back", "exchanged", "discarded", None] = None
     act: str | None = None
+    asked_by: str | None = None
 
 
 class DeletionJournal(ContractModel):
