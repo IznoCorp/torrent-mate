@@ -120,6 +120,7 @@ the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`
 | --- | --- | --- |
 | `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
 | `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health, the aired catalogue and the library's synopses in the metadata language |
+| `viewed_seeds.py`, `viewed_suggestions.py`, `_viewed_store.py` | what was watched on Plex: which title is a seed and how heavy, its turn with the recommenders, the cards it brings (read per account, never stored per account) |
 | `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions, the destructive journal and the proof of the files the application wrote into a media folder**, the viewings of the Plex server |
 
 Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and

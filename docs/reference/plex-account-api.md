@@ -154,6 +154,9 @@ token into `app.db` (`plex_watchlist`, migration 054), and the account's suggest
 a follow asks for is said so. Nothing is written to Plex, followed nor downloaded. A 401 or a forgotten token empties the
 list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
 
+Apart from the watchlist, the suggestions draw on what the account watched (`app/acquisition/viewed_titles.py`, from
+the viewings of its own Plex person): its own alone, none once it is cut or unlinked.
+
 ## The server's identifier
 
 `PlexClient.machine_identifier()` — `GET <PLEX_URL>/identity` with the operator's server token →
