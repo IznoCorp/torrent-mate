@@ -1,11 +1,11 @@
 // What keeps a list where it is read (`hold-still.ts`): which controls tell a place, and how far to scroll back.
 import { describe, expect, it } from "vitest";
 
-import { movedBy, nameOf } from "./hold-still";
+import { isLeftAlone, movedBy, nameOf } from "./hold-still";
 
 /** A control of the page, as far as its name is read. */
-const control = (dataset: Record<string, string>, href: string | null = null): HTMLElement =>
-  ({ dataset, getAttribute: () => href }) as unknown as HTMLElement;
+const control = (dataset: Record<string, string>, href: string | null = null, textContent = ""): HTMLElement =>
+  ({ dataset, textContent, getAttribute: () => href }) as unknown as HTMLElement;
 
 describe("the move of what is read", () => {
   const read = new Map([["a", 200], ["b", 334], ["c", 468]]);
@@ -48,5 +48,24 @@ describe("the name of a control", () => {
     const [one, other] = [control({ part: "heading" }), control({ part: "heading" })];
     expect(nameOf(one)).toBe(nameOf(one));
     expect(nameOf(one)).not.toBe(nameOf(other));
+  });
+
+  it("is another once the element is given to another row: a list drawn by place uses its elements again", () => {
+    const row = control({ part: "flux/row" }, null, "12 August, 10:00");
+    const before = nameOf(row);
+    row.textContent = "11 August, 10:00";
+    expect(nameOf(row)).not.toBe(before);
+  });
+});
+
+describe("who scrolled the view", () => {
+  it("is nobody when it did not move, nor when its end came up to it", () => {
+    expect(isLeftAlone({ scrollTop: 900, scrollHeight: 3000, clientHeight: 800 }, 900)).toBe(true);
+    expect(isLeftAlone({ scrollTop: 700, scrollHeight: 1500, clientHeight: 800 }, 900)).toBe(true);
+  });
+
+  it("is somebody when it stands elsewhere: a new drawing taken to its top", () => {
+    expect(isLeftAlone({ scrollTop: 0, scrollHeight: 3000, clientHeight: 800 }, 900)).toBe(false);
+    expect(isLeftAlone({ scrollTop: 0, scrollHeight: 800, clientHeight: 800 }, 900)).toBe(false);
   });
 });
