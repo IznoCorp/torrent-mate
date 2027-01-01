@@ -18,15 +18,24 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 | Need | Behaviour | Part |
 | --- | --- | --- |
 | Show films and shows | Together, by default; the kind is a filter, never tabs | the filter panel |
-| Filter | ONE pill carrying the choice and its count; it opens the bottom panel | `ui/pill-select.tsx`, `choicesDescriptor` |
+| Filter | ONE pill carrying the choice and its count; it opens the bottom panel | `ui/pill-select.tsx`, `choicesDescriptor`, `choiceGroupsDescriptor` for several questions |
 | Sort | ONE pill beside it, same panel | `ui/pill-select.tsx` |
-| Search inside the list | The zone's field | `filterZone`, `searchField` |
-| List or gallery | The zone's switch | `viewSwitch` |
+| Search inside the list | The zone's field | `ui/list-zone.tsx` |
+| List or gallery | The zone's switch | `ui/list-zone.tsx` |
 | A gallery | Three posters a line at 390 | `posterGrid`, `ui/tile.ts` |
+| Say a medium is held | One small tick in the poster's corner, white on a dark scrim, with its words for a screen reader; no control, no « + » on a poster; a show held in part has the same tick, its count is in the panel | `ui/tile.ts` (`held`, `heldTickMarkup`) |
 | A card | Low, the same height for all, NO button on it | `ui/card-markup.ts` |
 
 - The list starts as high as possible: nothing stands above it but its zone. No block of explanation, no schedule line.
+- Every figure of a page equals the titles its list holds under that filter: a section set aside is never in the
+  list's figures.
+- A section set aside (what is to come, small parts) is a row that opens its own list: the same page at its own address,
+  with its own count. « À venir » stands over the main list, the others at its foot; a row that would open nothing is
+  not drawn. Nothing folds open inside a list.
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
+- A LIST STAYS STILL. Nothing moves what the reader looks at: not an answer of the server, not a next page, not a row that
+  leaves or comes above. Only the rows that changed are drawn again: React draws with keys, and markup goes through
+  `lib/keyed-rows.ts`, never `innerHTML` over a whole list. Held by `tests/app_e2e/test_lists_hold_still.py`.
 
 ## What every medium does
 
@@ -36,6 +45,7 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 | Tap on the rest of a card | Its bottom panel |
 | Long press or right click on any poster, anywhere | The same bottom panel, with the acts that fit its state |
 
+- A press is said by a slight shrink. A card, a row or a poster is never see-through, held, tapped or moved.
 - Every act stands in the bottom panel or on the sheet. None on a card, a row or a poster.
 - The panel leads with the act that answers the state; what takes away comes last.
 - Only a medium is followed: never a person, a studio or a saga.

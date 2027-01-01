@@ -906,11 +906,11 @@ export function cardStanding(medium: MediumCard): CardStanding {
   };
 }
 
-/** The lists whose cards hold no act: the follows, what moves, what is stopped. */
-export type CardList = "follows" | "moving" | "stopped";
+/** The lists a card is drawn in: the follows, what moves, what is stopped, what a search or « Découvrir » proposes. */
+export type CardList = "follows" | "moving" | "stopped" | "proposed";
 
 /** How many lines each gives a card's reason: what waits for a person says a little more of why. */
-export const REASON_LINES: Record<CardList, 1 | 2> = { follows: 1, moving: 1, stopped: 2 };
+export const REASON_LINES: Record<CardList, 1 | 2> = { follows: 1, moving: 1, stopped: 2, proposed: 2 };
 
 /**
  * Everything a card says of where it stands, whole, where the card cuts it after a line or two.
@@ -933,14 +933,14 @@ export function cardSentences(medium: MediumCard): string[] {
  * exactly when a sheet stands behind its title. A card with no artwork still has a
  * sheet, and still leads to it.
  *
- * NO ACT ON A CARD OF « SUIVIS », « EN COURS » NOR « À TRAITER » (the operator, 2027-01-01): they lead its panel
- * (`card-acts.ts`), and the card stays at its poster's height.
+ * NO ACT ON A CARD, WHATEVER ITS LIST (the operator, 2027-01-01): they lead its panel (`card-acts.ts`), and the card
+ * stays at its poster's height.
  *
  * @param medium The medium, as the list holds it.
- * @param drawn The list it is drawn in, one of those three; or the one act a search's result offers.
+ * @param drawn The list it is drawn in.
  * @returns The card's markup.
  */
-export function mediumCardMarkup(medium: MediumCard, { list, foot }: { list?: CardList; foot?: CardAct } = {}): string {
+export function mediumCardMarkup(medium: MediumCard, { list }: { list?: CardList } = {}): string {
   const steady = list === "moving";
   const title = medium.title;
   // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
@@ -1018,7 +1018,6 @@ export function mediumCardMarkup(medium: MediumCard, { list, foot }: { list?: Ca
     strip: medium.closure || awaited ? undefined : onLadder?.strip,
     // HOW MUCH OF THE COPY IS DONE, under the sentence that says it.
     progress: medium.closure || awaited ? undefined : onLadder?.progress,
-    foot: foot === undefined ? undefined : { label: foot.label, solid: foot.solid, attributes: foot.attributes ?? {} },
     dense: list === undefined ? undefined : REASON_LINES[list],
     // ITS CARDS MOVE WHILE THEY ARE READ: the state and the steps stay put when a sentence comes or goes.
     reasonKept: steady,

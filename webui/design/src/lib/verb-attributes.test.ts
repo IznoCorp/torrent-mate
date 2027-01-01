@@ -15,10 +15,6 @@ const CONTAINERS = /<\s*(form|li|ul|ol|div|section|article|fieldset|label|p|h[1-
 const WHOLE: ReadonlySet<string> = new Set([
   // A CARD OF DÉCOUVRIR opens its medium wherever it is tapped; its own buttons carry their verbs below it.
   "../features/acquisition/discover-cards.ts <article> data-panel",
-  // A POSTER OF A LIST holds its link alone, which a fence keeps to itself: the panel is the long press's.
-  "../ui/marked-poster.tsx <div> data-panel",
-  // A ROW OF « À VENIR » is a card: its poster opens the sheet, all the rest its panel.
-  "../features/explore/title-list.tsx <div> data-panel",
 ]);
 
 const files = Object.entries(SOURCES).map(([name, text]) => ({ name, text }));

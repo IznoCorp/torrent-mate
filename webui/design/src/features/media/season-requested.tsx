@@ -119,7 +119,7 @@ export function SeasonRequested({ title, season, recovery, figures }: {
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={figures == null ? upcomingMark() : besideFiguresMark()} data-part="season/standing">{removed != null ? downloadCardLine(removed) : inPlace ? t("screens.media.seasonInPlace") : recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
+          <span className={figures == null ? upcomingMark() : besideFiguresMark()} data-part="season/standing">{removed != null ? downloadCardLine(removed) : inPlace ? t("screens.media.seasonInPlace")  : recovery.waits ? t("surfaces.ladder.torrentAwaited") : recovery.foundNothing ? nothingToTakeWord(recovery, t) : rungStanding({ rung: recovery.rung, state: recovery.state, download: recovery.download })}</span>
         </>
       )}
     </span>

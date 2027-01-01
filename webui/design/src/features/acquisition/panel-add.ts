@@ -124,6 +124,8 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
           }]),
         ],
       },
+      // ITS CARD CUTS IT after two lines.
+      result.overview ? { type: "note", text: result.overview } : null,
     ],
   };
 }

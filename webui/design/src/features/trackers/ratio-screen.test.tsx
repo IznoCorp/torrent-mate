@@ -119,7 +119,7 @@ describe("an account that may read but not pilot", () => {
       expect(html).not.toContain(verb);
     }
     expect(html).toContain(words("sentence.trial"));
-    expect(html).toContain('data-candidate="c411-amber-lantern"');
+    expect(html).toContain('data-candidate="c411-quiet-orchard"');
   });
 });
 
@@ -223,11 +223,13 @@ describe("the last search", () => {
     expect(ids).toEqual(PASS.candidates.map((one) => one.id));
     expect(html).toContain(words("candidateMeta", { tracker: trackerName("c411"), size: sizeOf(4 * GIB), count: 2 }));
     expect(html).toContain(words("rank.points"));
-    expect(html).toContain('data-rwk-take="c411-amber-lantern"');
+    // THE FIGURE IS THE ONE IT IS PLACED BY: what the whole release earns, 6 GiB at 0.025 a GiB.
+    expect(html).toContain("0,15 point de bonus par jour,"); // french-ok: the rendered words
+    expect(html).toContain('data-rwk-take="c411-quiet-orchard"');
   });
 
   it("says the one being taken, and offers no take meanwhile", () => {
-    world.pass = { ...pass(), pendingRunUid: "t", pendingCandidateId: "c411-amber-lantern" };
+    world.pass = { ...pass(), pendingRunUid: "t", pendingCandidateId: "c411-quiet-orchard" };
     const html = drawn();
     expect(html).toContain(words("taking"));
     const takes = html.match(/<button[^>]*data-rwk-take=[^>]*>/g) ?? [];
@@ -242,7 +244,7 @@ describe("the last search", () => {
     state.last!.stoppedReason = null;
     world.pass = state;
     const html = drawn();
-    expect(html).not.toContain('data-rwk-take="c411-amber-lantern"');
+    expect(html).not.toContain('data-rwk-take="c411-quiet-orchard"');
     expect(html).toContain(words("taken"));
     expect(html).toContain(words("notTakenWhy", { why: i18next.t("screens.rwk.reason.ceiling_reached") }));
   });
@@ -253,7 +255,7 @@ describe("the last search", () => {
       const state = pass();
       state.last!.candidates[0] = { ...state.last!.candidates[0], notTaken };
       world.pass = state;
-      return drawn().includes('data-rwk-take="c411-amber-lantern"');
+      return drawn().includes('data-rwk-take="c411-quiet-orchard"');
     };
     for (const reason of ["freeleech_gone", "in_client", "in_library", "followed"] as const) expect(offered(reason), reason).toBe(false);
     for (const reason of ["ceiling_reached", "floor_reached", "batch_reached", "held_off", "freeleech_unconfirmed", "trial"] as const) {

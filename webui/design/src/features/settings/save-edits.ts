@@ -150,6 +150,9 @@ function refuse(file: string, write: SentWrite, failure: RequestFailure): Readon
   return about;
 }
 
+/** How a save names a file it speaks of. */
+type Named = (file: string) => string;
+
 /** Asks again for what a write may have moved. */
 async function readAgain(): Promise<void> {
   // WHAT IS ON DISK IS ASKED FOR AGAIN (B-342), after a conflict too: the rows
@@ -169,10 +172,11 @@ async function readAgain(): Promise<void> {
  *
  * @param key The sentence.
  * @param files The files.
+ * @param named How a file is named.
  * @returns The sentence, or nothing.
  */
-function saidOf(key: string, files: string[]): string[] {
-  return files.length === 0 ? [] : [i18next.t(key, { files: files.map(fileName).join(", ") })];
+function saidOf(key: string, files: string[], named: Named = fileName): string[] {
+  return files.length === 0 ? [] : [i18next.t(key, { files: files.map(named).join(", ") })];
 }
 
 /**
@@ -182,12 +186,13 @@ function saidOf(key: string, files: string[]): string[] {
  * stood beside a green dot).
  *
  * @param waiting The files whose write the outbox keeps.
+ * @param named How a file is named.
  * @returns The sentence, or nothing.
  */
-function waitingWords(waiting: string[]): string[] {
+function waitingWords(waiting: string[], named: Named): string[] {
   const reason = failureWords(heldBecause());
-  if (reason === undefined || waiting.length === 0) return saidOf("panels.setting.heldToast", waiting);
-  return [i18next.t("panels.setting.keptByServerToast", { files: waiting.map(fileName).join(", "), reason })];
+  if (reason === undefined || waiting.length === 0) return saidOf("panels.setting.heldToast", waiting, named);
+  return [i18next.t("panels.setting.keptByServerToast", { files: waiting.map(named).join(", "), reason })];
 }
 
 /**
@@ -241,13 +246,16 @@ function oneByOne(failure: RequestFailure): RequestFailure[] {
  * from the middle of it, and the button simply came back to « Enregistrer » (played on dev, 2026-12-26).
  *
  * @param failures Each file, and what its write earned.
+ * @param named How a refused write is named.
  * @returns The sentences.
  */
-function failedWords(failures: readonly FileFailure[]): string[] {
+function failedWords(
+  failures: readonly FileFailure[], named: (file: string, failure: RequestFailure) => string = refusedIn,
+): string[] {
   const byReason = new Map<string, string[]>();
   for (const [file, failure] of failures.flatMap(([file, whole]) => oneByOne(whole).map((one) => [file, one] as const))) {
     const reason = writeRefusalWords(failure) ?? i18next.t("refusals.internal");
-    byReason.set(reason, [...(byReason.get(reason) ?? []), refusedIn(file, failure)]);
+    byReason.set(reason, [...(byReason.get(reason) ?? []), named(file, failure)]);
   }
   return [...byReason].map(([reason, files]) => i18next.t("panels.setting.notSavedToast", { files: files.join(", "), reason }));
 }
@@ -257,10 +265,11 @@ function failedWords(failures: readonly FileFailure[]): string[] {
  *
  * @param written The files.
  * @param restart Whether a write answered that a restart is owed.
+ * @param named How a file is named.
  * @returns The sentences.
  */
-function savedWords(written: string[], restart: boolean): string[] {
-  const saved = saidOf("panels.setting.savedToast", written);
+function savedWords(written: string[], restart: boolean, named: Named = fileName): string[] {
+  const saved = saidOf("panels.setting.savedToast", written, named);
   return saved.length > 0 && restart ? [...saved, i18next.t("panels.setting.restartToast")] : saved;
 }
 
@@ -296,8 +305,15 @@ async function writeTaken(
   return answered;
 }
 
-/** Writes every file with pending edits, one after the other, and says what came of it. */
-async function writePending(): Promise<void> {
+/**
+ * Writes every file with pending edits, one after the other, and says what came of it.
+ *
+ * @param only The one setting to write, named by its label in what is said: the other edits wait. Every one otherwise.
+ */
+async function writePending(only?: string): Promise<void> {
+  const setting = only === undefined ? undefined
+    : heldSettings().find((one) => `${one.file}:${one.key}` === only);
+  const named: Named = (file) => setting === undefined ? fileName(file) : settingLabel(setting);
   const written: string[] = [];
   const conflicted: string[] = [];
   let waiting: string[] = [];
@@ -307,9 +323,12 @@ async function writePending(): Promise<void> {
   await heldSaveFollowed();
   // WHAT AN EARLIER SAVE LEFT WAITING is sent by this one: « Enregistrer » tapped again asks the server again.
   const kept = heldWrites() > 0;
-  for (const file of changedFiles()) {
-    const values = new Map([...SETTINGS_STATE.modifs].filter(([identifier]) => identifier.startsWith(`${file}:`)));
+  for (const file of only === undefined ? changedFiles() : [only.split(":")[0]]) {
     const held = SETTINGS_STATE.sent.get(file);
+    // WHAT THE OUTBOX ALREADY HOLDS OF THE FILE goes with the one setting: the two become one write.
+    const values = new Map([...SETTINGS_STATE.modifs].filter(([identifier]) => identifier.startsWith(`${file}:`)
+      && (only === undefined || identifier === only || held?.values.has(identifier) === true)));
+    if (!values.has(only ?? [...values.keys()][0])) continue;
     if (held !== undefined && heldWrites() > 0
       && [...values].every(([identifier, value]) => held.values.has(identifier) && sameValue(held.values.get(identifier), value))) {
       waiting.push(file);
@@ -335,11 +354,14 @@ async function writePending(): Promise<void> {
     // WHAT DEPARTED WAS SETTLED, AND SAID, BY `settle`: only what still waits is said here.
     waiting = waiting.filter((file) => SETTINGS_STATE.sent.has(file));
   }
-  SETTINGS_STATE.conflict = conflicted.length > 0;
-  SETTINGS_STATE.conflictFiles = conflicted;
+  // A SAVE OF ONE SETTING judges its own file alone: another's conflict still stands.
+  const standing = only === undefined ? [] : SETTINGS_STATE.conflictFiles.filter((file) => file !== only.split(":")[0]);
+  SETTINGS_STATE.conflictFiles = [...standing, ...conflicted];
+  SETTINGS_STATE.conflict = SETTINGS_STATE.conflictFiles.length > 0;
   // SAID AT THE ANSWER, before what it moved is read again: a page left during that read took the sentence with it.
-  const said = [...failedWords(failures), ...saidOf("panels.setting.conflictToast", conflicted),
-    ...savedWords(written, restart), ...waitingWords(waiting)];
+  const said = [...failedWords(failures, setting === undefined ? undefined : named),
+    ...saidOf("panels.setting.conflictToast", conflicted, named),
+    ...savedWords(written, restart, named), ...waitingWords(waiting, named)];
   if (said.length > 0) toast?.show({ message: said.join(" ") });
   if (failures.length > 0 || written.length > 0 || conflicted.length > 0) await readAgain();
   else redraw();
@@ -351,14 +373,34 @@ async function writePending(): Promise<void> {
  * @returns When the save is over.
  */
 export function saveEdits(): Promise<void> {
-  if (SETTINGS_STATE.saving === null) {
-    SETTINGS_STATE.saving = writePending().finally(() => {
-      SETTINGS_STATE.saving = null;
-      store.touch();
-    });
+  return SETTINGS_STATE.saving ?? start();
+}
+
+/**
+ * Saves one setting alone, after the save under way if there is one: what else waits keeps waiting.
+ *
+ * @param identifier The setting's `<file>:<key>`, its edit filed.
+ * @returns When the save is over.
+ */
+export async function saveSetting(identifier: string): Promise<void> {
+  while (SETTINGS_STATE.saving !== null) await SETTINGS_STATE.saving;
+  await start(identifier);
+}
+
+/**
+ * Starts a save, none being under way.
+ *
+ * @param only The one setting to write; every pending edit otherwise.
+ * @returns When the save is over.
+ */
+function start(only?: string): Promise<void> {
+  const save = writePending(only).finally(() => {
+    SETTINGS_STATE.saving = null;
     store.touch();
-  }
-  return SETTINGS_STATE.saving;
+  });
+  SETTINGS_STATE.saving = save;
+  store.touch();
+  return save;
 }
 
 /**

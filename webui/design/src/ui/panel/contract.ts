@@ -108,7 +108,8 @@ export interface PanelBlockMap {
     /** Set by the panel that stands beside its list: what follows its first act lies two on a line. */
     beside?: boolean;
   };
-  choices: { options: Choice[] };
+  /** One question and its answers; its label is said where a panel asks several. */
+  choices: { options: Choice[]; label?: string };
 }
 
 // A BLOCK is `{ type, … }`, never HTML. Order matters and is the caller's.

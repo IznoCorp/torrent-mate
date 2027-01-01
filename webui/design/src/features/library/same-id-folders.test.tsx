@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import type { Action } from "../../ui/panel/contract";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { SameIdFolder, SameIdMedium } from "./same-id-acts";
 import { forgetGestures } from "../../lib/one-gesture";
@@ -46,8 +47,10 @@ vi.mock("../../lib/shell-doors", () => ({
 
 /** The rights of the account signed in. */
 let held: string[] = [];
-vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: (right: string) => held.includes(right) }) }));
+vi.mock("../../lib/account", () => ({ heldRights: () => ({ holds: (right: string) => held.includes(right) }), useRights: () => ({ holds: (right: string) => held.includes(right) }) }));
 
+await import("./panel-folders");
+const { producerFor } = await import("../../ui/panel/contract");
 const { SameIdFolders } = await import("./same-id-folders");
 const { installSameIdVerbs, sameIdKey, sameIdQuery } = await import("./same-id-acts");
 
@@ -75,6 +78,19 @@ function drawn(...media: SameIdMedium[]): string {
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SameIdFolders)));
 }
 
+/** The panel a folder's row opens. */
+function panelOf(medium: SameIdMedium, one: SameIdFolder) {
+  client.setQueryData(sameIdQuery.queryKey, [medium]);
+  return producerFor("same-id")!(`${sameIdKey(medium)}/${one.id}`, { held: (key) => client.getQueryData(key) });
+}
+
+/** The answers the panels of a medium's folders offer, disabled or not. */
+const answersOf = (medium: SameIdMedium) => medium.folders.flatMap((one) =>
+  (panelOf(medium, one)?.blocs ?? []).flatMap((block) => (block?.type === "actions" ? (block.actions as Action[]) : [])));
+const named = (act: Action) => Object.keys(act.target ?? {})[0].replace("same-id-", "");
+const offers = (medium: SameIdMedium) => answersOf(medium).filter((act) => !act.desactive).map(named);
+const refused = (medium: SameIdMedium) => answersOf(medium).filter((act) => act.desactive).map(named);
+
 /** Taps one verb on one folder. */
 async function tap(verb: string, medium: SameIdMedium, on: SameIdFolder): Promise<void> {
   const control = { dataset: { sameIdMedium: sameIdKey(medium) } } as unknown as HTMLElement;
@@ -101,8 +117,11 @@ describe("an identifier several folders hold", () => {
     const only = (episodes: string) => i18next.t("screens.library.sameId.onlyHere", { episodes });
     expect(html).toContain(only("S01E02"));
     expect(html).toContain(only("S01E03"));
-    expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
-    expect(html).not.toContain('disabled=""');
+    // NO ACT ON A ROW (the operator, 2027-01-01): each opens its folder's panel, which its two answers lead.
+    expect(html).not.toMatch(/data-same-id-(keep|another)/);
+    expect(html.match(/<button[^>]*data-panel="same-id:show:tvdb:1\/Disk1:tv\/Demo/g)).toHaveLength(2);
+    expect(offers(show(FIRST, SECOND))).toEqual(["keep", "another", "keep", "another"]);
+    expect(JSON.stringify(panelOf(show(FIRST, SECOND), FIRST))).toContain(only("S01E02"));
   });
 
   it("says an audio track that names no language, beside those named or alone", () => {
@@ -115,17 +134,17 @@ describe("an identifier several folders hold", () => {
 
   it("offers no « keep » that would delete a folder still owed, nor any over a folder it cannot read", () => {
     const owed = folder("tv/Demo Uncut", ["S01E01"], { kept: "seed_owed" });
-    expect(drawn(show(FIRST, owed)).match(/disabled=""/g)).toHaveLength(1);
+    expect(refused(show(FIRST, owed))).toHaveLength(1);
     const unread = folder("tv/Demo Uncut", [], { block: "disk_unreachable" });
     // Both « keep », and the unreadable folder's « another medium ».
-    expect(drawn(show(FIRST, unread)).match(/disabled=""/g)).toHaveLength(3);
+    expect(refused(show(FIRST, unread))).toHaveLength(3);
   });
 
   it("offers no « keep » on a folder that names another medium, nor any that would take it", () => {
     const corrected = folder("tv/Demo Uncut", ["S01E01"], { kept: "another_medium" });
-    expect(drawn(show(FIRST, corrected)).match(/disabled=""/g)).toHaveLength(2);
+    expect(refused(show(FIRST, corrected))).toHaveLength(2);
     // A third, true copy can go: the corrected one stays whatever is kept.
-    expect(drawn(show(FIRST, corrected, folder("tv/Demo Copy", ["S01E01"]))).match(/disabled=""/g)).toHaveLength(1);
+    expect(refused(show(FIRST, corrected, folder("tv/Demo Copy", ["S01E01"])))).toHaveLength(1);
   });
 
   it("names the folder the act left because it is another medium", async () => {
@@ -163,9 +182,9 @@ describe("an identifier several folders hold", () => {
     answer = new Promise((resolve) => { land = resolve; });
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();
-    expect(drawn(medium).match(/disabled=""/g)).toHaveLength(4);
+    expect(refused(medium)).toHaveLength(4);
     land(landed);
-    await vi.waitFor(() => expect(drawn(medium)).not.toContain('disabled=""'));
+    await vi.waitFor(() => expect(refused(medium)).toEqual([]));
     expect(sent).toHaveLength(1);
   });
 
@@ -214,9 +233,7 @@ describe("an identifier several folders hold", () => {
 
   it.each(["pipeline.control", "acquisition.see.others"])("offers no « another medium » without %s", (missing) => {
     held = held.filter((right) => right !== missing);
-    const html = drawn(show(FIRST, SECOND));
-    expect(html).not.toContain("data-same-id-another");
-    expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
+    expect(offers(show(FIRST, SECOND))).toEqual(["keep", "keep"]);
   });
 
   it("sends the other medium to identification and opens its screen; a refusal opens nothing and says so", async () => {

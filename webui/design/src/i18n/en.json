@@ -231,7 +231,7 @@
       "category": "Category of its torrents",
       "download_root": "Download folder",
       "instance_tags": "Instance tags",
-      "ratio_tag": "Tag of the torrents kept for the ratio (RWK)",
+      "ratio_tag": "Mark of the torrents kept for the ratio (RWK)",
       "disk_ceiling_gb": "Disk space ceiling",
       "free_space_floor_gb": "Space to leave free",
       "download_dir": "Arrival folder",
@@ -831,7 +831,8 @@
       "tagWhy": "this installation's own",
       "tagUnsetWhy": "It is set with the torrent client: “rwk-” followed by the installation's name.",
       "edit": "Tap to change",
-      "byHand": "changed by hand in {{file}}",
+      "byHandMode": "RWK's mode cannot be changed from this page.",
+      "byHand": "cannot be changed from this page",
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "No configured tracker",
@@ -980,10 +981,10 @@
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} people sharing",
       "points": {
         "none": "Gain unknown: this tracker does not say how it counts its points.",
-        "published_one": "Should bring {{points}} bonus point a day for each GiB shared, by the tracker's published rules.",
-        "published_other": "Should bring {{points}} bonus points a day for each GiB shared, by the tracker's published rules.",
-        "estimate_one": "Should bring about {{points}} bonus point a day for each GiB shared, by an unofficial estimate.",
-        "estimate_other": "Should bring about {{points}} bonus points a day for each GiB shared, by an unofficial estimate."
+        "published_one": "Should bring {{points}} bonus point a day, by the tracker's published rules.",
+        "published_other": "Should bring {{points}} bonus points a day, by the tracker's published rules.",
+        "estimate_one": "Should bring about {{points}} bonus point a day, by an unofficial estimate.",
+        "estimate_other": "Should bring about {{points}} bonus points a day, by an unofficial estimate."
       },
       "rank": {
         "points": "Placed by this gain: the most points first.",
@@ -1381,6 +1382,8 @@
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
+      "emptyBodyRead": "Only the candidates matching the quality profile are listed.",
+      "emptyCostBodyRead": "Only the releases the cost limits let through are listed.",
       "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
       "noTrackerOn": "No tracker is enabled: the search had nothing to ask.",
@@ -2599,7 +2602,6 @@
       },
       "farLoadError": "These titles could not be loaded.",
       "unidentifiedAct": "Identify",
-      "unidentifiedActOf": "Identify {{title}}",
       "table": {
         "label": "Titles",
         "tick": "Select “{{title}}”",
@@ -2734,8 +2736,8 @@
           "only_other": "{{count}} found, all far too small for the quality they state"
         },
         "not_the_season": {
-          "none_one": "{{count}} found, it is not the whole season asked for",
-          "none_other": "{{count}} found, none is the whole season asked for"
+          "none_one": "{{count}} found under a close name, but neither the whole season nor an episode to take",
+          "none_other": "{{count}} found under a close name, but neither the whole season nor an episode to take"
         },
         "not_the_episode": {
           "none_one": "{{count}} found, it is not the episode asked for",
@@ -3806,6 +3808,7 @@
       "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back.",
       "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
       "restartBar": "Restart needed",
+      "restartBarSaved": "what was saved",
       "restartBarFiles": "To take {{files}} into account.",
       "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here.",
       "restartRuns": {
@@ -4307,15 +4310,13 @@
       "personSubject": "this person",
       "studioSubject": "this studio",
       "networkSubject": "this network",
+      "aheadSubject": "the titles to come",
       "listSubject": "this list",
       "studio": "Studio",
       "network": "Network",
       "saga": "Saga",
       "reading": "Reading the catalogue…",
-      "sorted": "Newest first",
-      "shown": "{{shown}} shown of {{total}}, newest first",
       "more": "Show more",
-      "seeAll": "Show all",
       "allYears": "All years",
       "year": "Year",
       "undated": "no date",
@@ -4324,15 +4325,7 @@
       "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
       "filtered": "No title in this filter.",
       "noneSaid": "The catalogue names none here.",
-      "none": {
-        "movie": "No known film.",
-        "show": "No known show.",
-        "any": "No known title."
-      },
-      "tab": {
-        "movie": "Films",
-        "show": "Shows"
-      },
+      "none": "No known title.",
       "only": {
         "all": "All",
         "missing": "Not held",
@@ -4386,9 +4379,48 @@
         "held_other": "{{count}} held",
         "followed_one": "{{count}} followed",
         "followed_other": "{{count}} followed",
-        "missing": "{{count}} to discover"
+        "missing": "{{count}} to discover",
+        "unknown_one": "{{count}} not checked",
+        "unknown_other": "{{count}} not checked"
       },
-      "fold": {
+      "ahead_one": "Coming · {{count}}",
+      "ahead_other": "Coming · {{count}}",
+      "notFound": "No title answers this search.",
+      "search": "Search for a title",
+      "clear": "Clear",
+      "list": "List",
+      "grid": "Grid",
+      "filterTitle": "Show",
+      "filterMeta": "What the list keeps.",
+      "yearsMeta": "One year at a time.",
+      "sortTitle": "Sort the list",
+      "sortMeta": "Films and shows together.",
+      "ask": {
+        "kind": "Films and shows",
+        "only": "In the library",
+        "job": "Job",
+        "year": "Year",
+        "all": "Extent"
+      },
+      "kind": {
+        "all": "All",
+        "movie": "Films",
+        "show": "Shows"
+      },
+      "width": {
+        "known": "Known titles",
+        "all": "The whole catalogue"
+      },
+      "pickYear": "Pick a year…",
+      "count_one": "{{count}} title",
+      "count_other": "{{count}} titles",
+      "sort": {
+        "newest": "Newest",
+        "oldest": "Oldest",
+        "title": "A → Z",
+        "soonest": "Soonest"
+      },
+      "aside": {
         "own": {
           "label": "As themselves",
           "hint": "Documentaries, ceremonies, interviews"
@@ -4396,10 +4428,11 @@
         "small": {
           "label": "Small roles and voices",
           "hint": "Appearances, dubbing"
+        },
+        "upcoming": {
+          "label": "Coming"
         }
-      },
-      "ahead_one": "Coming · {{count}}",
-      "ahead_other": "Coming · {{count}}"
+      }
     }
   },
   "surfaces": {
@@ -4574,6 +4607,7 @@
       "downloadRemoved": "download removed",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
+      "torrentAwaited": "awaiting a torrent",
       "copyAwaited": "waiting to be copied",
       "rungsInProgress": {
         "requested": "requesting",
@@ -5433,6 +5467,8 @@
       "emptyDropsDefault": "Leaving this field empty sets the default value ({{value}}) aside: this setting then holds none.",
       "emptyRemoves": "Leaving this field empty removes the saved value ({{value}}): this setting then holds none.",
       "commit": "Apply",
+      "saveNow": "Save",
+      "savedNow": "“Save” writes this value at once.",
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
       "choices": "This list takes these names only: {{names}}.",

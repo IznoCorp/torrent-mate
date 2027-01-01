@@ -5,7 +5,7 @@
 // to doubt. The search and the choice are two gestures now, for every source, even where a single medium answers: its
 // poster, its title and its year are read, then it is added.
 //
-// A CARD IS THE SEARCH'S OWN (`resultCard`), with its act on it: the same panel, the same words, the same refusals.
+// A CARD IS THE SEARCH'S OWN (`resultCard`): the same panel, which leads with the act, the same words, the same refusals.
 import { useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -156,7 +156,7 @@ export function ByIdentifier({ identify, follows, asked, onAsk }: {
                 <Markup
                   className={byIdentifierFound()}
                   data-part="add/id-found"
-                  html={named.map((one, index) => resultCard(one, positionById(index), follows, true)).join("")}
+                  html={named.map((one, index) => resultCard(one, positionById(index), follows)).join("")}
                 />
               </>
             ) : null}

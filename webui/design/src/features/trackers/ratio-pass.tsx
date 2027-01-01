@@ -21,6 +21,9 @@ import { reasonWords, refusedCount } from "./ratio-words";
 // The decimals a yield is written with.
 const YIELD_DECIMALS = 2;
 
+// A gibibyte, in bytes: the yield is served per GiB held.
+const GIB = 1024 ** 3;
+
 // THE REASONS NO TAP OVERCOMES: the tracker now counts it, or the client already holds it. Every other one may have
 // changed since the pass (room, a tracker that did not answer), so the take stays offered.
 const FINAL: ReadonlySet<string> = new Set<Schemas["RwkNotTaken"]>(["freeleech_gone", "in_client", "in_library", "followed"]);
@@ -96,10 +99,12 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
               // A TAKE THE DAY'S NUMBER REFUSES IS NOT OFFERED, read off the count as it stands now.
               const dayFull = !one.taken && full.has(one.tracker);
               const notTaken = dayFull ? "batch_reached" : one.notTaken;
+              // WHAT THE WHOLE RELEASE EARNS, the figure it is placed by: a tracker allows few takes a day.
+              const daily = (one.pointsPerGibDay ?? 0) * (one.sizeBytes / GIB);
               const points = one.pointsPerGibDay === null || one.pointsSource === "none"
                 ? t("screens.rwk.points.none")
                 : t(one.pointsSource === "published" ? "screens.rwk.points.published" : "screens.rwk.points.estimate",
-                    { count: one.pointsPerGibDay, points: written(one.pointsPerGibDay, YIELD_DECIMALS) });
+                    { count: daily, points: written(daily, YIELD_DECIMALS) });
               return (
                 <li key={one.id} className={factRow()} data-part="rwk/candidate" data-candidate={one.id}>
                   <span className={factRowBody()}>

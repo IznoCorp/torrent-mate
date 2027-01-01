@@ -8,10 +8,11 @@ import { today } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { followedKeys } from "./follow-keys";
-import { ExploreFrame, Filters, Head, Meter, Note, SortLine } from "./parts";
+import { ExploreZone } from "./list-zone";
+import { AheadRow, ExploreFrame, Head, Meter, Note } from "./parts";
 import { sagaQuery } from "./queries";
-import { kept, markOf } from "./shape";
-import { Ahead, NothingThere, ReadingPosters, TitleGallery } from "./title-list";
+import { tallied, viewed } from "./shape";
+import { NothingThere, ReadingPosters, TitleList } from "./title-list";
 import type { ExploreTitle } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -51,6 +52,8 @@ export type SagaProps = {
   name: string;
   view: ExploreView;
   onView: (view: ExploreView) => void;
+  /** Opens another list of the page over this one: « Retour » gives this one back. */
+  onOpen: (view: ExploreView) => void;
   follows: readonly Schemas["Follow"][] | undefined;
 };
 
@@ -60,40 +63,39 @@ export type SagaProps = {
  * @param props See `SagaProps`.
  * @returns The screen.
  */
-export function SagaScreen({ id, name, view, onView, follows }: SagaProps): ReactElement {
+export function SagaScreen({ id, name, view, onView, onOpen, follows }: SagaProps): ReactElement {
   const { t } = useTranslation();
   const rights = useRights();
   const canAsk = rights.holds("acquisition.request");
   const followed = followedKeys(follows, rights);
   const saga = useQuery(sagaQuery(id));
   const { released, ahead } = sagaTitles(saga.data?.matches ?? [], today());
-  const drawn = kept(released, view.only ?? "all", followed);
-  const set = (change: Partial<ExploreView>) => onView(changed(view, change));
-  const counted = (mark: string) => released.filter((title) => markOf(title, followed) === mark).length;
+  const isAhead = view.part === "upcoming";
+  const listed = isAhead ? ahead : released;
+  const keptBy = (one: ExploreView) => viewed(listed, one, followed);
+  const drawn = keptBy(view);
   return (
     <ExploreFrame screenKey="saga" head={(
-      <>
-        <Head name={name} line={t("screens.explore.saga")} picture={null} shape="studio" />
+      <Head name={name} line={t(isAhead ? "screens.explore.aside.upcoming.label" : "screens.explore.saga")} picture={null} shape="studio">
         {saga.data && !saga.data.possessionUnknown ? (
-          <Meter tally={{ held: counted("held"), followed: counted("followed"), missing: counted("missing") }} />
+          <Meter tally={tallied(listed, followed)} />
         ) : null}
-      </>
+      </Head>
     )}>
-      <Filters only={view.only ?? "all"} onOnly={(only) => set({ only })} />
+      <ExploreZone count={saga.data && drawn.length} page={{
+        view, onView, kinds: ["movie"], whole: true, possession: true, ahead: isAhead,
+        count: saga.data ? (one) => keptBy(one).length : undefined,
+      }} />
       {saga.data?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
-      <Ahead titles={ahead} total={ahead.length} open={view.ahead === true} onToggle={() => set({ ahead: !view.ahead })}
-        followed={followed} />
+      {isAhead ? null : (
+        <AheadRow count={ahead.length} nearest={ahead[0]} onOpen={() => onOpen(changed({}, { part: "upcoming", mode: view.mode }))} />
+      )}
       {saga.isError ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={saga.error} onRetry={() => void saga.refetch()} />
       ) : saga.data === undefined ? <ReadingPosters />
-        : drawn.length === 0 ? (
-          <NothingThere lead={t(released.length === 0 ? "screens.explore.none.movie" : "screens.explore.filtered")} said="" />
-        ) : (
-          <>
-            <SortLine>{t("screens.explore.sorted")}</SortLine>
-            <TitleGallery titles={drawn} followed={followed} role={false} question={`saga:${id}:${view.only ?? "all"}`} />
-          </>
-        )}
+        : drawn.length === 0 ? <NothingThere nothing={listed.length === 0} searched={Boolean(view.q)} />
+          : <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}
+            question={`saga:${id}:${JSON.stringify(view)}`} />}
     </ExploreFrame>
   );
 }

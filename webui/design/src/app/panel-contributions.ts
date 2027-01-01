@@ -27,6 +27,7 @@ import "../features/account/verbs";
 import "../features/maintenance/panel-action";
 import "../features/library/panel-sort";
 import "../features/library/panel-filter";
+import "../features/library/panel-folders";
 import "../features/acquisition/panels";
 // Acquisition contributes the verb `data-take` reads (B-309) and the candidates
 // screen's verbs.
@@ -65,6 +66,8 @@ import "../features/follow-rules/rule-acts";
 // And the library's verbs: the lens, the category, the layout, the sort, the
 // search's clear cross, the selection and the removals.
 import "../features/library/verbs";
+// And the exploration pages': their filter and sort pills, the display switch and the search's clear cross.
+import "../features/explore/list-verbs";
 import "../features/playback/verbs";
 // And the cross-seed block the Trackers page's panel draws — its own index,
 // since it is reached otherwise only one level further than the boot checks.

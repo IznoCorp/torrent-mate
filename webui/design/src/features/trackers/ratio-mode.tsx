@@ -4,7 +4,7 @@
 // A SWITCH AND A BUTTON ARE DRAWN ONLY FOR WHOM THEY ACT: a reader is told the mode and offered nothing.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { fileName, savedFile } from "../../lib/setting-files";
+import { savedFile } from "../../lib/setting-files";
 import { actionButton, guidance, qualityHint, surfaceError, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import type { Setting } from "./queries";
 import type { RatioKeeper, RatioPassState } from "./ratio-reads";
@@ -59,7 +59,7 @@ export function RatioMode({ keeper, pass, settings, pilot, writer }: Props): Rea
     <>
       <p className={guidance()} data-part="rwk/state" data-mode={keeper.mode}>{sentence}</p>
       {!writes ? null : byHand ? (
-        <p className={qualityHint()}>{t("screens.rwk.byHand", { file: fileName(setting.file) })}</p>
+        <p className={qualityHint()}>{t("screens.rwk.byHandMode")}</p>
       ) : (
         <div className={`${viewSwitch()} self-start`} data-part="rwk/mode" role="group" aria-label={t("screens.rwk.modeLabel")}>
           {(["off", "trial", "on"] as const).map((mode) => (

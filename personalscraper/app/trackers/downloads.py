@@ -123,6 +123,9 @@ _STATES: Final = {
     "check pending": DownloadState.QUEUED,
 }
 
+#: The raw client states (lower-cased) of a torrent whose seed time runs: neither paused, queued nor being checked.
+_SEEDING_STATES: Final = frozenset({"uploading", "stalledup", "forcedup", "seeding"})
+
 
 @dataclass(frozen=True)
 class DownloadDeferral:
@@ -766,7 +769,7 @@ class DownloadsRead:
         owed. It was computed again from each sweep's reading of the client's seed counter, which an idle
         torrent does not run with the wall clock: a date said known, to the minute, moved at each hourly
         sweep (preprod reading, 2026-12-26). A row no sweep read seeding has nothing stored to date it:
-        there the live estimate stands, exact for a download in progress, whose seeding starts when it ends.
+        it is dated from the end of its download, or by the live estimate while that one runs.
 
         Args:
             item: The client's entry.
@@ -784,7 +787,11 @@ class DownloadsRead:
         if seeded is None or not unmet:
             return None
         now = int(self._clock())
-        return max(_met_by_time_at(row, verdict.rule.binding.min_seed_time_s, seeded, now) for row, verdict in unmet)
+        ended_at = item.completion_on if item.state.lower() in _SEEDING_STATES else None
+        return max(
+            _met_by_time_at(row, verdict.rule.binding.min_seed_time_s, seeded, now, ended_at=ended_at)
+            for row, verdict in unmet
+        )
 
     def _deadline_state(
         self,
@@ -958,28 +965,46 @@ def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> st
     return row.current_path if row is not None and row.dispatched_at is None else None
 
 
-def _met_by_time_at(row: SeedObligation, owed_s: int, seeded: int, now: int) -> int:
+def _met_by_time_at(row: SeedObligation, owed_s: int, seeded: int, now: int, *, ended_at: int | None = None) -> int:
     """Date one unmet row: when its seed time is reached.
+
+    The client's seed counter stands still while nobody asks for the torrent: ``now`` plus what it leaves owed
+    moved later at each read (replay of 2027-01-01). Between two sweeps the date is read off instants that do not move.
 
     Args:
         row: The obligation.
         owed_s: The binding seed time it owes.
         seeded: The client's live seed time for its torrent.
         now: The read's instant.
+        ended_at: When its download ended, for a torrent seeding now; ``None`` otherwise.
 
     Returns:
-        The row's one deadline (``acquire.obligations.deadline_of``) when a sweep read the torrent seeding:
-        ``seeding_since``, stored once, plus the seed time owed — the date the deletion's dialog and its
-        refusal say too. A row no sweep read seeding yet (a download in progress, or one finished since the
-        last sweep) has nothing stored: ``now`` plus what the live figure leaves owed stands until the next
-        sweep. A stored date already past while the live figure still leaves seed time owed is not served
-        either (the torrent did not seed without a break; the next sweep writes the date again).
+        The first of these that is not past:
+
+        * the row's one deadline (``acquire.obligations.deadline_of``) when a sweep read the torrent seeding:
+          ``seeding_since``, stored once, plus the seed time owed, the date the deletion's dialog and its
+          refusal say too;
+        * before that sweep, the end of a download made for this row plus the seed time owed: no seeding
+          counts before it;
+        * the last sweep's reading plus what it left owed, once the stored date has passed unmet (the torrent
+          did not seed without a break; the next sweep writes the date again).
+
+        Else ``now`` plus what the live figure leaves owed: a download in progress, a paused torrent, one the
+        client already held.
     """
     live = now + max(0, owed_s - seeded)
-    if row.seeding_since is None or row.absent_since is not None:
+    if row.absent_since is not None:
         return live
+    if row.seeding_since is None:
+        ended = None if ended_at is None or ended_at < row.added_at else ended_at + owed_s
+        return live if ended is None or ended < now else ended
     stored = deadline_of(row, owed_s)
-    return live if stored is None or stored < now < live else stored
+    if stored is not None and (stored >= now or live <= now):
+        return stored
+    if row.observed_at is None or row.observed_seed_time_s is None:
+        return live
+    read = row.observed_at + owed_s - row.observed_seed_time_s
+    return live if read < now else read
 
 
 def _verdicts(obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]) -> list[Verdict]:

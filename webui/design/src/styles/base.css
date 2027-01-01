@@ -1100,8 +1100,10 @@ input[type="search"]::-webkit-search-decoration {
   :where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [data-gesture-held])):active {
     scale: 0.97;
   }
-  /* A PRESS INSIDE A PILE'S CARD shrinks what is pressed, not the card around it: it is being read and scrolled. */
-  [data-deck]:active {
+  /* A PILE'S CARD IS READ, SCROLLED AND DRAGGED: a press inside it shrinks neither the card nor its poster, which fills
+     the card from edge to edge and showed a white frame as it shrank. */
+  [data-deck]:active,
+  [data-deck] [data-mediasheet]:active {
     scale: none;
   }
 }
@@ -1139,7 +1141,7 @@ input[type="search"]::-webkit-search-decoration {
    unacknowledged under a motion preference would be a different interface, not
    a calmer one. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-feedback] {
+  [data-feedback]:not([data-deck] [data-mediasheet]) {
     animation: feedback-pulse var(--duration-1) var(--ease-standard);
   }
 }
