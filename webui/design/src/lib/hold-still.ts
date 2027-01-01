@@ -19,8 +19,14 @@ const VIEWS = '#port, [data-part="viewport"]';
 /** What a place can be held by. */
 const HOLDS = 'a[href], button, [data-panel], [data-key], h1, h2, h3, summary, [data-part$="/row"]';
 
-/** What a tap or a state writes on an element without making it another one. */
-const PASSING = new Set(["feedback", "pressing", "loaded", "travel", "on", "open", "state", "focus", "active", "announced", "inLibrary"]);
+/** What a tap, a state or its place in the list writes on an element without making it another one. */
+const PASSING = new Set(["feedback", "pressing", "loaded", "travel", "on", "open", "state", "focus", "active", "announced", "inLibrary", "dismissable"]);
+
+/** What a tap opens or closes in place. */
+const FOLDS = "summary, [aria-expanded]";
+
+/** How long what a tap on a fold moves is the reader's own doing, in milliseconds. */
+const UNFOLDING = 500;
 
 /** How much of its words tells an element that bears no identifier. */
 const WORDS = 24;
@@ -233,9 +239,20 @@ function hold(view: Element): void {
 /** Keeps every view of the page still, from now on. */
 export function installHoldStill(): void {
   const sized = new WeakSet<Element>();
+  const unfolded = new WeakMap<Element, number>();
+  // A FOLD THE READER OPENS pushes down what is under it, and that is what they asked: given back, its own heading left
+  // by the top as soon as the head covered a part of it.
+  document.addEventListener("click", (event) => {
+    const view = (event.target as Element).closest?.(FOLDS)?.closest(VIEWS);
+    if (view) unfolded.set(view, performance.now());
+  }, { capture: true });
+  const settle = (view: Element): void => {
+    if (performance.now() - (unfolded.get(view) ?? -UNFOLDING) < UNFOLDING) note(view);
+    else hold(view);
+  };
   // WHAT GROWS OR CLOSES BY ITSELF changes no node (a picture that lands, a row that collapses): held as it goes.
   const sizes = new ResizeObserver((entries) => {
-    for (const view of new Set(entries.map((entry) => entry.target.closest(VIEWS)))) if (view !== null) hold(view);
+    for (const view of new Set(entries.map((entry) => entry.target.closest(VIEWS)))) if (view !== null) settle(view);
   });
   document.addEventListener("scroll", (event) => {
     if (event.target instanceof Element && event.target.matches(VIEWS)) follow(event.target);
@@ -248,7 +265,7 @@ export function installHoldStill(): void {
     }
     for (const view of views) {
       for (const child of view.children) if (!sized.has(child)) { sized.add(child); sizes.observe(child); }
-      hold(view);
+      settle(view);
     }
   }).observe(document.documentElement, {
     // A LINE PLACED BY ITS STYLE moves with no node changed: a windowed gallery measures its lines after drawing them.

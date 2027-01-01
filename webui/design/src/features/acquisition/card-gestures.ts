@@ -152,7 +152,8 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
     const position = Number(released.card.dataset.deck);
     click.end(released.offset);
     // A GESTURE THE BROWSER TOOK BACK decides nothing: it was scrolling the card's words.
-    if (!taken && Math.abs(released.offset) > DECK_TRAVEL_PIXELS) {
+    // NOR A CARD THAT LEFT THE PILE IN THE HAND: its place is another card's by now, which nobody has seen.
+    if (!taken && released.card.isConnected && Math.abs(released.offset) > DECK_TRAVEL_PIXELS) {
       // THE PILE IS ANIMATED, NOT REBUILT: the card underneath rises rather than appears.
       throwDeckCard(position, released.offset > 0 ? 1 : -1);
       return;
