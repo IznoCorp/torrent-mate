@@ -65,8 +65,8 @@ def in_turn(
     laid: list[tuple[SuggestionRow, str]] = []
     while queues["m"] or queues["s"]:
         # ONLY THE EARLIEST ROUND TAKES TURNS: a kind whose unseen are spent waits for the other's.
-        heads = {letter: place(queue[0]) // _ROUND for letter, queue in queues.items() if queue}
-        due = [letter for letter, shown in heads.items() if shown == min(heads.values())]
+        rounds = {letter: place(queue[0]) // _ROUND for letter, queue in queues.items() if queue}
+        due = [letter for letter, shown in rounds.items() if shown == min(rounds.values())]
         turn = "s" if last == "m" else "m"
         last = turn if turn in due else due[0]
         row = queues[last].pop(0)
