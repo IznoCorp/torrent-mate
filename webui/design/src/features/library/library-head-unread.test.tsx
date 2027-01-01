@@ -61,7 +61,11 @@ describe("the count of the library's filter pill", () => {
   it("waits for the lens « Récents »", async () => {
     Object.assign(ui, { lens: "rec", recent: undefined });
     expect(await counted()).toBeNull();
+    // THE LIBRARY'S OWN COUNT, AS « MÉDIAS » PRINTS IT, never the rows read so far; under a search, those.
     ui.recent = { pages: [{ items: [{ category: "movies" }] }] };
+    expect(await counted()).toBe("9");
+    ui.q = "silo";
     expect(await counted()).toBe("1");
+    ui.q = "";
   });
 });

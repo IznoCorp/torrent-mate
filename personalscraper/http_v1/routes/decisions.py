@@ -107,7 +107,7 @@ def read_decisions(
             pending=[one for one in decisions.pending if places.media_ids.get(one.folder) in own],
             settled=[one for one in decisions.settled if places.media_ids.get(one.folder) in own],
         )
-    return DecisionsModel.from_decisions(decisions, places)
+    return DecisionsModel.from_decisions(decisions, places, located=signed_in.holds(Right.PIPELINE_CONTROL))
 
 
 @router.post(

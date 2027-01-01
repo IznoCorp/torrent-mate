@@ -501,7 +501,11 @@ def nfo_metadata_from_root(root: ET.Element) -> dict[str, Any]:
         if not name or not value:
             continue
         source = _NFO_RATING_SOURCE_REVERSE.get(name, name)
-        votes: int | None = int(votes_raw) if votes_raw.isdigit() else None
+        # Sheets written before say 0 for a figure nobody answered: a count of 0 is unknown, and so is a score of
+        # 0 that no vote stands behind.
+        votes: int | None = int(votes_raw) or None if votes_raw.isdigit() else None
+        if votes_raw == "0" and value in ("0", "0.0"):
+            continue
         ratings.append({"source": source, "score": value, "votes": votes})
 
     return {

@@ -13119,7 +13119,7 @@
               "string",
               "null"
             ],
-            "description": "its media folder as the index holds it, or null when none is recorded"
+            "description": "its media folder as the index holds it; null when none is recorded, and for an account without `pipeline.control` (no path of the machine)"
           },
           "disk": {
             "type": [
@@ -15060,7 +15060,7 @@
           },
           "folder": {
             "type": "string",
-            "description": "the staging folder awaiting arbitration"
+            "description": "the staging folder awaiting arbitration: its path for `pipeline.control`, its name alone for anyone else (no path of the machine)"
           },
           "mediaId": {
             "type": [

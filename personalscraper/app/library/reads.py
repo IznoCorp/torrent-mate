@@ -25,6 +25,7 @@ from personalscraper.acquire.follow_posters import FollowPosters, OriginalLangua
 from personalscraper.acquire.library_synopses import Synopses, SynopsesReader, no_synopses, synopsis_for
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import (
     Completeness,
@@ -338,7 +339,8 @@ class LibraryReads:
 
         Returns:
             The folders, by title, each with its path and whether its disk is away: its folders stay listed as the
-            last scan that read it saw them, and none can be identified until it is back.
+            last scan that read it saw them, and none can be identified until it is back. The path is served to
+            ``pipeline.control`` alone, which identifies them; ``None`` to anyone else.
 
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
@@ -347,7 +349,9 @@ class LibraryReads:
             found = reader.unidentified_items()
         named = {one.disk for one in found if one.disk is not None and one.disk in self._disks}
         away = {disk for disk in named if not self._mounted(self._disks[disk])}
-        return tuple(replace(one, disk_away=one.disk in away) for one in found)
+        # NO PATH OF THE MACHINE TO WHOEVER CANNOT ACT ON THE FOLDER (no right, not visible).
+        located = actor.holds(Right.PIPELINE_CONTROL)
+        return tuple(replace(one, disk_away=one.disk in away, folder=one.folder if located else None) for one in found)
 
     @requires("readLibraryItems")
     def read_items(

@@ -516,7 +516,9 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         overview_localized=bool(raw.get("overview")),
         genres=genres,
         runtime_minutes=runtime_minutes,
-        rating=raw.get("vote_average"),
+        # TMDB answers 0 for a title nobody voted on: unknown, never a score of 0.
+        rating=raw.get("vote_average") or None,
+        vote_count=_optional_int(raw.get("vote_count")) or None,
         images=images,
         external_ids=external_ids,
         seasons=seasons,

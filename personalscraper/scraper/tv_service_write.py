@@ -576,7 +576,7 @@ class TvServiceWriteMixin:
                 provider="tmdb",
                 source="tmdb",
                 score=float(vote_average),
-                votes_count=int(show_data.get("vote_count") or 0),
+                votes_count=int(show_data.get("vote_count") or 0) or None,
             )
             if vote_average
             else None

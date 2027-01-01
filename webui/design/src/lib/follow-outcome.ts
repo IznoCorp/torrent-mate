@@ -680,6 +680,20 @@ export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolea
 }
 
 /**
+ * Whether a follow's last search met releases and none better than the copy in place: the copy alone, or beside
+ * releases no better than it.
+ *
+ * @param follow The follow.
+ * @returns True when another quality is the only thing left to ask for.
+ */
+export function nothingBetter(follow: Pick<Follow, "searchRefusals">): boolean {
+  const refusals = follow.searchRefusals;
+  if (refusals === undefined || refusals.rawCount === 0 || refusals.causes.length === 0) return false;
+  const { is } = reasonOf(refusals);
+  return is === "noneBetter" || is === "copyInPlace";
+}
+
+/**
  * Whether the trackers hold nothing of what a follow waits for: every ask was searched, and none met a release.
  *
  * THE COUNTS SPEAK WHERE NO SEARCH OF THIS VERSION STORED ITS REFUSALS: a follow carried from the version before

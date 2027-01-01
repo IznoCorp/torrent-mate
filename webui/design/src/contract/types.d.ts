@@ -2945,7 +2945,7 @@ export interface components {
             title: string;
             /** @enum {string} */
             kind: "movie" | "show";
-            /** @description its media folder as the index holds it, or null when none is recorded */
+            /** @description its media folder as the index holds it; null when none is recorded, and for an account without `pipeline.control` (no path of the machine) */
             path: string | null;
             /** @description the disk it is on, as the settings name it, or null when none is recorded */
             disk: string | null;
@@ -3577,7 +3577,7 @@ export interface components {
         PendingDecision: {
             /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141) */
             id: string;
-            /** @description the staging folder awaiting arbitration */
+            /** @description the staging folder awaiting arbitration: its path for `pipeline.control`, its name alone for anyone else (no path of the machine) */
             folder: string;
             /** @description the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
             mediaId: string | null;

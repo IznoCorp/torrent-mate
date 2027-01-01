@@ -277,3 +277,12 @@ class TestTMDBTrailerNameAndLanguage:
         assert md.trailer_url == "https://www.youtube.com/watch?v=k"
         assert md.trailer_name is None
         assert md.trailer_language is None
+
+
+def test_a_title_nobody_rated_has_no_rating() -> None:
+    """TMDB answers ``vote_average: 0`` for a title with no vote: unknown, never 0."""
+    unrated = parse_media_details({"id": 1, "title": "Unrated", "vote_average": 0.0, "vote_count": 0}, "tmdb")
+    rated = parse_media_details({"id": 2, "title": "Rated", "vote_average": 6.5, "vote_count": 12}, "tmdb")
+
+    assert (unrated.rating, unrated.vote_count) == (None, None)
+    assert (rated.rating, rated.vote_count) == (6.5, 12)

@@ -43,7 +43,7 @@ import {
   askSentence,
 } from "./follow-vocabulary";
 import { searchAgainFoot } from "./search-again-foot";
-import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, grabFailedSentence, heldPickSentence, nothingBetter, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 /** An act's target, as the attributes its button carries. */
 const attributesOf = (act: Action): Record<string, string> =>
@@ -207,9 +207,12 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     if (follow.status !== "pending") return undefined;
     const cost = costDoor(follow.searchRefusals, t);
     if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };
-    return refusedByProfile(follow)
-      ? { label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }
-      : undefined;
+    const profileDoor = (label: string) =>
+      ({ label, attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } });
+    // A REPLACEMENT THAT FOUND NOTHING BETTER: another quality is asked for on the profile, by a higher floor.
+    if (follow.replacing === true && nothingBetter(follow) && actOffered("profile", follow, rights))
+      return profileDoor(t("screens.acquisition.anotherQuality"));
+    return refusedByProfile(follow) ? profileDoor(t("screens.releases.openProfile")) : undefined;
   };
 
   // A FOLLOW OF SOMEBODY ELSE'S IS FOLLOWED TOO from its own row (operator, 2026-12-30), beside its way out.
