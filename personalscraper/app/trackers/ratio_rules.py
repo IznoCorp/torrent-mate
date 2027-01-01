@@ -163,10 +163,12 @@ class Yield:
     """What a release is expected to earn.
 
     Attributes:
-        points_per_gib_day: The points each GiB of disk earns a day, ``None`` when no rule says.
+        points_per_day: The points the whole release earns a day, ``None`` when no rule says.
+        points_per_gib_day: The same for each GiB of disk it takes.
         source: ``published`` (the tracker's rule), ``estimate`` or ``none``.
     """
 
+    points_per_day: float | None
     points_per_gib_day: float | None
     source: str
 
@@ -181,7 +183,7 @@ class Yield:
 
 
 def expected_yield(tracker: RwkTracker, size_bytes: int, seeders: int) -> Yield:
-    """Work out the points a GiB of disk earns a day once this account seeds the release too.
+    """Work out the points a release earns a day once this account seeds it too.
 
     v3x publishes its rule. C411 publishes the shape of its weight alone: rarity and age are taken as
     nothing. draupnirr publishes none.
@@ -194,15 +196,15 @@ def expected_yield(tracker: RwkTracker, size_bytes: int, seeders: int) -> Yield:
     Returns:
         The yield.
     """
+    gibibytes = size_bytes / _GIB
     if tracker is RwkTracker.V3X:
-        size = size_bytes / _GIB
-        swarm = seeders + 1
-        hourly = min(15.0, 0.7 * max(math.log2(1 + size), 0.5) / (1 + math.log2(1 + swarm) / 2))
-        return Yield(points_per_gib_day=hourly * 24 / size, source="published")
-    if tracker is RwkTracker.C411:
-        gigabytes = size_bytes / _GB
-        return Yield(points_per_gib_day=_c411_weight(gigabytes) / 7 / (size_bytes / _GIB), source="estimate")
-    return Yield(points_per_gib_day=None, source="none")
+        hourly = min(15.0, 0.7 * max(math.log2(1 + gibibytes), 0.5) / (1 + math.log2(2 + seeders) / 2))
+        daily, source = hourly * 24, "published"
+    elif tracker is RwkTracker.C411:
+        daily, source = _c411_weight(size_bytes / _GB) / 7, "estimate"
+    else:
+        return Yield(points_per_day=None, points_per_gib_day=None, source="none")
+    return Yield(points_per_day=daily, points_per_gib_day=daily / gibibytes, source=source)
 
 
 def _c411_weight(gigabytes: float) -> float:
@@ -224,14 +226,18 @@ def _c411_weight(gigabytes: float) -> float:
 
 
 def in_order(tracker: RwkTracker, results: Iterable[TrackerResult]) -> list[TrackerResult]:
-    """Order one tracker's releases: the most points per GiB a day first, then the fewest seeders.
+    """Order one tracker's releases: the most points a day for one take first, then the fewest seeders.
+
+    A tracker is allowed few takes a day, so what one take earns counts, not what a GiB of it does: the
+    smallest releases earn the most per GiB and next to nothing each. What does not fit the room left is
+    refused when its turn comes, and the next one is tried.
 
     Args:
         tracker: The tracker.
         results: Releases it may take.
 
     Returns:
-        Them, first to take first; with no figure, fewest seeders then smallest first.
+        Them, first to take first; at the same points, or with no figure, fewest seeders then smallest first.
     """
 
     def key(result: TrackerResult) -> tuple[float, int, int]:
@@ -243,7 +249,7 @@ def in_order(tracker: RwkTracker, results: Iterable[TrackerResult]) -> list[Trac
         Returns:
             Its sort key.
         """
-        points = expected_yield(tracker, int(result.size), result.seeders).points_per_gib_day
+        points = expected_yield(tracker, int(result.size), result.seeders).points_per_day
         return (-(points or 0.0), result.seeders, int(result.size))
 
     return sorted(results, key=key)

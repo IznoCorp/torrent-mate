@@ -79,11 +79,12 @@ describe("the room RWK takes", () => {
 });
 
 describe("an account that may not change a setting", () => {
-  // THE FILE NO SAVE WRITES, whose row says « changed by hand » to whoever may write.
+  // THE FILE NO SAVE WRITES, whose row says it cannot be changed here to whoever may write.
   const BY_HAND = [{ file: "local", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 }] as unknown as Setting[];
 
   it("reads the figure and is invited to nothing", () => {
-    expect(rowOf({}, "ceiling", { settings: BY_HAND })?.secondaryLine).toContain("changed by hand");
+    expect(rowOf({}, "ceiling", { settings: BY_HAND })?.secondaryLine).toContain("cannot be changed from this page");
+    expect(rowOf({}, "ceiling", { settings: BY_HAND })?.secondaryLine).not.toMatch(/json5|local/);
     for (const settings of [SETTINGS, BY_HAND]) {
       const row = rowOf({}, "ceiling", { settings, writable: false });
       expect(row).toMatchObject({ value: sizeOf(100 * GIB), secondaryLine: say("ceilingScope") });

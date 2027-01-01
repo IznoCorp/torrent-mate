@@ -19,7 +19,7 @@ from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, Torren
 from personalscraper.api.torrent.qbittorrent import _limit_kwargs
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.trackers.ratio_pass import MAX_CANDIDATES, RatioDeps, RatioRunner, history_of, last_pass
-from personalscraper.app.trackers.ratio_rules import Titles
+from personalscraper.app.trackers.ratio_rules import Titles, in_order
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
     TorrentClientEntry,
@@ -276,18 +276,35 @@ def test_a_release_is_refused_for_each_reason_size_before_order(world: World) ->
     }
 
 
-def test_the_most_points_per_gib_then_the_fewest_seeders(world: World) -> None:
-    """The most points per gib then the fewest seeders."""
+def test_the_most_points_per_take_then_the_fewest_seeders(world: World) -> None:
+    """A tracker takes few releases a day: the one that earns the most whole goes first, not the densest."""
     world.set(mode="trial", on=("v3x", "draupnirr"))
-    world.trackers["v3x"] = Listing([release(1, size=2 * GIB), release(2, size=GIB // 10), release(3, seeders=3)])
+    world.trackers["v3x"] = Listing([release(2, size=GIB // 10), release(3, seeders=3), release(1, size=2 * GIB)])
     world.trackers["draupnirr"] = Listing(
         [release(4, provider="draupnirr", seeders=2), release(5, provider="draupnirr", seeders=1)]
     )
     said = world.runner().run("r1", by_hand=False)
     assert said is not None
-    assert [c.id for c in said.candidates] == ["v3x:2", "draupnirr:5", "v3x:3", "draupnirr:4", "v3x:1"]
+    assert [c.id for c in said.candidates] == ["v3x:1", "draupnirr:5", "v3x:3", "draupnirr:4", "v3x:2"]
     assert said.candidates[0].points_source == "published" and said.candidates[1].ranked_by == "seeders"
 
+
+def test_releases_that_earn_the_same_go_by_seeders_then_by_size() -> None:
+    """Under the published rule's floor every size earns the same: the disk it costs then decides."""
+    listed = [release(1, size=GIB // 5), release(2, size=GIB // 10), release(3, size=GIB // 20, seeders=2)]
+    assert [r.tracker_id for r in in_order(RwkTracker.V3X, listed)] == ["2", "1", "3"]
+
+
+def test_a_release_over_the_room_left_leaves_it_to_the_next(world: World) -> None:
+    """The one that earns the most does not fit under the ceiling: the next that fits is taken."""
+    world.set(disk_ceiling_gb=1)
+    world.trackers["v3x"] = Listing([release(1, size=2 * GIB), release(2, size=GIB // 2)])
+    said = world.runner().run("r1", by_hand=False)
+    assert said is not None
+    assert [(c.id, c.taken, c.not_taken) for c in said.candidates] == [
+        ("v3x:1", False, "ceiling_reached"),
+        ("v3x:2", True, None),
+    ]
 
 def test_on_takes_writes_the_obligation_before_the_add_and_records_cost_zero(world: World) -> None:
     """On takes writes the obligation before the add and records cost zero."""
