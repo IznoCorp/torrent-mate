@@ -329,6 +329,32 @@ def test_a_row_that_leaves_or_comes_above_moves_nothing_read(
     assert _moves(before, page.evaluate(READ)) == {}
 
 
+def test_a_row_that_leaves_right_after_a_scroll_up_moves_none_above_it(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """The rows a scroll up uncovered are read like the others: the first one on screen is not pushed down."""
+    page = signed_in_page
+    asked = "**/api/v1/acquisition/followed*"
+    # Under the tabs, which stay pinned over the list.
+    read = READ.replace("top > 260", "top > 139")
+    held = [_medium(number) for number in range(1, 41)]
+    page.route(asked, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(held)))
+    page.clock.install()
+    page.goto(f"{app_server.origin}/acquisition")
+    page.locator("#port [data-part='card/body']").nth(7).wait_for()
+    page.evaluate(NO_ANCHORING)
+    page.evaluate("document.querySelector('#port').scrollTop = 1800")
+    page.wait_for_timeout(400)
+    page.evaluate("document.querySelector('#port').scrollTop = 1435")
+    page.wait_for_timeout(400)
+    before = page.evaluate(read)
+    first, second = sorted(before, key=lambda panel: before[panel])[:2]
+
+    del held[int(second.rsplit(":", 1)[-1]) - 9001]
+    _read_again(page, asked)
+    assert page.evaluate(read)[first] == pytest.approx(before[first], abs=1)
+
+
 def test_a_suggestion_that_leaves_above_moves_nothing_read(app_server: AppServer, signed_in_page: Page) -> None:
     """Nothing is pinned over this list: the page's heading, which does not scroll, says nothing of its place."""
     page = signed_in_page
