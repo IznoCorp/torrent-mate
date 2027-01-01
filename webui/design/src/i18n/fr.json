@@ -1328,6 +1328,7 @@
       "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande.",
       "saved": "Enregistré.",
       "savedFloor": "Résolution minimale en vigueur : {{floor}}.",
+      "takenStays": "Ce qui est déjà pris ou rangé reste tel quel : ce choix vaut pour ce qui sera cherché ensuite.",
       "startsSearch_one": "À l'enregistrement, la demande que le profil avait refusée est recherchée de nouveau tout de suite, et téléchargée si une version convient. Les autres gardent leur heure.",
       "startsSearch_other": "À l'enregistrement, les {{count}} demandes que le profil avait refusées sont recherchées de nouveau tout de suite, et téléchargées si une version convient. Les autres gardent leur heure.",
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",

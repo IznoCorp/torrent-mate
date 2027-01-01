@@ -1328,6 +1328,7 @@
       "addNotOwn": "Your role does not choose the quality of a request.",
       "saved": "Saved.",
       "savedFloor": "Minimum resolution in force: {{floor}}.",
+      "takenStays": "What is already taken or held stays as it is: this choice applies to what is searched next.",
       "startsSearch_one": "On saving, the request the profile had refused is searched again at once, and downloaded if a version suits. The others keep their hour.",
       "startsSearch_other": "On saving, the {{count}} requests the profile had refused are searched again at once, and downloaded if a version suits. The others keep their hour.",
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
