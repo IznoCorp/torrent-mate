@@ -111,7 +111,7 @@ absolute in a deployed environment.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `custom_categories` | list of string | `[]` | Category ids beyond the built-in ones. |
-| `categories.<id>.folder_name` | string | required | The category's folder name on disk. |
+| `categories.<id>.folder_name` | string | required | The category's folder name on disk. Categories of one kind may share one; the settings refuse a folder shared between films, shows and audiobooks. |
 | `categories.<id>.aliases` | list of string | `[]` | Other labels the CLI accepts for `--category`. |
 | `category_rules[]` | list | the template's | Classification rules, evaluated in order; the first that matches wins. |
 | `category_rules[].category` | string | required | The category the rule gives. |
