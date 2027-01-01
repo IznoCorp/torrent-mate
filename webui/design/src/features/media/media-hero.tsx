@@ -1,20 +1,18 @@
 // The hero of a media sheet — the banner, the title, the metadata line, the
-// rating — and the trailer row beneath it, or the sentence that says there is
-// none. The element carrying `data-part="hero"` is this one and no other.
+// rating, and on a desktop the poster. The element carrying `data-part="hero"` is
+// this one and no other.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
-import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
 import { PosterArtwork } from "../../ui/poster";
 import { SkeletonLine } from "../../ui/state-surfaces";
-import { type MediaSheet, type Trailer } from "./types";
+import { useDesk } from "../../lib/desk";
+import { type MediaSheet } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
-import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWide, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
-import { chip } from "../../ui/variants";
+import { heroImage, heroMeta, heroNote, heroPoster, heroText, heroTitle, heroWide, heroWrap, ratingSource } from "./variants";
 import { pictureRound, subscribeToPictureRounds } from "../../lib/picture-rounds";
 import { ratingOf } from "../../lib/byte-size";
-import { owedWords } from "../../lib/owed-words";
 import { marksUnbroken } from "../../lib/unbroken";
 import { wideArrival, wideArrived, wideImage } from "../../lib/wide-picture";
 
@@ -87,7 +85,6 @@ export function MediaHero({
   isFilm,
   backdrop,
   poster: served,
-  trailer,
   inFlight,
   failed,
 }: {
@@ -99,7 +96,6 @@ export function MediaHero({
   backdrop: string | null;
   /** The vertical poster, drawn until the backdrop is, or in its place: the tiles' own `PosterArtwork`. */
   poster: string | null;
-  trailer: Trailer | null;
   /** Whether the sheet's read is still out — a missing part is then a skeleton, never an answer. */
   inFlight: boolean;
   /** Whether the sheet's read FAILED — an absence is then unread, not answered. */
@@ -114,11 +110,9 @@ export function MediaHero({
   const poster = useFirstPoster(served);
   const wideDrawn = wide === "first" || wide === "arrived";
   const artwork = poster !== null || wideDrawn || wide === "coming";
-  // The images and the episodes' sheets are said beside what the folder lacks, below.
-  const owed = (sheet?.owed ?? []).filter(({ kind }) => kind === "trailer" || kind === "episode_titles");
-  const trailerOwed = owed.some((thing) => thing.kind === "trailer");
+  const desk = useDesk();
+  const drawnPoster = posterArtwork(icons, poster, title.split(" (")[0], isFilm === null ? undefined : isFilm ? "movie" : "show");
   return (
-    <>
       <div
         className={heroWrap({ poster: artwork })}
         data-part="hero"
@@ -131,12 +125,18 @@ export function MediaHero({
           aria-hidden="true"
         >
           {poster !== null && wide !== "first" ? (
-            <PosterArtwork artwork={posterArtwork(icons, poster, title.split(" (")[0], isFilm === null ? undefined : isFilm ? "movie" : "show")} />
+            <PosterArtwork artwork={drawnPoster} />
           ) : null}
           {backdrop !== null && wideDrawn ? (
             <WideLayer address={backdrop} fades={wide === "arrived"} />
           ) : null}
         </div>
+        {/* DRAWN ON A DESKTOP ALONE: the phone's banner is the poster already. A sheet with none draws its fallback. */}
+        {desk ? (
+          <div className={heroPoster()} data-part="hero/poster" aria-hidden="true">
+            <PosterArtwork artwork={drawnPoster} />
+          </div>
+        ) : null}
         <div className={heroText()} data-part="hero/content">
           <h2 className={heroTitle()} data-part="hero/title">
             {/* A TYPED ADDRESS WHOSE READ FAILED has no title to print: it says the
@@ -234,49 +234,5 @@ export function MediaHero({
           )}
         </div>
       </div>
-
-      {trailer ? (
-        <a
-          className={trailerRow()}
-          data-part="media/trailer"
-          href={`https://www.youtube.com/watch?v=${trailer.key}`}
-          target="_blank"
-          rel="noopener"
-          data-yt={trailer.key}
-        >
-          <span className={trailerPlay()}>
-            <Icon paths={icons.play} />
-          </span>{" "}
-          <span>
-            {t("screens.media.trailer")}
-            <small>{trailer.name}</small>
-          </span>{" "}
-          <span className={trailerSourcePlace()}>
-            <span className={chip({ tone: "neutral" })} data-tone="neutral">
-              <Icon paths={icons.ext} />
-              YouTube
-            </span>
-          </span>
-        </a>
-      ) : inFlight ? (
-        <p className={noInfo()}><SkeletonLine width="half" /></p>
-      ) : trailerOwed ? null : (
-        // A SENTENCE THAT SPEAKS FOR THE PROVIDER cannot be printed over a
-        // read that never reached it. « Aucune bande-annonce fournie par le
-        // provider » is an answer; after a failure the honest word is that
-        // nobody knows.
-        // AND THE TRAILER THE ENGINE FILED IS NOT « NONE » (row 409, D17): it searches in
-        // languages the sheet's provider read does not ask, and files what it finds.
-        // SAID EVEN WHEN THE PROVIDER IS SILENT: the folder holds it.
-        // AND ITS FOLDER STILL BEING READ may hold one: nobody knows yet.
-        <NoInfo>{t(sheet?.trailerFiled === true ? "screens.media.trailerFiled"
-          : sheet?.folderBeingRead === true ? "screens.media.trailerBeingRead"
-          : failed ? "screens.media.trailerUnread" : "screens.media.noTrailer")}</NoInfo>
-      )}
-      {/* WHAT THE FILED MEDIUM STILL MISSES, said even over a trailer to play: that one is the provider's page, not
-        * a file of the library.
-        */}
-      {owed.map((thing) => <NoInfo key={thing.kind}>{owedWords(thing)}</NoInfo>)}
-    </>
   );
 }

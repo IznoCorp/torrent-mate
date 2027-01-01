@@ -57,15 +57,5 @@ export function applyRail(rail: Rail): void {
   else document.documentElement.removeAttribute("data-rail");
 }
 
-/**
- * Whether the shell is drawn for a desktop — the `desk:` variant's own condition.
- *
- * READ FROM THE STYLESHEET, never re-derived: `--tm-desk` is set under the very media query and
- * selector the variant is (`styles/base.css`), so a script and a utility cannot disagree.
- *
- * Returns:
- *     True when the menu is pinned and the panels open at the side.
- */
-export function isDesktop(): boolean {
-  return getComputedStyle(document.documentElement).getPropertyValue("--tm-desk").trim() === "1";
-}
+// Whether the shell is drawn for a desktop — the `desk:` variant's own condition, read in `lib/desk.ts`.
+export { isDesktop } from "../lib/desk";

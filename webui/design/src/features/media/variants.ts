@@ -16,8 +16,10 @@ import { cva } from "../../ui/cva";
  * `overflow-x: clip`, not `hidden`: forbid overflow without creating a scroll
  * container — an animation must never be able to push the page sideways.
  */
-export const heroWrap = cva("herowrap relative -mt-5 -mx-7 mb-0 isolate overflow-x-clip", {
-  variants: { poster: { true: "", false: "noposter pt-8" } },
+export const heroWrap = cva(
+  // ON A DESKTOP the picture, the title and the poster share one cell: a title too long for the picture grows the cell.
+  "herowrap relative -mt-5 -mx-7 mb-0 isolate overflow-x-clip desk:grid desk:grid-cols-[minmax(0,1fr)] desk:-mx-9", {
+  variants: { poster: { true: "", false: "noposter pt-8 desk:pt-0" } },
   // A DEFAULT, BECAUSE `VariantProps` MAKES THE PROP OPTIONAL. A call that
   // forgets it type-checks; `true` is the shape a sheet has when it has an
   // image, which is the case the layout was drawn for.
@@ -77,7 +79,13 @@ export const heroImage = cva(
     // background at all. It was caught by reading
     // `getComputedStyle(bg, '::after')`. A gate proves what it reads.
     "after:content-[''] after:absolute after:inset-0 after:z-[2] " +
-    "after:[background:linear-gradient(to_bottom,transparent_0%,transparent_34%,color-mix(in_oklab,var(--color-background)_45%,transparent)_66%,color-mix(in_oklab,var(--color-background)_88%,transparent)_87%,var(--color-background)_100%)]",
+    "after:[background:linear-gradient(to_bottom,transparent_0%,transparent_34%,color-mix(in_oklab,var(--color-background)_45%,transparent)_66%,color-mix(in_oklab,var(--color-background)_88%,transparent)_87%,var(--color-background)_100%)] " +
+    // ON A DESKTOP: one height, picture or none, so nothing moves when it arrives; the picture stands at the right,
+    // no wider than it stays sharp, and melts into the page at its left and at its foot.
+    "desk:[grid-area:1/1] desk:self-start desk:h-[clamp(300px,42dvh,460px)] desk:min-h-0 " +
+    "desk:[&>img]:left-auto desk:[&>img]:w-[min(100%,1180px)] desk:[&>span]:left-auto desk:[&>span]:w-[min(100%,1180px)] " +
+    "desk:[&>.pfall]:left-auto desk:[&>.pfall]:w-[min(100%,1180px)] " +
+    "desk:after:[background:linear-gradient(to_right,var(--color-background)_max(0px,calc(100%_-_1180px)),color-mix(in_oklab,var(--color-background)_72%,transparent)_max(38%,calc(100%_-_900px)),transparent_86%),linear-gradient(to_bottom,transparent_45%,color-mix(in_oklab,var(--color-background)_70%,transparent)_80%,var(--color-background)_100%)]",
   {
     variants: {
       poster: {
@@ -113,7 +121,21 @@ export const heroWide = cva("absolute inset-0 z-[1] [&>img]:w-full [&>img]:h-ful
  * The title OVERLAPS the end of the melt: it belongs to the image as much as
  * to the body, and that is what stitches the two together.
  */
-export const heroText = cva("hero relative isolate -mt-[62px] py-0 px-7");
+export const heroText = cva(
+  "hero relative isolate -mt-[62px] py-0 px-7 " +
+    // ON A DESKTOP it stands at the picture's foot, to the right of the poster.
+    "desk:[grid-area:1/1] desk:self-end desk:min-w-0 desk:mt-0 desk:pl-[calc(var(--sheet-poster)_+_54px)] desk:pr-9",
+);
+
+/**
+ * The poster a desktop shows on the banner, over its foot. Its width is the sheet's (`sheetBody`), which the trailer's
+ * place reads too, to start beside it.
+ */
+export const heroPoster = cva(
+  "herocover relative z-[3] [grid-area:1/1] self-end justify-self-start ml-9 -mb-[40px] w-[var(--sheet-poster)] " +
+    "aspect-[2/3] overflow-hidden rounded-3 bg-muted shadow-[var(--mq-shadow-card)] " +
+    "[&>img]:w-full [&>img]:h-full [&>img]:object-cover [&>.pfall]:absolute [&>.pfall]:inset-0",
+);
 
 /**
  * The medium's title.
@@ -138,7 +160,9 @@ export const heroTitle = cva(
     "[text-shadow:0_2px_14px_color-mix(in_oklab,var(--color-background)_70%,transparent)] " +
     "before:content-[''] before:absolute before:-z-10 before:inset-x-0 before:-top-9 before:-bottom-9 " +
     // One literal, for the reason written at the melt above.
-    "before:[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-background)_60%,transparent)_24%,color-mix(in_oklab,var(--color-background)_88%,transparent)_40%,color-mix(in_oklab,var(--color-background)_90%,transparent)_74%,transparent)]",
+    "before:[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-background)_60%,transparent)_24%,color-mix(in_oklab,var(--color-background)_88%,transparent)_40%,color-mix(in_oklab,var(--color-background)_90%,transparent)_74%,transparent)] " +
+    // ON A DESKTOP the picture's own melt carries the title, which needs no scrim.
+    "desk:mx-0 desk:px-0 desk:text-[40px] desk:[overflow-wrap:anywhere] desk:before:hidden",
 );
 
 /** The line of facts under the title. */
@@ -413,3 +437,29 @@ export const sheetPart = cva("", { variants: { waits: { true: "hidden", false: "
 
 /** The lines standing for a part of the sheet still being read. */
 export const sheetWaits = cva("flex flex-col gap-4");
+
+// ── The desktop's sheet: two columns under the banner ───────────────────────
+// Every wrapper below generates NO BOX on a phone: what it holds stays the body's own, in the phone's order.
+
+/** The sheet's body on a desktop: wider than the reading column, and the poster's width. */
+export const sheetBody = cva("desk:w-full desk:max-w-[1680px]! desk:px-9 desk:[--sheet-poster:clamp(140px,17cqw,196px)]");
+
+/** The two columns: the story, then the acts and what is known. */
+export const sheetColumns = cva(
+  "contents desk:grid desk:grid-cols-[minmax(0,1fr)_clamp(280px,34cqw,420px)] desk:items-start desk:gap-x-9",
+);
+
+/** One of the two columns. */
+export const sheetColumn = cva("contents desk:flex desk:flex-col desk:gap-7 desk:min-w-0");
+
+/**
+ * The trailer's place: beside the poster that overlaps the banner's foot, and as tall as the overlap at least. Where
+ * the column beside the poster is too narrow to read it (a 1024 px window), it takes the column, under the overlap.
+ */
+export const trailerPlace = cva(
+  "contents desk:flex desk:flex-col desk:gap-7 desk:min-h-[40px] desk:max-w-[460px] desk:ml-[calc(var(--sheet-poster)_+_30px)] " +
+    "desk:@max-[56rem]/port:ml-0 desk:@max-[56rem]/port:mt-[40px]",
+);
+
+/** The acts at the head of the second column: nothing stands above them to be set apart from. */
+export const sheetActsPlace = cva("desk:mt-0 desk:pt-0 desk:border-t-0");

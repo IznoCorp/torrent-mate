@@ -23,7 +23,7 @@ import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
 import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
-import { sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
+import { sheetBody, sheetColumn, sheetColumns, sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
 import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, asksOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
@@ -53,6 +53,7 @@ import type { Unread } from "../../lib/unread";
 import type { Action } from "../../ui/panel/contract";
 import { SheetUnread } from "./sheet-unread";
 import { marksUnbroken } from "../../lib/unbroken";
+import { MediaTrailer } from "./media-trailer";
 import { holdPlace } from "../../lib/hold-place";
 
 /**
@@ -337,7 +338,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             READER, which would otherwise meet a heading followed by silence.
             `aria-busy` is what says the silence is temporary. */}
         <div
-          className={bodyClass()}
+          className={`${bodyClass()} ${sheetBody()}`}
           data-part="surface/body"
           data-region="screen-media/body"
           aria-busy={inFlight || heldInFlight || undefined}
@@ -369,7 +370,13 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
           ) : null}
           <QueuedActs of={{ [provider]: id, ...prov }} />
-          <MediaHero key={`${provider}/${id}/${kind ?? ""}`} title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
+          <MediaHero key={`${provider}/${id}/${kind ?? ""}`} title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} inFlight={inFlight} failed={unread} />
+
+          {/* ON A DESKTOP, TWO COLUMNS: the story, then the acts and what is known. A phone reads them one after
+              the other, these wrappers generating no box. */}
+          <div className={sheetColumns()}>
+          <div className={sheetColumn()} data-part="media/main">
+          <MediaTrailer sheet={sheet} trailer={trailer} inFlight={inFlight} failed={unread} />
 
           {/* NOTHING IS LAID UNDER WHAT IS STILL TO GROW. Drawn while the synopsis was one line, « Médiathèque » and
               « Informations » stood in view, then left it as the sheet landed (a shift of 0.45 at 390 px, 2026-12-30): a
@@ -449,12 +456,18 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
+          </div>
+          </div>
 
+          <div className={sheetColumn()} data-part="media/aside">
+          <div className={sheetPart({ waits: inFlight || heldInFlight })} data-part="media/acts">
           <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}
           {crossSeed(provider, id, kind)}
+          </div>
+          </div>
           </div>
 
         </div>

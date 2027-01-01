@@ -3,7 +3,8 @@
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import { Chip } from "../../ui/chip";
-import { sheetHeadingPlace } from "./variants";
+import { useDesk } from "../../lib/desk";
+import { sheetActsPlace, sheetHeadingPlace } from "./variants";
 import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine } from "../../ui/state-surfaces";
@@ -95,6 +96,7 @@ export function MediaDetails({
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
+  const desk = useDesk();
   // THE LIBRARY'S WRITES AND THE REQUEST ARE RIGHTS (§ 17): absent, never
   // greyed, for an account that does not hold them — the library is whole to
   // read, so nothing missing needs explaining (§ 3.0).
@@ -159,9 +161,17 @@ export function MediaDetails({
     ) : null}
   </>);
   const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
-  return (
-    <>
-      <div>
+  // WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season. ON A
+  // DESKTOP IT IS DRAWN LAST: it comes and goes with a season's asking, and above them it pushed every other button
+  // down, at the top of the page where nothing can be scrolled back (2027-01-01).
+  const journey = journeys === null ? null : (
+    <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
+      <Icon paths={journeys.icone ?? icons.list} />
+      {journeys.text}
+    </button>
+  );
+  const information = (
+      <div key="information">
         <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
           {t("screens.media.information")}
         </h2>
@@ -216,14 +226,10 @@ export function MediaDetails({
         </div>
       </div>
 
-      <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-        {/* WHAT RUNS FOR THIS SHOW, held or not, followed or not: its journey, or the list of them, one a season. */}
-        {journeys === null ? null : (
-          <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(journeys)}>
-            <Icon paths={journeys.icone ?? icons.list} />
-            {journeys.text}
-          </button>
-        )}
+  );
+  const acts = (
+      <div key="acts" className={`${sheetActions({ secondary: true })} ${sheetActsPlace()}`} data-part="sheet/actions">
+        {desk ? null : journey}
         {join}
         {together === null ? null : <NoInfo>{paused ?? t("panels.follow.followedWith", { names: together })}</NoInfo>}
         {settling ? <SkeletonLine width="half" /> : !identified ? (
@@ -360,7 +366,9 @@ export function MediaDetails({
           {profileDoor}
         </>)}
         {identified && !owns && !settling ? pauseButtons : null}
+        {desk ? journey : null}
       </div>
-    </>
   );
+  // THE DOCUMENT FOLLOWS WHAT IS SEEN (Tab, a screen reader): a desktop's second column draws the acts first.
+  return <>{desk ? [acts, information] : [information, acts]}</>;
 }
