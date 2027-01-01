@@ -16,6 +16,8 @@
   donc c'est une zone un peu morte. Le placement est donc mal choisi ».
 - **No waiting**, 17:15: « Télécommande, on attend pas la sortie de Plex 2027.0, on lance maintenant ! On
   rectifiera/améméliorera en cas d'observation différente à la sortie de Plex 2027.0 ! »
+- **Every television**, just after: « la télécommande doit rester compatible android tv, autre box et autres
+  téléviseurs, ... »: a device is what it announces, and nothing is written for one brand alone.
 
 How it is read:
 
