@@ -72,8 +72,8 @@
       "label": "Version déployée",
       "dirty": "modifié",
       "detached": "HEAD détaché — aucune branche",
-      "unavailable": "identité indisponible",
-      "unavailableReason": "cette copie n'est pas servie par l'hôte de design"
+      "unavailable": "version inconnue",
+      "unavailableReason": "le serveur n'en indique aucune"
     },
     "passwordRule": "Au moins {{minimum}} caractères, dont une majuscule, un chiffre et un caractère spécial."
   },
@@ -297,7 +297,7 @@
       "process_clean": "Nettoyage",
       "push": "Notifications push",
       "step": "Étape",
-      "tunnels": "Tunnels",
+      "tunnels": "Traitement des médias",
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "API YouTube",
@@ -662,7 +662,7 @@
         "audio": "Piste audio",
         "language": "Langue",
         "source": "Source",
-        "seeders": "Seeders",
+        "seeders": "Nombre de sources",
         "provider": "Tracker",
         "tracker_ratio_state": "État du ratio du tracker"
       },
@@ -677,7 +677,7 @@
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Écartée",
-      "previewExcludedReason": "{{seeders}} seeders, sous le minimum de {{minimum}}",
+      "previewExcludedReason": "Nombre de sources : {{seeders}}, sous le minimum de {{minimum}}",
       "previewErrorSubject": "l'aperçu du classement"
     },
     "rwk": {
@@ -1047,7 +1047,7 @@
       "crossSeed": "Cross-seed d'un torrent déjà présent",
       "seedOnly": "Gardé pour le partage seul",
       "seedOnlyLine": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
-      "ratioKept": "Gardé par RWK",
+      "ratioKept": "Gardé par RWK pour le ratio",
       "ratioKeptLine": "Gardé par RWK pour le ratio : il ne sera pas rangé dans la médiathèque.",
       "published": "Publié par vous",
       "draft": "Brouillon",
@@ -1182,10 +1182,10 @@
       "outcome": {
         "metLead": "Obligation terminée le {{date}}",
         "releasedLead": "Obligation libérée le {{date}}",
-        "seedTime": "Les {{hours}} h de seed demandées par le tracker sont atteintes.",
+        "seedTime": "Les {{hours}} h de partage demandées par le tracker sont atteintes.",
         "ratio": "Le ratio de {{ratio}} est atteint sur ce tracker (son minimum plus une marge de 0,1).",
         "ratioReached": "Le ratio demandé par le tracker est atteint.",
-        "elapsed": "Les {{hours}} h de seed demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
+        "elapsed": "Les {{hours}} h de partage demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
         "unknown": "La raison n'est pas connue.",
         "released": {
           "removedHere": "Le torrent a été retiré de qBittorrent depuis TorrentMate",
@@ -1662,7 +1662,8 @@
         "Cinq"
       ],
       "tieNote": "candidats reviennent au même score. Le classement ne tranche pas — c'est pour cela que la question vous est posée.",
-      "noMediaIdentified": "Aucun média identifié. Voici ce que les fournisseurs proposent pour ce nom.",
+      "gone": "Ce dossier n'est pas là, ou n'y est plus : il n'y a rien à identifier.",
+      "noMediaIdentified": "Aucun média identifié.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu : il n'y a rien à confirmer. « Corriger » demande à Plex de le rattacher au titre ci-dessous.",
@@ -1810,7 +1811,7 @@
       "ageHours_other": "il y a {{count}} heures",
       "ageDays_one": "il y a un jour",
       "ageDays_other": "il y a {{count}} jours",
-      "bound": "Tunnels en parallèle",
+      "bound": "Médias traités en même temps",
       "boundEdit": "Régler",
       "boundByHand": "réglé à la main, dans {{file}}",
       "boundUnset": "non défini",
@@ -2070,7 +2071,7 @@
         "search": "Recherche de releases",
         "grab": "Récupération des releases",
         "health-check": "Contrôle de santé",
-        "seed-sweep": "Suivi des obligations de seed",
+        "seed-sweep": "Suivi des obligations de partage",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
@@ -2081,7 +2082,7 @@
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
-        "prime": "Amorce d'un suivi",
+        "prime": "Première recherche d'un suivi",
         "rwk": "Recherche pour le ratio",
         "dispatch": "Rangement sur les disques",
         "scrape-resolve": "Reprise d'identification",
@@ -2362,6 +2363,9 @@
       "emptySearchNarrow": " Le filtre de catégorie est peut-être trop étroit — essayez « Tout ».",
       "emptySearchElsewhereLead": "Ce titre n'est peut-être pas chez vous.",
       "emptySearchElsewhereAction": "Le chercher pour l'ajouter",
+      "emptyWholeLead": "La médiathèque est vide.",
+      "emptyWholeBody": " Les films et les séries ajoutés apparaîtront ici.",
+      "emptyWholeAction": "Ajouter un film ou une série",
       "emptyCategoryLead": "Aucun média dans {{category}}.",
       "emptyCategoryFallback": "cette vue",
       "categoryNamed": "« {{label}} »",
@@ -2798,7 +2802,7 @@
       "todoSetAside": "Mis de côté",
       "todoYearFoot": "Indiquer l'année",
       "todoAudioFoot": "Choisir",
-      "todoReplaceFoot": "Autre version",
+      "todoReplaceFoot": "Autre release",
       "todoRequeueFoot": "Relancer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
@@ -4298,6 +4302,7 @@
     "error": {
       "again": "Nouvelle lecture en cours…",
       "lead": "Impossible de charger {{subject}}.",
+      "unreachable": "Pas de connexion avec le serveur. Rien n'est perdu — ce qui est affiché ailleurs reste valide.",
       "body": "\n      Le serveur n'a pas répondu dans le temps imparti. Rien n'est perdu — ce qui\n      est affiché ailleurs reste valide.\n      ",
       "retry": "Réessayer"
     },
@@ -5225,7 +5230,7 @@
       "yearSend": "Valider l'année",
       "yearCorrect": "Corriger l'année",
       "audioKeep": "Garder tel quel",
-      "audioReplace": "Chercher une autre version",
+      "audioReplace": "Chercher une autre release",
       "audioLeave": "Ranger les autres épisodes",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
@@ -5752,7 +5757,7 @@
       "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceOthers": "Les autres épisodes reçus sont rangés.",
-      "replaceNext": "Une autre version est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
+      "replaceNext": "Une autre release est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
       "searchNotStarted": "« {{title}} » : version écartée, mais la recherche n'est pas partie. {{why}}",
       "searchNext": "Prochaine recherche automatique : {{when}}.",
       "searchUnplanned": "Aucune recherche automatique n'est prévue : lancez « Chercher maintenant ».",
@@ -6511,7 +6516,7 @@
       "started": "Trop tard pour annuler : l'identification a commencé. Utilisez « Corriger ».",
       "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
-      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni en cours de traitement."
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
@@ -6577,7 +6582,7 @@
       "met": {
         "seed_time": {
           "title": "Obligation terminée",
-          "body": "{{title}} sur {{tracker}} : le temps de seed demandé est atteint."
+          "body": "{{title}} sur {{tracker}} : le temps de partage demandé est atteint."
         },
         "ratio": {
           "title": "Obligation terminée",
@@ -7470,10 +7475,10 @@
       "day": "le {{day}}"
     },
     "trailer": {
-      "coming": "Bande-annonce à venir, prochain essai {{when}}.",
-      "noneFound": "Aucune bande-annonce trouvée, nouvel essai {{when}}.",
-      "noneFoundEnded": "Aucune bande-annonce trouvée.",
-      "failedEnded": "La bande-annonce n'a pas pu être récupérée."
+      "coming": "Fichier de la bande-annonce à venir, prochain essai {{when}}.",
+      "noneFound": "Aucun fichier de bande-annonce trouvé, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucun fichier de bande-annonce trouvé.",
+      "failedEnded": "Le fichier de la bande-annonce n'a pas pu être récupéré."
     },
     "episode_titles": {
       "coming": "Titres des épisodes dans votre langue à venir, prochain essai {{when}}.",

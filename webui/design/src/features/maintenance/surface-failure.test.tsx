@@ -132,6 +132,8 @@ describe("MaintenancePage while its actions are on their way", () => {
       const { MaintenancePage } = await import("./page");
       const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MaintenancePage)));
       expect(html).not.toContain("data-maintopic");
+      // AND THE WAIT IS SAID: on a slow network the page stood under its title alone.
+      expect(html).toContain(i18next.t("surfaces.reading"));
     } finally {
       reads.onlyRefused = undefined;
       screen.phase = "error";

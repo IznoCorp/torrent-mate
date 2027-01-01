@@ -72,8 +72,8 @@
       "label": "Deployed version",
       "dirty": "modified",
       "detached": "detached HEAD — no branch",
-      "unavailable": "identity unavailable",
-      "unavailableReason": "this copy is not served by the design host"
+      "unavailable": "version unknown",
+      "unavailableReason": "the server names none"
     },
     "passwordRule": "At least {{minimum}} characters, with an uppercase letter, a digit and a special character."
   },
@@ -297,7 +297,7 @@
       "process_clean": "Cleaning",
       "push": "Push notifications",
       "step": "Step",
-      "tunnels": "Tunnels",
+      "tunnels": "Media processing",
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "YouTube API",
@@ -662,7 +662,7 @@
         "audio": "Audio track",
         "language": "Language",
         "source": "Source",
-        "seeders": "Seeders",
+        "seeders": "Number of sources",
         "provider": "Tracker",
         "tracker_ratio_state": "Tracker ratio state"
       },
@@ -677,7 +677,7 @@
       "previewLead": "Sample releases, ranked the way the weights shown would rank them — before anything is saved.",
       "previewScore": "{{score}} points",
       "previewExcluded": "Excluded",
-      "previewExcludedReason": "{{seeders}} seeders, below the minimum of {{minimum}}",
+      "previewExcludedReason": "Number of sources: {{seeders}}, below the minimum of {{minimum}}",
       "previewErrorSubject": "the ranking preview"
     },
     "rwk": {
@@ -1047,7 +1047,7 @@
       "crossSeed": "Cross-seed of a torrent already present",
       "seedOnly": "Kept for seeding only",
       "seedOnlyLine": "Kept for seeding only: it will not be filed in the library.",
-      "ratioKept": "Kept by RWK",
+      "ratioKept": "Kept by RWK for the ratio",
       "ratioKeptLine": "Kept by RWK for the ratio: it will not be filed in the library.",
       "published": "Published by you",
       "draft": "Draft",
@@ -1182,10 +1182,10 @@
       "outcome": {
         "metLead": "Obligation fulfilled on {{date}}",
         "releasedLead": "Obligation released on {{date}}",
-        "seedTime": "The {{hours}} h of seeding the tracker requires are reached.",
+        "seedTime": "The {{hours}} h of sharing the tracker requires are reached.",
         "ratio": "The ratio of {{ratio}} is reached on this tracker (its minimum plus a margin of 0.1).",
         "ratioReached": "The ratio the tracker asks for is reached.",
-        "elapsed": "The {{hours}} h of seeding asked for have elapsed since it was taken; the torrent was not read here.",
+        "elapsed": "The {{hours}} h of sharing asked for have elapsed since it was taken; the torrent was not read here.",
         "unknown": "The reason is not known.",
         "released": {
           "removedHere": "The torrent was removed from qBittorrent through TorrentMate",
@@ -1662,7 +1662,8 @@
         "Five"
       ],
       "tieNote": "candidates come out with the same score. The ranking cannot decide — which is why the question is put to you.",
-      "noMediaIdentified": "No title identified. Here is what the providers suggest for this name.",
+      "gone": "This folder is not there, or no longer there: there is nothing to identify.",
+      "noMediaIdentified": "No medium identified.",
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
       "plexNotFound": "Plex does not show what was filed: there is nothing to confirm.",
       "plexUnrecognised": "Plex lists it without having recognised it: there is nothing to confirm. “Correct” asks Plex to match it to the title below.",
@@ -1810,7 +1811,7 @@
       "ageHours_other": "{{count}} hours ago",
       "ageDays_one": "a day ago",
       "ageDays_other": "{{count}} days ago",
-      "bound": "Parallel tunnels",
+      "bound": "Media processed at once",
       "boundEdit": "Adjust",
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
@@ -2070,7 +2071,7 @@
         "search": "Release search",
         "grab": "Release grab",
         "health-check": "Health check",
-        "seed-sweep": "Seed obligations follow-up",
+        "seed-sweep": "Sharing obligations follow-up",
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Refresh the aired catalogue",
         "cross-seed-sweep": "Cross-seed catch-up",
@@ -2081,7 +2082,7 @@
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "command": {
-        "prime": "Follow priming",
+        "prime": "First search of a follow",
         "rwk": "Ratio search",
         "dispatch": "Filing to the disks",
         "scrape-resolve": "Identification resume",
@@ -2362,6 +2363,9 @@
       "emptySearchNarrow": " The category filter may be too narrow — try “All”.",
       "emptySearchElsewhereLead": "This title may not be in your library.",
       "emptySearchElsewhereAction": "Search for it to add it",
+      "emptyWholeLead": "The library is empty.",
+      "emptyWholeBody": " The films and series added will show here.",
+      "emptyWholeAction": "Add a film or a series",
       "emptyCategoryLead": "No title in {{category}}.",
       "emptyCategoryFallback": "this view",
       "categoryNamed": "“{{label}}”",
@@ -2798,7 +2802,7 @@
       "todoSetAside": "Set aside",
       "todoYearFoot": "Enter the year",
       "todoAudioFoot": "Choose",
-      "todoReplaceFoot": "Another version",
+      "todoReplaceFoot": "Another release",
       "todoRequeueFoot": "Rerun",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
@@ -4298,6 +4302,7 @@
     "error": {
       "again": "Reading again…",
       "lead": "Unable to load {{subject}}.",
+      "unreachable": "No connection to the server. Nothing is lost — what is shown elsewhere remains valid.",
       "body": "\n      The server did not answer in time. Nothing is lost — what is shown\n      elsewhere remains valid.\n      ",
       "retry": "Try again"
     },
@@ -5225,7 +5230,7 @@
       "yearSend": "Save the year",
       "yearCorrect": "Correct the year",
       "audioKeep": "Keep as it is",
-      "audioReplace": "Look for another version",
+      "audioReplace": "Look for another release",
       "audioLeave": "File the other episodes",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
@@ -5752,7 +5757,7 @@
       "replaceFiles": "The files received go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceEpisodes": "The files of {{episodes}} go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceOthers": "The other episodes received are filed.",
-      "replaceNext": "Another version is looked for at once, without “{{release}}”, as “Search now” does. What the search finds is said here.",
+      "replaceNext": "Another release is looked for at once, without “{{release}}”, as “Search now” does. What the search finds is said here.",
       "searchNotStarted": "“{{title}}”: version set aside, but the search did not start. {{why}}",
       "searchNext": "Next automatic search: {{when}}.",
       "searchUnplanned": "No automatic search is planned: use “Search now”.",
@@ -6511,7 +6516,7 @@
       "started": "Too late to take it back: the identification has started. Use Correct instead.",
       "filing": "This medium is being filed: nothing was changed. Correct it from its sheet once it is in the library.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
-      "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor carried by a tunnel."
+      "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor being processed."
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
@@ -6577,7 +6582,7 @@
       "met": {
         "seed_time": {
           "title": "Obligation fulfilled",
-          "body": "{{title}} on {{tracker}}: the required seed time is reached."
+          "body": "{{title}} on {{tracker}}: the required sharing time is reached."
         },
         "ratio": {
           "title": "Obligation fulfilled",
@@ -7470,10 +7475,10 @@
       "day": "on {{day}}"
     },
     "trailer": {
-      "coming": "Trailer to come, next try {{when}}.",
-      "noneFound": "No trailer found, next try {{when}}.",
-      "noneFoundEnded": "No trailer found.",
-      "failedEnded": "The trailer could not be fetched."
+      "coming": "Trailer file to come, next try {{when}}.",
+      "noneFound": "No trailer file found, next try {{when}}.",
+      "noneFoundEnded": "No trailer file found.",
+      "failedEnded": "The trailer file could not be fetched."
     },
     "episode_titles": {
       "coming": "Episode titles in your language to come, next try {{when}}.",

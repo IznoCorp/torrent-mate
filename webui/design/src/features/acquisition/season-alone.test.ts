@@ -69,7 +69,7 @@ describe("the words", () => {
 
   it("say which are missing, why, and until when the season waits", () => {
     const note = seasonAloneNote(card("request"));
-    expect(note).toContain("2 épisodes manquent (E09, E10) : 2 ");
+    expect(note).toContain("2 épisodes manquent (E09, E10)\u00a0: 2 ");
     expect(note).toContain("un par un à partir du");
   });
 });
@@ -93,6 +93,6 @@ describe("the tap", () => {
     await Promise.all([takeSeasonEpisodes("Silo", 2, "tvdb:123"), takeSeasonEpisodes("Silo", 2, "tvdb:123")]);
 
     expect(sent).toEqual(["POST /api/v1/acquisition/follows/tvdb%3A123/seasons/2/episodes"]);
-    expect(said).toEqual(["Saison 2 de « Silo » : 10 épisodes demandés séparément."]);
+    expect(said).toEqual(["Saison 2 de «\u00a0Silo\u00a0»\u00a0: 10 épisodes demandés séparément."]);
   });
 });
