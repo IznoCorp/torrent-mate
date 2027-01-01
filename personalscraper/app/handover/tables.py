@@ -90,6 +90,7 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "plex_gone": (LEFT, "preprod paths Plex is to be told are gone"),
     "playback_now": (LEFT, "what plays as this environment hears it"),
     "plex_device": (REBUILT, "read from Plex"),
+    "plex_item_id": (REBUILT, "read from Plex"),
     "plex_link": (LEFT, "made by signing in; read to match accounts"),
     "plex_person": (REBUILT, "read from Plex"),
     "plex_pin": (LEFT, _ENVIRONMENT),

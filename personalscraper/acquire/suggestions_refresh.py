@@ -10,7 +10,7 @@ Politeness, as ``library-catalogue-refresh``'s: a deck refreshed within
 :data:`DEFAULT_MIN_INTERVAL_S` is not built again (unless forced): its run asks the seeds never asked
 yet (titles held or followed since) and ADDS what they bring. A run takes both kinds in turn. Where the
 personal cards leave a kind short, the titles popular now complete it
-(:mod:`personalscraper.acquire._suggestion_popular`). At most ``max_seeds`` seeds
+(:mod:`personalscraper.acquire.suggestion_popular`). At most ``max_seeds`` seeds
 are asked per run. The seeds rotate: the store remembers when each was asked
 (``suggestion_seed``) and a run takes the seeds least recently asked first, the follows before the
 library among equals, so the seeds a run left over are the next run's first. A provider failure on
@@ -50,7 +50,9 @@ from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 import requests
 
-from personalscraper.acquire._suggestion_popular import (
+from personalscraper.acquire._suggestion_store import undetailed_rows
+from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
+from personalscraper.acquire.suggestion_popular import (
     MAX_PAGES,
     POPULAR,
     POPULAR_FLOOR,
@@ -60,8 +62,6 @@ from personalscraper.acquire._suggestion_popular import (
     is_short,
     row_tokens,
 )
-from personalscraper.acquire._suggestion_store import undetailed_rows
-from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
