@@ -63,6 +63,7 @@ check: lint
 	python3 scripts/check-css-tokens.py
 	python3 scripts/check-component-once.py
 	python3 scripts/check-i18n-placeholders.py
+	python3 scripts/check-title-match.py
 	python3 scripts/check-command-safety.py
 	python3 scripts/check-viewport-directives.py
 	python3 scripts/compare-contracts.py --check --have v1
