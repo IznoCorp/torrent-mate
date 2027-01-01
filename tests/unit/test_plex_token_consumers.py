@@ -19,6 +19,7 @@ PACKAGE = Path(__file__).resolve().parents[2] / "personalscraper"
 _READERS = {
     "app/composition.py": "the door's own client and server token, and the library's, after ``library_settings``",
     "commands/plex_guard.py": "reads the settings ``library_settings`` returned",
+    "commands/remote_devices.py": "reads the settings ``library_settings`` returned",
     "subscribers/plex.py": "``build_plex_subscriber`` takes the settings its callers filtered",
 }
 
@@ -33,15 +34,17 @@ def _sources() -> dict[str, str]:
 
 
 def test_only_the_known_files_read_the_plex_token() -> None:
-    """A file that reads ``settings.plex_token`` is one of the three above; a fifth must be added here, on purpose."""
+    """A file that reads ``settings.plex_token`` is one of those above; another must be added here, on purpose."""
     readers = {path for path, text in _sources().items() if re.search(r"\bsettings\.plex_token\b", text)}
 
     assert readers == set(_READERS)
 
 
-@pytest.mark.parametrize("path", ["app/tunnels/kernels.py", "commands/supervise.py", "commands/plex_guard.py"])
+@pytest.mark.parametrize(
+    "path", ["app/tunnels/kernels.py", "commands/supervise.py", "commands/plex_guard.py", "commands/remote_devices.py"]
+)
 def test_the_other_consumers_read_the_library_settings(path: str) -> None:
-    """The kernels, the supervisor's probes and ``plex-guard`` get their token from ``library_settings``."""
+    """The kernels, the supervisor's probes, ``plex-guard`` and ``remote-devices`` get their token from ``library_settings``."""
     assert "library_settings(" in _sources()[path]
 
 

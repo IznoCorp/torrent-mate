@@ -33,7 +33,8 @@ _FRENCH = (("A_AC3", "fre"),)
 def _encode(made: Path, size: str) -> Path:
     """A real video of one minute with a French sound track."""
     picture = ["-f", "lavfi", "-i", f"testsrc=size={size}:rate=2:duration=60"]
-    sound = ["-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-shortest", "-metadata:s:a:0", "language=fre"]
+    # Bounded itself: left endless and cut by `-shortest`, the sound ran minutes past the picture on a busy runner.
+    sound = ["-f", "lavfi", "-t", "60", "-i", "anullsrc=r=8000:cl=mono", "-metadata:s:a:0", "language=fre"]
     codecs = ["-c:v", "mpeg4", "-q:v", "2", "-g", "10", "-c:a", "aac", "-b:a", "16k"]
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *picture, *sound, *codecs, str(made)], check=True)
     return made

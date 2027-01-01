@@ -11,9 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from personalscraper.acquire._suggestion_popular import PopularReader
 from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses, lacks_synopses
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.suggestion_popular import PopularReader
 from personalscraper.acquire.suggestions_refresh import (
     DEFAULT_MAX_DETAILS,
     DEFAULT_MAX_SEEDS,
