@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.video_length import outlasted_short_of, played_minutes, video_minutes
 from personalscraper.core.whole_work import (
     WHOLE_EPISODE,
@@ -169,7 +170,8 @@ def subtitles_of(video: Path) -> list[Path]:
         one
         for one in video.parent.iterdir()
         if one.suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS
-        and re.match(rf"{re.escape(video.stem)}(?![\w])", one.name)
+        and (after := after_prefix(one.name, video.stem)) is not None
+        and not re.match(r"\w", after)
     ]
 
 
@@ -197,7 +199,7 @@ def name_parts(parts: Sequence[Path], title: str, result: ScrapeResult, *, dry_r
             whole = False
             continue
         for one in beside:
-            rename_video(one, one.with_name(f"{stem}{one.name[len(part.stem) :]}"), result)
+            rename_video(one, one.with_name(f"{stem}{after_prefix(one.name, part.stem)}"), result)
     return whole
 
 

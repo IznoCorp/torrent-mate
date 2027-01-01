@@ -33,6 +33,7 @@ from personalscraper.core.media_types import (
     is_sample_path,
     is_trailer_path,
 )
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
@@ -551,7 +552,7 @@ def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
 def _owner(stem: str, videos: Mapping[str, str]) -> str | None:
     """The video stem a subtitle's stem is named after (the longest that fits), ``None`` when none."""
     fitting = [
-        base for base in videos if stem == base or (stem.startswith(base) and stem[len(base) :].startswith((*".-_ ",)))
+        base for base in videos if (after := after_prefix(stem, base)) is not None and (not after or after[0] in ".-_ ")
     ]
     return max(fitting, key=len, default=None)
 
@@ -576,7 +577,7 @@ def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
         stem = str(PurePosixPath(subtitle).with_suffix(""))
         owner = _owner(stem, videos)
         if owner is not None:
-            language, forced = _sidecar(stem[len(owner) :], attached=True)
+            language, forced = _sidecar(after_prefix(stem, owner) or "", attached=True)
             found[videos[owner]].append(_Subtitle(language, forced, certain=True))
         else:
             language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
@@ -642,7 +643,8 @@ def french_subtitle_among(files: Sequence[Path], video: str, kept: Sequence[Path
     """
 
     def suffix(path: Path, of: str) -> str:
-        return unicodedata.normalize("NFC", path.name)[len(PurePosixPath(of).stem) :].casefold()
+        after = after_prefix(path.name, PurePosixPath(of).stem) or ""
+        return unicodedata.normalize("NFC", after).casefold()
 
     there = {suffix(one, kept_video) for one in kept}
     for one in files:

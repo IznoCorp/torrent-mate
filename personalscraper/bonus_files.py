@@ -19,6 +19,7 @@ from pathlib import Path, PurePath
 from typing import Final
 
 from personalscraper.core.media_types import EXTRAS_DIR_NAMES, TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_merge_landing
 
@@ -65,7 +66,7 @@ class BonusUnit:
             in_place = number == 1 and self.entries[0].parent == bonus
             own = "" if in_place else f"{label.rstrip(' -') or 'Disc'}{end}"
             return [(one, bonus / own / one.name) for one in self.entries]
-        tails = [one.name[len(self.stem) :] for one in self.entries]
+        tails = [after_prefix(one.name, self.stem) or "" for one in self.entries]
         room = _LONGEST_NAME - _bytes(end) - max(map(_bytes, tails))
         stem = f"{label}{self.stem}"
         while _bytes(stem) > room and stem:
@@ -132,7 +133,7 @@ def units_of(bonus: Path) -> list[BonusUnit]:
         stems = [one.stem for one in files if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
         groups: dict[str, list[Path]] = {}
         for one in files:
-            own = [stem for stem in stems if one.name.startswith((f"{stem}.", f"{stem}-"))]
+            own = [stem for stem in stems if (after_prefix(one.name, stem) or "").startswith((".", "-"))]
             groups.setdefault(max(own, key=len, default=one.stem), []).append(one)
         found.extend(BonusUnit(tuple(files), folder.relative_to(bonus), stem) for stem, files in groups.items())
     return sorted(found, key=lambda unit: unit.entries)

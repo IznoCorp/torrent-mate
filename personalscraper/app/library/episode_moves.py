@@ -37,7 +37,7 @@ from typing import Final, Protocol, cast
 from personalscraper.app.library.listing import on_a_mounted_volume
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.core.media_types import SIDE_FILE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
-from personalscraper.core.path_forms import fold_text
+from personalscraper.core.path_forms import after_prefix, fold_text
 from personalscraper.episode_names import episode_span
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
@@ -508,11 +508,10 @@ def tail_of(name: str, stem: str) -> str:
     Raises:
         ValueError: The name does not continue the stem.
     """
-    wanted = fold_text(stem)
-    for at in range(len(name)):
-        if name[at] in _AFTER_STEM and fold_text(name[:at]) == wanted:
-            return name[at:]
-    raise ValueError(name)
+    rest = after_prefix(name, stem, any_case=True)
+    if not rest or rest[0] not in _AFTER_STEM:
+        raise ValueError(name)
+    return rest
 
 
 def bearer_of(place: Path, *, but: Path | None = None) -> str | None:

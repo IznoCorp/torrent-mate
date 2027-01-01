@@ -561,7 +561,7 @@
       "unknown_category": "Ce réglage n'a pas été enregistré : une catégorie nommée n'existe pas.",
       "invalid_category_name": "Ce réglage n'a pas été enregistré : le nom d'une catégorie s'écrit en minuscules, chiffres et tirets bas, et commence par une lettre.",
       "category_name_taken": "Ce réglage n'a pas été enregistré : ce nom est déjà celui d'une catégorie de TorrentMate.",
-      "folder_name_invalid": "Ce réglage n'a pas été enregistré : il faut le nom d'un seul dossier, sans « / » ni « \\ », et ni « . » ni « .. ».",
+      "folder_name_invalid": "Ce réglage n'a pas été enregistré : il faut le nom d'un seul dossier, sans espace au début ni à la fin, sans « / » ni « \\ », et ni « . » ni « .. ».",
       "folder_name_taken": "Ce réglage n'a pas été enregistré : ce dossier est celui d'une catégorie d'un autre genre (films, séries ou livres audio).",
       "folder_missing": "Ce réglage n'a pas été enregistré : ce dossier n'existe pas.",
       "unknown_tracker": "Ce réglage n'a pas été enregistré : un tracker nommé n'est pas configuré.",

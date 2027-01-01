@@ -23,7 +23,7 @@ from personalscraper.core.media_types import (
     is_extras_path,
     is_sample_path,
 )
-from personalscraper.core.path_forms import fold_text
+from personalscraper.core.path_forms import after_prefix, fold_text
 from personalscraper.core.video_length import outlasted_short_of, played_minutes, video_minutes
 from personalscraper.core.whole_work import Doubt, doubt_of
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
@@ -567,10 +567,11 @@ def _cleanup_stale_files(
 
     removed = 0
     for f in list(directory.iterdir()):
-        if not f.is_file() or not f.name.startswith(old_prefix):
+        after = after_prefix(f.name, old_prefix)
+        if after is None or not f.is_file():
             continue
         # Build the expected sanitized equivalent
-        new_name = new_prefix + f.name[len(old_prefix) :]
+        new_name = new_prefix + after
         target = directory / new_name
         if not target.exists():
             continue
