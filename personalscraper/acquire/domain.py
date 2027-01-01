@@ -233,6 +233,7 @@ _GRAB_FAILURE: dict[str, str] = {
     "tracker_auth": "key_refused",
     "shared_hash": "already_in_client",
     "sandbox_hash": "already_in_client",
+    "ratio_hash": "already_in_client",
     "hash_underivable": "unverifiable",
     "scope_unverifiable": "unverifiable",
     "no_seeders": "no_seeders",

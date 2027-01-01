@@ -261,6 +261,10 @@ class TorznabDescriptor:
         return self.provider.value
 
 
+#: The rows asked of a listing with no query.
+RECENT_LIMIT: Final = 100
+
+
 class TorznabClient(TorrentSearchable, CategoryListable):
     """Torznab XML client, parameterized by a :class:`TorznabDescriptor`.
 
@@ -408,6 +412,17 @@ class TorznabClient(TorrentSearchable, CategoryListable):
             self.provider_name,
             lambda: self._parse_rss(cast("dict[str, Any]", raw)),
         )
+
+    def recent(self) -> list[TrackerResult]:
+        """List the indexer's newest releases: its default search with an empty query, one page.
+
+        Returns:
+            The results as the indexer orders them.
+        """
+        descriptor = self._descriptor
+        params: dict[str, Any] = {"t": descriptor.default_endpoint, "q": "", "limit": RECENT_LIMIT}
+        raw = self._request(params)
+        return wrap_parser_drift(self.provider_name, lambda: self._parse_rss(cast("dict[str, Any]", raw)))
 
     def get_categories(self) -> dict[str, str]:
         """Fetch the caps document and flatten the categories tree.

@@ -144,6 +144,18 @@
     "offBy": null
   },
   {
+    "id": "rwk",
+    "enabled": true,
+    "cron": "30 */4 * * *",
+    "lastAt": 1786339800,
+    "lastOutcome": "success",
+    "lastRunUid": "a-rwk",
+    "nextAt": 1786354200,
+    "state": "on_time",
+    "command": "rwk",
+    "offBy": null
+  },
+  {
     "id": "library-catalogue-refresh",
     "enabled": true,
     "cron": "0 6 * * *",

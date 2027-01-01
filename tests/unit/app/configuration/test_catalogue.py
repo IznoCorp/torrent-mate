@@ -201,7 +201,7 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
 def test_the_passes_are_every_job_with_the_environment_cadence(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """The switch, then fourteen cadences and their switches; an unset key follows the environment."""
+    """The switch, then fifteen cadences and their switches; an unset key follows the environment."""
     (config_dir / "schedules.json5").write_text(
         '{ schedules: { enabled: false, jobs: { grab: { cron: "5 1 * * *" } } } }', encoding="utf-8"
     )
@@ -210,7 +210,7 @@ def test_the_passes_are_every_job_with_the_environment_cadence(
     passes = next(topic for topic in topics if topic.id is TopicId.SCHEDULES)
     values = {setting.key: setting.raw for setting in passes.settings}
     assert passes.file_names == ("schedules",)
-    assert len(passes.settings) == 29
+    assert len(passes.settings) == 31
     assert values["schedules.jobs.grab.cron"] == "5 1 * * *"
     assert values["schedules.jobs.grab.enabled"] is True
     assert values["schedules.jobs.search.cron"] == "10 3,15 * * *"
@@ -233,13 +233,18 @@ def _edit_rwk_folder(config_dir: Path) -> None:
 def test_trackers_view_alone_reads_the_tracker_settings_and_no_path(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """The Trackers page's right answers the trackers' settings and RWK's two bounds, never RWK's folder."""
+    """The Trackers page's right answers the trackers' settings, RWK's switches and bounds, never RWK's folder."""
     _edit_rwk_folder(config_dir)
     topics = _topics(config_dir, actor_with(Right.TRACKERS_VIEW))
 
     assert [(topic.id, topic.file_names) for topic in topics] == [(TopicId.ACQUISITION, ("tracker", "watch_seed"))]
     others = {setting.key for setting in topics[0].settings if not setting.key.startswith("tracker.")}
-    assert others == {"rwk.disk_ceiling_gb", "rwk.free_space_floor_gb"}
+    assert others == {
+        "rwk.mode",
+        "rwk.disk_ceiling_gb",
+        "rwk.free_space_floor_gb",
+        *(f"rwk.trackers.{name}.{one}" for name in ("v3x", "draupnirr", "c411") for one in ("enabled", "batch")),
+    }
     assert not any(setting.type is SettingType.PATH for setting in topics[0].settings)
 
 

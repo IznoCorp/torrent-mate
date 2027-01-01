@@ -85,6 +85,7 @@ _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
         "resumeSeason",
         "setAcquisitionProfile",
     ),
+    JobKind.RATIO: ("runRatioPass", "takeRatioCandidate"),
 }
 
 
@@ -544,7 +545,8 @@ class RunService:
             AppForbidden: ``right.missing`` (``acquisition.pilot.any``) for a whole-queue search or grab, or
                 for a follow the actor is no requester of (a follow that does not exist has none).
         """
-        if job.kind is JobKind.DETECT or actor.holds(Right.ACQUISITION_PILOT_ANY):
+        # RWK acts on no follow: its operations' right (:data:`_JOB_OPERATIONS`) is the whole of it.
+        if job.kind in (JobKind.DETECT, JobKind.RATIO) or actor.holds(Right.ACQUISITION_PILOT_ANY):
             return
         if job.kind is JobKind.CHECK and job.account is not None:
             if job.account == actor.account_id and actor.holds(Right.ACQUISITION_PILOT_OWN):

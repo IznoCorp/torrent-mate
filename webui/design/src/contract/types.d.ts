@@ -1900,6 +1900,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/ratio-keeper/pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What RWK's last pass read and took
+         * @description The last pass's results, kept, and whether one is queued or running. A read: no tracker is asked by it.
+         */
+        get: operations["readRatioPass"];
+        put?: never;
+        /**
+         * RWK: look now
+         * @description Queue one pass by hand, in `trial` or `on`: it asks each tracker switched on for its recent releases. In `on` it takes; in `trial` it says. A second ask while one waits answers the same run. Refused 409 `ratio.off` while `rwk.mode` is `off`, `ratio.no_tracker` while no tracker is on.
+         */
+        post: operations["runRatioPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trackers/ratio-keeper/candidates/{candidateId}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * RWK: take this one
+         * @description Queue the take of ONE candidate of the last pass, in `trial` or `on`. Every check of a pass applies at the moment it runs: still stated free, room, floor, folder, tag, tracker on and not in breach, today's batch. What refuses it is read on the candidate (`notTaken`). Refused 409 `ratio.off` while `rwk.mode` is `off`.
+         */
+        post: operations["takeRatioCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/yields": {
         parameters: {
             query?: never;
@@ -4465,6 +4509,11 @@ export interface components {
             freeSpaceBytes: number | null;
             /** @description whether `rwk.download_dir` is set */
             folderSet: boolean;
+            mode: components["schemas"]["RwkMode"];
+            /** @description each tracker RWK knows, in the order it is searched */
+            trackers: components["schemas"]["RwkTrackerSetting"][];
+            /** @description whether the engine that runs queued passes is up; null when that is not known. False, « look now » and « take » would only wait */
+            engineRunning: boolean | null;
         };
         /** @description a torrent's yield over its last days */
         RecentYield: {
@@ -5209,7 +5258,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5516,7 +5565,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "rwk";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -6112,6 +6161,119 @@ export interface components {
             runUid: string | null;
             /** @description the `RefusalCode` it was refused with, null when it was asked: what `searchForFollow` refuses with, or `internal` when it could not be asked */
             refused: string | null;
+        };
+        /**
+         * @description `rwk.mode`: `off` searches and takes nothing; `trial` searches and says what it would take; `on` takes
+         * @enum {string}
+         */
+        RwkMode: "off" | "trial" | "on";
+        /**
+         * @description a tracker RWK may take from (digitalcore has no target yet)
+         * @enum {string}
+         */
+        RwkTrackerName: "c411" | "v3x" | "draupnirr";
+        /**
+         * @description why a listed release is no candidate: its tracker states no factor; it is counted (factor above 0); nobody seeds it; more seeders than this tracker is looked for; no size stated; too large to end quickly; the library holds it; a follow holds or awaits it; the client already holds it
+         * @enum {string}
+         */
+        RwkRefusal: "freeleech_unstated" | "not_free" | "no_seeder" | "too_many_seeders" | "size_unknown" | "too_large" | "in_library" | "followed" | "in_client";
+        /**
+         * @description why a candidate was not taken, or why nothing more is: `trial` only says; `off` was switched off meanwhile; `tracker_off`, its switch; `tracker_breached`, that tracker has a broken obligation not yet seen; `rules_unknown`, its seeding rules are not written in the settings; `held_off`, the engine switched it off for a failure; `batch_reached`, today's batch is taken; `held_limit`, as many as this tracker pays in full are held; `ceiling_reached`, `floor_reached`, no room; `size_unknown`, a torrent's size cannot be read; `client_unavailable`; `no_folder`, no arrival folder set; `folder_unavailable`, it cannot be read or made; `folder_outside_sandbox`; `no_tag`, this environment has no ratio tag; `lock_busy`, another environment is taking; `freeleech_gone`, its tracker states it counted now; `freeleech_unconfirmed`, it cannot be stated again; `in_client`; `fetch_failed`, its `.torrent` could not be read; `obligation_unwritten`; `add_failed`, the client refused it; `no_free_release`, no tracker listed a release to take; `library_unreadable`, what the library holds cannot be read
+         * @enum {string}
+         */
+        RwkNotTaken: "trial" | "off" | "tracker_off" | "tracker_breached" | "rules_unknown" | "held_off" | "batch_reached" | "held_limit" | "ceiling_reached" | "floor_reached" | "size_unknown" | "client_unavailable" | "no_folder" | "folder_unavailable" | "folder_outside_sandbox" | "no_tag" | "lock_busy" | "freeleech_gone" | "freeleech_unconfirmed" | "in_client" | "fetch_failed" | "obligation_unwritten" | "add_failed" | "no_free_release" | "library_unreadable";
+        /** @description one tracker's RWK settings and what it took today */
+        RwkTrackerSetting: {
+            name: components["schemas"]["RwkTrackerName"];
+            /** @description `rwk.trackers.<name>.enabled`; off, it is neither searched nor taken from */
+            enabled: boolean;
+            /** @description `rwk.trackers.<name>.batch`: the most torrents taken from it in a day */
+            batch: number;
+            /** @description how many this environment took from it today; null when it is not known */
+            takenToday: number | null;
+        };
+        /** @description how many releases of one tracker one reason set aside */
+        RwkRefused: {
+            reason: components["schemas"]["RwkRefusal"];
+            /** @description how many */
+            count: number;
+        };
+        /** @description what one pass read of one tracker */
+        RwkPassTracker: {
+            name: components["schemas"]["RwkTrackerName"];
+            /**
+             * @description `searched`: its listing was read; `failed`: it did not answer; `skipped`: not asked, `reason` says why
+             * @enum {string}
+             */
+            outcome: "searched" | "failed" | "skipped";
+            /** @description why it was skipped; null otherwise */
+            reason: components["schemas"]["RwkNotTaken"] | null;
+            /** @description releases its listing gave */
+            seen: number;
+            /** @description those its tracker states free */
+            free: number;
+            /** @description the releases set aside, by reason; only the reasons that set one aside */
+            refused: components["schemas"]["RwkRefused"][];
+        };
+        /** @description one release a pass would take, or took */
+        RwkCandidate: {
+            /** @description names it for `takeRatioCandidate` */
+            id: string;
+            tracker: components["schemas"]["RwkTrackerName"];
+            /** @description its release name */
+            title: string;
+            /** @description its size */
+            sizeBytes: number;
+            /** @description its seeders when listed */
+            seeders: number;
+            /** @description the points it is expected to earn per GiB and per day, in its tracker's own unit (never compared between trackers); null when the tracker publishes no formula */
+            pointsPerGibDay: number | null;
+            /**
+             * @description `published`: the tracker's own formula; `estimate`: an unofficial one; `none`: no formula
+             * @enum {string}
+             */
+            pointsSource: "published" | "estimate" | "none";
+            /**
+             * @description why it stands where it does among its tracker's: the most points per GiB per day, or, with no formula, the fewest seeders
+             * @enum {string}
+             */
+            rankedBy: "points" | "seeders";
+            /** @description whether it was added to the client */
+            taken: boolean;
+            /** @description why not; null when taken */
+            notTaken: components["schemas"]["RwkNotTaken"] | null;
+        };
+        /** @description THE LAST PASS of RWK: what it read and what it took, or would take */
+        RatioPass: {
+            /** @description the run it was */
+            runUid: string;
+            mode: components["schemas"]["RwkMode"];
+            /** @description asked by a person, not by the schedule */
+            byHand: boolean;
+            /** @description epoch seconds */
+            startedAt: number;
+            /** @description epoch seconds; null while it runs */
+            endedAt: number | null;
+            /** @description why nothing, or nothing more, was taken, whatever the release; null when every candidate was judged on its own */
+            stoppedReason: components["schemas"]["RwkNotTaken"] | null;
+            /** @description each tracker, searched or not */
+            trackers: components["schemas"]["RwkPassTracker"][];
+            /** @description the releases to take, best first: each tracker's in its own order, the trackers taking turns */
+            candidates: components["schemas"]["RwkCandidate"][];
+        };
+        /** @description the pass waiting or running, and the last one read */
+        RatioPassState: {
+            /** @description the pass or the take queued or running; null when none is */
+            pendingRunUid: string | null;
+            /** @description null before the first pass */
+            last: components["schemas"]["RatioPass"] | null;
+            /** @description the candidate a queued or running take is for; null for a pass, or when nothing is pending */
+            pendingCandidateId: string | null;
+        };
+        /** @description the run that answers the ask */
+        RatioRunQueued: {
+            /** @description its uid, read by `readRun` */
+            runUid: string;
         };
     };
     responses: {
@@ -10184,6 +10346,94 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRatioPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the pass */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioPassState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    runRatioPass: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioRunQueued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    takeRatioCandidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description `RwkCandidate.id` */
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioRunQueued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

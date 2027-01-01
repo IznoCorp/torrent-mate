@@ -143,6 +143,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         # The engine's queue, its jobs and the system.
         # A pass asked for a follow waits, then starts: its card's « in the queue » follows both ([551]).
         "RunQueued": (
+            "readRatioPass",
             # An episode asked is counted so while a search waits or runs for it.
             "readLibraryIncomplete",
             "readMediaSeasons",
@@ -179,6 +180,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readQuarantine",
         ),
         "RunSettled": (
+            "readRatioPass",
             "readQueuedActs",
             "readMaintenanceActions",
             "readLocks",
@@ -457,6 +459,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "TrackerReenabled": ("readTrackers",),
         "RatioMeasured": ("readTrackers", "readTrackerLedger"),
         "BrokenObligationSeen": ("readTrackers",),
+        "RatioPassChanged": ("readRatioPass", "readRatioKeeper", "readDownloads"),
         "LostSeedMoved": (
             "readObligations",
             "readTrackers",

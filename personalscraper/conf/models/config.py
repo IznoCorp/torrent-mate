@@ -76,7 +76,7 @@ class Config(_StrictModel):
             Disabled by default (enabled=False).
         watch: Watcher daemon configuration (watch-seed feature).
             Disabled by default (enabled=False).
-        rwk: RWK's settings, the room its ratio torrents may take. Nothing downloads yet.
+        rwk: RWK's switches and the room its ratio torrents may take; off until a person turns it on.
         web: TorrentMate web UI server configuration (tm-shell feature).
         pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
         schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).

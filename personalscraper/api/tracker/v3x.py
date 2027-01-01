@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import (
@@ -87,6 +87,9 @@ V3X_ACCOUNT_PATH = "/api/me"
 
 #: Rows requested per search: the capture's own ``limit``.
 V3X_SEARCH_LIMIT = 100
+
+#: The rows asked of the listing with no query: the most the tracker answers in one request.
+V3X_RECENT_LIMIT: Final = 500
 
 #: ``MediaType`` → the ``cat`` value sent. v3x has no anime and no documentary class, so a
 #: kind is searched in the family of its nature; the capture proved a single family per call.
@@ -352,6 +355,19 @@ class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
             ``{"Movies": "2000", "TV": "5000"}``.
         """
         return dict(_CATEGORY_NAMES)
+
+    def recent(self) -> list[TrackerResult]:
+        """List the newest releases: the indexer's search with an empty query and no family, one page.
+
+        Returns:
+            The results as the indexer orders them.
+
+        Raises:
+            TrackerAuthError: The tracker answered 401 or 403.
+            ApiError: Any other transport failure, or a payload whose shape drifted.
+        """
+        body = self._request({"q": "", "limit": V3X_RECENT_LIMIT})
+        return wrap_parser_drift(ProviderName.V3X.value, lambda: [_parse_result(row) for row in body["results"]])
 
     def account_stats(self) -> TrackerAccountStats:
         """Read the account's standing from ``GET /api/me`` (Bearer).

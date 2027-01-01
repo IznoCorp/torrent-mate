@@ -124,6 +124,8 @@ class JobKind(StrEnum):
     GRAB = "grab"
     #: « Vérifier maintenant »: a detection asked by a person, then the search and the grab of what it opened alone.
     CHECK = "check"
+    #: RWK: one pass over the switched-on trackers, or one candidate of the last taken by hand.
+    RATIO = "ratio"
 
 
 class TunnelAction(StrEnum):
@@ -389,6 +391,7 @@ class AcquisitionJob:
             other; ``None`` for every follow. A check only.
         wanted_ids: The only rows a ``prime`` works on: those a change of the follow's profile made due again.
             It then detects nothing, and searches and grabs no other row. Empty for the whole amorce.
+        candidate: The candidate of RWK's last pass a ``ratio`` takes by hand; ``None`` for a pass.
     """
 
     kind: JobKind
@@ -399,6 +402,7 @@ class AcquisitionJob:
     release_id: str | None = None
     account: str | None = None
     wanted_ids: tuple[int, ...] = ()
+    candidate: str | None = None
 
     @property
     def asked_by_hand(self) -> bool:
@@ -429,6 +433,8 @@ class AcquisitionJob:
                 on anything but the grab of one follow, a wanted row with no release, a release handle with no
                 wanted row, a check of one follow, an account on anything but a check, rows on anything but a prime.
         """
+        if self.candidate is not None and self.kind is not JobKind.RATIO:
+            raise ValueError("only RWK takes a candidate")
         if self.wanted_ids and self.kind is not JobKind.PRIME:
             raise ValueError("only a prime is held to the rows it is given")
         if self.kind is JobKind.CHECK and self.followed_id is not None:
@@ -483,6 +489,9 @@ def _canonical(options: Asked) -> str:
     if isinstance(options, AcquisitionJob) and not options.wanted_ids:
         # And for one held to no row in particular.
         del data["wanted_ids"]
+    if isinstance(options, AcquisitionJob) and options.candidate is None:
+        # And for every pass but RWK's take of one candidate.
+        del data["candidate"]
     return json.dumps(data, sort_keys=True)
 
 

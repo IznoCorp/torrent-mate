@@ -9,6 +9,7 @@ import { refused, type MockRoute } from "../router";
 import { ledgerOf } from "../tracker-ledger";
 import { previewOf } from "./ranking";
 import { ratioCostOfEntry, ratioCosts, torrentYields } from "../ratio-measures";
+import { emit } from "../stream";
 import type { components } from "../../contract/types";
 
 type Schemas = components["schemas"];
@@ -21,6 +22,17 @@ const NO_SUCH_TRACKER = "the configuration names no such tracker";
 
 // Why a removal is refused: the client holds no entry on that hash.
 const NO_SUCH_ENTRY = "the download client holds no entry with that hash";
+
+// Why a pass or a take is refused: RWK is off, no tracker is on, or the pass holds no such candidate.
+const RATIO_OFF = "rwk.mode is off";
+const NO_RATIO_TRACKER = "no tracker of RWK is switched on";
+const NO_SUCH_CANDIDATE = "the last pass holds no such candidate";
+
+// The event a pass or a take says its results moved with.
+const RATIO_PASS_CHANGED = "RatioPassChanged";
+
+// The trackers RWK knows, in the order it searches them.
+const RATIO_TRACKERS = ["c411", "v3x", "draupnirr"] as const;
 
 // The bytes in a GiB, the unit RWK's sizes are set in.
 const GIBIBYTE = 1024 ** 3;
@@ -144,7 +156,64 @@ function ratioKeeper(): Schemas["RatioKeeper"] {
     ceilingBytes: bytesOf("disk_ceiling_gb"), usedBytes: held.clientAvailable ? taken : null,
     othersBytes: held.clientAvailable ? 0 : null, freeSpaceFloorBytes: bytesOf("free_space_floor_gb"),
     freeSpaceBytes: folderSet ? FREE_SPACE : null, folderSet,
+    mode: ratioMode(), trackers: ratioTrackerSettings(), engineRunning: true,
   };
+}
+
+/**
+ * RWK's mode, as the settings hold it.
+ *
+ * @returns `off` when no setting says otherwise.
+ */
+function ratioMode(): Schemas["RwkMode"] {
+  const mode = settingRaw("rwk.mode");
+  return mode === "trial" || mode === "on" ? mode : "off";
+}
+
+/**
+ * Each tracker's RWK settings, and what the layer's pass took from it.
+ *
+ * @returns One per tracker RWK knows.
+ */
+function ratioTrackerSettings(): Schemas["RwkTrackerSetting"][] {
+  const candidates = trackersState().ratioPass?.candidates ?? [];
+  return RATIO_TRACKERS.map((name) => ({
+    name,
+    enabled: settingRaw(`rwk.trackers.${name}.enabled`) === true,
+    batch: Number(settingRaw(`rwk.trackers.${name}.batch`) ?? 10),
+    takenToday: candidates.filter((one) => one.tracker === name && one.taken).length,
+  }));
+}
+
+/**
+ * Takes one candidate of the layer's pass, and says it moved.
+ *
+ * @param candidate The candidate.
+ */
+function takeCandidate(candidate: Schemas["RwkCandidate"]): void {
+  candidate.taken = true;
+  candidate.notTaken = null;
+  emit(RATIO_PASS_CHANGED, { run_uid: trackersState().ratioPass?.runUid });
+}
+
+/**
+ * Runs one pass of the layer: the seeded candidates, taken when RWK is on.
+ *
+ * @returns The run that answers, or why none is asked.
+ */
+function runPass() {
+  if (ratioMode() === "off") return refused(409, RATIO_OFF, "ratio.off");
+  if (!ratioTrackerSettings().some((one) => one.enabled)) return refused(409, NO_RATIO_TRACKER, "ratio.no_tracker");
+  const pass = trackersState().ratioPass;
+  const runUid = `ratio-pass-${Date.now()}`;
+  if (pass !== null) {
+    const now = Math.floor(Date.now() / MILLISECONDS_PER_SECOND);
+    Object.assign(pass, { runUid, mode: ratioMode(), byHand: true, startedAt: now, endedAt: now });
+    pass.stoppedReason = ratioMode() === "trial" ? "trial" : null;
+    if (ratioMode() === "on") pass.candidates.forEach(takeCandidate);
+  }
+  emit(RATIO_PASS_CHANGED, { run_uid: runUid });
+  return { runUid };
 }
 
 /** Every route this subject answers. */
@@ -180,6 +249,17 @@ export function trackerRoutes(): MockRoute[] {
       torrentYields(new Map(trackersState().downloads.map((entry) => [entry.infoHash, entry.sizeBytes])))),
     // THE ROOM OF THE RATIO TORRENTS, added up from the layer's own entries: no other environment shares this client.
     route("readRatioKeeper", GET, "/trackers/ratio-keeper", (): Schemas["RatioKeeper"] => ratioKeeper()),
+    // RWK'S PASS: the layer answers the ask at once, with invented releases.
+    route("readRatioPass", GET, "/trackers/ratio-keeper/pass", (): Schemas["RatioPassState"] =>
+      ({ pendingRunUid: null, pendingCandidateId: null, last: trackersState().ratioPass })),
+    route("runRatioPass", POST, "/trackers/ratio-keeper/pass", runPass),
+    route("takeRatioCandidate", POST, "/trackers/ratio-keeper/candidates/{candidateId}/take", (request) => {
+      if (ratioMode() === "off") return refused(409, RATIO_OFF, "ratio.off");
+      const candidate = trackersState().ratioPass?.candidates.find((one) => one.id === request.parameters.candidateId);
+      if (candidate === undefined) return refused(404, NO_SUCH_CANDIDATE, "ratio.candidate_not_found");
+      takeCandidate(candidate);
+      return { runUid: `ratio-take-${candidate.id}` };
+    }),
     // THE RANKING EDITOR'S LIVE PREVIEW: read-only and pure, the fixed sample set
     // scored under the ranking the request carries.
     route("previewRanking", POST, "/acquisition/ranking/preview",

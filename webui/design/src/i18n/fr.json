@@ -79,6 +79,8 @@
   },
   "settings": {
     "labels": {
+      "rwk.mode": "Mode de RWK",
+      "batch": "Prises par jour",
       "torrent_complete_dir": "Dossier où qBittorrent dépose les torrents terminés",
       "staging_dir": "Zone de tri",
       "data_dir": "Dossier des données du pipeline",
@@ -439,6 +441,9 @@
       "unprobeable": "il ne peut pas être vérifié"
     },
     "notes": {
+      "rwk.mode": "« off » : RWK ne cherche et ne prend rien. « trial » : il cherche et dit ce qu'il prendrait. « on » : il prend.",
+      "rwk.trackers.*.enabled": "RWK cherche et prend sur ce tracker. Inactif : il n'y touche pas.",
+      "rwk.trackers.*.batch": "Le plus de torrents que RWK prend sur ce tracker en une journée.",
       "config_version": "Version du format de la configuration.",
       "overlays": "Les fichiers que la configuration lit, dans l'ordre. Chacun tient ses propres réglages.",
       "paths.torrent_complete_dir": "Là où qBittorrent dépose les torrents terminés.",
@@ -524,7 +529,8 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé.",
+      "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -674,6 +680,10 @@
       "previewErrorSubject": "l'aperçu du classement"
     },
     "rwk": {
+      "searchNow": "Chercher maintenant",
+      "take": "Prendre",
+      "confirmTrial": "En essai, RWK fait de vraies recherches sur vos comptes des trackers activés. Il ne prend rien.",
+      "confirmOn": "Activé, RWK fait de vraies recherches et télécharge : les torrents occupent le disque et doivent être partagés selon les règles de chaque tracker.",
       "errorSubject": "RWK",
       "notDownloading": "RWK garde des torrents pour faire monter le ratio, à part de tous les autres. Il ne télécharge rien pour l'instant : la prise automatique n'est pas encore construite.",
       "used": "Espace occupé",
@@ -1894,12 +1904,14 @@
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
         "owed-retry": "Rattrapage de ce qui manque aux médias",
-        "plex-watchlist-refresh": "Lecture des listes Plex"
+        "plex-watchlist-refresh": "Lecture des listes Plex",
+        "rwk": "Recherche pour le ratio (RWK)"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
+        "rwk": "Recherche pour le ratio",
         "dispatch": "Rangement sur les disques",
         "scrape-resolve": "Reprise d'identification",
         "library-search": "Recherche dans la médiathèque",
@@ -6118,6 +6130,11 @@
     }
   },
   "refusals": {
+    "ratio": {
+      "off": "RWK est coupé : rien n'a été mis en file.",
+      "no_tracker": "Aucun tracker n'est activé pour RWK : rien n'a été mis en file.",
+      "candidate_not_found": "Cette release n'est plus dans la liste : relancez une recherche."
+    },
     "suggestion": {
       "not_found": "Cette suggestion n'est plus proposée : rien n'a été changé."
     },

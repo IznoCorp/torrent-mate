@@ -65,6 +65,11 @@ class FakeClient:
         self.listings += 1
         return {item.hash for item in self.items}
 
+    def every_torrent(self) -> list[TorrentItem]:
+        """Count a listing and return every entry."""
+        self.listings += 1
+        return list(self.items)
+
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the held entries among *hashes*."""
         return [item for item in self.items if item.hash in hashes]
@@ -74,6 +79,14 @@ class UnreachableClient(FakeClient):
     """A client that does not answer."""
 
     def get_all_hashes(self) -> set[str]:
+        """Refuse as an unreachable client does.
+
+        Raises:
+            TorrentUnreachableError: Always.
+        """
+        raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="down")
+
+    def every_torrent(self) -> list[TorrentItem]:
         """Refuse as an unreachable client does.
 
         Raises:

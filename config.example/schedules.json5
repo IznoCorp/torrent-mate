@@ -22,6 +22,7 @@
       // "cross-seed-sweep": { enabled: true, cron: "25 * * * *" }, // asks nothing while cross_seed is off
       // "owed-retry": { enabled: true, cron: "35 * * * *" }, // what the filed media miss, tried again
       // "plex-watchlist-refresh": { enabled: true, cron: "5 * * * *" }, // each account's Plex watchlist, read only
+      // "rwk": { enabled: true, cron: "30 */4 * * *" }, // RWK's pass; asked only while rwk.mode is not off and a tracker is on
     },
   },
 }

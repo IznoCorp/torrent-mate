@@ -172,12 +172,12 @@ def test_the_locks_answer_without_an_index(reader: TestClient) -> None:
 
 
 def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: TestClient) -> None:
-    """The thirteen jobs production runs, the sandbox's purge not among them; with no engine, each is offline."""
+    """The fourteen jobs production runs, the sandbox's purge not among them; with no engine, each is offline."""
     response = reader.get("/maintenance/schedulers")
 
     assert response.status_code == 200
     facts = response.json()
-    assert len(facts) == 13
+    assert len(facts) == 14
     assert set(facts[0]) == {
         "id",
         "enabled",
@@ -191,6 +191,23 @@ def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: Tes
         "offBy",
     }
     assert {fact["state"] for fact in facts} == {"offline"}
+
+
+def test_rwk_switched_off_reads_as_a_job_switched_off(
+    index: Path, v1_client: Callable[..., TestClient], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RWK arrives off: with the scheduler on, its pass is not fired, whatever its cadence says."""
+    config_dir = tmp_path / "rwk-config"
+    config_dir.mkdir()
+    (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
+    (config_dir / "schedules.json5").write_text("{schedules: {enabled: true}}", encoding="utf-8")
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    client = v1_client(rights=frozenset({Right.SYSTEM_VIEW}))
+
+    facts = {fact["id"]: fact for fact in client.get("/maintenance/schedulers").json()}
+
+    assert (facts["rwk"]["enabled"], facts["rwk"]["offBy"]) == (False, "job")
+    assert facts["grab"]["enabled"] is True
 
 
 def test_a_cadence_saved_after_the_boot_is_the_one_answered(

@@ -22,8 +22,8 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable
-from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError, TrackerConfigError
+from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable, RecentListable
+from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError, TrackerConfigError, TrackerError
 from personalscraper.api.tracker._fetch import fetch_torrent_source, resolve_source
 from personalscraper.api.tracker._ranking import RankingConfig, rank
 from personalscraper.api.tracker._registry import failure_kind
@@ -50,9 +50,11 @@ __all__ = [
     "CategoryNamer",
     "DraftKeeper",
     "RankingConfig",
+    "RecentListable",
     "TorrentFetchError",
     "TrackerAuthError",
     "TrackerConfigError",
+    "TrackerError",
     "TrackerResult",
     "build_tracker_client",
     "failure_kind",
