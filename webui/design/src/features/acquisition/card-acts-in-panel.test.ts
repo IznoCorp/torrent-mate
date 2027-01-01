@@ -69,7 +69,7 @@ const blocked = (reason: string, more: Record<string, unknown> = {}) => card({
 const refused = (searchRefusals: Record<string, unknown>, more: Record<string, unknown> = {}) => card({
   journeyId: null, mediaId: null, foundNothing: true, allFiltered: true,
   searchRefusals: { rawCount: 3, causes: [{ cause: "language", count: 3 }], acceptedAudio: ["VF"], ...searchRefusals },
-  ladder: standingOn("searched", { state: "blocked", reason: "below_profile", resumes: "hand" }), ...more,
+  ladder: standingOn("searched", { state: "now" }), ...more,
 });
 
 /** Each stopped card, and the verbs its panel leads the Admin with. */

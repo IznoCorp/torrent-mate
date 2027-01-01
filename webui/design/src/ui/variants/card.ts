@@ -25,19 +25,12 @@ export const card = cva(
     // A HOVER GROUND (DECIDED 6 = B): the pointer sees what it would open. `hover:` is Tailwind's,
     // behind `@media (hover: hover)`, so a finger never leaves it stuck.
     "hover:bg-muted " +
-    "overflow-hidden [transition:transform_var(--duration-2)_var(--ease-standard)] " +
+    "overflow-hidden min-h-[126px] [transition:transform_var(--duration-2)_var(--ease-standard)] " +
     // The swipe gesture writes `dragging` straight to the card while a finger holds it.
     "[&.dragging]:transition-none " +
     // A LANDING NAMED THIS CARD (« Voir la carte de la saison »): it wears the
     // focus ring the base layer draws — the same outline, never a new one.
     "data-[landed]:[outline:2px_solid_var(--color-primary)] data-[landed]:[outline-offset:2px]",
-  {
-    variants: {
-      // A DENSE CARD'S FACTS ALL HOLD IN ITS POSTER'S HEIGHT: one height for a list, four cards under the eye at 390 px.
-      dense: { true: "min-h-[120px]", false: "min-h-[126px]" },
-    },
-    defaultVariants: { dense: false },
-  },
 );
 
 /**
@@ -104,7 +97,7 @@ export const cardReason = cva(
 
 /** The reason on a dense card: a line, or two, the whole of it being its panel's to say. */
 export const cardReasonLines = cva(
-  "creason mt-1 text-2 leading-[1.4] text-muted-foreground [display:-webkit-box] [-webkit-box-orient:vertical] overflow-hidden",
+  "creason mt-1 text-2 leading-[1.4] min-h-[1.4em] text-muted-foreground [display:-webkit-box] [-webkit-box-orient:vertical] overflow-hidden",
   { variants: { lines: { 1: "[-webkit-line-clamp:1]", 2: "[-webkit-line-clamp:2]" } }, defaultVariants: { lines: 1 } },
 );
 

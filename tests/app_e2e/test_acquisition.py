@@ -248,8 +248,11 @@ def test_a_request_whose_follow_was_removed_is_ended_from_its_card(
         page.get_by_role("button", name=re.compile("^To handle"))
     )
     tab.click()
-    act = page.get_by_role("button", name="Drop the request")
+    # NO ACT STANDS ON A CARD: its panel leads with them.
+    page.locator('[data-part="card/body"]').click()
+    act = page.locator('[data-part="sheet/action"]', has_text="Drop the request")
     act.first.wait_for()
+    page.wait_for_timeout(_READ_MS)
     assert re.sub(r"\D", "", tab.inner_text()) == "1"
     assert act.count() == 1
 
@@ -258,7 +261,7 @@ def test_a_request_whose_follow_was_removed_is_ended_from_its_card(
     page.wait_for_timeout(_READ_MS)
     a_seeding_client.held = not removed_meanwhile
     with page.expect_response(lambda response: response.request.method == "DELETE") as answer:
-        page.get_by_role("dialog").get_by_role("button", name="Drop the request").click()
+        page.locator('[data-part="dialog/button"]', has_text="Drop the request").click()
 
     assert answer.value.status == 200
     page.get_by_text(re.compile("dropped: nothing is deleted, its torrent is left as it is")).wait_for()
@@ -304,8 +307,11 @@ def test_a_request_dropped_after_the_show_was_followed_leaves_the_follow(
     page.get_by_role("tab", name=re.compile("^In progress")).or_(
         page.get_by_role("button", name=re.compile("^In progress"))
     ).click()
-    act = page.get_by_role("button", name="Drop the request")
+    # NO ACT STANDS ON A CARD: its panel leads with them.
+    page.locator('[data-part="card/body"]').click()
+    act = page.locator('[data-part="sheet/action"]', has_text="Drop the request")
     act.first.wait_for()
+    page.wait_for_timeout(_READ_MS)
     # Followed from another device: this page's card is the one drawn before.
     answer = page.request.post(
         app_server.origin + "/api/v1/acquisition/followed",
@@ -317,7 +323,7 @@ def test_a_request_dropped_after_the_show_was_followed_leaves_the_follow(
     act.first.click()
     page.wait_for_timeout(_READ_MS)
     with page.expect_response(lambda response: response.request.method == "DELETE") as refused:
-        page.get_by_role("dialog").get_by_role("button", name="Drop the request").click()
+        page.locator('[data-part="dialog/button"]', has_text="Drop the request").click()
 
     assert refused.value.status == 409
     page.get_by_text(re.compile("This title is followed now")).wait_for()
