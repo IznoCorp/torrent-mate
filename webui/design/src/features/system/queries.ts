@@ -34,10 +34,12 @@ type SettingsTopic = components["schemas"]["SettingsTopic"];
  * Reads one system resource.
  *
  * @param address The contract address.
+ * @param enabled False where the account may not read it: nothing is asked.
  * @returns The query, its answer in the contract's names.
  */
-function useSystemRead<Result>(address: string) {
+function useSystemRead<Result>(address: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [address],
     queryFn: async () => read<Result>(address),
   });
@@ -48,8 +50,8 @@ export const useServices = () =>
   useSystemRead<Schemas["ServiceFact"][]>("/api/v1/system/services");
 
 /** The schedulers, and when each next runs. */
-export const useSchedulers = () =>
-  useSystemRead<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers");
+export const useSchedulers = (enabled = true) =>
+  useSystemRead<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers", enabled);
 
 /** The disks, and what is left on each. */
 export const useDisks = () => useSystemRead<Schemas["DiskFact"][]>("/api/v1/maintenance/disks");

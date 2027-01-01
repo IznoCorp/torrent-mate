@@ -40,9 +40,11 @@ const drawn = (block: PanelBlock): ReactElement | null => rendererFor(block.type
  */
 function DetectionBlock(): ReactElement {
   const { t } = useTranslation();
-  const { data: schedulers } = useSchedulers();
+  const rights = useRights();
+  // THE « ⋮ » SHEET IS A MEMBER'S TOO: the schedulers are Système's, asked only by who may see it.
+  const { data: schedulers } = useSchedulers(rights.holds("system.view"));
   const busy = useCheckBusy();
-  const scope = checkScope(useRights());
+  const scope = checkScope(rights);
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   return (
     <div data-part="sheet/check">
