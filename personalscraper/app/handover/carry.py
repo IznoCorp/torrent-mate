@@ -31,8 +31,10 @@ from personalscraper.api.torrent import is_ratio
 from personalscraper.app.handover.records import (
     carry_exclusions,
     carry_media_records,
+    carry_rejections,
     insert,
     missing_records,
+    rejections,
     unindexed,
 )
 from personalscraper.app.handover.selection import (
@@ -1179,6 +1181,9 @@ def preview_handover(
             say(f"  {follow.row['title']} ({len(follow.wanted)} still wanted{why})")
     sql = "SELECT COUNT(*) AS n FROM follow_rule WHERE deleted_at IS NULL"
     say(f"follow rules that stay: {rows(preprod.stores.acquire_db, sql)[0]['n']}")
+    marks = rejections(preprod, selection.accounts)
+    every = rows(preprod.stores.app_db, "SELECT COUNT(*) AS n FROM suggestion_rejection")[0]["n"]
+    say(f"« not interested » marks carried: {len(marks)}, waiting for an account not signed in: {every - len(marks)}")
     say(f"follows that stay: {len(selection.left_follows)}")
     for title_name, why in selection.left_follows:
         say(f"  {title_name}: {why}")
@@ -1264,6 +1269,7 @@ def apply_handover(
     follows = _carry_follows(prod, selection.follows, journal, report)
     _file_titles(prod, selection.titles, journal, settings, report, allow_copy=allow_copy, plex=plex)
     carry_media_records(preprod, prod, journal)
+    carry_rejections(preprod, prod, journal["accounts"])
     _carry_torrents(preprod, prod, selection, journal, follows, client, report, timeout=move_timeout, sleep=sleep)
     gone = {source for source, entry in journal["titles"].items() if entry["state"] == "moved"}
     paused = {int(one) for one in journal["follows"]}
@@ -1398,5 +1404,5 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
     for info_hash in sorted(hashes):
         wrong.extend(_wrong_torrent(preprod, prod, info_hash, found.get(info_hash), journal))
     wrong.extend(_wrong_follows(preprod, prod, selection, journal))
-    wrong.extend(missing_records(preprod, prod, journal, selection.cut, hashes))
+    wrong.extend(missing_records(preprod, prod, journal, selection.cut, hashes, selection.accounts))
     return wrong

@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.handover import carry
+from personalscraper.app.handover.selection import Side
 from personalscraper.conf.models.config import Config
-from tests.unit.app.handover.world import AFTER, BEFORE, World, build, film, show
+from tests.unit.app.handover.world import AFTER, BEFORE, GUEST_PLEX, World, build, film, show
 
 SHOW = '{"tvdb_id": 101, "tmdb_id": null, "imdb_id": null}'
 FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
@@ -228,3 +229,44 @@ def test_the_dry_run_says_the_follow_rules_that_stay(world: World) -> None:
     world.preview()
 
     assert any("follow rules that stay: 1" in line for line in world.lines)
+
+
+_MARKS = "SELECT account_id, provider_id, rejected_at, also_ids FROM suggestion_rejection ORDER BY 1, 2"
+
+
+def _refuse(world: World, side: Side, account_id: str, provider_id: str, at: float, also: str = "") -> None:
+    """Write one « not interested » mark of an environment."""
+    world.sql(
+        side,
+        "app",
+        "INSERT INTO suggestion_rejection (account_id, provider, provider_id, kind, rejected_at, also_ids)"
+        " VALUES (?, 'tmdb', ?, 'movie', ?, ?)",
+        account_id,
+        provider_id,
+        at,
+        also,
+    )
+
+
+def test_a_title_refused_in_the_preprod_stays_refused_in_production(world: World) -> None:
+    """Each mark goes to the same person's production account, is added to hers and never replaces one."""
+    _refuse(world, world.preprod, "account-owner", "1", 10.0, "imdb:tt1")
+    _refuse(world, world.preprod, "account-owner", "2", 20.0)
+    _refuse(world, world.preprod, "account-guest", "3", 30.0)
+    _refuse(world, world.prod, "account-prod-owner", "2", 5.0)
+    world.index()
+
+    assert world.preview().problems == []
+    assert world.run().problems == []
+
+    held = [("account-prod-owner", "1", 10.0, "imdb:tt1"), ("account-prod-owner", "2", 5.0, "")]
+    assert world.sql(world.prod, "app", _MARKS) == held
+    assert world.verify() == []
+    assert world.run().problems == []
+    assert world.sql(world.prod, "app", _MARKS) == held
+
+    world.sign_in_to_production("account-prod-guest", "Guest", "g@x.test", GUEST_PLEX)
+    assert any("suggestion_rejection" in line for line in world.verify())
+    assert world.run().problems == []
+    assert world.sql(world.prod, "app", _MARKS) == [("account-prod-guest", "3", 30.0, ""), *held]
+    assert world.verify() == []
