@@ -7,7 +7,10 @@ through a callable: ``acquire/`` never imports the indexer, and the application 
 library THROUGH THE INDEXER (``app.acquisition.held_titles``), never ``library.db`` by SQL.
 
 Politeness, as ``library-catalogue-refresh``'s: a deck refreshed within
-:data:`DEFAULT_MIN_INTERVAL_S` is not asked again (unless forced), and at most ``max_seeds`` seeds
+:data:`DEFAULT_MIN_INTERVAL_S` is not built again (unless forced): its run asks the seeds never asked
+yet (titles held or followed since) and ADDS what they bring. A run takes both kinds in turn. Where the
+personal cards leave a kind short, the titles popular now complete it
+(:mod:`personalscraper.acquire._suggestion_popular`). At most ``max_seeds`` seeds
 are asked per run. The seeds rotate: the store remembers when each was asked
 (``suggestion_seed``) and a run takes the seeds least recently asked first, the follows before the
 library among equals, so the seeds a run left over are the next run's first. A provider failure on
@@ -39,7 +42,7 @@ derived here and only here, written before the run returns whatever the deck bec
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -47,6 +50,16 @@ from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 import requests
 
+from personalscraper.acquire._suggestion_popular import (
+    MAX_PAGES,
+    POPULAR,
+    POPULAR_FLOOR,
+    POPULAR_SEED,
+    PopularReader,
+    RejectedKey,
+    is_short,
+    row_tokens,
+)
 from personalscraper.acquire._suggestion_store import undetailed_rows
 from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
@@ -375,6 +388,8 @@ def _withdraw_departed(store: AcquireStore, standing: Sequence[_Seed]) -> int:
     moved: list[SuggestionRow] = []
     for row in _deck(store):
         assert row.id is not None  # read from the store
+        if row.reason == POPULAR:
+            continue  # no title brought it: none can take it away
         keys = (row.seed_key, *row.also_seeds)
         left = [key for key in keys if reason_of(key, row.kind) is not None]
         if not left:
@@ -407,7 +422,7 @@ def _with_every_seed(
     identity = _identity_of(row)
     now = [seed.key for seed, rows in source.answers if any(_identity_of(one) == identity for one in rows)]
     before = previous.get(identity)
-    earlier = () if before is None else (before.seed_key, *before.also_seeds)
+    earlier = () if before is None or before.reason == POPULAR else (before.seed_key, *before.also_seeds)
     others = dict.fromkeys([*now, *(key for key in earlier if key not in source.asked_seeds)])
     others.pop(row.seed_key, None)
     return replace(row, also_seeds=tuple(others))
@@ -439,6 +454,9 @@ def refresh_suggestions(
     cards: CardReader | None = None,
     show_titles: SheetTitleReader | None = None,
     max_details: int = DEFAULT_MAX_DETAILS,
+    popular: PopularReader | None = None,
+    rejected: Sequence[Collection[RejectedKey]] = (),
+    floor: int = POPULAR_FLOOR,
 ) -> SuggestionsRefreshReport:
     """Rebuild the suggestions deck from the first source that answers, politely, then complete its cards.
 
@@ -463,6 +481,9 @@ def refresh_suggestions(
         cards: Reads a card's title, poster and ids from TMDB by its TMDB id; ``None`` completes nothing.
         show_titles: Reads a show as its sheet does, by its TVDB id; ``None`` leaves TMDB's title on every card.
         max_details: The most provider calls the run spends completing cards.
+        popular: Says what is popular now, to complete a kind left short; ``None`` completes nothing.
+        rejected: Each account's rejections: a kind is short when one account is left short of it.
+        floor: The fewest cards of each kind an account is left with.
 
     Returns:
         The run's report.
@@ -476,14 +497,30 @@ def refresh_suggestions(
     standing = _seeds(store, library_titles)
     withdrawn = _withdraw_departed(store, standing)
 
+    last = store.suggestions.refreshed_at()
+    fresh = not force and last is not None and now - last < min_interval_s
+
     def settled(report: SuggestionsRefreshReport) -> SuggestionsRefreshReport:
-        """Complete the deck's cards, then report the run with the calls it has left."""
+        """Complete the deck and its cards, then report the run with the calls it has left."""
+        if popular is not None:
+            _fill_popular(store, popular, standing, rejected, floor, now, budget, renew=not fresh)
         details_remaining = _complete_details(store, cards, show_titles, now, budget)
         return replace(report, details_remaining=details_remaining, calls_left=budget.left, withdrawn=withdrawn)
 
-    last = store.suggestions.refreshed_at()
-    if not force and last is not None and now - last < min_interval_s:
-        return settled(SuggestionsRefreshReport(fresh=True))
+    last_asked = store.suggestions.seeds_asked_at()
+    if fresh:
+        assert last is not None  # a fresh deck has its date
+        # A SEED NO SOURCE CAN BE ASKED BY is never asked: it must not make every run ask.
+        never_asked = _in_turn(
+            [
+                seed
+                for seed in standing
+                if seed.key not in last_asked and any(_native_id(one, seed.ref) is not None for one in providers)
+            ]
+        )
+        if not never_asked:
+            return settled(SuggestionsRefreshReport(fresh=True))
+        return settled(_add_new_seeds(store, providers, never_asked, last, now, max_seeds, budget, show_titles))
     if not providers:
         # A WARNING, NOT AN INFO: a run that asked nobody must not read as a quiet success (dev audit D25). The run
         # itself stays a success (a job red for good on an instance without Trakt would be a false defect);
@@ -491,9 +528,8 @@ def refresh_suggestions(
         log.warning("acquire.suggestions_refresh.no_provider")
         return settled(SuggestionsRefreshReport())
 
-    last_asked = store.suggestions.seeds_asked_at()
     # Least recently asked first; the sort is stable, so seeds never asked keep the follows-first order.
-    seeds = sorted(standing, key=lambda s: last_asked.get(s.key, -1))
+    seeds = _in_turn(sorted(standing, key=lambda s: last_asked.get(s.key, -1)))
     previous = {_identity_of(row): row for row in _deck(store)}
     asked = failed = remaining = 0
     answered_seeds: dict[str, int] = {}
@@ -514,6 +550,8 @@ def refresh_suggestions(
         if not rows:
             continue  # nothing this source gave can be shown: the next source is asked (row 924)
         rows += _kept_for_failed_seeds(provider, source, previous, rows)
+        # THE POPULAR ONES STAND until they are taken again, which a silent source leaves undone.
+        rows += _popular_beside(previous.values(), rows)
         _record_outcomes(store, tallies, now)
         store.suggestions.replace_deck(rows, asked_seeds=source.asked_seeds)
         return settled(SuggestionsRefreshReport(asked, failed, len(rows), remaining))
@@ -521,6 +559,163 @@ def refresh_suggestions(
     # THE DECK STANDS, THE SEEDS ANSWERED FOR MOVE ON: the next run asks the others rather than the same head again.
     store.suggestions.remember_seeds(answered_seeds)
     return settled(SuggestionsRefreshReport(asked, failed, remaining=remaining))
+
+
+def _in_turn(seeds: Sequence[_Seed]) -> list[_Seed]:
+    """Take a film and a show in turn while both are left, each kind in its own order.
+
+    A run asks a bounded number of seeds: taken by age alone they could all be shows.
+
+    Args:
+        seeds: The seeds, in the order of their age.
+
+    Returns:
+        The same seeds, the first one's kind leading.
+    """
+    films = [seed for seed in seeds if seed.kind == "movie"]
+    shows = [seed for seed in seeds if seed.kind != "movie"]
+    first, second = (films, shows) if seeds and seeds[0].kind == "movie" else (shows, films)
+    turns = [seed for pair in zip(first, second, strict=False) for seed in pair]
+    return turns + first[len(second) :] + second[len(first) :]
+
+
+def _add_new_seeds(
+    store: AcquireStore,
+    providers: Sequence[Recommender],
+    seeds: Sequence[_Seed],
+    built_at: int,
+    now: int,
+    max_seeds: int,
+    budget: _Budget,
+    show_titles: SheetTitleReader | None,
+) -> SuggestionsRefreshReport:
+    """Ask the seeds a fresh deck never asked, and add what they bring: nothing of the deck is replaced.
+
+    Args:
+        store: The acquire store.
+        providers: The recommending providers, in priority order.
+        seeds: The seeds never asked.
+        built_at: When the deck was built: the added cards carry it, so the six days still run from then.
+        now: The run's unix time.
+        max_seeds: The most seeds asked of one source.
+        budget: The run's TMDB calls left.
+        show_titles: Reads a show's title as its sheet does, ``None`` when TVDB is not built.
+
+    Returns:
+        The run's report, ``stored`` counting the cards added.
+    """
+    asked = failed = remaining = added = 0
+    answered: dict[str, int] = {}
+    tallies: dict[str, _Tally] = {}
+    for provider in providers:
+        source = _ask_source(provider, seeds, now, max_seeds)
+        tallies[provider.provider_name] = source.tally
+        asked += source.answered
+        failed += source.failed
+        remaining = source.remaining
+        answered.update(source.asked_seeds)
+        deck = {_identity_of(row): row for row in _deck(store)}
+        laid = _interleaved(source.answers)
+        if show_titles is not None:
+            laid = [replace(row, details_at=None) if row.kind == "show" else row for row in laid]
+        laid = [_carried(_with_every_seed(row, source, deck), deck) for row in laid]
+        rows = _complete_ids(provider, laid, budget)
+        if not rows:
+            continue
+        # A CARD THE DECK HOLDS STAYS WHERE IT IS: it takes the new seed beside its own, a popular one becomes
+        # personal.
+        moved = [
+            replace(before, reason=row.reason, seed_key=row.seed_key, also_seeds=row.also_seeds)
+            if before.reason == POPULAR
+            else replace(before, also_seeds=tuple(dict.fromkeys((*before.also_seeds, row.seed_key))))
+            for row in rows
+            if (before := deck.get(_identity_of(row))) is not None
+        ]
+        new = [replace(row, refreshed_at=built_at) for row in rows if _identity_of(row) not in deck]
+        store.suggestions.withdraw((), (), moved)
+        store.suggestions.append(new)
+        added = len(new)
+        break
+    _record_outcomes(store, tallies, now)
+    store.suggestions.remember_seeds(answered)
+    return SuggestionsRefreshReport(asked, failed, added, remaining)
+
+
+def _popular_beside(previous: Iterable[SuggestionRow], rows: Sequence[SuggestionRow]) -> list[SuggestionRow]:
+    """Return the popular cards of the previous deck that no new row is the same title as.
+
+    Args:
+        previous: The previous deck.
+        rows: The new deck's rows.
+
+    Returns:
+        Them, in their order.
+    """
+    taken = {token for row in rows for token in row_tokens(row)}
+    return [row for row in previous if row.reason == POPULAR and row_tokens(row).isdisjoint(taken)]
+
+
+def _fill_popular(
+    store: AcquireStore,
+    popular: PopularReader,
+    standing: Sequence[_Seed],
+    rejected: Sequence[Collection[RejectedKey]],
+    floor: int,
+    now: int,
+    budget: _Budget,
+    *,
+    renew: bool,
+) -> None:
+    """Complete each kind an account is left short of with what is popular now.
+
+    A source that does not answer leaves the popular cards as they were.
+
+    Args:
+        store: The acquire store.
+        popular: Says what is popular.
+        standing: The titles held or followed.
+        rejected: Each account's rejections.
+        floor: The fewest cards of each kind an account is left with.
+        now: The run's unix time.
+        budget: The run's TMDB calls left (a show's ids are read from it).
+        renew: Whether the deck's own six days have come: the popular cards are then taken again whole.
+    """
+    held = {token for seed in standing for token in _identity(seed.ref, seed.kind)}
+    # WHERE TITLES ARE HELD THE CARDS ADDED KEEP THE DECK'S DATE: a build whose sources failed is tried again.
+    stamp = now if not standing else store.suggestions.refreshed_at() or now
+    kinds: tuple[tuple[FollowKind, MediaType], ...] = (("movie", MediaType.MOVIE), ("show", MediaType.TV))
+    for kind, media_type in kinds:
+        deck = _deck(store)
+        old = [row for row in deck if row.reason == POPULAR and row.kind == kind]
+        kept = [row for row in deck if not (renew and row.reason == POPULAR and row.kind == kind)]
+        taken = held | {token for row in kept for token in row_tokens(row)}
+        seed = _Seed(ref=MediaRef(tmdb_id=0), kind=kind, reason=POPULAR, key=POPULAR_SEED)
+        found: list[SuggestionRow] = []
+        answered = True
+        page = 1
+        while page <= MAX_PAGES and is_short([*kept, *found], kind, held, rejected, floor):
+            try:
+                titles = popular.get_popular(media_type, page)
+                rows = [row for one in titles if (row := _row_of(one, seed, stamp)) is not None]
+                rows = _complete_ids(popular, [r for r in rows if row_tokens(r).isdisjoint(taken)], budget)
+            except _TRANSPORT_FAILURES as exc:
+                log.warning("acquire.suggestions_refresh.popular_silent", kind=kind, error=str(exc))
+                answered = False
+                break
+            if not titles:
+                break
+            for row in rows:
+                if row_tokens(row).isdisjoint(taken):
+                    found.append(row)
+                    taken |= row_tokens(row)
+            page += 1
+        if renew:
+            if not answered:
+                continue  # the previous ones stand
+            store.suggestions.withdraw((), [row.id for row in old if row.id is not None], ())
+        store.suggestions.append(found)
+        if found:
+            log.info("acquire.suggestions_refresh.popular_added", kind=kind, cards=len(found))
 
 
 def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) -> None:

@@ -83,36 +83,58 @@ class _SuggestionSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute("DELETE FROM suggestion")
-            self._conn.executemany(
-                """
-                INSERT INTO suggestion
-                  (provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at,
-                   external_ids, details_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        r.provider,
-                        r.provider_id,
-                        r.kind,
-                        r.title,
-                        r.year,
-                        r.rating,
-                        r.poster,
-                        r.reason,
-                        _seeds_told(r),
-                        r.refreshed_at,
-                        json.dumps(r.external_ids, sort_keys=True),
-                        r.details_at,
-                    )
-                    for r in rows
-                ],
-            )
+            self._insert(rows)
             if asked_seeds:
                 self._conn.executemany(
                     "INSERT OR REPLACE INTO suggestion_seed (seed_key, asked_at) VALUES (?, ?)",
                     list(asked_seeds.items()),
                 )
+
+    def append(self, rows: Sequence[SuggestionRow]) -> None:
+        """Add cards after those the deck holds, in one transaction.
+
+        Args:
+            rows: The cards, none of them in the deck.
+
+        Raises:
+            sqlite3.IntegrityError: On a title already held, after the rollback.
+        """
+        if not rows:
+            return
+        with self._write_tx(self._conn):
+            self._insert(rows)
+
+    def _insert(self, rows: Sequence[SuggestionRow]) -> None:
+        """Write cards, inside the caller's transaction.
+
+        Args:
+            rows: The cards, in the order they take their keys.
+        """
+        self._conn.executemany(
+            """
+            INSERT INTO suggestion
+              (provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at,
+               external_ids, details_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    r.provider,
+                    r.provider_id,
+                    r.kind,
+                    r.title,
+                    r.year,
+                    r.rating,
+                    r.poster,
+                    r.reason,
+                    _seeds_told(r),
+                    r.refreshed_at,
+                    json.dumps(r.external_ids, sort_keys=True),
+                    r.details_at,
+                )
+                for r in rows
+            ],
+        )
 
     def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
         """Record when seeds were answered for, the deck left as it is (row 924).

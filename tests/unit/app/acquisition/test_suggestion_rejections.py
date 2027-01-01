@@ -491,3 +491,15 @@ class TestAnOwnedSeedIsStillHeld:
         index = _Index({("tmdb", "603"): ("Old row", "The Matrix")}, gone={"Old row"})
 
         assert _titles_told(tmp_path, app_store, _actor(), index) == ("The Matrix",)
+
+
+def test_the_refresh_reads_each_account_s_rejections_apart(app_store: AppStore) -> None:
+    """One set per account that rejected anything, every id of each title."""
+    rejections = app_store.suggestion_rejections
+    rejections.add(_MINE, ("tmdb", "1", "movie"), now=1.0, also=[("tvdb", "2", "movie")])
+    rejections.add(_THEIRS, ("tmdb", "3", "show"), now=1.0)
+
+    assert sorted(rejections.by_account(), key=len) == [
+        {("tmdb", "3", "show")},
+        {("tmdb", "1", "movie"), ("tvdb", "2", "movie")},
+    ]
