@@ -1,9 +1,9 @@
-// A list written as markup, redrawn without moving what the reader is looking at.
+// A list written as markup, redrawn by touching only the rows that changed.
 //
 // A LIST STAYS STILL (operator, 2027-01-01): « les listes doivent rester immobiles quand des éléments en sortent, et
 // quand on scrolle surtout ». Written whole at each answer of the server, Découvrir replaced every row under the finger,
 // dozens of times in one scroll, and the browser lost the place it was holding. Only the rows that changed are touched
-// here, and the row read stays where it was on the screen. A list React draws with keys has this already.
+// here. A list React draws with keys has this already, and the place read is `lib/hold-still.ts`'s, for both.
 
 /** One row: what tells it from the others, and its markup, a single element. */
 export type KeyedRow = { key: string; markup: string };
@@ -68,44 +68,20 @@ function carry(live: Node, before: Node, after: Node): boolean {
 }
 
 /**
- * The node to hold still: the first one on screen that stays, and that does not go further down its list.
- *
- * @param nodes The list's nodes, in order.
- * @param places Where each key stands in the next drawing.
- * @param edge The top of the scrolling view.
- * @returns The node, or undefined when none of those on screen stays.
- */
-function readOne(nodes: readonly Element[], places: ReadonlyMap<string, number>, edge: number): Element | undefined {
-  const placeOf = (node: Element): number | undefined => {
-    const from = drawnFrom.get(node);
-    return from === undefined || node.classList.contains(LEAVING) ? undefined : places.get(from.key);
-  };
-  const shown = nodes.filter((node) => placeOf(node) !== undefined && node.getBoundingClientRect().bottom > edge);
-  return shown.find((node, index) => {
-    const next = shown[index + 1];
-    return next === undefined || (placeOf(node) as number) < (placeOf(next) as number);
-  });
-}
-
-/**
- * Draws a list's rows, keeping the nodes of those that stay and the reader's place.
+ * Draws a list's rows, keeping the nodes of those that stay. The reader's place is kept for every view, apart from
+ * who draws it (`lib/hold-still.ts`).
  *
  * @param box The element the rows are in, whose children are theirs alone.
  * @param rows The rows, in order.
- * @param port The view that scrolls them.
  */
-export function drawKeyedRows(box: Element, rows: readonly KeyedRow[], port: Element | null): void {
-  const places = new Map(rows.map((row, index) => [row.key, index]));
+export function drawKeyedRows(box: Element, rows: readonly KeyedRow[]): void {
+  const wanted = new Set(rows.map((row) => row.key));
   const nodes = [...box.children];
-  const scrolled = port !== null && port.scrollTop > 0;
-  const held = scrolled ? readOne(nodes, places, port.getBoundingClientRect().top) : undefined;
-  const heldKey = held === undefined ? undefined : drawnFrom.get(held)?.key;
-  const heldTop = held?.getBoundingClientRect().top ?? 0;
   const kept = new Map<string, Element>();
   for (const node of nodes) {
     if (node.classList.contains(LEAVING)) continue;
     const key = drawnFrom.get(node)?.key;
-    if (key === undefined || !places.has(key) || kept.has(key)) node.remove();
+    if (key === undefined || !wanted.has(key) || kept.has(key)) node.remove();
     else kept.set(key, node);
   }
   let at: Element | null = box.firstElementChild;
@@ -136,9 +112,4 @@ export function drawKeyedRows(box: Element, rows: readonly KeyedRow[], port: Ele
     if (at === node) at = node.nextElementSibling;
     else box.insertBefore(node, at);
   }
-  if (port === null || heldKey === undefined) return;
-  const now = [...box.children].find((node) => !node.classList.contains(LEAVING) && drawnFrom.get(node)?.key === heldKey);
-  const moved = now === undefined ? 0 : now.getBoundingClientRect().top - heldTop;
-  // WHAT THE BROWSER ALREADY HELD IS NOT TAKEN UP TWICE: only what is left is, and never for a rounding.
-  if (Math.abs(moved) >= 1) port.scrollTop += moved;
 }

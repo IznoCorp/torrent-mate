@@ -406,7 +406,7 @@ export function fillSug(): void {
   if (mark !== "") rows.push({ key: NOTHING_LEFT, markup: mark });
   // ROW BY ROW, NEVER THE WHOLE: this runs at every answer of the server, a sheet read ahead included, and the whole
   // list was replaced under the finger that scrolled it.
-  drawKeyedRows(box, rows, document.querySelector("#port"));
+  drawKeyedRows(box, rows);
 }
 
 /**
