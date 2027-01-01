@@ -30,7 +30,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable, open_reader
@@ -496,7 +495,6 @@ class JournalRow:
         title: The medium's title, when the index knows it.
         kind: ``movie`` or ``show`` when the index knows the medium, else ``None``.
         actor: What did it, as a code, without the account that asked.
-        asked_by: The name of the account that asked for it; ``None`` when none did, or none is known.
         run_uid: The run it belongs to.
         rewritten: What a refresh wrote over its previous copy; ``None`` when its row does not say.
         removed: What a deletion removed; ``None`` for another operation.
@@ -522,7 +520,6 @@ class JournalRow:
     renamed_to: str | None = None
     kept: KeptAct | None = None
     act: str | None = None
-    asked_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1288,8 +1285,7 @@ class SystemReads:
                 or titles.get(entry.path)
                 or gone.get((entry.path, entry.ts), (None, None))[0],
                 kind=kinds.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[1],
-                actor=actor,
-                asked_by=asked_by,
+                actor=self._journal_code(entry.actor, entry.run_uid),
                 run_uid=entry.run_uid,
                 rewritten=entry.rewritten,
                 removed=_removed_thing(entry, disks),
@@ -1300,33 +1296,26 @@ class SystemReads:
                 act=_act_key(entry, disks),
             )
             for entry in entries
-            for actor, asked_by in (self._who(entry.actor, entry.run_uid),)
         )
         return DeletionJournal(total, rows)
 
-    def _who(self, stored: str, run_uid: str | None) -> tuple[str, str | None]:
-        """Who a journal line is from: its actor's code, and the account that asked.
+    def _journal_code(self, stored: str, run_uid: str | None) -> str:
+        """What did a journal line's act, as a code.
 
-        A COMMAND LAUNCHED FROM A PAGE SIGNS AS ONE TYPED BY HAND: the request its run names says who asked.
+        A COMMAND LAUNCHED FROM A PAGE SIGNS AS ONE TYPED BY HAND: the request its run names says it was the page's.
 
         Args:
             stored: The column's value.
             run_uid: The line's run.
 
         Returns:
-            The code and the account's name; ``None`` when no account asked, or none is known.
+            The code; never the account, which whoever may read the journal is not told.
         """
         code = _journal_actor(stored)
-        request = self._store.runs.get(RunUid(run_uid)) if run_uid else None
-        if request is not None and request.trigger is RunTrigger.WEB:
-            account_id = request.asked_by
-            code = "web" if code == "cli" else code
-        elif code == "web":
-            account_id = AccountId(stored.partition(":")[2])
-        else:
-            return code, None
-        account = self._store.accounts.account(account_id) or self._store.accounts.removed_account(account_id)
-        return code, None if account is None else account.name
+        if code != "cli" or not run_uid:
+            return code
+        request = self._store.runs.get(RunUid(run_uid))
+        return "web" if request is not None and request.trigger is RunTrigger.WEB else code
 
     def schedulers(self) -> tuple[SchedulerFact, ...]:
         """Read each scheduled job: its cadence, its last pass, its next time and whether it keeps it.

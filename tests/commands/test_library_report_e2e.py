@@ -140,9 +140,9 @@ def test_report_aggregates_indexer_totals(tmp_path, test_config) -> None:
     assert data["total_items"] == 3, f"Expected 3 items, got {data.get('total_items')}"
     assert data["total_size_gb"] > 0, f"Expected non-zero size: {data}"
 
-    # Size calculation: 3+2+5 GB = 10 GB → ~9.3 GiB
+    # Size calculation: 3+2+5 GB = 10 GB → ~9.3 GiB, never rounded: the page words it
     total = 3_000_000_000 + 2_000_000_000 + 5_000_000_000  # 10 GB
-    expected_gb = round(total / (1024**3), 1)
+    expected_gb = total / 1024**3
     assert data["total_size_gb"] == expected_gb, f"Expected {expected_gb} GB, got {data['total_size_gb']}"
 
 

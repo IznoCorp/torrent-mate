@@ -3367,8 +3367,6 @@ export interface components {
              * @enum {string}
              */
             actor: "clean" | "cleanup" | "cli" | "crash-recovery" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "reswitch" | "scrape" | "sort" | "web";
-            /** @description the name of the account that asked for what the row says: the one who launched the run, or the one the row bears; null when no account asked (a schedule, a command typed on the machine) or none is known */
-            askedBy?: string | null;
             runUid: string | null;
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;

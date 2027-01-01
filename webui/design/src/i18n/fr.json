@@ -3058,7 +3058,6 @@
           "other": "autres fichiers"
         }
       },
-      "askedBy": "{{actor}}, demandé par {{name}}",
       "actor": {
         "dispatch": "par le pipeline",
         "disk-clean": "par le nettoyage des disques",

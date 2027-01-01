@@ -15,9 +15,7 @@ from typing import Any
 
 import pytest
 
-from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.accounts.model import Account
 from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.app.store.schedule_repository import ScheduleState
@@ -42,7 +40,6 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.http_v1.models.maintenance import DeletionJournal
-from personalscraper.i18n import Language
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
@@ -1969,44 +1966,16 @@ def test_the_journal_names_the_engine_s_own_actors_never_the_command_line(
     ]
 
 
-def _account(store: AppStore, name: str) -> AccountId:
-    """Write one account.
-
-    Args:
-        store: The environment's store.
-        name: Its name.
-
-    Returns:
-        Its key.
-    """
-    account = AccountId("account-invented")
-    store.accounts.insert_account(
-        Account(
-            id=account,
-            name=name,
-            email="invented@example.org",
-            avatar="",
-            role_id=SYSTEM_ROLE_ID,
-            password_hash=None,
-            created_at=1.0,
-            updated_at=1.0,
-            language=Language.EN,
-        )
-    )
-    return account
-
-
 @pytest.mark.parametrize("stored", ["cli:account-system", "disk-clean", "maintenance"])
-def test_a_deletion_launched_from_the_page_names_who_launched_it(
+def test_a_deletion_launched_from_the_page_is_not_said_typed_by_hand(
     config: Config, store: AppStore, clock: _Clock, stored: str
 ) -> None:
     """The maintenance command ran by the worker signed « cli »: the page said « en ligne de commande ».
 
-    Who asked is on the request the line's run names, whatever the command signs with.
+    The request the line's run names tells the page's from one typed on the machine.
     """
-    asker = _account(store, "Invented Person")
     request = RunRequest.ask(
-        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), asker, clock.now
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
     )
     store.runs.insert(request)
     _journal(config, 10.0, "/a/gone", actor=stored, run_uid=request.uid)
@@ -2014,20 +1983,8 @@ def test_a_deletion_launched_from_the_page_names_who_launched_it(
 
     asked, typed = _reads(config, store, clock).deletion_journal().rows
 
-    assert (asked.actor, asked.asked_by) == ("web" if stored.startswith("cli") else stored, "Invented Person")
-    assert (typed.actor, typed.asked_by) == ("cli", None)
-
-
-def test_a_deletion_made_on_a_screen_names_the_account_its_line_bears(
-    config: Config, store: AppStore, clock: _Clock
-) -> None:
-    """« web:<account> » names the person, with or without a run."""
-    asker = _account(store, "Invented Person")
-    _journal(config, 10.0, "/a/web", actor=f"web:{asker}")
-
-    [row] = _reads(config, store, clock).deletion_journal().rows
-
-    assert (row.actor, row.asked_by) == ("web", "Invented Person")
+    assert asked.actor == ("web" if stored.startswith("cli") else stored)
+    assert typed.actor == "cli"
 
 
 def test_the_latest_failure_carries_its_own_code(config: Config, store: AppStore, clock: _Clock) -> None:

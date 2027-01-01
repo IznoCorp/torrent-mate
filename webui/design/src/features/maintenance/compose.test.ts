@@ -72,11 +72,6 @@ describe("a row of the deletion journal", () => {
 });
 
 describe("what the review asked of Maintenance's lines", () => {
-  it("names the person who asked for a deletion", () => {
-    const row = { at: AT, op: "delete", path: "/medias/movies/Silo", title: "Silo", actor: "web", runUid: null, askedBy: "Invented Person" };
-    expect(journalRow(row as never).secondaryLine).toContain("Invented Person");
-  });
-
   it("words a deletion made from the command line", () => {
     expect(journalRow({ at: AT, op: "delete", path: "/medias/movies/Silo", title: "Silo", actor: "cli", runUid: null }).secondaryLine)
       .toBe("supprimé · en ligne de commande"); // french-ok: the rendered line
