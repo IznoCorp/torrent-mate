@@ -1163,6 +1163,10 @@ class SuggestionSubStore(Protocol):
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
         ...
 
+    def append(self, rows: Sequence[SuggestionRow]) -> None:
+        """Add *rows* after those the deck holds, in one transaction."""
+        ...
+
     def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
         """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...

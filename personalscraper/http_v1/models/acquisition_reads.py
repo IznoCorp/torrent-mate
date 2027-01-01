@@ -356,7 +356,7 @@ class SuggestionReasonModel(ContractModel):
             for the first seed that recommended it).
     """
 
-    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist"]
+    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now"]
     titles: list[str]
     count: int | None
 

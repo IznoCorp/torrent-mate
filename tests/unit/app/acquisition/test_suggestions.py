@@ -582,3 +582,96 @@ class TestNothingToResemble:
         )
 
         assert service.read(_actor(), None).nothing_to_resemble is told
+
+
+def _walk(service: Suggestions, limit: int, **asked: object) -> list[str]:
+    """Every card's provider id, page after page."""
+    page = service.read(_actor(), None, limit=limit, **asked)  # type: ignore[arg-type]
+    served = _titles(page.items)
+    while page.after is not None:
+        page = service.read(_actor(), page.after, limit=limit, **asked)  # type: ignore[arg-type]
+        served += _titles(page.items)
+    return served
+
+
+class TestFilmsAndShows:
+    """Neither kind is buried under the other, and either may be read alone (2027-01-01)."""
+
+    def test_films_and_shows_take_turns_while_both_are_left(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The deck's first card leads; what is left of one kind ends the deck."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", f"s{n}") for n in range(4)] + [_row("tmdb", f"f{n}", "movie") for n in range(2)]
+        )
+        service, _ = _service(tmp_path)
+
+        assert _titles(service.read(_actor(), None).items) == ["s0", "f0", "s1", "f1", "s2", "s3"]
+
+    @pytest.mark.parametrize("limit", [1, 2, 3, 4])
+    def test_paging_serves_the_same_order_once_each(
+        self, store: ConcreteAcquireStore, tmp_path: Path, limit: int
+    ) -> None:
+        """Whatever the page's size, the cursor keeps each kind's place and whose turn it is."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", f"s{n}") for n in range(4)] + [_row("tmdb", f"f{n}", "movie") for n in range(2)]
+        )
+        service, _ = _service(tmp_path)
+
+        assert _walk(service, limit) == ["s0", "f0", "s1", "f1", "s2", "s3"]
+
+    def test_a_card_rejected_between_two_pages_moves_no_other(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """A place is a card's own key, not a count."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", "s0"), _row("tmdb", "s1"), _row("tmdb", "f0", "movie"), _row("tmdb", "f1", "movie")]
+        )
+        rejections = _Rejections({})
+        service, _ = _service(tmp_path, rejections=rejections)
+        first = service.read(_actor(), None, limit=2)
+        rejections.by_account["account-requester"] = {("tmdb", "s0", "show")}
+
+        assert _titles(service.read(_actor(), first.after, limit=2).items) == ["s1", "f1"]
+
+    def test_the_popular_ones_of_a_kind_come_after_its_personal_ones(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """A popular card stored earlier never passes a personal one of its kind, and names no title."""
+        store.suggestions.replace_deck(
+            [
+                _row("tmdb", "p0", "movie", reason="popular_now", seed_key="popular"),
+                _row("tmdb", "s0"),
+                _row("tmdb", "f0", "movie"),
+                _row("tmdb", "s1"),
+            ]
+        )
+        service, _ = _service(tmp_path)
+
+        cards = service.read(_actor(), None).items
+
+        assert _titles(cards) == ["s0", "f0", "s1", "p0"]
+        assert (cards[-1].reason, cards[-1].reason_titles) == ("popular_now", ())
+        assert _walk(service, 1) == _titles(cards)
+
+    @pytest.mark.parametrize(("kind", "served"), [("movie", ["f0", "f1"]), ("show", ["s0", "s1"])])
+    def test_one_kind_is_read_alone_and_the_totals_still_count_both(
+        self, store: ConcreteAcquireStore, tmp_path: Path, kind: str, served: list[str]
+    ) -> None:
+        """The server filters the deck, page after page; what there is to discover is counted whole."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", "s0"), _row("tmdb", "f0", "movie"), _row("tmdb", "s1"), _row("tmdb", "f1", "movie")]
+        )
+        service, _ = _service(tmp_path)
+
+        page = service.read(_actor(), None, limit=1, kind=kind)  # type: ignore[arg-type]
+
+        assert _walk(service, 1, kind=kind) == served
+        assert page.totals == {"movie": 2, "show": 2}
+
+    def test_a_kind_with_nothing_left_is_an_empty_page(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """No film in the deck: the films' page is empty and final."""
+        store.suggestions.replace_deck([_row("tmdb", "s0")])
+        service, _ = _service(tmp_path)
+
+        page = service.read(_actor(), None, kind="movie")
+
+        assert (page.items, page.after) == ((), None)

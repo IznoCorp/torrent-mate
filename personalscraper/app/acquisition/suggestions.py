@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.acquisition._deck_order import in_turn
 from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -100,7 +101,7 @@ _IMDB_ID = re.compile(r"tt\d+")
 #: A suggestion id: the title's kind, the provider that recommended it, and its id there.
 _SUGGESTION_ID = re.compile(r"(?P<kind>movie|show):(?P<provider>[^:]+):(?P<provider_id>.+)")
 #: A cursor: the key of the card it continues past, then the server's seal on that key.
-_CURSOR = re.compile(r"([wt]?[0-9]{1,18})\.([0-9a-f]{32})")
+_CURSOR = re.compile(r"([wt]?[0-9]{1,18}|d[0-9]{1,18}-[0-9]{1,18}-[ms])\.([0-9a-f]{32})")
 
 #: What a library or a follow already says of a title of the reader's watchlist.
 type Standing = Literal["held", "followed", "requested"]
@@ -473,18 +474,22 @@ class Suggestions:
         self._bus = bus
 
     @requires("readSuggestions")
-    def read(self, actor: Actor, after: str | None, *, limit: int = DEFAULT_LIMIT) -> SuggestionPage:
+    def read(
+        self, actor: Actor, after: str | None, *, limit: int = DEFAULT_LIMIT, kind: FollowKind | None = None
+    ) -> SuggestionPage:
         """Read one page of the deck: what the reader neither owns, follows nor rejected.
 
-        The page is filled from the rows that survive, in deck order: a title left out costs the
-        page no card. ``after`` is the cursor of a card (the previous page's last, or any card of
-        it); a cursor of a deck since replaced starts the new deck at its head. The wire carries it
-        opaque, as ``cursor`` going in and ``nextCursor`` coming out (K3-G13).
+        The page is filled from the rows that survive, a film and a show in turn while both are left
+        (:mod:`personalscraper.app.acquisition._deck_order`): a title left out costs the page no card.
+        ``after`` is the cursor of a card (the previous page's last, or any card of it); a cursor of a
+        deck since replaced starts the new deck at its head. The wire carries it opaque, as ``cursor``
+        going in and ``nextCursor`` coming out (K3-G13).
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``acquisition.request``).
             after: The ``after`` of the previous page, ``None`` for the first.
             limit: The most cards the page carries.
+            kind: Read films or shows alone; ``None`` reads both. The totals count both all the same.
 
         Returns:
             The page; its ``after`` is ``None`` when the deck has no more to read.
@@ -499,32 +504,31 @@ class Suggestions:
             watched = [] if self._watchlist is None else list(self._watchlist(actor))
             offered, standing = self._watched(actor, store, ownership, watched)
             on_watchlist = {one for row in watched for one in _every_key(row)}
-            if cursor is None or cursor.startswith("w"):
-                # THE FIRST PAGE READS THE DECK WHOLE, the reader's rejections asked ONCE for all of it: its cards
-                # and its totals are the same rows left, so the totals count exactly what paging to the end serves
-                # (row 939), and one answer never holds two readings of the rejections.
-                left = self._left(actor, store, ownership, _whole(store), on_watchlist)
-                past = 0 if cursor is None else int(cursor[1:])
-                served = [one for one in offered if _place(one) > past]
-                served += [(row, str(row.id), None) for row in left]
-                served += standing
-                if cursor is None:
-                    totals = {"movie": 0, "show": 0}
-                    for row in [one[0] for one in offered] + left:
-                        totals[row.kind] += 1
+            # THE DECK IS READ WHOLE on every page, the reader's rejections asked once for all of it: its two
+            # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
+            # serves (row 939).
+            rows = [] if cursor is not None and cursor.startswith("t") else _whole(store)
+            left = self._left(actor, store, ownership, rows, on_watchlist)
+            if cursor is None:
+                totals = {"movie": 0, "show": 0}
+                for row in [one[0] for one in offered] + left:
+                    totals[row.kind] += 1
+            if kind is not None:
+                offered = [one for one in offered if one[0].kind == kind]
+                standing = [one for one in standing if one[0].kind == kind]
+                left = [row for row in left if row.kind == kind]
+            served: list[_Served] = []
+            deck_place: str | None = None
+            if cursor is None:
+                served = list(offered)
+            elif cursor.startswith("w"):
+                served = [one for one in offered if _place(one) > int(cursor[1:])]
             elif cursor.startswith("t"):
-                served = [one for one in standing if _place(one) > int(cursor[1:])]
-            else:
-                served = []
-                key_past = int(cursor)
-                while len(served) < limit:
-                    rows = store.suggestions.after(key_past, _BATCH)
-                    if not rows:
-                        served += standing
-                        break
-                    left = self._left(actor, store, ownership, rows, on_watchlist)
-                    served += [(row, str(row.id), None) for row in left]
-                    key_past = rows[-1].id or key_past
+                standing = [one for one in standing if _place(one) > int(cursor[1:])]
+            elif cursor.startswith("d"):
+                deck_place = cursor
+            served += [(row, place, None) for row, place in in_turn(left, deck_place)]
+            served += standing
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served])
             source = store.suggestions.source()

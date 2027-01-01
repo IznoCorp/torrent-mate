@@ -72,9 +72,7 @@ class TestSeedsNeverAsked:
         provider.answers["tt0900001"] = [_rec("b", "From the film", MediaType.MOVIE)]
         provider.calls.clear()
 
-        report = refresh_suggestions(
-            store, _FakeIndex([_show(1), _film(1)]), [provider], now=_NOW + _DAY, max_seeds=10
-        )
+        report = refresh_suggestions(store, _FakeIndex([_show(1), _film(1)]), [provider], now=_NOW + _DAY, max_seeds=10)
 
         assert provider.calls == [("tt0900001", MediaType.MOVIE)]
         assert [row.title for row in _deck(store)] == ["From the show", "From the film"]

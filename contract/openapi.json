@@ -3687,6 +3687,19 @@
               "type": "string"
             },
             "description": "continue a deck already started: the `nextCursor` of the page before, sent back as it came — opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid`"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show"
+              ]
+            },
+            "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same"
           }
         ],
         "x-seeded-from": [
@@ -14345,9 +14358,10 @@
             "enum": [
               "similar_to_owned",
               "similar_to_followed",
-              "on_plex_watchlist"
+              "on_plex_watchlist",
+              "popular_now"
             ],
-            "description": "`similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
+            "description": "`popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
           },
           "titles": {
             "type": "array",

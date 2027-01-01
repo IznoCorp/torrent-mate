@@ -16955,7 +16955,8 @@
             "enum": [
               "similar_to_owned",
               "similar_to_followed",
-              "on_plex_watchlist"
+              "on_plex_watchlist",
+              "popular_now"
             ],
             "title": "Code",
             "type": "string"
@@ -24716,7 +24717,7 @@
     },
     "/acquisition/suggestions": {
       "get": {
-        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
+        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n    kind: ``\"movie\"`` or ``\"show\"`` to read that kind alone.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
         "operationId": "readSuggestions",
         "parameters": [
           {
@@ -24735,6 +24736,28 @@
               ],
               "description": "continue a deck already started: the `nextCursor` of the page before, sent back as it came \u2014 opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid`",
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same",
+              "title": "Kind"
             }
           }
         ],

@@ -972,7 +972,9 @@ def _carried(row: SuggestionRow, previous: dict[tuple[str, str, str], Suggestion
     return replace(row, title=before.title, poster=before.poster, external_ids=ids, details_at=before.details_at)
 
 
-def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Budget) -> list[SuggestionRow]:
+def _complete_ids(
+    provider: Recommender | PopularReader, rows: list[SuggestionRow], budget: _Budget
+) -> list[SuggestionRow]:
     """Complete a show card's ids before the library is asked whether it owns the show (row 924).
 
     TMDB recommends by its own id alone, and the library knows many shows by their TVDB id only: a TMDB show card

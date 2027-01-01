@@ -235,6 +235,15 @@ def read_suggestions(
             )
         ),
     ] = None,
+    kind: Annotated[
+        Literal["movie", "show"] | None,
+        Query(
+            description=(
+                "read films or series alone, page after page (a cursor is read under the same `kind` it was given "
+                "under); absent, both, a film and a series in turn. The totals count both all the same"
+            )
+        ),
+    ] = None,
 ) -> SuggestionPageModel:
     """The titles worth following, minus what the reader owns, follows or rejected.
 
@@ -242,6 +251,7 @@ def read_suggestions(
         signed_in: The signed-in actor.
         app_services: The application services.
         cursor: The ``nextCursor`` of the page before; absent, the first page.
+        kind: ``"movie"`` or ``"show"`` to read that kind alone.
 
     Returns:
         One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.
@@ -249,7 +259,7 @@ def read_suggestions(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.
     """
-    return SuggestionPageModel.from_page(app_services.acquisition.suggestions.read(signed_in, cursor))
+    return SuggestionPageModel.from_page(app_services.acquisition.suggestions.read(signed_in, cursor, kind=kind))
 
 
 @router.get(

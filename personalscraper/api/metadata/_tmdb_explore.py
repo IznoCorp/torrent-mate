@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, get_args
 
 from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api.metadata._base import Recommendation
 from personalscraper.api.metadata._tmdb_catalogue import (
     CatalogueTitle,
     Credit,
@@ -21,7 +22,6 @@ from personalscraper.api.metadata._tmdb_catalogue import (
     _titles_of,
     person_credits,
 )
-from personalscraper.api.metadata._base import Recommendation
 from personalscraper.api.metadata._tmdb_parsers import (
     LOGO_SIZE,
     PROFILE_SIZE,
@@ -249,4 +249,3 @@ class TmdbExploreReads(TmdbCatalogueReads):
         else:
             params["with_runtime.gte"] = _KNOWN_RUNTIME
         return parse_recommendations(self._object(f"/discover/{media_type}", params), "tmdb", media_type)
-

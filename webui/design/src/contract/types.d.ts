@@ -3340,10 +3340,10 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
@@ -8408,6 +8408,8 @@ export interface operations {
             query?: {
                 /** @description continue a deck already started: the `nextCursor` of the page before, sent back as it came — opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid` */
                 cursor?: string;
+                /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
+                kind?: "movie" | "show";
             };
             header?: never;
             path?: never;

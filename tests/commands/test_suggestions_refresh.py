@@ -1712,7 +1712,9 @@ def test_the_job_completes_the_deck_for_the_accounts_that_rejected(configured: P
     with (
         patch("personalscraper.app.jobs.suggestions.popular_titles", return_value="popular"),
         patch("personalscraper.app.jobs.suggestions._rejections", return_value=[{("tmdb", "1", "movie")}]),
-        patch("personalscraper.app.jobs.suggestions.refresh_suggestions", return_value=SuggestionsRefreshReport()) as run,
+        patch(
+            "personalscraper.app.jobs.suggestions.refresh_suggestions", return_value=SuggestionsRefreshReport()
+        ) as run,
     ):
         result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
 
