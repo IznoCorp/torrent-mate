@@ -23,7 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.core.languages import language_code
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
+from personalscraper.core.sidecar_subtitles import subtitles_of
 from personalscraper.core.video_codecs import video_codec_name
 from personalscraper.indexer.repos import item_repo
 from personalscraper.insights.models import (
@@ -349,9 +351,10 @@ def analyze_from_index(
         if not files_for_item:
             continue
 
+        beside = _subtitles_beside(conn, files_for_item, it["kind"])
         file_analyses: list[MediaFileAnalysis] = []
         for f in files_for_item:
-            analysis = _file_analysis_from_index(conn, f)
+            analysis = _file_analysis_from_index(conn, f, beside.get(f["id"], frozenset()))
             if analysis is not None:
                 file_analyses.append(analysis)
                 file_count += 1
@@ -398,13 +401,15 @@ def _collect_files_for_item(conn: sqlite3.Connection, item_id: int) -> list[sqli
 
     Returns:
         List of ``sqlite3.Row`` with columns ``id``, ``filename``, ``size_bytes``,
-        ``abs_path``.
+        ``disk_id``, ``rel_path``, ``abs_path``.
     """
     rows = conn.execute(
         """
         SELECT mf.id            AS id,
                mf.filename      AS filename,
                mf.size_bytes    AS size_bytes,
+               p.disk_id        AS disk_id,
+               p.rel_path       AS rel_path,
                (CASE WHEN p.rel_path = '.' THEN d.mount_path
                      ELSE d.mount_path || '/' || p.rel_path
                 END) || '/' || mf.filename AS abs_path
@@ -428,7 +433,51 @@ def _collect_files_for_item(conn: sqlite3.Connection, item_id: int) -> list[sqli
     return filtered
 
 
-def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -> MediaFileAnalysis | None:
+def _subtitles_beside(conn: sqlite3.Connection, videos: list[sqlite3.Row], kind: str) -> dict[int, frozenset[str]]:
+    """The languages of the subtitle files that go with each video, as the index lists its folder.
+
+    No disk is read: the scan indexes every file. A forced file subtitles the foreign lines alone and one whose
+    name states no language says none: neither is counted.
+
+    Args:
+        conn: Open SQLite connection.
+        videos: The item's video rows, from :func:`_collect_files_for_item`.
+        kind: The item's ``media_item.kind``.
+
+    Returns:
+        ``{media_file.id: its subtitle files' languages}``, a video with none left out.
+    """
+    folders: dict[tuple[int, str], dict[str, int]] = {}
+    for row in videos:
+        folders.setdefault((row["disk_id"], row["rel_path"]), {})[row["filename"]] = row["id"]
+    found: dict[int, frozenset[str]] = {}
+    for (disk_id, folder), held in folders.items():
+        # The folder and what lies below it (``Subs/``), by the range of its paths: « / » then « 0 » in order.
+        rows = conn.execute(
+            """
+            SELECT p.rel_path, mf.filename
+              FROM path p
+              JOIN media_file mf ON mf.path_id = p.id
+             WHERE p.disk_id = ? AND (p.rel_path = ? OR (p.rel_path > ? AND p.rel_path < ?))
+               AND mf.deleted_at IS NULL
+            """,
+            (disk_id, folder, f"{folder}/", f"{folder}0"),
+        ).fetchall()
+        subtitles = [
+            name if rel_path == folder else f"{rel_path[len(folder) + 1 :]}/{name}"
+            for rel_path, name in rows
+            if Path(name).suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS and not name.startswith("._")
+        ]
+        for video, files in subtitles_of(list(held), subtitles, "movie" if kind == "movie" else "show").items():
+            languages = frozenset(one.language for one in files if one.certain and not one.forced and one.language)
+            if languages:
+                found[held[video]] = languages
+    return found
+
+
+def _file_analysis_from_index(
+    conn: sqlite3.Connection, file_row: sqlite3.Row, beside: frozenset[str]
+) -> MediaFileAnalysis | None:
     """Build a :class:`MediaFileAnalysis` from ``media_stream`` rows for ``file_row``.
 
     Returns ``None`` when no streams have been extracted yet (file pending
@@ -438,6 +487,7 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
     Args:
         conn: Open SQLite connection.
         file_row: ``media_file`` row from :func:`_collect_files_for_item`.
+        beside: The languages of the subtitle files that go with it.
 
     Returns:
         :class:`MediaFileAnalysis` populated from the index, or ``None``.
@@ -502,7 +552,7 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
         )
 
     raw_audio = [{"language": t.language} for t in audio_tracks]
-    raw_subs = [{"language": t.language} for t in subtitle_tracks]
+    raw_subs = [{"language": language} for language in [*(t.language for t in subtitle_tracks), *beside]]
     audio_profile = deduce_audio_profile(raw_audio, raw_subs)
 
     duration_seconds: float | None = None
@@ -530,6 +580,6 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
         audio_tracks=audio_tracks,
         subtitle_tracks=subtitle_tracks,
         audio_profile=audio_profile,
-        subtitle_languages=sorted({t.language for t in subtitle_tracks}),
+        subtitle_languages=sorted({t.language for t in subtitle_tracks} | beside),
         analyzed_at=datetime.now(tz=UTC).isoformat(),
     )

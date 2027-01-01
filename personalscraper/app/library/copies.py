@@ -26,7 +26,7 @@ from typing import Final
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
 from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.core.clips import Kind, judge_videos
-from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES, file_words, language_code
+from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import (
     SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -34,6 +34,10 @@ from personalscraper.core.media_types import (
     is_trailer_path,
 )
 from personalscraper.core.path_forms import after_prefix
+from personalscraper.core.sidecar_subtitles import Subtitle as _Subtitle
+from personalscraper.core.sidecar_subtitles import owner_of as _owner
+from personalscraper.core.sidecar_subtitles import read_name as _sidecar
+from personalscraper.core.sidecar_subtitles import subtitles_of
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
@@ -221,21 +225,6 @@ class GroupReport:
 
 
 @dataclass(frozen=True)
-class _Subtitle:
-    """One subtitle of a video.
-
-    Attributes:
-        language: Its language, or ``None`` when nothing names it.
-        forced: Whether it is the forced one.
-        certain: Whether it is known to be this video's.
-    """
-
-    language: str | None
-    forced: bool
-    certain: bool
-
-
-@dataclass(frozen=True)
 class FolderContent:
     """What a media folder holds on disk that a deletion must account for.
 
@@ -346,9 +335,6 @@ _AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
 _COMPANION_TAIL: Final = re.compile(
     r"(?:[._](?:[a-z]{2,8}(?:-[a-z]{2,4})?|\d))*(?:-(?:thumb|poster|fanart|banner|mediainfo))?", re.IGNORECASE
 )
-
-_SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
-
 
 def _is_extra(path: PurePosixPath) -> bool:
     """Whether a path below a media folder is a trailer or a sample."""
@@ -575,62 +561,9 @@ def frame_size_name(width: int, height: int) -> str:
     return "720p" if width >= 1260 or height >= 700 else "480p"
 
 
-def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
-    """Read a subtitle file's language and forced flag from its name.
-
-    Args:
-        text: What follows the video's name when *attached*, else the file's whole stem.
-        attached: Whether the file is named after its video; else only its last word is read
-            (the others may be the title's).
-
-    Returns:
-        ``(language, forced)``; the language ``None`` when the name states none.
-    """
-    words = file_words(text)
-    forced = "forced" in words
-    words = [word for word in words if word not in _SUBTITLE_FLAGS and not word.isdigit()]
-    if not attached:
-        words = words[-1:]
-    if not FRENCH_SUBTITLE_WORDS.isdisjoint(words):
-        return "fr", forced
-    known = [LANGUAGE_ALIASES[word] for word in words if word in LANGUAGE_ALIASES]
-    return (known[-1] if known else None), forced
-
-
-def _owner(stem: str, videos: Mapping[str, str]) -> str | None:
-    """The video stem a subtitle's stem is named after (the longest that fits), ``None`` when none."""
-    fitting = [
-        base for base in videos if (after := after_prefix(stem, base)) is not None and (not after or after[0] in ".-_ ")
-    ]
-    return max(fitting, key=len, default=None)
-
-
 def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
-    """The subtitle files that go with each video of a folder.
-
-    A video takes those named after it. One named after no video may go with any: it counts
-    toward what a copy may hold, but is certain only in a film's folder, which holds one film.
-
-    Args:
-        content: The folder's videos and subtitle files.
-        kind: ``"movie"`` or ``"show"``.
-
-    Returns:
-        ``{video: its subtitles}``.
-    """
-    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
-    found: dict[str, list[_Subtitle]] = {video: [] for video in content.videos}
-    strays: list[_Subtitle] = []
-    for subtitle in content.subtitles:
-        stem = str(PurePosixPath(subtitle).with_suffix(""))
-        owner = _owner(stem, videos)
-        if owner is not None:
-            language, forced = _sidecar(after_prefix(stem, owner) or "", attached=True)
-            found[videos[owner]].append(_Subtitle(language, forced, certain=True))
-        else:
-            language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
-            strays.append(_Subtitle(language, forced, certain=kind == "movie"))
-    return {video: [*own, *strays] for video, own in found.items()}
+    """The subtitle files that go with each video of a folder (:func:`~personalscraper.core.sidecar_subtitles.subtitles_of`)."""
+    return subtitles_of(content.videos, content.subtitles, kind)
 
 
 def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -> list[Path]:
