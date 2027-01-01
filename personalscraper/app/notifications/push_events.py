@@ -23,6 +23,8 @@
   episodes it brought (``.episode``, ``.episodes`` for a run of them, ``.episode_count`` for any others), once for
   each medium and its episodes per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's
   rung) across the processes that share a :class:`~.push_memory.PushMemory`;
+- a grab that switched a dead download hands it to :meth:`PushRelay.push_replaced` once the replacement is taken,
+  as ``acquisition.arrived.replaced``, or ``.stopped`` while none is; kept as a notice, pushed only by day;
 - the follows a detection ended have no event of their own: the worker hands them to
   :meth:`PushRelay.push_follows_ended`, as ``acquisition.arrived.follows_ended``, or ``.follows_ended_more`` past
   the few it names, one push an account and a run;
@@ -58,11 +60,14 @@ import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from datetime import time as clock_time
 from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
+from zoneinfo import ZoneInfo
 
 from personalscraper.acquire.events import (
     CrossSeedRejected,
@@ -93,6 +98,7 @@ from personalscraper.pipeline_events import StepErrored
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from personalscraper.acquire._reswitch import ReplacedDownload
     from personalscraper.acquire.detect import DetectAction
     from personalscraper.acquire.domain import BreachCause
     from personalscraper.app.accounts.model import Account
@@ -142,6 +148,15 @@ _ARRIVED_COUNT: Final = "acquisition.arrived.episode_count"
 _BETTER: Final = "acquisition.arrived.better"
 _BETTER_QUALITY: Final = "acquisition.arrived.better_quality"
 _FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
+#: A dead download switched for another release: with the release taken, or while none is taken yet.
+_REPLACED: Final = "acquisition.arrived.replaced"
+_STOPPED: Final = "acquisition.arrived.stopped"
+#: When a push about a switch may ring, Europe/Paris: from 08:30 to 22:00. Outside it the notice alone is kept.
+_RING_FROM: Final = clock_time(8, 30)
+_RING_UNTIL: Final = clock_time(22, 0)
+_HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
+#: Where the replaced download's card lies.
+_IN_PROGRESS_LINK: Final = "/acquisition"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
 _BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
 _FOLLOWS_ENDED_MORE: Final = "acquisition.arrived.follows_ended_more"
@@ -478,6 +493,7 @@ class PushRelay:
         asked_by: Callable[[MediaRef | None, str | None], Collection[str]] = _nobody,
         better_copy_of: Callable[[MediaRef | None, Path], BetterCopy | None] = _no_better_copy,
         shown_title: Callable[[MediaRef | None, str | None, str], str] = _as_kept,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -499,7 +515,9 @@ class PushRelay:
                 folder, ``None`` when nobody asked for it; it never raises.
             shown_title: The title every screen says of a medium, by its ids, its kind and the title the caller
                 holds, said when the library holds none; it never raises.
+            clock: The epoch clock, which says whether a switch's push may ring.
         """
+        self._clock = clock
         self._shown_title = shown_title
         self._asked_by = asked_by
         self._better_copy_of = better_copy_of
@@ -859,6 +877,32 @@ class PushRelay:
                 only=partial(frozenset, (account_id,)),
             )
 
+    def push_replaced(self, replaced: Sequence[ReplacedDownload]) -> None:
+        """Tell who follows each title that its dead download was switched, as ``acquisition.arrived.replaced``.
+
+        ``.stopped`` while no other release is taken yet. KEPT as a notice of each of them; pushed only between
+        08:30 and 22:00 Europe/Paris, so no phone rings at night.
+
+        Args:
+            replaced: The switches, each told once: its dead release is never taken again.
+        """
+        now = datetime.fromtimestamp(self._clock(), _HOUSEHOLD_ZONE).time()
+        rings = _RING_FROM <= now < _RING_UNTIL
+        for one in replaced:
+            params: dict[str, str | float | None] = {"title": one.title, "stopped": one.stopped}
+            if one.release is not None:
+                params["release"] = one.release
+            self._relay(
+                _ARRIVED,
+                _STOPPED if one.release is None else _REPLACED,
+                partial(dict, params),
+                _IN_PROGRESS_LINK,
+                object_key=one.old_hash,
+                only=partial(self._asked_by, one.media_ref, one.kind),
+                keep=True,
+                silent=not rings,
+            )
+
     def push_to_handle(self, account_id: str, items: Sequence[WaitingItem], settled: Callable[[bool], None]) -> None:
         """Push one account what waits for it in « À traiter »: the item by its name, or how many there are.
 
@@ -1096,6 +1140,8 @@ class PushRelay:
         settled: Callable[[bool], None] | None = None,
         resent: bool = False,
         only: Callable[[], Collection[str]] | None = None,
+        keep: bool = False,
+        silent: bool = False,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
 
@@ -1115,6 +1161,8 @@ class PushRelay:
                 device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
             resent: Whether a process that died may have sent it already.
             only: The accounts the push is for among those that receive the type; ``None``: every one.
+            keep: Whether it is kept as a notice, beside the ``system.*`` types that always are.
+            silent: Whether nothing is sent to the devices, the notice alone kept.
         """
         try:
             right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
@@ -1130,7 +1178,7 @@ class PushRelay:
                 log.info("push_relay.no_recipient", code=code)
                 return
             params = params_of()
-            if notification_type.startswith(_KEPT_PREFIX):
+            if keep or notification_type.startswith(_KEPT_PREFIX):
                 self._keep(code, params, recipients)
 
             def send_all() -> None:
@@ -1138,7 +1186,7 @@ class PushRelay:
                 if sending is not None:
                     sending()
                 delivered = 0
-                for account_id, language in recipients:
+                for account_id, language in () if silent else recipients:
                     try:
                         worded = {
                             name: t(_UNNAMED[name], language=language) if value is None else value

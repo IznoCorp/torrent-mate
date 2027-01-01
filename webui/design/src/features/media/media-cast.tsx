@@ -1,20 +1,35 @@
 // The people of a media sheet: the directors or the creators, then the
 // cast strip — or the sentence that says the cast is unknown.
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import type { MediaSheet } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
 import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
-import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
+import { castCaption, castFigure, castList, castPortrait, linkNames, linkRow, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
 import { roleWords } from "./role-words";
+import { SheetCompanies } from "./sheet-companies";
+import { SheetNameLink } from "./sheet-link";
+
+/**
+ * How many columns share a cast out over balanced rows: one row up to four, then two, five a row at the most.
+ *
+ * @param count How many are in it.
+ * @returns The columns.
+ */
+const castColumns = (count: number): number => (count <= 4 ? 4 : Math.min(5, Math.ceil(count / 2)));
+
+/** The same where the place is wide: one row up to six, then two, six a row at the most. */
+const wideCastColumns = (count: number): number => (count <= 6 ? Math.max(5, count) : Math.min(6, Math.ceil(count / 2)));
 
 export function MediaCast({
   sheet,
   isFilm,
   inFlight,
   failed,
+  knownOnly = false,
 }: {
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is in flight. */
@@ -23,13 +38,18 @@ export function MediaCast({
   failed: boolean;
   /** Whether the sheet's read is still out — a missing part is then a skeleton, never an answer. */
   inFlight: boolean;
+  /** Draws nothing of what is not known, for a place that says no « inconnu » (Découvrir's card). */
+  knownOnly?: boolean;
 }) {
   const { t } = useTranslation();
   // The served sheet's own portraits, keyed by the name each belongs to.
   const portraits = (sheet?.castPortraits ?? {}) as Record<string, string>;
+  // WHO MADE IT BY ID, where the sheet knows it: each name then leads to its page.
+  const people = isFilm === false ? sheet?.creatorPeople : isFilm || sheet?.directorPeople?.length ? sheet?.directorPeople : sheet?.creatorPeople;
   const credited = isFilm === false ? sheet?.creators : isFilm || sheet?.directors?.length ? sheet?.directors : sheet?.creators;
   // Nobody known is « Réalisateur : inconnu », in the singular whatever the language makes of a count of zero.
   const count = credited?.length || 1;
+  if (knownOnly && !credited?.length && !sheet?.cast?.length) return null;
   return (
     <div>
       <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
@@ -53,31 +73,40 @@ export function MediaCast({
           t("screens.media.castHeadingSeries")
         )}
       </h2>
-      <div className={`${factsPanel()} ${sheetPanelPlace()}`} data-part="panel">
-        <div className={keyValueRow()} data-part="key-value">
-          <span>
-            {isFilm === null ? (
-              inFlight
+      {knownOnly && !credited?.length ? null : (
+        <div className={`${factsPanel()} ${sheetPanelPlace()}`} data-part="panel">
+          <div className={people?.length ? `${keyValueRow()} ${linkRow()}` : keyValueRow()} data-part="key-value">
+            <span>
+              {isFilm === null ? (
+                inFlight
+                  ? <SkeletonLine width="short" />
+                  : t(failed ? "screens.media.creditUnread" : "screens.media.unknown")
+              ) : isFilm ? (
+                t("screens.media.directors", { count })
+              ) : (
+                t("screens.media.creators", { count })
+              )}
+            </span>
+            <span className={people?.length ? linkNames() : undefined}>
+              {people?.length ? people.map((person) => (
+                <SheetNameLink key={person.id} target={{ to: "/person/$personId", id: person.id }}>{person.name}</SheetNameLink>
+              )) : credited?.join(", ") ||
+                (inFlight
                 ? <SkeletonLine width="short" />
-                : t(failed ? "screens.media.creditUnread" : "screens.media.unknown")
-            ) : isFilm ? (
-              t("screens.media.directors", { count })
-            ) : (
-              t("screens.media.creators", { count })
-            )}
-          </span>
-          <span>
-            {credited?.join(", ") ||
-              (inFlight
-              ? <SkeletonLine width="short" />
-              : t(failed ? "screens.media.unread" : "screens.media.unknown"))}
-          </span>
+                : t(failed ? "screens.media.unread" : "screens.media.unknown"))}
+            </span>
+          </div>
+          {sheet ? <SheetCompanies sheet={sheet} /> : null}
         </div>
-      </div>
+      )}
       {sheet?.cast?.length ? (
         <div
           className={castList()}
           data-part="cast"
+          // WHERE THE CAST IS A GRID (Découvrir's card): the columns that share it out over balanced rows.
+          style={{
+            "--cast-columns": castColumns(sheet.cast.length), "--cast-wide-columns": wideCastColumns(sheet.cast.length),
+          } as CSSProperties}
           data-noswipe=""
           tabIndex={0}
           role="group"
@@ -92,25 +121,34 @@ export function MediaCast({
                 : t("screens.media.castHeadingSeries")
           }
         >
-          {sheet.cast.map((cast) => (
-            <figure key={cast.name} className={castFigure()}>
-              <span className={castPortrait()} data-part="cast/avatar">
-                {portraits[cast.name] ? (
-                  <img src={portraits[cast.name]} alt="" loading="lazy" />
-                ) : (
-                  initials(cast.name)
-                )}
-              </span>
-              <figcaption className={castCaption()}>
-                <b>{cast.name}</b>
-                <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
-              </figcaption>
-            </figure>
-          ))}
+          {sheet.cast.map((cast) => {
+            const face = (
+              <>
+                <span className={castPortrait()} data-part="cast/avatar">
+                  {portraits[cast.name] ? (
+                    <img src={portraits[cast.name]} alt="" loading="lazy" />
+                  ) : (
+                    initials(cast.name)
+                  )}
+                </span>
+                <figcaption className={castCaption()}>
+                  <b className={cast.personId ? "text-primary-text" : undefined}>{cast.name}</b>
+                  <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
+                </figcaption>
+              </>
+            );
+            return (
+              <figure key={cast.name} className={castFigure()}>
+                {cast.personId ? (
+                  <SheetNameLink target={{ to: "/person/$personId", id: cast.personId }} className="block">{face}</SheetNameLink>
+                ) : face}
+              </figure>
+            );
+          })}
         </div>
       ) : inFlight ? (
         <p className={noInfo()}><SkeletonLine width="half" /></p>
-      ) : (
+      ) : knownOnly ? null : (
         <NoInfo>{t(failed ? "screens.media.castUnread" : "screens.media.castUnknown")}</NoInfo>
       )}
     </div>

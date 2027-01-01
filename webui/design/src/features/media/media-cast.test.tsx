@@ -38,3 +38,36 @@ describe("who made a medium", () => {
     expect(unknown).toContain(`|${said.unknown}|`);
   });
 });
+
+describe("the people, where only what is known is drawn", () => {
+  const known = (sheet: Record<string, unknown>) => renderToStaticMarkup(
+    createElement(MediaCast, { sheet: sheet as never, isFilm: true, inFlight: false, failed: false, knownOnly: true }));
+
+  it("draws no credit and no note for what is not known", () => {
+    expect(known({ directors: [], creators: [], cast: [] })).toBe("");
+    expect(known({ directors: ["Ann One"], cast: [] })).not.toContain('data-part="no-info"');
+    expect(known({ directors: [], cast: [{ name: "Bea Two" }] })).not.toContain('data-part="key-value"');
+  });
+});
+
+describe("the names that lead to a page", () => {
+  const sheet = (cast: number) => renderToStaticMarkup(createElement(MediaCast, {
+    sheet: {
+      directors: ["Ann One"], directorPeople: [{ id: 1, name: "Ann One" }],
+      cast: Array.from({ length: cast }, (_, at) => ({ name: `Player ${at}` })),
+    } as never,
+    isFilm: true, inFlight: false, failed: false,
+  }));
+
+  it("stand on one right edge", () => {
+    expect(sheet(1)).toContain("items-end!");
+  });
+
+  it("says how many columns share the cast out over balanced rows", () => {
+    expect([3, 5, 6, 7, 9, 14].map((cast) => /--cast-columns:(\d+)/.exec(sheet(cast))?.[1]))
+      .toEqual(["4", "3", "3", "4", "5", "5"]);
+    // A WIDE PLACE holds five or six in one row, and two rows past that.
+    expect([3, 5, 6, 7, 9, 14].map((cast) => /--cast-wide-columns:(\d+)/.exec(sheet(cast))?.[1]))
+      .toEqual(["5", "5", "6", "4", "5", "6"]);
+  });
+});

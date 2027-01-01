@@ -19,7 +19,7 @@
 // day it goes this file loses an importer rather than a subject.
 import i18next from "i18next";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton, surfaceError } from "../../ui/variants";
+import { actionButton, cardColumns, emptyNote, endMark, loadFooterAction, posterGrid, skeleton, surfaceError } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
 import {
@@ -311,6 +311,21 @@ export function advanceDeck(position: number, direction: number): void {
 }
 
 /**
+ * Throws the top card off the pile: to the right it is rejected, to the left it goes to the back. The swipe and the
+ * column's buttons make the same act.
+ *
+ * Args:
+ *     position: The card's index into the reserve.
+ *     direction: Positive to the right, negative to the left.
+ */
+export function throwDeckCard(position: number, direction: number): void {
+  // THE CARD IS SPENT FIRST on a rejection, so the pile is fed from the order without it.
+  if (direction > 0) void rejectSuggestion(position, redrawFeed);
+  else passerSug(position);
+  advanceDeck(position, direction);
+}
+
+/**
  * Forgets what was last written, so the next fill really writes.
  *
  * The memo above is what keeps the tiles' identity across a store write. A
@@ -366,7 +381,7 @@ export function fillSug(): void {
     return;
   }
   const draw = state.sugMode === "poster" ? suggestionTile : suggestionRow;
-  box.className = state.sugMode === "poster" ? posterGrid() : "";
+  box.className = state.sugMode === "poster" ? posterGrid() : cardColumns();
   // THE ONE ORDER THE DECK READS TOO, what is dismissed already out of it: a
   // suggestion passed comes round again after every one not yet passed.
   const markup = deckOrder()

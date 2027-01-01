@@ -1,0 +1,42 @@
+{
+  "x-unseeded": "invented people, studios, networks and titles: the layer asks no provider",
+  "today": "2026-08-10",
+  "keptFrom": "2026-07-28",
+  "words": ["Les Marées", "La Lanterne", "Le Verger", "Les Passeurs", "La Nuit", "Le Phare", "Les Cendres", "La Traversée", "Le Serment", "Les Heures"],
+  "tails": ["de verre", "du nord", "oubliées", "de Marville", "sans retour", "bleues", "d'Aubépine", "en hiver", "perdus", "du dernier quai"],
+  "characters": ["Colette Vasseur", "Le capitaine Orlac", "Irène", "Maître Ferrand", "Basile", "La veuve Aubert"],
+  "people": {
+    "900001": { "name": "Léonie Marchetti", "gender": "female", "department": "Acting", "birthDate": "1971-03-02", "deathDate": null,
+      "acting": { "movie": { "released": 47, "upcoming": 3, "undated": 2, "self": 12, "minor": 9 }, "show": { "released": 18, "upcoming": 1, "undated": 0, "self": 31, "minor": 7 } },
+      "directing": { "movie": { "released": 4, "upcoming": 1, "undated": 0, "self": 0, "minor": 0 }, "show": { "released": 0, "upcoming": 0, "undated": 0, "self": 0, "minor": 0 } } },
+    "900002": { "name": "Aurélien Sabatier", "gender": "male", "department": "Directing", "birthDate": "1958-11-17", "deathDate": "2021-05-30",
+      "directing": { "movie": { "released": 3, "upcoming": 0, "undated": 0, "self": 0, "minor": 0 }, "show": { "released": 0, "upcoming": 0, "undated": 0, "self": 0, "minor": 0 } } },
+    "900003": { "name": "Mireille Castan", "department": "Acting", "birthDate": null, "deathDate": null },
+    "900004": { "name": "Gaspard Lemoine", "gender": "male", "department": "Acting", "birthDate": "1990-07-08", "deathDate": null, "kept": true,
+      "acting": { "movie": { "released": 6, "upcoming": 0, "undated": 0, "self": 0, "minor": 0 }, "show": { "released": 2, "upcoming": 0, "undated": 0, "self": 0, "minor": 0 } } },
+    "900005": { "name": "Solène Arnaud", "department": "Acting", "birthDate": null, "deathDate": null, "down": true }
+  },
+  "studios": {
+    "9001": { "name": "Grands Ateliers du Levant", "country": "FR", "headquarters": "Marville", "parent": null,
+      "movie": { "released": 1254, "everything": 3100, "upcoming": 9, "undated": 15 }, "show": { "released": 61, "everything": 140, "upcoming": 4, "undated": 2 } },
+    "9002": { "name": "Studio de la Lanterne", "country": "BE", "headquarters": "", "parent": { "id": 9001, "name": "Grands Ateliers du Levant" },
+      "movie": { "released": 5, "everything": 8, "upcoming": 1, "undated": 0 }, "show": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 } },
+    "9003": { "name": "Compagnie du Phare", "country": "CA", "headquarters": "", "parent": null, "kept": true,
+      "movie": { "released": 12, "everything": 12, "upcoming": 0, "undated": 0 }, "show": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 } },
+    "9004": { "name": "Atelier Désert", "country": "", "headquarters": "", "parent": null,
+      "movie": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 }, "show": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 } },
+    "9005": { "name": "Les Films du Silence", "country": "FR", "headquarters": "", "parent": null, "down": true,
+      "movie": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 }, "show": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 } }
+  },
+  "networks": {
+    "9101": { "name": "Canal Aubépine", "country": "FR", "headquarters": "Marville", "parent": null,
+      "movie": { "released": 0, "everything": 0, "upcoming": 0, "undated": 0 }, "show": { "released": 44, "everything": 52, "upcoming": 3, "undated": 1 } }
+  },
+  "sheet": {
+    "directorIds": [900002, 900001],
+    "castIds": [900001, 900004, 900003],
+    "studios": [{ "id": 9002, "name": "Studio de la Lanterne", "logo": null }, { "id": 9001, "name": "Grands Ateliers du Levant", "logo": null }],
+    "networks": [{ "id": 9101, "name": "Canal Aubépine", "logo": null }],
+    "saga": { "id": 468552, "name": "Wonder Woman — Saga" }
+  }
+}

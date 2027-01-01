@@ -31,6 +31,8 @@ from personalscraper.api.metadata._base import original_language_of as _original
 # -- Artwork type mapping (confirmed from /artwork/types live call) -----------
 
 _ARTWORK_POSTER = frozenset({2, 7, 14, 27})
+#: What the address of the image TVDB serves for want of one holds.
+_MISSING_PICTURE = "/images/missing/"
 _ARTWORK_BACKDROP = frozenset({3, 8, 15})
 _ARTWORK_CLEARLOGO = frozenset({23, 25})
 
@@ -184,6 +186,18 @@ def _parse_remote_ids(raw_remote_ids: Any) -> dict[str, str]:
     return mapped
 
 
+def _picture(url: Any) -> str:
+    """Read a picture's address, TVDB's grey « missing » image being no picture.
+
+    Args:
+        url: The address as TVDB says it, or nothing.
+
+    Returns:
+        The address, empty when there is none.
+    """
+    return url if isinstance(url, str) and _MISSING_PICTURE not in url else ""
+
+
 def _localized_overview(raw: dict[str, Any], language: str | None) -> str:
     """Pick the synopsis of a search item in the client's language.
 
@@ -296,7 +310,7 @@ def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | N
         year=year,
         media_type=media_type,  # type: ignore[arg-type]
         overview=_localized_overview(raw, language),
-        poster_url=raw.get("image_url", "") or "",
+        poster_url=_picture(raw.get("image_url")),
         original_title=original,
         aliases=tuple(aliases),
         external_ids=_parse_remote_ids(raw.get("remote_ids")),
@@ -568,7 +582,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
                 season_number=s_num,
                 episode_count=ep_count,
                 overview=s.get("overview") or "",
-                poster_url=s.get("image") or "",
+                poster_url=_picture(s.get("image")),
             )
         )
 
@@ -698,7 +712,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False, title_un
         air_date=raw.get("aired", "") or "",
         runtime_minutes=raw.get("runtime") or None,
         season_number=int(raw.get("seasonNumber") or 0),
-        still_url=raw.get("image") or "",
+        still_url=_picture(raw.get("image")),
         external_ids=external_ids,
         title_fallback=title_fallback or not title.strip(),
         title_unread=title_unread,

@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.episode_correction import EpisodeCorrections
+    from personalscraper.app.library.explore import Exploration
     from personalscraper.app.library.folder_identity import FolderIdentities
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.one_title import OneTitle
@@ -761,6 +762,7 @@ def build_app_services(
         build_info=BUILD_INFO,
         library=library,
         sheets=sheets,
+        exploration=_build_exploration(config, lookup, app_store, credentials, view),
         rescrape=rescrape,
         deletion=deletion,
         same_id=same_id,
@@ -1165,6 +1167,7 @@ def _build_tunnel_services(
         ReadingStore,
         SharedTorrentClient,
         WatchedDownloads,
+        held_searches_under_way,
         queued_follow_passes,
         searches_under_way,
         takes_under_way,
@@ -1246,6 +1249,7 @@ def _build_tunnel_services(
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
+                searched_rows=lambda: held_searches_under_way(app_store.runs),
                 takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
                 on_its_way=_way_of(config, acquire_db),
@@ -1438,7 +1442,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.held_poster import held_poster_of, media_in  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_posters, media_in  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
@@ -1512,7 +1516,7 @@ def _build_tracker_services(
             session,
             pairs=pairs,
             switches=switches,
-            held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
+            held_posters=lambda: held_posters(LibraryIndex(index_db), acquire_db),
             corrected=corrected,
             media_in=lambda folders: media_in(LibraryIndex(index_db), folders),
         ),
@@ -2061,6 +2065,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         AcquireTrackers,
+        held_searches_under_way,
         searches_under_way,
         takes_under_way,
     )
@@ -2074,6 +2079,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
         searches=lambda: searches_under_way(app_store.runs),
+        searched_rows=lambda: held_searches_under_way(app_store.runs),
         takes=lambda: takes_under_way(app_store.runs),
         down=AcquireTrackers(
             open_store=open_store,
@@ -2230,6 +2236,58 @@ def _build_library_services(
             config=config,
             store=app_store,
             follow_ups=FollowUps(),
+        ),
+    )
+
+
+def _build_exploration(
+    config: Config,
+    providers: ProviderLookup,
+    app_store: AppStore,
+    credentials: CredentialService,
+    view: CatalogueView,
+) -> Exploration:
+    """Build the exploration pages' reads; nothing is opened and no provider asked yet.
+
+    Args:
+        config: The typed configuration.
+        providers: Where the TMDB client is found.
+        app_store: The environment's ``app.db``, where the refusals are.
+        credentials: Names the account a requester-less follow is the ask of (ruling 9).
+        view: The aired catalogue and the ownership the library services share.
+
+    Returns:
+        The service.
+    """
+    from datetime import date  # noqa: PLC0415 — imported for the checker only at the top
+
+    from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE  # noqa: PLC0415 — as the services above
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
+    from personalscraper.app.library.explore import Exploration, ExploreCatalogue  # noqa: PLC0415 — idem
+    from personalscraper.app.library.explore_marks import Marker  # noqa: PLC0415 — idem
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+
+    def open_store() -> ConcreteAcquireStore:
+        """Open the acquire store for one call."""
+        return build_acquire_store(config.acquire)
+
+    return Exploration(
+        catalogue=lambda: cast("ExploreCatalogue | None", providers.get("tmdb")),
+        open_store=open_store,
+        marker=Marker(
+            open_store=open_store,
+            open_ownership=lambda: IndexerOwnershipChecker(index_db),
+            index=LibraryIndex(index_db),
+            view=view,
+            rejections=AccountRejections(app_store),
+            owner=lambda: credentials.system_actor().account_id,
+            today=date.today,
+            max_film_bytes=config.acquire.max_film_size_gb * BYTES_PER_GIGABYTE,
         ),
     )
 

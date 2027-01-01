@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { type IncompleteShow } from "./types";
 import { useUiState } from "../../lib/store-access";
-import { body, emptyNote, posterGrid, section } from "../../ui/variants";
+import { body, emptyNote, posterGrid, section, cardColumns } from "../../ui/variants";
 import { useLibraryCategories } from "./queries";
 import { incompleteShown } from "./category-filter";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
@@ -101,7 +101,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
       ) : rows === undefined ? (
         state.libMode === "grid"
           ? <div className={posterGrid()} data-part="grid"><Skeletons count={9} shape="tile" /></div>
-          : <div className={section()} data-part="section"><Skeletons count={5} shape="card" /></div>
+          : <div className={`${section()} ${cardColumns()}`} data-part="section"><Skeletons count={5} shape="card" /></div>
       ) : INCOMPLETE.length === 0 ? (
         <div className={emptyNote()} data-part="empty-state">
           <b>{emptyIncompleteLead(category)}</b>
@@ -130,7 +130,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
         />
       ) : (
         <Markup
-          className={section()} data-part="section"
+          className={`${section()} ${cardColumns()}`} data-part="section"
           html={INCOMPLETE.map((show: IncompleteShow) =>
               libraryCardMarkup({
                 title: show.title,

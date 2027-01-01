@@ -8,14 +8,17 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useStoreContent } from "../../lib/store-access";
 import { DiscoverTab } from "./discover-tab";
+import { DeckColumns, type AboutSheet } from "./deck-columns";
 import { suggestionsQuery } from "./queries";
 
 /**
  * The « Découvrir » page.
  *
+ * @param props.about Draws what the medium's sheet says on a desktop's deck card, handed by `app/`: the sheet is another
+ *   feature's.
  * @returns The page's body.
  */
-export function DiscoverPage(): ReactElement {
+export function DiscoverPage({ about }: { about?: AboutSheet }): ReactElement {
   // Subscribed to the store's VERSION, as Acquisition's page is: the deck's
   // verbs mutate in place and signal with `touch()`.
   useStoreContent((content) => content.version);
@@ -24,5 +27,10 @@ export function DiscoverPage(): ReactElement {
   // active query and a pull to refresh re-read nothing at all — under
   // Acquisition's tabs it had borrowed the queue the tab bar observes.
   useQuery(suggestionsQuery);
-  return <DiscoverTab />;
+  return (
+    <>
+      <DiscoverTab />
+      {about === undefined ? null : <DeckColumns about={about} />}
+    </>
+  );
 }

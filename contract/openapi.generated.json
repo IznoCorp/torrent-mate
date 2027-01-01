@@ -677,11 +677,22 @@
       },
       "CastMemberModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CastMember``.\n\nAttributes:\n    name: The actor's name.\n    role: The character played.",
+        "description": "The contract's ``CastMember``.\n\nAttributes:\n    name: The actor's name.\n    role: The character played.\n    person_id: The person's TMDB id; unassigned when nothing says it.",
         "properties": {
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "personId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personid"
           },
           "role": {
             "title": "Role",
@@ -737,6 +748,26 @@
           "airDate"
         ],
         "title": "CatalogueEpisodeModel",
+        "type": "object"
+      },
+      "CatalogueKindsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``CatalogueKinds``: how many titles of each kind.\n\nAttributes:\n    movies: Films.\n    shows: Shows.",
+        "properties": {
+          "movies": {
+            "title": "Movies",
+            "type": "integer"
+          },
+          "shows": {
+            "title": "Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
+        ],
+        "title": "CatalogueKindsModel",
         "type": "object"
       },
       "CatalogueSeasonModel": {
@@ -936,6 +967,33 @@
           "latest"
         ],
         "title": "CodeErrors",
+        "type": "object"
+      },
+      "CompanyOf": {
+        "enum": [
+          "studio",
+          "network"
+        ],
+        "type": "string"
+      },
+      "CompanyRefModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``CompanyRef``: the company that owns a studio.\n\nAttributes:\n    id: Its TMDB id.\n    name: Its name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CompanyRefModel",
         "type": "object"
       },
       "ConfigurationFileContent": {
@@ -1557,6 +1615,7 @@
             "enum": [
               "studio",
               "director",
+              "actor",
               "collection",
               "title",
               "imdb"
@@ -3923,6 +3982,376 @@
         "title": "EpisodesAloneModel",
         "type": "object"
       },
+      "ExplorePersonModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ExplorePerson``: a person's page header.\n\nAttributes:\n    id: Their TMDB id.\n    name: Their name.\n    portrait: Their portrait, or ``None``.\n    birth_date: Or ``None``.\n    death_date: Or ``None``.\n    default_job: The job the page opens on.\n    jobs: The jobs with a title.\n    totals: Every title of the person, each once; unassigned for an account served only what is held.\n    gender: Unassigned when TMDB says neither.\n    kept_from: Assigned when the provider did not answer: the date of the list served.",
+        "properties": {
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birthdate"
+          },
+          "deathDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deathdate"
+          },
+          "defaultJob": {
+            "$ref": "#/components/schemas/PersonJob"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "enum": [
+                  "female",
+                  "male"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PersonJobModel"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "keptFrom": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptfrom"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portrait"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PossessionTallyModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "portrait",
+          "birthDate",
+          "deathDate",
+          "defaultJob",
+          "jobs"
+        ],
+        "title": "ExplorePersonModel",
+        "type": "object"
+      },
+      "ExploreStudioModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ExploreStudio``: a studio's or a network's page header.\n\nAttributes:\n    id: Its TMDB id.\n    of: ``studio`` or ``network``.\n    name: Its name.\n    logo: Or ``None``.\n    country: Its country code, possibly empty.\n    headquarters: Possibly empty.\n    parent: The owner, or ``None``.\n    movies: Every film TMDB counts; unassigned for an account served only what is held.\n    shows: Every show, likewise.\n    totals: How the released titles stand, for a studio of at most two hundred; unassigned otherwise.\n    kept_from: As on a person's header.",
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "headquarters": {
+            "title": "Headquarters",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "keptFrom": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptfrom"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "movies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movies"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/CompanyOf"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shows"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PossessionTallyModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "of",
+          "name",
+          "logo",
+          "country",
+          "headquarters",
+          "parent"
+        ],
+        "title": "ExploreStudioModel",
+        "type": "object"
+      },
+      "ExploreTitleModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ExploreTitle``: one title of a list, and where it stands.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    tmdb_id: Its TMDB id.\n    title: Its title.\n    year: Its year, or ``None`` when undated.\n    release_date: Its release (or first air) date, or ``None``.\n    poster: Its poster's address, or ``None``.\n    roles: The characters played or the jobs done; empty in a studio's list.\n    group: ``main``, ``self`` or ``minor``; ``main`` in a studio's list.\n    upcoming: Dated after today.\n    state: ``held``, ``partial``, ``followed``, ``none`` or ``unknown``.\n    followed: The account follows it.\n    followed_by_others: Unassigned for an account that may not see others' asks.\n    refused: The account refused it.\n    ids: The ids its sheet opens by.\n    held_seasons: A show held in part: unassigned otherwise.\n    total_seasons: Likewise.\n    estimated_bytes: A film not held; unassigned otherwise.",
+        "properties": {
+          "estimatedBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimatedbytes"
+          },
+          "followed": {
+            "title": "Followed",
+            "type": "boolean"
+          },
+          "followedByOthers": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followedbyothers"
+          },
+          "group": {
+            "enum": [
+              "main",
+              "self",
+              "minor"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "heldSeasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heldseasons"
+          },
+          "ids": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Ids",
+            "type": "object"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TitleKind"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "boolean"
+          },
+          "releaseDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Releasedate"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "held",
+              "partial",
+              "followed",
+              "none",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdbId": {
+            "title": "Tmdbid",
+            "type": "integer"
+          },
+          "totalSeasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalseasons"
+          },
+          "upcoming": {
+            "title": "Upcoming",
+            "type": "boolean"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "kind",
+          "tmdbId",
+          "title",
+          "year",
+          "releaseDate",
+          "poster",
+          "roles",
+          "group",
+          "upcoming",
+          "state",
+          "followed",
+          "refused",
+          "ids"
+        ],
+        "title": "ExploreTitleModel",
+        "type": "object"
+      },
       "FilingProgressModel": {
         "additionalProperties": false,
         "description": "Where one filing stands; facts, which the interface words.\n\nAttributes:\n    item: The staged folder's name.\n    disk: The destination disk's id.\n    folder: The destination folder, relative to the disk's root.\n    state: What it is doing.\n    since: Since when, epoch seconds; for a stall, when the last byte was copied.\n    bytes_done: The bytes copied; ``None`` when the copy cannot say it.\n    bytes_total: The bytes to copy.\n    eta_seconds: The time left; ``None`` while nothing founds it.\n    position: Its rank in the queue; ``None`` when it is alone.\n    queue_length: How many that queue holds.",
@@ -4251,6 +4680,88 @@
           "providerCatalogEmpty"
         ],
         "title": "FollowCompletenessModel",
+        "type": "object"
+      },
+      "FollowEstimateItemModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``FollowEstimateItem``.\n\nAttributes:\n    medium: The title, as asked.\n    kind: ``movie`` or ``show``.\n    seasons: A show's seasons already out, or ``None``.\n    episodes: Their episodes, or ``None``.\n    bytes: About what it would weigh, or ``None``.",
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "string"
+          },
+          "seasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seasons"
+          }
+        },
+        "required": [
+          "medium",
+          "kind",
+          "seasons",
+          "episodes",
+          "bytes"
+        ],
+        "title": "FollowEstimateItemModel",
+        "type": "object"
+      },
+      "FollowEstimateModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``FollowEstimate``.\n\nAttributes:\n    items: One per title asked.\n    estimate: Their sum.",
+        "properties": {
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimateModel"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FollowEstimateItemModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "estimate"
+        ],
+        "title": "FollowEstimateModel",
         "type": "object"
       },
       "FollowModel": {
@@ -4761,6 +5272,7 @@
             "enum": [
               "studio",
               "director",
+              "actor",
               "collection",
               "title",
               "imdb"
@@ -7078,7 +7590,7 @@
       },
       "MediaSheet": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    directors: Every director, in alphabetical order; empty when unknown.\n    creators: Every creator of a show, likewise.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned\n        once it is.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.",
+        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    directors: Every director, in alphabetical order; empty when unknown.\n    creators: Every creator of a show, likewise.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.\n    lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.\n    folder_being_read: Whether the library folder is still being read, so ``lacks`` is not known yet; unassigned\n        once it is.\n    answered_by: The film this film's request brought in its place; unassigned otherwise.\n    director_people: The directors TMDB numbers; unassigned when none.\n    creator_people: A show's creators, likewise.\n    studios: The production companies; unassigned when none is known.\n    networks: A show's networks; unassigned on a film and when none is known.\n    saga: The saga a film belongs to; unassigned otherwise.",
         "properties": {
           "answeredBy": {
             "anyOf": [
@@ -7105,12 +7617,40 @@
             "title": "Castportraits",
             "type": "object"
           },
+          "creatorPeople": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SheetPersonModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creatorpeople"
+          },
           "creators": {
             "items": {
               "type": "string"
             },
             "title": "Creators",
             "type": "array"
+          },
+          "directorPeople": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SheetPersonModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directorpeople"
           },
           "directors": {
             "items": {
@@ -7203,6 +7743,20 @@
             ],
             "title": "Metadatarefreshedat"
           },
+          "networks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SheetCompanyModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Networks"
+          },
           "overview": {
             "anyOf": [
               {
@@ -7292,6 +7846,16 @@
             ],
             "title": "Runtime"
           },
+          "saga": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SagaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "seasons": {
             "anyOf": [
               {
@@ -7315,6 +7879,20 @@
                 "type": "null"
               }
             ]
+          },
+          "studios": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SheetCompanyModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studios"
           },
           "title": {
             "title": "Title",
@@ -7497,6 +8075,8 @@
             "enum": [
               "account.sign_in.device",
               "account.sign_in.unknown_device",
+              "acquisition.arrived.replaced",
+              "acquisition.arrived.stopped",
               "system.supervisor.boot_refused",
               "system.run_failed",
               "system.run_failed.job",
@@ -8524,6 +9104,129 @@
         "title": "PendingDecisionModel",
         "type": "object"
       },
+      "PersonJob": {
+        "enum": [
+          "acting",
+          "directing",
+          "writing",
+          "producing"
+        ],
+        "type": "string"
+      },
+      "PersonJobModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PersonJob``.\n\nAttributes:\n    job: The job.\n    movies: Films.\n    shows: Shows.",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/PersonJob"
+          },
+          "movies": {
+            "title": "Movies",
+            "type": "integer"
+          },
+          "shows": {
+            "title": "Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job",
+          "movies",
+          "shows"
+        ],
+        "title": "PersonJobModel",
+        "type": "object"
+      },
+      "PersonSectionName": {
+        "enum": [
+          "released",
+          "upcoming",
+          "undated",
+          "self",
+          "minor"
+        ],
+        "type": "string"
+      },
+      "PersonTitlesModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PersonTitles``: one page of one section.\n\nAttributes:\n    kind: Films or shows.\n    job: The job.\n    section: The section.\n    items: The titles.\n    page: From 1.\n    page_count: Pages of the section.\n    total: Titles of the section.\n    sections: The counts of every section of this kind and job.\n    kinds: The films and shows of this job.\n    tally: Unassigned for an account served only what is held.\n    possession_unknown: The library could not be read whole.\n    kept_from: As on the header.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitleModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PersonJob"
+          },
+          "keptFrom": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptfrom"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TitleKind"
+          },
+          "kinds": {
+            "$ref": "#/components/schemas/CatalogueKindsModel"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageCount": {
+            "title": "Pagecount",
+            "type": "integer"
+          },
+          "possessionUnknown": {
+            "title": "Possessionunknown",
+            "type": "boolean"
+          },
+          "section": {
+            "$ref": "#/components/schemas/PersonSectionName"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/SectionCountsModel"
+          },
+          "tally": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PossessionTallyModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "job",
+          "section",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "sections",
+          "kinds",
+          "possessionUnknown"
+        ],
+        "title": "PersonTitlesModel",
+        "type": "object"
+      },
       "Pipeline": {
         "additionalProperties": false,
         "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run; ``None`` before any.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_configured: Whether the configuration lets it run; off, no lever turns it on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
@@ -8987,6 +9690,31 @@
           "pinId"
         ],
         "title": "PlexSignInBody",
+        "type": "object"
+      },
+      "PossessionTallyModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PossessionTally``, over every page of a section.\n\nAttributes:\n    held: Held, whole or in part.\n    followed: Not held, followed by the account.\n    missing: Neither held nor followed.",
+        "properties": {
+          "followed": {
+            "title": "Followed",
+            "type": "integer"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held",
+          "followed",
+          "missing"
+        ],
+        "title": "PossessionTallyModel",
         "type": "object"
       },
       "PreferencesModel": {
@@ -11121,6 +11849,10 @@
             "title": "Candidates",
             "type": "array"
           },
+          "candidatesLeftOut": {
+            "title": "Candidatesleftout",
+            "type": "integer"
+          },
           "endedAt": {
             "anyOf": [
               {
@@ -11208,7 +11940,8 @@
           "endedAt",
           "stoppedReason",
           "trackers",
-          "candidates"
+          "candidates",
+          "candidatesLeftOut"
         ],
         "title": "RatioPassModel",
         "type": "object"
@@ -13576,6 +14309,26 @@
         "title": "RwkTrackerSettingModel",
         "type": "object"
       },
+      "SagaRefModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SagaRef``.\n\nAttributes:\n    id: The saga's TMDB id.\n    name: Its name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SagaRefModel",
+        "type": "object"
+      },
       "SameIdFolderModel": {
         "additionalProperties": false,
         "description": "One folder of a medium several library folders hold, with what tells it from the others.\n\nAttributes:\n    id: What names it in an act.\n    disk: Its disk.\n    folder: ``<category>/<media folder>``.\n    videos: Its video files.\n    size_bytes: What they weigh together.\n    resolutions: The resolutions among them, the most files first.\n    codecs: The video codecs among them, likewise.\n    audio_languages: The languages their audio tracks name.\n    audio_unnamed: Whether an audio track of theirs names no language.\n    subtitle_languages: The languages their subtitles name.\n    episodes: The episodes they hold, in order; none for a film.\n    other_files: The files beside its videos that a deletion would lose for good.\n    block: Why it cannot be acted on, ``None`` when it can.\n    kept: Why a deletion would keep it now, ``None`` when it would go.\n    owed_until: On a seeding owed, when it is met, epoch seconds.\n    tracker: On seeding rules that are not written, the tracker.",
@@ -14599,6 +15352,41 @@
         "title": "SecretsAnswer",
         "type": "object"
       },
+      "SectionCountsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SectionCounts``.\n\nAttributes:\n    released: Out, newest first.\n    upcoming: Dated after today.\n    undated: With no date.\n    self: Appearances as oneself, talk, news and reality shows.\n    minor: Small parts and voices.",
+        "properties": {
+          "minor": {
+            "title": "Minor",
+            "type": "integer"
+          },
+          "released": {
+            "title": "Released",
+            "type": "integer"
+          },
+          "self": {
+            "title": "Self",
+            "type": "integer"
+          },
+          "undated": {
+            "title": "Undated",
+            "type": "integer"
+          },
+          "upcoming": {
+            "title": "Upcoming",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "released",
+          "upcoming",
+          "undated",
+          "self",
+          "minor"
+        ],
+        "title": "SectionCountsModel",
+        "type": "object"
+      },
       "Sentinels": {
         "additionalProperties": false,
         "description": "The two pauses, each with its age (the contract's ``Sentinels``).\n\nAttributes:\n    pause: The pipeline is paused.\n    pause_age_s: Since how long.\n    watcher_paused: The automatic trigger is off.\n    watcher_paused_age_s: Since how long.",
@@ -15078,6 +15866,58 @@
         "title": "SettledDecisionModel",
         "type": "object"
       },
+      "SheetCompanyModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SheetCompany``: a studio or a network.\n\nAttributes:\n    id: Its TMDB id, a studio's and a network's being numbered apart.\n    name: Its name.\n    logo: Its logo's address, or ``None``.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "logo"
+        ],
+        "title": "SheetCompanyModel",
+        "type": "object"
+      },
+      "SheetPersonModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SheetPerson``: a person a page can be opened for.\n\nAttributes:\n    id: Their TMDB id.\n    name: Their name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SheetPersonModel",
+        "type": "object"
+      },
       "ShowTallyModel": {
         "additionalProperties": false,
         "description": "The contract's ``ShowTally``: a show's aired episodes and, of those, the held ones.\n\nThe figure the \u00ab Incomplets \u00bb row prints, served by the same ``completeness()``.\n\nAttributes:\n    aired: The episodes aired (specials excluded).\n    owned: Of those, the episodes held.",
@@ -15553,6 +16393,9 @@
           "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
+          "step.grab.replaced",
+          "step.grab.stopped",
+          "step.ratio.took",
           "step.follow.film_ended",
           "step.follow.show_ended",
           "step.dispatch.moved",
@@ -15785,6 +16628,94 @@
           "medium"
         ],
         "title": "StillInPlexModel",
+        "type": "object"
+      },
+      "StudioSectionName": {
+        "enum": [
+          "released",
+          "upcoming",
+          "undated"
+        ],
+        "type": "string"
+      },
+      "StudioTitlesModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``StudioTitles``: one page of a studio's or a network's titles.\n\nAttributes:\n    kind: Films or shows.\n    section: Released, upcoming or undated.\n    all: The released list is not held to its two floors.\n    year: The year asked, or ``None``.\n    items: The titles.\n    page: From 1.\n    page_count: Pages.\n    total: Titles answering what was asked.\n    complete: ``False`` when the list stops short of what the studio has.\n    possession_unknown: The library could not be read whole.\n    kept_from: As on a person's header.",
+        "properties": {
+          "all": {
+            "title": "All",
+            "type": "boolean"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitleModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "keptFrom": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptfrom"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TitleKind"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageCount": {
+            "title": "Pagecount",
+            "type": "integer"
+          },
+          "possessionUnknown": {
+            "title": "Possessionunknown",
+            "type": "boolean"
+          },
+          "section": {
+            "$ref": "#/components/schemas/StudioSectionName"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "kind",
+          "section",
+          "all",
+          "year",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "complete",
+          "possessionUnknown"
+        ],
+        "title": "StudioTitlesModel",
         "type": "object"
       },
       "SubtitleTrackModel": {
@@ -16132,6 +17063,13 @@
           "ready"
         ],
         "title": "SweepStatus",
+        "type": "string"
+      },
+      "TitleKind": {
+        "enum": [
+          "movie",
+          "show"
+        ],
         "type": "string"
       },
       "TmpOrphan": {
@@ -18790,6 +19728,104 @@
           }
         },
         "summary": "Create Follow"
+      }
+    },
+    "/acquisition/followed/estimate": {
+      "get": {
+        "description": "What following some titles would ask for; nothing is followed.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    medium: The titles.\n\nReturns:\n    Their seasons and weight.\n\nRaises:\n    AppUnavailable: ``provider.unavailable`` when no client is built.",
+        "operationId": "estimateFollows",
+        "parameters": [
+          {
+            "description": "the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`",
+            "in": "query",
+            "name": "medium",
+            "required": true,
+            "schema": {
+              "description": "the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`",
+              "items": {
+                "pattern": "^(movie|show):tmdb:[0-9]{1,9}$",
+                "type": "string"
+              },
+              "maxItems": 10,
+              "minItems": 1,
+              "title": "Medium",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowEstimateModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Estimate Follows"
       }
     },
     "/acquisition/followed/{followedId}": {
@@ -22310,6 +23346,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection",
                 "title",
                 "imdb"
@@ -22455,6 +23492,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection"
               ],
               "title": "Criterion",
@@ -31377,6 +32415,275 @@
         "summary": "Read Push Configuration"
       }
     },
+    "/people/{personId}": {
+      "get": {
+        "description": "A person's page header: who they are, and the jobs they have titles in.\n\nArgs:\n    person_id: The person.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The header.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "readPerson",
+        "parameters": [
+          {
+            "description": "the person's TMDB id",
+            "in": "path",
+            "name": "personId",
+            "required": true,
+            "schema": {
+              "description": "the person's TMDB id",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Personid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorePersonModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Person"
+      }
+    },
+    "/people/{personId}/titles": {
+      "get": {
+        "description": "One page of one section of a person's titles, each saying where it stands.\n\nArgs:\n    person_id: The person.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: Films or shows.\n    job: The job.\n    section: The section.\n    page: The page.\n\nReturns:\n    The page.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "readPersonTitles",
+        "parameters": [
+          {
+            "description": "the person's TMDB id",
+            "in": "path",
+            "name": "personId",
+            "required": true,
+            "schema": {
+              "description": "the person's TMDB id",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Personid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "films or shows; the first that has titles when absent",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TitleKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "films or shows; the first that has titles when absent",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "the job; the one the person is known for when absent",
+            "in": "query",
+            "name": "job",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PersonJob"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the job; the one the person is known for when absent",
+              "title": "Job"
+            }
+          },
+          {
+            "description": "the section",
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PersonSectionName",
+              "default": "released",
+              "description": "the section"
+            }
+          },
+          {
+            "description": "the page, from 1",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "the page, from 1",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonTitlesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Person Titles"
+      }
+    },
     "/pipeline/history": {
       "get": {
         "description": "The recent runs, a page at a time, and whether the list can be trusted.\n\nArgs:\n    app_services: The application services.\n    limit: The most runs.\n    offset: How many to skip.\n    sort: Oldest or newest first.\n    kind: Which runs.\n\nReturns:\n    The page; ``degraded`` when the history cannot be read.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.",
@@ -34029,6 +35336,311 @@
           }
         },
         "summary": "Return Quarantined"
+      }
+    },
+    "/studios/{studioId}": {
+      "get": {
+        "description": "A studio's or a network's page header, with how many titles it has.\n\nArgs:\n    studio_id: The studio or the network.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    of: Which.\n\nReturns:\n    The header.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "readStudio",
+        "parameters": [
+          {
+            "description": "the TMDB id of the studio, or of the network",
+            "in": "path",
+            "name": "studioId",
+            "required": true,
+            "schema": {
+              "description": "the TMDB id of the studio, or of the network",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Studioid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "a studio, or a show's broadcaster (`network`): TMDB numbers them apart",
+            "in": "query",
+            "name": "of",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CompanyOf",
+              "default": "studio",
+              "description": "a studio, or a show's broadcaster (`network`): TMDB numbers them apart"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreStudioModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Studio"
+      }
+    },
+    "/studios/{studioId}/titles": {
+      "get": {
+        "description": "One page of a studio's or a network's titles, each saying where it stands.\n\nArgs:\n    studio_id: The studio or the network.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    of: Which.\n    kind: Films or shows.\n    section: The section.\n    everything: Lift the released list's floors.\n    year: Only that year.\n    page: The page.\n\nReturns:\n    The page.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "readStudioTitles",
+        "parameters": [
+          {
+            "description": "the TMDB id of the studio, or of the network",
+            "in": "path",
+            "name": "studioId",
+            "required": true,
+            "schema": {
+              "description": "the TMDB id of the studio, or of the network",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Studioid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "a studio, or a show's broadcaster (`network`): TMDB numbers them apart",
+            "in": "query",
+            "name": "of",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CompanyOf",
+              "default": "studio",
+              "description": "a studio, or a show's broadcaster (`network`): TMDB numbers them apart"
+            }
+          },
+          {
+            "description": "films or shows; the first that has titles when absent",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TitleKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "films or shows; the first that has titles when absent",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "the section",
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StudioSectionName",
+              "default": "released",
+              "description": "the section"
+            }
+          },
+          {
+            "description": "the released list with its two floors (votes, length) lifted",
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "the released list with its two floors (votes, length) lifted",
+              "title": "All",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "only that year's titles",
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1888,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "only that year's titles",
+              "title": "Year"
+            }
+          },
+          {
+            "description": "the page, from 1",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "the page, from 1",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioTitlesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Studio Titles"
       }
     },
     "/system/dependencies": {

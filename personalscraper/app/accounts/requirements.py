@@ -83,6 +83,11 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readLibraryRecent": holds(Right.LIBRARY_READ),
         "readLibraryIncomplete": holds(Right.LIBRARY_READ),
         "readLibraryMembership": holds(Right.LIBRARY_READ),
+        # The exploration pages: a person's and a studio's titles; what is served further is the handler's.
+        "readPerson": holds(Right.LIBRARY_READ),
+        "readPersonTitles": holds(Right.LIBRARY_READ),
+        "readStudio": holds(Right.LIBRARY_READ),
+        "readStudioTitles": holds(Right.LIBRARY_READ),
         "readMediaSheet": holds(Right.LIBRARY_READ),
         "readMediaSeasons": holds(Right.LIBRARY_READ),
         "readMediaFiles": holds(Right.LIBRARY_READ),
@@ -144,6 +149,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchProviderById": holds(Right.ACQUISITION_REQUEST),
         "readReleases": _PILOT,
         "createFollow": holds(Right.ACQUISITION_REQUEST),
+        "estimateFollows": holds(Right.ACQUISITION_REQUEST),
         # Replacing a held film by any copy of one's choice is what deletes from the library; asking it again in a
         # quality strictly above the copy in place is choosing one's own quality (ruling of 2026-12-31). The service
         # tells the two apart (``FollowService.ask_replacement``).

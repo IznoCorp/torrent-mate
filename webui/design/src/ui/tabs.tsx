@@ -10,6 +10,7 @@
 // the page's own verb, exactly as before. What a tab bar IS — a tab list, tabs,
 // the selected one, the size — is this file's.
 import type { ReactElement, ReactNode } from "react";
+import { InTopBar } from "./in-top-bar";
 import { segment, segmentCount, segmentTab, viewTabs } from "./variants";
 
 /** One tab: what it says, and the number it carries when there is one. */
@@ -20,15 +21,17 @@ export type Tab = {
 };
 
 /**
- * A tab bar, sticky at the top of its scrollport.
+ * A tab bar, sticky at the top of its scrollport; in the top bar on a desktop.
  *
  * @param props.tabs The tabs, in the order the page reads them.
  * @param props.selected The id of the tab drawn selected.
  * @param props.attribute The `data-*` attribute a tap writes, carrying the tab's id.
  * @param props.trailing A control after the tabs — a « more » button.
+ * @param props.inPlace Whether they stay where they are written on a desktop too: those of a screen over the page,
+ *   which hides the top bar's words while it is open.
  * @returns The tab bar.
  */
-export function Tabs({ tabs, selected, attribute, trailing }: {
+export function Tabs({ tabs, selected, attribute, trailing, inPlace = false }: {
   /** The tabs, in the order the page reads them. */
   tabs: readonly Tab[];
   /** The id of the tab drawn selected. */
@@ -37,8 +40,10 @@ export function Tabs({ tabs, selected, attribute, trailing }: {
   attribute: `data-${string}`;
   /** A control after the tabs. */
   trailing?: ReactNode;
+  /** Whether they stay where they are written on a desktop too. */
+  inPlace?: boolean;
 }): ReactElement {
-  return (
+  const bar = (
     <div className={viewTabs()} data-part="view/tabs">
       <div className={segment()} data-part="segment" role="tablist">
         {tabs.map((tab) => (
@@ -57,4 +62,5 @@ export function Tabs({ tabs, selected, attribute, trailing }: {
       {trailing}
     </div>
   );
+  return inPlace ? bar : <InTopBar slot="tabs">{bar}</InTopBar>;
 }

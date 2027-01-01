@@ -22,6 +22,12 @@ cd "$REPO"
 UV="${TM_UV:-uv}"
 SERVED="personalscraper/build_stamp"
 
+# The machine's one queue, when this machine has one: nine minutes at most, then the build goes on whatever it answered.
+QUEUE="$HOME/.claude/deploys/lounisbou/current/plugins/orchestrator/hooks/machine-queue.sh"
+if [ -f "$QUEUE" ]; then
+  sh "$QUEUE" "$(date +%s)" 0 2 540 "targeted build-app $(basename "$REPO")" >/dev/null || :
+fi
+
 # The application: no mocks, checked. The build writes its sign-in pages with `python3`
 # (webui/gate_pages.py): the venv's comes first, so PM2's PATH does not choose the interpreter.
 (

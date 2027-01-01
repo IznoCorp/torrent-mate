@@ -55,6 +55,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor import test_acquisition_kind as kind
@@ -331,6 +332,18 @@ class TestTheRow:
         ]
         assert step["counts"]["follows_ended"] == 2
 
+    def test_a_grab_names_the_download_it_switched(self, store: AppStore, test_config: Config) -> None:
+        """The run's page said « récupérés : 2 » and no title."""
+        request = _running(store, AcquisitionJob(JobKind.GRAB))
+        named = StepReason(StepReasonCode.GRAB_STOPPED, {"name": "Nebula", "stopped": "Nebula.S01E01"})
+
+        _run_worker(store, test_config, request.uid, _hooked([], _Fake([]), replaced=lambda: [named]))
+
+        (step,) = _row(test_config, request.uid)["steps"]
+        assert [(one["code"], one["params"]) for one in step["reason_codes"]] == [
+            ("step.grab.stopped", {"name": "Nebula", "stopped": "Nebula.S01E01"})
+        ]
+
     @pytest.mark.parametrize("ended", [0, 3])
     def test_a_detect_gives_one_notice_for_all_the_follows_it_ended(
         self, ended: int, store: AppStore, test_config: Config
@@ -536,7 +549,7 @@ def _opened(
         patch("personalscraper.acquire.build_search_service", lambda *_: _Fake([])),
         patch(f"{surroundings}.reconcile_before_search", _recorder("reconcile_before_search", reconciled)),
         patch(f"{surroundings}.reconcile_before_run", _recorder("reconcile_before_run", reconciled)),
-        patch(f"{surroundings}.reswitch_before_run", _recorder("reswitch_before_run", None)),
+        patch(f"{surroundings}.reswitch_before_run", _recorder("reswitch_before_run", ())),
         patch(
             "personalscraper.subscribers.redis_stream.build_redis_publisher",
             _recorder("redis_built", _Closing(order, "redis")),

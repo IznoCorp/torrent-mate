@@ -16,6 +16,8 @@ const LIBRARY = ["items", "index", "categories", "incomplete", "membership"].map
 const JOURNEYS = "/api/v1/acquisition/journeys";
 const INDEX = "/api/v1/maintenance/index-health";
 const JOURNAL = "/api/v1/maintenance/destructive-log";
+// A person's and a studio's pages mark each title as held or followed.
+const EXPLORE = ["/api/v1/people", "/api/v1/studios"];
 
 describe("what each of these events refreshes", () => {
   // Each event long after the one before: two reads of the library are held apart (`LIBRARY_EVERY_MS`).
@@ -24,9 +26,9 @@ describe("what each of these events refreshes", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it.each([
-    ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
+    ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons", ...EXPLORE]],
     ["SeriesUnfollowed",
-      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/rules", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
+      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/rules", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons", ...EXPLORE]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions", "/api/v1/acquisition/rules"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/staging/quarantine", "/api/v1/maintenance/disks", JOURNAL]],
@@ -36,7 +38,7 @@ describe("what each of these events refreshes", () => {
     ["LibraryEpisodesCorrected",
       [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/acquisition/followed", JOURNAL]],
     ["LibraryItemsDeleted",
-      [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions"]],
+      [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/media/seasons", INDEX, "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", ...EXPLORE]],
     ["ConfigurationChanged", ["/api/v1/config/schema", "/api/v1/config/status", "/api/v1/config/secrets",
       "/api/v1/config/files/ranking.json5", "/api/v1/acquisition/status", "/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle", "/api/v1/maintenance/schedulers", "/api/v1/trackers",
       "/api/v1/trackers/ratio-keeper"]],

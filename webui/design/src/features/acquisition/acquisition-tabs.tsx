@@ -1,3 +1,4 @@
+import { seesCheck } from "../../lib/check-scope";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -45,11 +46,11 @@ export function AcquisitionTabs(): ReactElement {
       tabs={tabs}
       selected={drawnTab(String(state.acqTab), rights)}
       attribute="data-acqtab"
-      trailing={
+      trailing={seesCheck(rights) ? (
         <button className={moreButton()} aria-label={t("screens.acquisition.moreLabel")} data-more>
           <Icon paths={icons.more} />
         </button>
-      }
+      ) : undefined}
     />
   );
 }

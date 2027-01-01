@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
+    from personalscraper.acquire._explore_store import _ExploreSubStore
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
@@ -428,6 +429,10 @@ class WantedSubStore(Protocol):
 
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
+        ...
+
+    def asked_at_of(self, wanted_id: int) -> int | None:
+        """Say when a row whose cadence clock was restarted had been asked; ``None`` while none was."""
         ...
 
     def standing(self, wanted_id: int) -> dict[str, Any] | None:
@@ -1451,6 +1456,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def explore(self) -> _ExploreSubStore:
+        """``explore_kept`` sub-store: the exploration pages' last lists (opens on access)."""
+        ...
+
+    @property
     def rules(self) -> _RuleSubStore:
         """``follow_rule`` sub-store: the follow rules (opens on access)."""
         ...
@@ -1610,6 +1620,10 @@ class ProvenanceSubStore(Protocol):
 
     def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
         """Delete rows whose ``current_path`` no longer exists, save those still owed or *carried* by a journey."""
+        ...
+
+    def prune_gone(self, held: frozenset[str], exists_fn: Callable[[str], bool], *, carried: frozenset[str]) -> int:
+        """Delete the in-flight rows of torrents the client no longer holds, that nothing else carries."""
         ...
 
 

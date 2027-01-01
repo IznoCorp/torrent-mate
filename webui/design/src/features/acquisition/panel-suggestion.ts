@@ -15,7 +15,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import i18next from "i18next";
 import { ratingOf } from "../../lib/byte-size";
 import { identityTarget, providerAddress } from "../../lib/held-identity";
-import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { registerProducer, type Action, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { heldRights } from "../../lib/account";
 import { profileDoor } from "./act-rights";
 import { followActions, suggestionsQuery } from "./queries";
@@ -26,6 +26,30 @@ import { factsLine, reasonSegments } from "./suggestion-words";
 
 /** One suggestion, as the deck draws it. */
 type Suggestion = Schemas["Suggestion"];
+
+/**
+ * The act that takes a suggestion, said the same on its panel and on its deck card.
+ *
+ * A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
+ * brings the episodes that are missing, as on the « + » screen. OTHERS FOLLOW IT: it is followed too.
+ *
+ * @param suggestion The suggestion.
+ * @returns The act, or null where nothing is left to ask.
+ */
+export function followAct(suggestion: Suggestion): Action | null {
+  if (suggestion.standing && !(suggestion.kind === "show" && suggestion.standing === "held")) return null;
+  const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
+  return {
+    // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is FOLLOWED, which is §5 read from the interface's
+    // side — the one has an end and the other does not.
+    text: i18next.t(theirs !== null ? "panels.follow.followToo" : suggestion.kind === "movie"
+      ? "panels.suggestion.addFilm"
+      : "panels.suggestion.followSeries"),
+    icone: icons.plus,
+    ton: "primary",
+    target: { follow: suggestion.title, sugid: suggestion.id },
+  };
+}
 
 /**
  * Builds a suggestion's descriptor.
@@ -45,11 +69,9 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
   if (suggestion === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const isFilm = suggestion.kind === "movie";
-  // A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
-  // brings the episodes that are missing, as on the « + » screen.
   const heldShow = !isFilm && suggestion.standing === "held";
-  const askable = !suggestion.standing || heldShow;
-  // OTHERS FOLLOW IT: it is followed too, and nothing already asked for is asked again (operator, 2026-12-30).
+  const askable = followAct(suggestion) !== null;
+  // OTHERS FOLLOW IT: nothing already asked for is asked again (operator, 2026-12-30).
   const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
   return {
     title: suggestion.title,
@@ -62,17 +84,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
       {
         type: "actions",
         actions: [
-          !askable ? null : {
-            // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is
-            // FOLLOWED, which is §5 read from the interface's side — the one
-            // has an end and the other does not.
-            text: translate(theirs !== null ? "panels.follow.followToo" : isFilm
-              ? "panels.suggestion.addFilm"
-              : "panels.suggestion.followSeries"),
-            icone: icons.plus,
-            ton: "primary",
-            target: { follow: suggestion.title, sugid: suggestion.id },
-          },
+          followAct(suggestion),
           !askable || theirs !== null ? null : profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
           providerAddress(suggestion.ids, suggestion.kind) === null ? null : {

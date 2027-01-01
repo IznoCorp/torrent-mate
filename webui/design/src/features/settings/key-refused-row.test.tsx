@@ -27,14 +27,16 @@ vi.mock("../../lib/recommendation-sources", async (importOriginal) => ({
   }),
 }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (select: (content: unknown) => unknown) => select({ version: 0, state: { cfgTopic: "identite" } }),
+}));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() }, redraw: vi.fn(), panel: { close: vi.fn(), produce: vi.fn() }, dialog: undefined,
   icons: {}, bridge: {}, screens: {},
 }));
 
 beforeEach(() => {
-  SETTINGS_STATE.topic = "identite";
   SETTINGS_STATE.modifs.clear();
 });
 

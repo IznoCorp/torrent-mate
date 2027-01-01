@@ -307,7 +307,12 @@ export const searchClear = cva(
 );
 
 /** The filter zone under the tabs: the search field, the pills, the switch. */
-export const filterZone = cva("filters pt-0 px-7 pb-4 border-b border-border bg-background desk:mx-7 desk:px-0");
+export const filterZone = cva(
+  "filters pt-0 px-7 pb-4 border-b border-border bg-background desk:mx-7 desk:px-0 " +
+    // ONE LINE on a desktop (choice 1A): the search at a field's width, then the pills and the view switch.
+    "desk:flex desk:items-center desk:gap-6 desk:pt-5 desk:[&>.search]:w-[320px] desk:[&>.search]:flex-none " +
+    "desk:[&>.pillbar]:flex-1 desk:[&>.pillbar]:min-w-0 desk:[&>.pillbar]:mt-0",
+);
 
 /** The row holding the filter pills and the view switch. */
 export const pillBar = cva("pillbar flex items-center gap-0 mt-4");

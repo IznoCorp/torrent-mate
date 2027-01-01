@@ -27,6 +27,8 @@ declare global {
     /** The confirmation's verbs, as the engine's producers say them. */
     __dialog?: {
       open: (descriptor: DialogDescriptor) => void;
+      /** Puts `next` where `previous` stands; false once `previous` is no longer open. */
+      replace: (previous: DialogDescriptor, next: DialogDescriptor) => boolean;
       close: (pop?: boolean) => void;
       isOpen: () => boolean;
       /** Closes it, and says why, once a right the account held as it opened is gone. */
@@ -88,6 +90,20 @@ function openDialog(descriptor: DialogDescriptor): void {
   }
 }
 
+/**
+ * Draws another confirmation in the place of the one on screen, its history entry kept: one that waited on a read now
+ * says what it learnt.
+ *
+ * @param previous The confirmation that stands.
+ * @param next What takes its place.
+ * @returns False where `previous` is no longer the one open: it was closed, or another was opened.
+ */
+function replaceDialog(previous: DialogDescriptor, next: DialogDescriptor): boolean {
+  if (!isOpen() || store.read().state.dialogDescriptor !== previous) return false;
+  store.write({ dialogDescriptor: next });
+  return true;
+}
+
 function closeDialog(pop?: boolean): void {
   if (!isOpen()) return;
   flushSync(() => store.write({ dialogOpen: false }));
@@ -97,7 +113,7 @@ function closeDialog(pop?: boolean): void {
 }
 
 export function installDialogHost(): void {
-  dialog = { open: openDialog, close: closeDialog, isOpen, standAgain: () => void standAgain() };
+  dialog = { open: openDialog, replace: replaceDialog, close: closeDialog, isOpen, standAgain: () => void standAgain() };
   fillDialogDoor(dialog);
   // ON THE LADDER, as a registration. What Back does with that rung is B-229
   // and lands in its own commit; being ASKABLE is this one's.

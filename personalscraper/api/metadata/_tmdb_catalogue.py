@@ -8,10 +8,11 @@ outage by what these raise.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.metadata._tmdb_parsers import POSTER_SIZE, _build_image_url, parse_external_ids
@@ -19,7 +20,31 @@ from personalscraper.api.metadata._tmdb_parsers import POSTER_SIZE, _build_image
 if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
 
-__all__ = ["CatalogueTitle", "CatalogueTitles", "FilmFacts", "NamedSubject", "ShowFacts", "TmdbCatalogueReads"]
+__all__ = [
+    "CatalogueTitle",
+    "CatalogueTitles",
+    "Credit",
+    "CreditGroup",
+    "CreditJob",
+    "FilmFacts",
+    "NamedSubject",
+    "ShowFacts",
+    "TmdbCatalogueReads",
+    "person_credits",
+]
+
+#: What a person did on a title.
+type CreditJob = Literal["acting", "directing", "writing", "producing"]
+#: Where a credit stands: a role, an appearance as oneself, or a small part or a voice.
+type CreditGroup = Literal["main", "self", "minor"]
+
+#: A cast member playing themselves (« Self », « Self - Guest », « Himself »).
+_OWN_ROLE: Final = re.compile(r"\b(self|himself|herself|themselves)\b", re.IGNORECASE)
+#: TMDB's genres a person appears in as themselves: news, reality, talk.
+_OWN_ROLE_GENRES: Final[frozenset[int]] = frozenset({10763, 10764, 10767})
+_ANIMATION_GENRE: Final[int] = 16
+#: A film's cast past this place plays a small part.
+_MAIN_ORDER_MAX: Final[int] = 20
 
 
 @dataclass(frozen=True)
@@ -161,6 +186,101 @@ def _titles_of(rows: object, media_type: MediaType) -> list[CatalogueTitle]:
     return list(kept.values())
 
 
+@dataclass(frozen=True)
+class Credit:
+    """One title a person worked on, once whatever the number of their parts in it.
+
+    Attributes:
+        title: The title.
+        roles: The characters played, or the jobs done, in the provider's order.
+        group: Where it stands.
+    """
+
+    title: CatalogueTitle
+    roles: tuple[str, ...]
+    group: CreditGroup
+
+
+def _job_entries(credits: Mapping[str, Any], job: CreditJob) -> list[dict[str, Any]]:
+    """Keep the credits of one job.
+
+    Args:
+        credits: A person's credits, ``cast`` and ``crew``.
+        job: The job.
+
+    Returns:
+        The entries.
+    """
+    rows = credits.get("cast" if job == "acting" else "crew")
+    entries = [one for one in (rows if isinstance(rows, list) else []) if isinstance(one, dict)]
+    if job == "acting":
+        return entries
+    if job == "directing":
+        return [one for one in entries if one.get("job") == "Director"]
+    department = "Writing" if job == "writing" else "Production"
+    return [one for one in entries if one.get("department") == department]
+
+
+def _role_group(entry: Mapping[str, Any], media_type: MediaType) -> CreditGroup:
+    """Say where one cast entry stands.
+
+    A voice in an animated title is a real part; elsewhere it is set apart, as is a film's part past the twentieth
+    name and a show's part of one episode.
+
+    Args:
+        entry: The raw cast entry.
+        media_type: Its title's type.
+
+    Returns:
+        The group.
+    """
+    genres = set(entry.get("genre_ids") or ())
+    character = _text(entry.get("character"))
+    if genres & _OWN_ROLE_GENRES or _OWN_ROLE.search(character):
+        return "self"
+    if "(voice)" in character.casefold() and _ANIMATION_GENRE not in genres:
+        return "minor"
+    if media_type == MediaType.TV:
+        return "minor" if entry.get("episode_count") == 1 else "main"
+    order = entry.get("order")
+    return "minor" if isinstance(order, int) and order > _MAIN_ORDER_MAX else "main"
+
+
+def person_credits(credits: Mapping[str, Any], job: CreditJob, *, media_type: MediaType | None = None) -> list[Credit]:
+    """Read the titles a person worked on, by job: the one reading the explore pages and the follow rules share.
+
+    A title repeated across credits is kept once, its parts joined; the best of its parts says where it stands.
+    Adult titles and those TMDB marks as videos are left out.
+
+    Args:
+        credits: A person's ``cast`` and ``crew``, as ``combined_credits`` or ``movie_credits`` answers them.
+        job: The job.
+        media_type: The type of every entry, for an answer whose entries do not say it (``movie_credits``).
+
+    Returns:
+        The titles, in the order first met.
+    """
+    order: tuple[CreditGroup, ...] = ("main", "minor", "self")
+    kept: dict[tuple[MediaType, int], Credit] = {}
+    for entry in _job_entries(credits, job):
+        named = media_type or {"movie": MediaType.MOVIE, "tv": MediaType.TV}.get(str(entry.get("media_type")))
+        if named is None or entry.get("video") is True:
+            continue
+        title = _title_of(entry, named)
+        if title is None:
+            continue
+        group = _role_group(entry, named) if job == "acting" else "main"
+        role = _text(entry.get("character" if job == "acting" else "job"))
+        before = kept.get((named, title.tmdb_id))
+        if before is None:
+            kept[(named, title.tmdb_id)] = Credit(title, (role,) if role else (), group)
+            continue
+        roles = before.roles if not role or role in before.roles else (*before.roles, role)
+        best = min(before.group, group, key=order.index)
+        kept[(named, title.tmdb_id)] = Credit(before.title, roles, best)
+    return list(kept.values())
+
+
 class TmdbCatalogueReads:
     """The catalogue's reads by criterion, over the client's own transport and language."""
 
@@ -285,13 +405,28 @@ class TmdbCatalogueReads:
             ApiError: The call failed.
         """
         raw = self._object(f"/person/{person_id}/movie_credits", {"language": self._language})
-        crew = raw.get("crew")
-        directed = [
-            one
-            for one in (crew if isinstance(crew, list) else [])
-            if isinstance(one, dict) and one.get("job") == "Director"
-        ]
-        titles = tuple(_titles_of(directed, MediaType.MOVIE))
+        titles = tuple(one.title for one in person_credits(raw, "directing", media_type=MediaType.MOVIE))
+        return CatalogueTitles(titles, len(titles))
+
+    def acted_titles(self, person_id: int, media_type: MediaType) -> CatalogueTitles:
+        """Read the films or shows a person plays a part in, in one call; appearances and small parts left out.
+
+        Args:
+            person_id: The person's TMDB id.
+            media_type: Films or shows.
+
+        Returns:
+            The titles.
+
+        Raises:
+            ApiError: The call failed.
+        """
+        raw = self._object(f"/person/{person_id}/combined_credits", {"language": self._language})
+        titles = tuple(
+            one.title
+            for one in person_credits(raw, "acting")
+            if one.group == "main" and one.title.media_type == media_type
+        )
         return CatalogueTitles(titles, len(titles))
 
     def collection_films(self, collection_id: int) -> CatalogueTitles:
@@ -369,6 +504,26 @@ class TmdbCatalogueReads:
             episodes=episodes if isinstance(episodes, int) and episodes > 0 else None,
         )
 
+    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
+        """Read a show's seasons, the specials left out, in one call.
+
+        Args:
+            tv_id: The show's TMDB id.
+
+        Returns:
+            Each season's first air date (``None`` when it has none) and number of episodes.
+
+        Raises:
+            ApiError: The call failed.
+        """
+        raw = self._object(f"/tv/{tv_id}", {"language": self._language})
+        seasons = raw.get("seasons")
+        return [
+            (_text(one.get("air_date")) or None, count if isinstance(count := one.get("episode_count"), int) else 0)
+            for one in (seasons if isinstance(seasons, list) else [])
+            if isinstance(one, dict) and isinstance(one.get("season_number"), int) and one["season_number"] > 0
+        ]
+
     def find_studios(self, name: str) -> list[NamedSubject]:
         """Find studios by name, one page.
 
@@ -397,6 +552,21 @@ class TmdbCatalogueReads:
         Raises:
             ApiError: The call failed.
         """
+        return self._people(name, "Directing")
+
+    def _people(self, name: str, department: str) -> list[NamedSubject]:
+        """Find people by name, one page, the ones known for one department first.
+
+        Args:
+            name: The name typed.
+            department: TMDB's ``known_for_department`` laid before the others.
+
+        Returns:
+            The people.
+
+        Raises:
+            ApiError: The call failed.
+        """
 
         def known_for(one: Mapping[str, Any]) -> str:
             """Name what a person is best known for.
@@ -420,8 +590,22 @@ class TmdbCatalogueReads:
             name,
             image="profile_path",
             detail=known_for,
-            first=lambda one: one.get("known_for_department") == "Directing",
+            first=lambda one: one.get("known_for_department") == department,
         )
+
+    def find_actors(self, name: str) -> list[NamedSubject]:
+        """Find people by name, one page, the ones known for acting first.
+
+        Args:
+            name: The name typed.
+
+        Returns:
+            The people, each told by the titles it is best known for.
+
+        Raises:
+            ApiError: The call failed.
+        """
+        return self._people(name, "Acting")
 
     def find_collections(self, name: str) -> list[NamedSubject]:
         """Find collections by name, one page.

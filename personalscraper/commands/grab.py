@@ -16,6 +16,7 @@ import typer
 from rich.console import Console
 
 from personalscraper import cli_helpers
+from personalscraper.app.notifications.wiring import push_replaced
 from personalscraper.app.supervisor.acquisition_execution import grab_counts, refused_error
 from personalscraper.app.supervisor.model import JobKind
 from personalscraper.cli_app import command_with_telemetry
@@ -29,6 +30,7 @@ from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.commands.acquisition_surroundings import blind_error
 from personalscraper.commands.acquisition_surroundings import reconcile_before_run as _reconcile_before_run
 from personalscraper.commands.acquisition_surroundings import reswitch_before_run as _reswitch_before_run
+from personalscraper.commands.acquisition_surroundings import tell_replaced as _tell_replaced
 from personalscraper.i18n import t
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -143,14 +145,15 @@ def grab(
                 # the dead torrent is removed and the row requeued with the failed
                 # hash remembered, so the next search+grab picks a DIFFERENT
                 # release. A vanished torrent is left to reconcile.
-                _reswitch_before_run(
+                switched = _reswitch_before_run(
                     acquire, app_context.event_bus, console, config.app_db_path, scope=config.torrent.active_scope()
                 )
 
                 summary = grab_core.service.run(limit=limit, followed_id=followed_id, run_uid=run_rec.run_uid)
+                replaced = _tell_replaced(acquire, switched, partial(push_replaced, config, settings))
                 if summary.refused is not None:
                     # The scope refused the whole pass: no « complete » line over zeros, no success row.
-                    run_rec.record_counts(grab_counts(summary, reconcile))
+                    run_rec.record_counts(grab_counts(summary, reconcile), reasons=replaced)
                     run_rec.finalize(error=refused_error(summary.refused))
                     console.print("[red]" + t("cli_acquisition.grab.pass_refused", reason=summary.refused) + "[/red]")
                     raise typer.Exit(1)
@@ -166,7 +169,7 @@ def grab(
                 # §5 « résultat chiffré »: persist the run's numbers on its
                 # pipeline_run row (self-owned for cron/CLI; the web runner's
                 # row when spawned by POST /followed/{id}/search).
-                run_rec.record_counts(grab_counts(summary, reconcile))
+                run_rec.record_counts(grab_counts(summary, reconcile), reasons=replaced)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()

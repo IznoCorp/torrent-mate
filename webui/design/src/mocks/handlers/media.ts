@@ -9,6 +9,8 @@ import SEASONS from "../seeds/seasons.json" with { type: "json" };
 import MEDIA_SHEETS from "../seeds/media-sheets.json" with { type: "json" };
 import SEARCH_RESULTS from "../seeds/search-results.json" with { type: "json" };
 import TRAILERS from "../seeds/trailers.json" with { type: "json" };
+import type { components } from "../../contract/types";
+import { sheetLinks } from "./sheet-links.ts";
 import { mockState } from "../state.ts";
 import { scenario } from "../scenario.ts";
 import { GET, POST, route } from "./shared.ts";
@@ -283,6 +285,12 @@ function sheet(request: MockRequest): unknown {
     // 170 portraits; serving it entire on every sheet gave the payload a scope
     // the fixture does not have.
     castPortraits: portraitsFor(found.cast),
+    // The people, studios and saga the exploration pages open from.
+    ...sheetLinks(
+      String(found.kind),
+      (found.directors ?? []) as string[],
+      (found.cast ?? []) as components["schemas"]["CastMember"][],
+    ),
   };
 }
 

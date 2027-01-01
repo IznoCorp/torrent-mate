@@ -195,6 +195,8 @@ class QueueRepository:
     def first_queued(self, lane: Lane | None = None) -> RunRequest | None:
         """The head of the queue: the oldest request still queued.
 
+        Passes held to rows are the exception: when one is the oldest, the latest asked of them is taken.
+
         Args:
             lane: Read only this lane's requests; every kind when ``None``.
 
@@ -206,7 +208,12 @@ class QueueRepository:
             f"SELECT {_COLUMNS} FROM run_request WHERE state = ?{clause} {_FIFO} LIMIT 1",  # noqa: S608 — fixed clauses
             (RequestState.QUEUED.value, *kinds),
         ).fetchone()
-        return None if row is None else _request(row)
+        head = None if row is None else _request(row)
+        if head is None or not head.holds_rows:
+            return head
+        # WHAT A PERSON TAPPED LAST GOES FIRST: among the passes held to rows, the latest asked, the last written
+        # of two at one instant.
+        return max((one for one in reversed(self.queued(lane)) if one.holds_rows), key=lambda one: one.asked_at)
 
     @serialised
     def queued(self, lane: Lane | None = None) -> tuple[RunRequest, ...]:

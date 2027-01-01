@@ -13,7 +13,7 @@
 // possible shape for a verb whose body never belonged to the engine.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dismissSug, retryMoreSug } from "./discover-feed";
+import { dismissSug, retryMoreSug, throwDeckCard } from "./discover-feed";
 import { loadMoreSuggestions, suggestions } from "./queries";
 import { store } from "../../lib/store-access";
 import { panel, toast } from "../../lib/shell-doors";
@@ -34,6 +34,29 @@ registerVerb("dropsug", (id) => {
   panel.close();
   dismissSug((suggestions?.() ?? []).findIndex((one) => one.id === id));
 });
+
+/**
+ * A column button's act on the top card: what a swipe to its side does.
+ *
+ * ONLY THE TOP CARD ANSWERS: a second click landing on the card already leaving would throw the next one. A KEYBOARD
+ * KEEPS ITS PLACE: the focus goes to the same button of the card that takes the top.
+ *
+ * @param id The suggestion's id.
+ * @param button The button pressed.
+ * @param direction Positive to reject, negative to pass.
+ */
+function throwFromColumn(id: string, button: HTMLElement, direction: 1 | -1): void {
+  if (button.closest<HTMLElement>('[data-part="deck/card"]')?.dataset.depth !== "0") return;
+  const focused = document.activeElement === button;
+  throwDeckCard((suggestions?.() ?? []).findIndex((one) => one.id === id), direction);
+  if (!focused) return;
+  const same = direction > 0 ? "[data-deck-drop]" : "[data-deck-pass]";
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`[data-part="deck/card"][data-depth="0"] ${same}`)?.focus()));
+}
+
+registerVerb("deck-pass", (id, button) => throwFromColumn(id, button, -1));
+registerVerb("deck-drop", (id, button) => throwFromColumn(id, button, 1));
 
 // « CHARGER 30 DE PLUS », AND IT NOW DOES THAT. The engine's branch wrote
 // `{ sugGone: new Set(), sugOrder: null }` and re-rendered: it CLEARED what

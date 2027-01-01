@@ -26,7 +26,9 @@ import { CeilingNotice } from "./ceiling-notice";
 import { useAccount, useRights } from "../lib/account";
 import { useDay } from "../lib/day-turn";
 import { isRequestFailure } from "../lib/query-client";
-import { body } from "../ui/variants";
+import { body, pageTitle } from "../ui/variants";
+import { InTopBar } from "../ui/in-top-bar";
+import { useDesktop } from "../lib/desktop";
 import { Reading, SurfaceError } from "../ui/state-surfaces";
 
 /** The status of a read made with no session, or with one that has ended. */
@@ -42,10 +44,9 @@ const SIGNED_OUT = 401;
  * WHY IT EXISTS. A page whose sections are all level two has an outline that starts in the
  * middle, and a screen reader navigating by heading finds no top.
  *
- * WHY IT IS HIDDEN. The interface deliberately shows no page title — the tab
- * bar says where you are, and that is a design decision this lot does not get
- * to overturn. `.visually-hidden` keeps the element out of the layout and IN
- * the accessibility tree, and being out of flow it moves nothing.
+ * WHY A PHONE HIDES IT. It shows no page title — the tab bar says where one is.
+ * `.visually-hidden` keeps the element out of the layout and IN the
+ * accessibility tree. A desktop shows it, in the top bar (choice 1A).
  *
  * WHERE THE TEXT COMES FROM, and it moved in one step. It used to be read off
  * the engine's own page table, because copying it into `fr.json` while the tab
@@ -57,9 +58,14 @@ const SIGNED_OUT = 401;
  */
 function PageHeading({ page }: { page: string }): ReactElement | null {
   const { t } = useTranslation();
+  const desktop = useDesktop();
   const row = rowFor(page);
   if (!row) return null;
-  return <h1 className="visually-hidden" data-part="page/heading">{t(row.labelKey)}</h1>;
+  return (
+    <InTopBar slot="title">
+      <h1 className={desktop ? pageTitle() : "visually-hidden"} data-part="page/heading">{t(row.labelKey)}</h1>
+    </InTopBar>
+  );
 }
 
 export function PageHost(): ReactElement | null {
@@ -98,8 +104,7 @@ export function PageHost(): ReactElement | null {
   if (migrated.opens && !rights.known) {
     if (account.isError && isRequestFailure(account.error) && account.error.status === SIGNED_OUT) return null;
     return createPortal(
-      // AS WIDE AS THE PAGE IT WAITS FOR: opened in the column, a gallery's page widened under the eye on a desktop.
-      <div className={body()} data-part="page/opening" data-wide={migrated.gallery?.(state) || undefined} aria-busy={account.isError ? undefined : "true"}>
+      <div className={body({ bounded: migrated.root === "body" })} data-part="page/opening" aria-busy={account.isError ? undefined : "true"}>
         {account.isError ? (
           <SurfaceError subject={t("navigation.accountSubject")} failure={account.error}
             onRetry={() => void account.refetch()} />
@@ -121,7 +126,8 @@ export function PageHost(): ReactElement | null {
           // page column for most of the application — and it was the site the
           // first pass of phase 6 missed, because the class arrives as a VALUE
           // from a table rather than as a literal in the markup.
-          className={root === "body" ? body() : root}
+          // ONE THAT STANDS AN INDEX BESIDE ITS SECTION bounds each of the two itself.
+          className={root === "body" ? body({ bounded: !(held && migrated.split) }) : root}
         >
           <CeilingNotice />
           <Body />

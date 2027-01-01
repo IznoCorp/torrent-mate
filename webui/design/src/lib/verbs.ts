@@ -49,6 +49,18 @@ function leavesWithTap(element: HTMLElement): () => boolean {
 }
 
 /**
+ * The words of the act a control carries, without the line a panel's button may draw under it.
+ *
+ * @param element The control.
+ * @returns Its words.
+ */
+function actWords(element: HTMLElement): string {
+  const words = element.textContent ?? "";
+  const detail = element.querySelector?.('[data-part="action/detail"]')?.textContent ?? "";
+  return detail === "" ? words : words.replace(detail, "");
+}
+
+/**
  * Runs one verb's act on the control tapped, and holds the control while the act is out.
  *
  * AT THE TAP THE CONTROL CHANGES STATE (the operator: « Clic sur validé rien ne se passe on ne sait pas si ça
@@ -64,7 +76,7 @@ function leavesWithTap(element: HTMLElement): () => boolean {
 export function runVerb(act: VerbAction, value: string, element: HTMLElement): Promise<unknown> | undefined {
   if (element.getAttribute(BUSY) === "true") return undefined;
   const before = toast?.read?.();
-  const outcome = sayUnderWay(element.textContent ?? "", () => act(value, element), leavesWithTap(element));
+  const outcome = sayUnderWay(actWords(element), () => act(value, element), leavesWithTap(element));
   if (!(outcome instanceof Promise)) return undefined;
   dropOutdated(before);
   const release = holdControl(element);
@@ -219,6 +231,9 @@ export function installVerbs(): void {
         answerTap(verb, node.dataset[key] ?? "", node);
         return;
       }
+      // A FENCE: what holds this place does not answer a tap inside it (Découvrir's column, in a card that opens its
+      // panel on a tap). The tap goes on to its target: a link still leaves, a button's own handler still runs.
+      if (node.dataset.verbFence !== undefined) return;
       node = node.parentElement;
     }
   }, true);

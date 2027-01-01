@@ -5,6 +5,7 @@
   "startedAt": 1798804800,
   "endedAt": 1798804806,
   "stoppedReason": "trial",
+  "candidatesLeftOut": 0,
   "trackers": [
     {
       "name": "c411",

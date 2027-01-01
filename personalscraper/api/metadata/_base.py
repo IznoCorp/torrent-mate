@@ -136,6 +136,21 @@ class SeasonInfo:
 
 
 @dataclass(frozen=True)
+class NamedRef:
+    """A person, a studio, a network or a collection, as the provider numbers it.
+
+    Attributes:
+        id: Its id at the provider.
+        name: Its name.
+        image_url: Full URL of its logo, ``None`` when it has none.
+    """
+
+    id: int
+    name: str
+    image_url: str | None = None
+
+
+@dataclass(frozen=True)
 class CastMember:
     """One member of a media item's cast, as the provider lists it.
 
@@ -144,11 +159,13 @@ class CastMember:
         role: The character played; empty when the provider names none.
         portrait_url: Full URL of the person's portrait, or ``None`` when the
             provider has none — never an empty string.
+        person_id: The person's TMDB id, ``None`` when the provider does not give one.
     """
 
     name: str
     role: str = ""
     portrait_url: str | None = None
+    person_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +232,11 @@ class MediaDetails:
             acquisition heal reads it to keep the name releases may carry.
         directors: Everyone the provider names as its director, in :func:`names_in_order`'s order; empty for a
             show TMDB answers, which names its creators only (``creators``).
+        director_refs: The directors again, each with its provider id (TMDB only), in ``directors``' order.
+        creator_refs: The creators, likewise.
+        studios: The production companies (TMDB only), in the provider's order.
+        networks: A show's networks (TMDB only); empty for a movie.
+        collection: The saga a movie belongs to (TMDB only), or ``None``.
         production_country_names: The names of ``production_countries``, one each, as the provider spells them (TMDB:
             in English whatever the language asked); empty when it gives none.
         overview_localized: Whether ``overview`` is in the configured language: TMDB answers that
@@ -254,6 +276,11 @@ class MediaDetails:
     production_country_names: list[str] = field(default_factory=list)
     #: How many votes stand behind ``rating``, ``None`` when the provider says none: never 0.
     vote_count: int | None = None
+    director_refs: list[NamedRef] = field(default_factory=list)
+    creator_refs: list[NamedRef] = field(default_factory=list)
+    studios: list[NamedRef] = field(default_factory=list)
+    networks: list[NamedRef] = field(default_factory=list)
+    collection: NamedRef | None = None
 
 
 def names_in_order(names: Iterable[object]) -> list[str]:

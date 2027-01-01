@@ -35,7 +35,7 @@ import { AccountPage } from "../features/account/page";
 import { AccountsPage } from "../features/account/accounts-page";
 import { AcquisitionPage } from "../features/acquisition/page";
 import { acquisitionBadge, useAcquisitionBadgeReads } from "../features/acquisition/queries";
-import { DiscoverPage } from "../features/acquisition/discover-page";
+import { DiscoverBody } from "./discover-body";
 import { LibraryPage } from "../features/library/page";
 import { MaintenancePage } from "../features/maintenance/page";
 import { NotFoundPage } from "./not-found";
@@ -91,6 +91,8 @@ export type NavigationRow = {
    * « Tunnels en parallèle › Régler » files one into `pipeline.json5`.
    */
   holdsEdits?: boolean;
+  /** An index that stands beside its section on a desktop (`ui/split-view.tsx`): the page takes the whole width. */
+  split?: boolean;
   /**
    * What awaits the operator on this page, or nothing.
    *
@@ -124,11 +126,6 @@ export type NavigationRow = {
    * is asked with no dial. Système, whose index is what the menu names.
    */
   opensAtRoot?: boolean;
-  /**
-   * Whether the page draws a gallery in this state, which takes the whole width of a desktop: what stands in its
-   * place while the account is read is as wide, so the page does not widen under the eye.
-   */
-  gallery?: (state: Readonly<Record<string, unknown>>) => boolean;
 };
 
 /**
@@ -162,7 +159,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
   {
     id: "lib",
     opens: ["library.read"],
-    gallery: (state) => state.libMode === "grid",
     path: PAGE_PATHS.lib,
     Body: LibraryPage,
     labelKey: "navigation.pages.lib",
@@ -193,7 +189,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     id: "discover",
     opens: ["acquisition.request"],
     path: PAGE_PATHS.discover,
-    Body: DiscoverPage,
+    Body: DiscoverBody,
     labelKey: "navigation.pages.discover",
     icon: icons.star,
     group: "supervision",
@@ -206,6 +202,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: SystemPage,
     root: "body",
     labelKey: "navigation.pages.sys",
+    split: true,
     icon: icons.wrench,
     group: "system",
     inBar: false,
@@ -221,6 +218,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: MaintenancePage,
     root: "body",
     labelKey: "navigation.pages.maint",
+    split: true,
     icon: icons.refresh,
     group: "system",
     inBar: false,
@@ -232,6 +230,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     Body: SettingsPage,
     root: "body",
     labelKey: "navigation.pages.cfg",
+    split: true,
     icon: icons.sort,
     group: "configuration",
     inBar: false,

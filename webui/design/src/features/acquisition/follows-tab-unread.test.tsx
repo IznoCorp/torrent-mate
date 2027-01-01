@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Follow } from "./types";
 
-const held = vi.hoisted(() => ({ follows: undefined as unknown[] | undefined, mode: "list" }));
+const held = vi.hoisted(() => ({ follows: undefined as unknown[] | undefined, mode: "list", desktop: false }));
+vi.mock("../../lib/desktop", () => ({ useDesktop: () => held.desktop }));
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
@@ -61,5 +62,15 @@ describe("an announced series", () => {
     const text = (await markup([announced], mode)).replace(/<[^>]*>/g, "|");
     expect(text).toContain("Northern Reach");
     expect(text).not.toMatch(/\|\s*—\s*\|/);
+  });
+});
+
+describe("the empty list's sentence", () => {
+  it("names the button where the window draws it", async () => {
+    expect(await markup([])).toContain("en bas à droite");
+    held.desktop = true;
+    const wide = (await markup([])).replace(/<[^>]*>|&lt;[^&]*&gt;/g, "");
+    held.desktop = false;
+    expect(wide).toContain("Le bouton Ajouter, en haut à droite");
   });
 });

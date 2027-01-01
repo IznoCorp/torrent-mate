@@ -11973,6 +11973,7 @@
                     "enum": [
                       "studio",
                       "director",
+                      "actor",
                       "collection",
                       "title",
                       "imdb"
@@ -12072,6 +12073,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection"
               ]
             },
@@ -12139,6 +12141,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection",
                 "title",
                 "imdb"
@@ -12685,6 +12688,432 @@
           }
         ],
         "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/people/{personId}": {
+      "get": {
+        "operationId": "readPerson",
+        "x-rights": "library.read",
+        "summary": "A person",
+        "description": "One call to TMDB, which also serves every list of the person. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorePerson"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the person's TMDB id"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/people/{personId}/titles": {
+      "get": {
+        "operationId": "readPersonTitles",
+        "x-rights": "library.read",
+        "summary": "A person's titles",
+        "description": "One section of one kind and one job, paged; no further call to TMDB once the page is open. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A person's titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the person's TMDB id"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show"
+              ]
+            },
+            "description": "films or shows; the first that has titles when absent"
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "acting",
+                "directing",
+                "writing",
+                "producing"
+              ]
+            },
+            "description": "the job; the one the person is known for when absent"
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "released",
+                "upcoming",
+                "undated",
+                "self",
+                "minor"
+              ]
+            },
+            "description": "the section; `released` when absent"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "the page, from 1"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/studios/{studioId}": {
+      "get": {
+        "operationId": "readStudio",
+        "x-rights": "library.read",
+        "summary": "A studio or a network",
+        "description": "Three calls to TMDB for a studio (its record, its films' count, its shows'), two for a network. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A studio or a network",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreStudio"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "studioId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the TMDB id of the studio, or of the network"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "network"
+              ]
+            },
+            "description": "a studio (default), or a show's broadcaster: TMDB numbers them apart"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/studios/{studioId}/titles": {
+      "get": {
+        "operationId": "readStudioTitles",
+        "x-rights": "library.read",
+        "summary": "A studio's or a network's titles",
+        "description": "One call to TMDB a page. A network has shows only. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A studio's or a network's titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "studioId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the TMDB id of the studio, or of the network"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "network"
+              ]
+            },
+            "description": "a studio (default), or a show's broadcaster: TMDB numbers them apart"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show"
+              ]
+            },
+            "description": "films or shows; the first that has titles when absent"
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "released",
+                "upcoming",
+                "undated"
+              ]
+            },
+            "description": "the section; `released` when absent"
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "lift the released list's floors"
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1888,
+              "maximum": 2100
+            },
+            "description": "only that year's titles"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "the page, from 1"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/acquisition/followed/estimate": {
+      "get": {
+        "operationId": "estimateFollows",
+        "x-rights": "acquisition.request",
+        "summary": "What following some titles would ask for",
+        "description": "For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the estimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowEstimate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "medium",
+            "in": "query",
+            "required": true,
+            "description": "the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(movie|show):tmdb:[0-9]{1,9}$"
+              },
+              "minItems": 1,
+              "maxItems": 10
+            }
+          }
+        ],
+        "x-unseeded": "invented sizes: the layer measures no library."
       }
     }
   },
@@ -15241,6 +15670,10 @@
           },
           "role": {
             "type": "string"
+          },
+          "personId": {
+            "type": "integer",
+            "description": "the person's TMDB id, their page's address; absent when nothing says it, and no link is drawn then"
           }
         },
         "required": [
@@ -15482,6 +15915,37 @@
           "title": {
             "type": "string",
             "description": "the title the sheet is filed under"
+          },
+          "directorPeople": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetPerson"
+            },
+            "description": "`directors` again, each with the id its page opens by; absent when TMDB numbers none (a held medium whose provider is silent, a show with no TMDB record)"
+          },
+          "creatorPeople": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetPerson"
+            },
+            "description": "`creators`, likewise; shows only"
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetCompany"
+            },
+            "description": "the production companies, in TMDB's order; absent when none is known. A network is never one"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetCompany"
+            },
+            "description": "a show's broadcasters; absent on a film and when none is known"
+          },
+          "saga": {
+            "$ref": "#/components/schemas/SagaRef"
           }
         },
         "required": [
@@ -20220,7 +20684,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id; and by a detection that ended follows, as `acquisition.arrived.follows_ended`, one push an account for all of them, to the accounts that asked for them and to those that see every acquisition; lands on `/run/<runUid>`, or on `/acquisition?tab=follows` for an account without `system.view`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; a request whose every release was refused by a demand of its quality profile or by a cost limit is told so too, named by the demand (`acquisition.to_handle.refused_<demand>`), once asked by hand, or two days after a follow asked for it; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id; and by a detection that ended follows, as `acquisition.arrived.follows_ended`, one push an account for all of them, to the accounts that asked for them and to those that see every acquisition; lands on `/run/<runUid>`, or on `/acquisition?tab=follows` for an account without `system.view`; and by a dead download switched for another release, as `acquisition.arrived.replaced` (or `.stopped` while none is taken), to the accounts that asked for the title, kept as a notice and pushed only between 08:30 and 22:00 Europe/Paris; lands on `/acquisition`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; a request whose every release was refused by a demand of its quality profile or by a cost limit is told so too, named by the demand (`acquisition.to_handle.refused_<demand>`), once asked by hand, or two days after a follow asked for it; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -20398,6 +20862,8 @@
         "enum": [
           "account.sign_in.device",
           "account.sign_in.unknown_device",
+          "acquisition.arrived.replaced",
+          "acquisition.arrived.stopped",
           "system.supervisor.boot_refused",
           "system.run_failed",
           "system.run_failed.job",
@@ -20415,7 +20881,7 @@
           "system.service_down.plex_gone",
           "system.supervisor_down"
         ],
-        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass."
+        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. A DOWNLOAD SWITCHED is kept too (`acquisition.arrived.replaced`, `.stopped`), for each account that follows the title, whether or not the push rang. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass."
       },
       "Notice": {
         "type": "object",
@@ -20481,6 +20947,8 @@
           "acquisition.arrived.better_quality",
           "acquisition.arrived.follows_ended",
           "acquisition.arrived.follows_ended_more",
+          "acquisition.arrived.replaced",
+          "acquisition.arrived.stopped",
           "acquisition.to_handle",
           "acquisition.to_handle.several",
           "acquisition.to_handle.refused_language",
@@ -20511,7 +20979,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; `title` for `acquisition.arrived.better`, the better copy of a held film told only to who asked for it, `title` and `quality` (`2160p`) for `acquisition.arrived.better_quality`, when its resolution is above the former copy's; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); `job` and `service` (the torrent client's id) for `system.run_failed.client_down`, the same failure when the torrent client did not answer the job; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; `title` for `acquisition.arrived.better`, the better copy of a held film told only to who asked for it, `title` and `quality` (`2160p`) for `acquisition.arrived.better_quality`, when its resolution is above the former copy's; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `title`, `stopped` (the dead release's name) and `release` (the one taken instead) for `acquisition.arrived.replaced`, and `title` and `stopped` for `acquisition.arrived.stopped`, while none is taken; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); `job` and `service` (the torrent client's id) for `system.run_failed.client_down`, the same failure when the torrent client did not answer the job; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -21946,6 +22414,9 @@
           "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
+          "step.grab.replaced",
+          "step.grab.stopped",
+          "step.ratio.took",
           "step.follow.film_ended",
           "step.follow.show_ended",
           "step.dispatch.moved",
@@ -22871,6 +23342,7 @@
             "enum": [
               "studio",
               "director",
+              "actor",
               "collection",
               "title",
               "imdb"
@@ -24000,11 +24472,16 @@
               "$ref": "#/components/schemas/RwkCandidate"
             },
             "description": "the releases to take, best first: each tracker's in its own order, the trackers taking turns"
+          },
+          "candidatesLeftOut": {
+            "type": "integer",
+            "description": "the releases that could be taken and are not listed, the list being full"
           }
         },
         "required": [
           "byHand",
           "candidates",
+          "candidatesLeftOut",
           "endedAt",
           "mode",
           "runUid",
@@ -24060,6 +24537,645 @@
         },
         "required": [
           "runUid"
+        ]
+      },
+      "SheetPerson": {
+        "type": "object",
+        "description": "a person a page can be opened for",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the person's TMDB id"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "SheetCompany": {
+        "type": "object",
+        "description": "a studio or a network, as TMDB names it",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the TMDB id; a studio and a network are numbered apart"
+          },
+          "name": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its logo's address"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "logo"
+        ]
+      },
+      "SagaRef": {
+        "type": "object",
+        "description": "the saga a film belongs to; its films are read as a follow rule's (`previewFollowRule`, criterion `collection`)",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the saga's TMDB id"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ExploreTitle": {
+        "type": "object",
+        "description": "one title of an exploration list, and where it stands",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "tmdbId": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "of its release date; null when undated"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "release, or first air, ISO"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the characters played or the jobs done, joined from every credit; empty in a studio's list"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "main",
+              "self",
+              "minor"
+            ],
+            "description": "the part's weight; `main` in a studio's list"
+          },
+          "upcoming": {
+            "type": "boolean",
+            "description": "dated after today"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "held",
+              "partial",
+              "followed",
+              "none",
+              "unknown"
+            ],
+            "description": "`held`; `partial`: a show with aired episodes missing; `followed`: not held, followed by the account; `none`: neither; `unknown`: the library could not be read whole, or holds a title of that name with no TMDB id. A doubt is never said `none`. An account that may not ask for a title is served `held` and `partial` alone"
+          },
+          "followed": {
+            "type": "boolean",
+            "description": "the signed-in account follows it"
+          },
+          "followedByOthers": {
+            "type": "boolean",
+            "description": "another account follows it; present only for an account that may see others' asks (`acquisition.see.others`)"
+          },
+          "refused": {
+            "type": "boolean",
+            "description": "the account refused it, here, among the suggestions or in a rule; it stays listed and may still be followed"
+          },
+          "ids": {
+            "$ref": "#/components/schemas/ProviderIds",
+            "description": "`tmdb`, and the library's own ids for one it holds: what its sheet opens by"
+          },
+          "heldSeasons": {
+            "type": "integer",
+            "description": "a show held in part: the seasons held whole; absent otherwise"
+          },
+          "totalSeasons": {
+            "type": "integer",
+            "description": "the seasons it has out; absent likewise"
+          },
+          "estimatedBytes": {
+            "type": "integer",
+            "description": "a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s"
+          }
+        },
+        "required": [
+          "kind",
+          "tmdbId",
+          "title",
+          "year",
+          "releaseDate",
+          "poster",
+          "roles",
+          "group",
+          "upcoming",
+          "state",
+          "followed",
+          "refused",
+          "ids"
+        ]
+      },
+      "PersonJob": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ]
+          },
+          "movies": {
+            "type": "integer"
+          },
+          "shows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job",
+          "movies",
+          "shows"
+        ]
+      },
+      "ExplorePerson": {
+        "type": "object",
+        "description": "a person's page header",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male"
+            ],
+            "description": "absent when TMDB says neither"
+          },
+          "portrait": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO"
+          },
+          "deathDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO"
+          },
+          "defaultJob": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ],
+            "description": "the job the page opens on: the one TMDB knows them for"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonJob"
+            },
+            "description": "the jobs with at least one title the account is served; empty when it is served none"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "every title of the person, each once; absent for an account that may not ask for a title"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "portrait",
+          "birthDate",
+          "deathDate",
+          "defaultJob",
+          "jobs"
+        ]
+      },
+      "SectionCounts": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "integer"
+          },
+          "upcoming": {
+            "type": "integer"
+          },
+          "undated": {
+            "type": "integer"
+          },
+          "self": {
+            "type": "integer",
+            "description": "appearances as oneself; talk, news and reality shows"
+          },
+          "minor": {
+            "type": "integer",
+            "description": "voices outside animation, a film's part past the twentieth name, a show's part of one episode"
+          }
+        },
+        "required": [
+          "released",
+          "upcoming",
+          "undated",
+          "self",
+          "minor"
+        ]
+      },
+      "CatalogueKinds": {
+        "type": "object",
+        "properties": {
+          "movies": {
+            "type": "integer"
+          },
+          "shows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
+        ]
+      },
+      "PossessionTally": {
+        "type": "object",
+        "description": "how titles stand, in three groups that never overlap; a title in doubt (`unknown`) is in none",
+        "properties": {
+          "held": {
+            "type": "integer",
+            "description": "held, whole or in part, followed or not"
+          },
+          "followed": {
+            "type": "integer",
+            "description": "not held, followed by the account"
+          },
+          "missing": {
+            "type": "integer",
+            "description": "neither held nor followed"
+          }
+        },
+        "required": [
+          "held",
+          "followed",
+          "missing"
+        ]
+      },
+      "PersonTitles": {
+        "type": "object",
+        "description": "one page of one section of a person's titles",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "job": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "released",
+              "upcoming",
+              "undated",
+              "self",
+              "minor"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitle"
+            },
+            "description": "twenty at most: newest first; `upcoming` nearest first; `undated` by title"
+          },
+          "page": {
+            "type": "integer",
+            "description": "from 1"
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "titles of this section"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/SectionCounts"
+          },
+          "kinds": {
+            "$ref": "#/components/schemas/CatalogueKinds"
+          },
+          "tally": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "absent for an account that may not ask for a title: nothing says what is missing"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library could not be read whole"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "kind",
+          "job",
+          "section",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "sections",
+          "kinds",
+          "possessionUnknown"
+        ]
+      },
+      "CompanyRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ExploreStudio": {
+        "type": "object",
+        "description": "a studio's or a network's page header",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "of": {
+            "type": "string",
+            "enum": [
+              "studio",
+              "network"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "description": "two letters, possibly empty"
+          },
+          "headquarters": {
+            "type": "string",
+            "description": "possibly empty"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompanyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movies": {
+            "type": "integer",
+            "description": "every film TMDB counts for it, unfiltered; absent for an account that may not ask for a title"
+          },
+          "shows": {
+            "type": "integer",
+            "description": "every show, likewise"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "how its released titles stand, for a studio of at most two hundred films and shows together; absent for a larger one (no bar is drawn) and for an account that may not ask for a title"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "id",
+          "of",
+          "name",
+          "logo",
+          "country",
+          "headquarters",
+          "parent"
+        ]
+      },
+      "StudioTitles": {
+        "type": "object",
+        "description": "one page of a studio's or a network's titles. An account that may not ask for a title is served the held ones alone, and `upcoming` and `undated` are empty for it",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "released",
+              "upcoming",
+              "undated"
+            ]
+          },
+          "all": {
+            "type": "boolean",
+            "description": "false: the released list holds the known titles only (at least ten votes, and for a film sixty minutes)"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the year asked"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitle"
+            },
+            "description": "twenty at most: newest first; `upcoming` nearest first; `undated` by title"
+          },
+          "page": {
+            "type": "integer",
+            "description": "from 1"
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "titles answering what was asked; the studio's whole count is `ExploreStudio.movies` or `shows`"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "false when the list stops short of what the studio has (a held title may be missing from it)"
+          },
+          "possessionUnknown": {
+            "type": "boolean"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "kind",
+          "section",
+          "all",
+          "year",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "complete",
+          "possessionUnknown"
+        ]
+      },
+      "FollowEstimateItem": {
+        "type": "object",
+        "description": "what following one title would ask for, about",
+        "properties": {
+          "medium": {
+            "type": "string",
+            "description": "the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>`"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about"
+          },
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the episodes of those seasons; null likewise"
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "about what it would weigh, from what the library's own titles weigh; null when nothing tells"
+          }
+        },
+        "required": [
+          "medium",
+          "kind",
+          "seasons",
+          "episodes",
+          "bytes"
+        ]
+      },
+      "FollowEstimate": {
+        "type": "object",
+        "description": "what following a few titles would ask for; nothing is followed or stored",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FollowEstimateItem"
+            },
+            "description": "one for each title asked, in the order asked"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          }
+        },
+        "required": [
+          "items",
+          "estimate"
         ]
       }
     },

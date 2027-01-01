@@ -13,9 +13,9 @@
 // which is what keeps the browser from taking the gesture and cancelling it at
 // the first pixel — the reason the pull gesture, inside the scrollport, cannot
 // use the pointer path at all.
-import { advanceDeck, dismissSug, fillSug, forgetDrawnFeed, passerSug, redrawFeed, sugFoot } from "./discover-feed";
-import { rejectSuggestion } from "./rejection-verb";
+import { dismissSug, fillSug, forgetDrawnFeed, passerSug, redrawFeed, sugFoot, throwDeckCard } from "./discover-feed";
 import { installCommitSwipe } from "../../lib/commit-swipe";
+import { PRESS_TOLERANCE_PIXELS } from "../../lib/press-arbitration";
 
 /** How far a finger travels before either gesture commits to an axis. */
 const AXIS_DEAD_ZONE_PIXELS = 6;
@@ -89,6 +89,8 @@ function passListRow(row: HTMLElement): void {
  */
 export function installDiscoverSwipe(frame: HTMLElement): void {
   let deckDrag: Drag | null = null;
+  // Whether the gesture just released dragged a card: its click, which a mouse sends, is not a tap.
+  let dragged = false;
 
   // THE LIST: the design system's commit row, each side meaning what it means here.
   installCommitSwipe(frame, {
@@ -100,6 +102,7 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
   frame.addEventListener(
     "pointerdown",
     (event) => {
+      dragged = false;
       const target = event.target as HTMLElement;
       const deckCard = target.closest?.(DECK_CARD);
       if (deckCard instanceof HTMLElement && event.isPrimary)
@@ -146,25 +149,19 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
     { passive: true },
   );
 
-  const releaseDeck = (): void => {
+  const releaseDeck = (taken: boolean): void => {
     if (!deckDrag) return;
     const released = deckDrag;
     deckDrag = null;
     released.card.classList.remove(DRAG_MARK);
     if (released.axis !== "x") return;
     const position = Number(released.card.dataset.deck);
-    if (Math.abs(released.offset) > DECK_TRAVEL_PIXELS) {
-      if (released.offset > 0) {
-        /* THE PILE IS ANIMATED, NOT REBUILT: `advanceDeck` moves the existing
-           nodes, which is the only way the card underneath can rise rather than
-           appear. The rejection spends the card first, so the pile is fed from
-           the order without it. */
-        void rejectSuggestion(position, redrawFeed);
-        advanceDeck(position, 1);
-      } else {
-        passerSug(position);
-        advanceDeck(position, -1);
-      }
+    // A THUMB'S DRIFT IS STILL A TAP, the press arbitration's own measure.
+    dragged = Math.abs(released.offset) > PRESS_TOLERANCE_PIXELS;
+    // A GESTURE THE BROWSER TOOK BACK decides nothing: it was scrolling the card's words.
+    if (!taken && Math.abs(released.offset) > DECK_TRAVEL_PIXELS) {
+      // THE PILE IS ANIMATED, NOT REBUILT: the card underneath rises rather than appears.
+      throwDeckCard(position, released.offset > 0 ? 1 : -1);
       return;
     }
     released.card.style.transform = "";
@@ -173,6 +170,15 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
       .forEach((hint) => ((hint as HTMLElement).style.opacity = "0"));
   };
 
-  window.addEventListener("pointerup", releaseDeck);
-  window.addEventListener("pointercancel", releaseDeck);
+  window.addEventListener("pointerup", () => releaseDeck(false));
+  window.addEventListener("pointercancel", () => releaseDeck(true));
+
+  /* THE CLICK THAT ENDS A DRAG IS NOT A TAP: it would open the sheet of the card just thrown. On the WINDOW, whose
+     capture runs before the tap registry's on the document. A keyboard's click (`detail` 0) is never one. */
+  window.addEventListener("click", (event) => {
+    if (!dragged || event.detail === 0) return;
+    dragged = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true });
 }

@@ -18,7 +18,10 @@ vi.mock("../../app/outbox-store", () => ({
   forget: async (key: string) => void held.delete(key),
   forgetEverything: async () => held.clear(),
 }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (select: (content: unknown) => unknown) => select({ version: 0, state: { cfgTopic: "disks" } }),
+}));
 
 const SPACE = "thresholds:thresholds.min_free_space_staging_gb";
 const TOPICS = [{
@@ -39,7 +42,6 @@ async function document_() {
   const { SETTINGS_STATE } = await import("./state");
   const { SettingsPage } = await import("./page");
   const { showWaitingSaves } = await import("./held-save");
-  SETTINGS_STATE.topic = "disks";
   return {
     ...layer, SETTINGS_STATE, showWaitingSaves, i18next,
     row: () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SettingsPage))).replaceAll("&#x27;", "'"),
