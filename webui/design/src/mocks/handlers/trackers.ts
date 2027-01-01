@@ -156,7 +156,7 @@ function ratioKeeper(): Schemas["RatioKeeper"] {
     ceilingBytes: bytesOf("disk_ceiling_gb"), usedBytes: held.clientAvailable ? taken : null,
     othersBytes: held.clientAvailable ? 0 : null, freeSpaceFloorBytes: bytesOf("free_space_floor_gb"),
     freeSpaceBytes: folderSet ? FREE_SPACE : null, folderSet,
-    mode: ratioMode(), trackers: ratioTrackerSettings(),
+    mode: ratioMode(), trackers: ratioTrackerSettings(), engineRunning: true,
   };
 }
 
@@ -251,7 +251,7 @@ export function trackerRoutes(): MockRoute[] {
     route("readRatioKeeper", GET, "/trackers/ratio-keeper", (): Schemas["RatioKeeper"] => ratioKeeper()),
     // RWK'S PASS: the layer answers the ask at once, with invented releases.
     route("readRatioPass", GET, "/trackers/ratio-keeper/pass", (): Schemas["RatioPassState"] =>
-      ({ pendingRunUid: null, last: trackersState().ratioPass })),
+      ({ pendingRunUid: null, pendingCandidateId: null, last: trackersState().ratioPass })),
     route("runRatioPass", POST, "/trackers/ratio-keeper/pass", runPass),
     route("takeRatioCandidate", POST, "/trackers/ratio-keeper/candidates/{candidateId}/take", (request) => {
       if (ratioMode() === "off") return refused(409, RATIO_OFF, "ratio.off");

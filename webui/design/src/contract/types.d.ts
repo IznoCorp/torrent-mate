@@ -4512,6 +4512,8 @@ export interface components {
             mode: components["schemas"]["RwkMode"];
             /** @description each tracker RWK knows, in the order it is searched */
             trackers: components["schemas"]["RwkTrackerSetting"][];
+            /** @description whether the engine that runs queued passes is up; null when that is not known. False, « look now » and « take » would only wait */
+            engineRunning: boolean | null;
         };
         /** @description a torrent's yield over its last days */
         RecentYield: {
@@ -6176,10 +6178,10 @@ export interface components {
          */
         RwkRefusal: "freeleech_unstated" | "not_free" | "no_seeder" | "too_many_seeders" | "size_unknown" | "too_large" | "in_library" | "followed" | "in_client";
         /**
-         * @description why a candidate was not taken, or why nothing more is: `trial` only says; `off` was switched off meanwhile; `tracker_off`, its switch; `tracker_breached`, that tracker has a broken obligation not yet seen; `rules_unknown`, its seeding rules are not written in the settings; `held_off`, the engine switched it off for a failure; `batch_reached`, today's batch is taken; `held_limit`, as many as this tracker pays in full are held; `ceiling_reached`, `floor_reached`, no room; `size_unknown`, a torrent's size cannot be read; `client_unavailable`; `no_folder`, no arrival folder set; `folder_unavailable`, it cannot be read or made; `folder_outside_sandbox`; `no_tag`, this environment has no ratio tag; `lock_busy`, another environment is taking; `freeleech_gone`, its tracker states it counted now; `freeleech_unconfirmed`, it cannot be stated again; `in_client`; `fetch_failed`, its `.torrent` could not be read; `obligation_unwritten`; `add_failed`, the client refused it
+         * @description why a candidate was not taken, or why nothing more is: `trial` only says; `off` was switched off meanwhile; `tracker_off`, its switch; `tracker_breached`, that tracker has a broken obligation not yet seen; `rules_unknown`, its seeding rules are not written in the settings; `held_off`, the engine switched it off for a failure; `batch_reached`, today's batch is taken; `held_limit`, as many as this tracker pays in full are held; `ceiling_reached`, `floor_reached`, no room; `size_unknown`, a torrent's size cannot be read; `client_unavailable`; `no_folder`, no arrival folder set; `folder_unavailable`, it cannot be read or made; `folder_outside_sandbox`; `no_tag`, this environment has no ratio tag; `lock_busy`, another environment is taking; `freeleech_gone`, its tracker states it counted now; `freeleech_unconfirmed`, it cannot be stated again; `in_client`; `fetch_failed`, its `.torrent` could not be read; `obligation_unwritten`; `add_failed`, the client refused it; `no_free_release`, no tracker listed a release to take; `library_unreadable`, what the library holds cannot be read
          * @enum {string}
          */
-        RwkNotTaken: "trial" | "off" | "tracker_off" | "tracker_breached" | "rules_unknown" | "held_off" | "batch_reached" | "held_limit" | "ceiling_reached" | "floor_reached" | "size_unknown" | "client_unavailable" | "no_folder" | "folder_unavailable" | "folder_outside_sandbox" | "no_tag" | "lock_busy" | "freeleech_gone" | "freeleech_unconfirmed" | "in_client" | "fetch_failed" | "obligation_unwritten" | "add_failed";
+        RwkNotTaken: "trial" | "off" | "tracker_off" | "tracker_breached" | "rules_unknown" | "held_off" | "batch_reached" | "held_limit" | "ceiling_reached" | "floor_reached" | "size_unknown" | "client_unavailable" | "no_folder" | "folder_unavailable" | "folder_outside_sandbox" | "no_tag" | "lock_busy" | "freeleech_gone" | "freeleech_unconfirmed" | "in_client" | "fetch_failed" | "obligation_unwritten" | "add_failed" | "no_free_release" | "library_unreadable";
         /** @description one tracker's RWK settings and what it took today */
         RwkTrackerSetting: {
             name: components["schemas"]["RwkTrackerName"];
@@ -6265,6 +6267,8 @@ export interface components {
             pendingRunUid: string | null;
             /** @description null before the first pass */
             last: components["schemas"]["RatioPass"] | null;
+            /** @description the candidate a queued or running take is for; null for a pass, or when nothing is pending */
+            pendingCandidateId: string | null;
         };
         /** @description the run that answers the ask */
         RatioRunQueued: {

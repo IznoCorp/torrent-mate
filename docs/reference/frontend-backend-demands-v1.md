@@ -48,7 +48,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | operation | the interface adds | v1 has and the interface does not use |
 | --- | --- | --- |
-| `GET /api/v1/trackers/ratio-keeper` (`readRatioKeeper`) | `batch`, `enabled`, `mode`, `name`, `takenToday`, `trackers` | — |
+| `GET /api/v1/trackers/ratio-keeper` (`readRatioKeeper`) | `batch`, `enabled`, `engineRunning`, `mode`, `name`, `takenToday`, `trackers` | — |
 
 ## 2b. Operations both declare, whose path parameter is spelled differently
 
