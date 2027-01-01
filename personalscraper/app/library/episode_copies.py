@@ -33,7 +33,6 @@ from personalscraper.app.library.copies import (
 )
 from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.video_length import Damage, damage_of
 from personalscraper.core.whole_work import parts_said
 from personalscraper.episode_names import episodes_read
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
@@ -56,6 +55,7 @@ class EpisodeVideo:
         verdict: What happens, or happened, to it.
         same_as: When it goes because it has another file's content, that file: compared with it byte for byte
             before anything is removed. ``None`` when the quality rules judged it.
+        indexed: Its index row, which a video that stays is proved against.
     """
 
     file_id: int
@@ -63,6 +63,7 @@ class EpisodeVideo:
     size_bytes: int
     verdict: CopyVerdict
     same_as: Path | None = None
+    indexed: IndexFile | None = None
 
 
 @dataclass(frozen=True)
@@ -228,9 +229,6 @@ def _judge(
         kept, reason, detail, twins = _choose(directory, files, facts, listed)
         if kept is None:
             return entry.kept_whole(reason or KeptWhole.FACTS_MISSING, detail)
-        damage = damage_of(directory / kept.name)
-        if damage is not None:
-            return entry.kept_whole(KeptWhole.UNREAD if damage is Damage.UNREAD else KeptWhole.DAMAGED, kept.name)
         parent = (directory / kept.name).parent
         going = [PurePosixPath(one.name).name for one in files if one is not kept]
         kept_name = PurePosixPath(kept.name).name
@@ -359,7 +357,13 @@ def episode_copies(
             episode=f"S{season:02d}" + "".join(f"E{number:02d}" for number in numbers),
             folder=f"{copy.disk_label}:{copy.folder}",
             files=tuple(
-                EpisodeVideo(one.file_id, (directory or Path(copy.folder)) / one.name, one.size_bytes, CopyVerdict.KEPT)
+                EpisodeVideo(
+                    one.file_id,
+                    (directory or Path(copy.folder)) / one.name,
+                    one.size_bytes,
+                    CopyVerdict.KEPT,
+                    indexed=one,
+                )
                 for one in files
             ),
             reason=refused,

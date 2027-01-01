@@ -236,6 +236,7 @@ class FolderContent:
         others: Every other file a deletion would lose (NFC), sorted.
         files: Every file of the folder but macOS's own (NFC): its size, and its modification time in whole seconds.
         hints: Those of *others* that only tell Plex who their folder is: nothing is lost with the folder.
+        changed: Each video's change time on disk, in whole seconds.
     """
 
     videos: Mapping[str, int]
@@ -244,6 +245,22 @@ class FolderContent:
     others: tuple[str, ...]
     files: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     hints: frozenset[str] = frozenset()
+    changed: Mapping[str, int] = field(default_factory=dict)
+
+
+def changed_since_read(changed_s: int, file: IndexFile) -> bool:
+    """Whether a video changed on the disk after its streams were read.
+
+    A copy carries its source's modification time over; the change time is the disk's own, and moves.
+
+    Args:
+        changed_s: Its change time on the disk now, in whole seconds.
+        file: Its index row.
+
+    Returns:
+        Whether it did; ``False`` for a row that says no reading time, which is ``stale`` on its own.
+    """
+    return file.read_at is not None and changed_s > file.read_at
 
 
 #: The file the application writes in each folder it scrapes, and the lines of it that only say who the folder is. A
@@ -472,6 +489,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         symlinked sub folder, or a video that is a symlink (its bytes are somewhere else).
     """
     videos: dict[str, int] = {}
+    changed: dict[str, int] = {}
     subtitles: list[str] = []
     modified: dict[str, int] = {}
     others: list[str] = []
@@ -486,6 +504,7 @@ def read_folder(directory: Path) -> FolderContent | None:
                 if path.is_symlink():
                     return None
                 videos[relative], modified[relative] = files[relative]
+                changed[relative] = int(path.lstat().st_ctime)
             elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
             elif not is_disposable(relative):
@@ -512,6 +531,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         others=tuple(sorted(others)),
         files=files,
         hints=frozenset(hints),
+        changed=changed,
     )
 
 
@@ -832,10 +852,13 @@ def translate(
     videos = indexed_videos(copy)
     sidecars = _sidecars(content, kind) if content is not None else {}
     modified = content.modified if content is not None else {}
+    changed = content.changed if content is not None else {}
     files = (
-        # A file whose time on disk is not the indexed one was replaced since the last scan.
+        # A file whose time on disk is not the indexed one was replaced since the last scan; one changed since its
+        # streams were read may have been, its modification time carried over.
         replace(one, stale=True)
         if modified.get(one.name, one.mtime_ns // 1_000_000_000) != one.mtime_ns // 1_000_000_000
+        or changed_since_read(changed.get(one.name, 0), one)
         else one
         for one in copy.files
         if one.name in videos
@@ -994,13 +1017,18 @@ def _said(fact: str) -> str:
     return t_code("cli_library.keep_best_copy.fact", _FACT_WORDS[fact])
 
 
+def _at(copy: CopyReport, name: str) -> str:
+    """Where a file of a copy lies: ``"<folder>/<file>"``, the file once when it is the copy (``--in-folder``)."""
+    return name if copy.folder == name else f"{copy.folder}/{name}"
+
+
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
     """Why one copy's videos cannot be paired with another's, ``None`` when they can."""
     if not copy.files:
         return KeptWhole.FACTS_MISSING, f"{copy.folder}: {_said('video')}"
     unplaced = [one for one in copy.files if kind == "show" and one.episode is None]
     if unplaced:
-        return KeptWhole.FACTS_MISSING, f"{copy.folder}/{unplaced[0].name}: {_said('episode')}"
+        return KeptWhole.FACTS_MISSING, f"{_at(copy, unplaced[0].name)}: {_said('episode')}"
     if len({one.episode for one in copy.files}) != len(copy.files):
         return KeptWhole.SEVERAL_VIDEOS, copy.folder
     return None
@@ -1018,7 +1046,7 @@ def _durations_apart(copies: Sequence[CopyReport]) -> str | None:
     runs: dict[tuple[int, int, int] | None, list[tuple[int, str]]] = {}
     for copy in copies:
         for one in copy.files:
-            runs.setdefault(one.episode, []).append((one.duration_ms or 0, f"{copy.folder}/{one.name}"))
+            runs.setdefault(one.episode, []).append((one.duration_ms or 0, _at(copy, one.name)))
     for lengths in runs.values():
         (shortest, name), (longest, _) = min(lengths), max(lengths)
         if (longest - shortest) * 100 > shortest * _DURATION_TOLERANCE_PERCENT:
@@ -1038,7 +1066,7 @@ def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
     first = {one.episode: one.name for one in copies[0].files}
     return next(
         (
-            f"{copy.folder}/{one.name}"
+            _at(copy, one.name)
             for copy in copies[1:]
             for one in copy.files
             if one.episode is not None
@@ -1066,7 +1094,7 @@ def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole,
     for copy in copies:
         for one in copy.files:
             if one.missing is not None:
-                return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {_said(one.missing)}"
+                return KeptWhole.FACTS_MISSING, f"{_at(copy, one.name)}: {_said(one.missing)}"
     apart = _durations_apart(copies)
     return None if apart is None else (KeptWhole.DURATIONS_DIFFER, apart)
 
@@ -1077,12 +1105,12 @@ def _would_lose(best: CopyReport, other: CopyReport) -> tuple[KeptWhole, str] | 
     for one in other.files:
         kept = kept_by_episode[one.episode]
         if (one.score or 0) > (kept.score or 0):
-            return KeptWhole.MIXED, f"{other.folder}/{one.name}"
+            return KeptWhole.MIXED, _at(other, one.name)
         lost = one.audio_languages - kept.audio_languages
         if lost:
             return KeptWhole.AUDIO_LANGUAGE_LOST, f"{other.folder}: {', '.join(sorted(lost))}"
         if "fr" not in kept.audio_languages and one.may_hold_french_subtitle and not kept.holds_french_subtitle:
-            return KeptWhole.FRENCH_SUBTITLE_LOST, f"{other.folder}/{one.name}"
+            return KeptWhole.FRENCH_SUBTITLE_LOST, _at(other, one.name)
     return None
 
 
@@ -1117,5 +1145,5 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
     for other in copies:
         for one in other.files:
             if one.size_bytes > weights[one.episode]:
-                return None, KeptWhole.LESSER_HEAVIER, f"{other.folder}/{one.name}"
+                return None, KeptWhole.LESSER_HEAVIER, _at(other, one.name)
     return best, None, None

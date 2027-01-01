@@ -199,7 +199,13 @@ def _asking(
             Returns:
                 ``1``.
             """
-            console.print("[red]" + t("cli_core.write_hold.refused_flag", command=action.id, flag=dropped) + "[/red]")
+            # A command that writes only with ``--apply`` has no ``--dry-run``: its trial is the command without it.
+            told = (
+                t("cli_core.write_hold.refused_flag_apply", command=action.id, flag=dropped)
+                if _DRY_RUN_STYLE.get(action.id) == "apply"
+                else t("cli_core.write_hold.refused_flag", command=action.id, flag=dropped)
+            )
+            console.print("[red]" + told + "[/red]")
             return 1
 
         return refuse_flag

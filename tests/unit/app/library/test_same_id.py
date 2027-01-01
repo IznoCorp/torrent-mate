@@ -6,6 +6,7 @@ Temporary folders, a temporary index, a fake Plex and a fake deletion authority 
 from __future__ import annotations
 
 import errno
+import os
 import sqlite3
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -26,8 +27,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.http_v1.models.library import LibraryDeletion as LibraryDeletionBody
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
+from tests._fake_lengths import BROKEN, video
 from tests.commands._e2e_helpers import make_test_config_with_db
-from tests.unit.app.library.test_delete_media import Shelf, shelf
+from tests.unit.app.library.test_delete_media import Shelf, as_read, shelf
 
 __all__ = ["shelf"]
 
@@ -79,6 +81,7 @@ def _on_disk(shelf: Shelf) -> None:
         folder = shelf.root / rel_path
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(b"x")
+    as_read(shelf)
 
 
 def _friends(shelf: Shelf, *, rows: int = 1) -> list[int]:
@@ -570,3 +573,34 @@ def test_a_folder_shown_as_staying_is_never_taken_by_the_act(
     assert refused.value.code is RefusalCode.LIBRARY_FOLDERS_CHANGED
     assert (shelf.root / _UNCUT / "Saison 01" / "s1e3.mkv").is_file()
     assert (shelf.root / "series/Friends 3/Saison 02/s2e1.mkv").is_file()
+
+
+@pytest.mark.parametrize("doubt", ["broken", "cut", "unreadable", "replaced since it was read"])
+def test_a_kept_folder_whose_video_cannot_be_proved_keeps_them_all(
+    same_id: SameIdFolders, shelf: Shelf, doubt: str
+) -> None:
+    """« Garder » deletes the other folders only for a video proved on the disk now, whatever its header says."""
+    _friends(shelf)
+    files = sorted((shelf.root / _PLAIN / "Saison 01").glob("*.mkv"))
+    first = files[0]
+    if doubt in ("broken", "cut"):
+        first.write_bytes(video(BROKEN, "a film") if doubt == "broken" else video(100, "a film", stops_at=10))
+        as_read(shelf)
+    seen = _the_one(same_id, shelf).seen
+    if doubt == "unreadable":
+        first.chmod(0)
+    if doubt == "replaced since it was read":
+        shelf.index.conn.execute("UPDATE media_file SET enriched_at = enriched_at - 3600")
+        shelf.index.conn.commit()
+        held = first.stat()
+        first.write_bytes(b"y" * held.st_size)
+        os.utime(first, ns=(held.st_atime_ns, held.st_mtime_ns))
+
+    try:
+        with pytest.raises(AppConflict) as refused:
+            _keep(same_id, shelf, _PLAIN, seen)
+    finally:
+        first.chmod(0o644)
+
+    assert refused.value.code == RefusalCode.LIBRARY_FOLDER_UNREADABLE
+    assert (shelf.root / _UNCUT).is_dir() and shelf.journal() == []

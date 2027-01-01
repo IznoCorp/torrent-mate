@@ -146,7 +146,7 @@ class Shelf:
         file_id = self.conn.execute(
             "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash, scan_generation,"
             " last_verified_at, enriched_at) VALUES (?, ?, ?, ?, ?, '0', 1, 1, ?)",
-            (release, path_id, name, size, modified, modified // 1_000_000_000),
+            (release, path_id, name, size, modified, modified // 1_000_000_000 + 60),  # read after each write
         ).lastrowid
         self.conn.execute(
             "INSERT INTO media_stream(file_id, idx, kind, codec, width, height, duration_ms)"

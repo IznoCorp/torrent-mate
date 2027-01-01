@@ -6,11 +6,14 @@ config-preference-driven recommendations, and idempotent re-runs.
 
 from __future__ import annotations
 
+import csv
 import json
 import sqlite3
 import time
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from tests.commands._e2e_helpers import (
     assert_ended_by_itself,
@@ -316,6 +319,32 @@ def test_recommend_error_exits_nonzero(test_config) -> None:
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
         result = run_cli(["library-recommend"])
     assert result.exit_code != 0
+
+
+def test_recommend_says_a_small_saving_in_its_own_unit_and_the_csv_keeps_it_exact(tmp_path, test_config) -> None:
+    """A few kilobytes are no « 0.0 GB », in the terminal nor in the CSV."""
+    data_dir = tmp_path / ".data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    disk_id = seed_disk(conn, "drive_a", tmp_path / "drive_a")
+    _seed_recommend_item(
+        conn, disk_id, tmp_path / "drive_a", title="Tiny (2024)", category_id="movies", kind="movie", size_bytes=5000
+    )
+    conn.close()
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-recommend", "--export", "csv"])
+
+    assert result.exit_code == 0, result.output
+    # 40 % of 5000 bytes, the saving estimated for a codec alone.
+    assert "~2.0 KiB" in " ".join(result.output.split()), result.output
+    with (data_dir / "library_recommendations.csv").open(encoding="utf-8") as exported:
+        [row] = list(csv.DictReader(exported))
+    assert float(row["size_gb"]) * 1024**3 == 5000
+    assert float(row["savings_gb"]) * 1024**3 == pytest.approx(2000)
 
 
 # ── 7. Events ──

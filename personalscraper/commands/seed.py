@@ -61,6 +61,7 @@ from personalscraper.app.trackers.stats_poll import (
 )
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
+from personalscraper.cli_helpers.volume import volume
 from personalscraper.commands import run_follow
 from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.conf.environment import store_path
@@ -453,36 +454,6 @@ def seed_purge(
             raise typer.Exit(code=result.code)
 
 
-#: The units a volume is written in, each 1024 of the one before, with the decimals it carries.
-_VOLUME_UNITS = (("b", 0), ("kib", 1), ("mib", 1), ("gib", 1), ("tib", 3))
-
-
-def _volume(size: int | None) -> str:
-    """Write an account volume in the largest unit that keeps it at one or more: only 0 reads 0.
-
-    Args:
-        size: Bytes, ``None`` when unknown.
-
-    Returns:
-        « 40.0 MiB », « 12.3 GiB », « 1.234 TiB », or the word for unknown.
-    """
-    words = {
-        "b": t("cli_acquisition.seed.ledger.units.b"),
-        "kib": t("cli_acquisition.seed.ledger.units.kib"),
-        "mib": t("cli_acquisition.seed.ledger.units.mib"),
-        "gib": t("cli_acquisition.seed.ledger.units.gib"),
-        "tib": t("cli_acquisition.seed.ledger.units.tib"),
-    }
-    if size is None:
-        return str(t("cli_acquisition.seed.ledger.unknown"))
-    value, rank = float(size), 0
-    # Rounded before the unit is chosen: a volume just under the next unit is never « 1024.0 » of its own.
-    while round(value, 1) >= 1024 and rank < len(_VOLUME_UNITS) - 1:
-        value, rank = value / 1024, rank + 1
-    unit, decimals = _VOLUME_UNITS[rank]
-    return f"{format_decimal(value, decimals)} {words[unit]}"
-
-
 def _threshold_line(threshold: LedgerThreshold) -> str:
     """Say one threshold: the room before it, and when the present rate crosses it.
 
@@ -499,7 +470,7 @@ def _threshold_line(threshold: LedgerThreshold) -> str:
     }
     day = "" if threshold.crosses_at is None else calendar_day(threshold.crosses_at)
     if threshold.below:
-        room = t("cli_acquisition.seed.ledger.missing", volume=_volume(threshold.upload_missing_bytes))
+        room = t("cli_acquisition.seed.ledger.missing", volume=volume(threshold.upload_missing_bytes))
         outlooks = {
             Outlook.DATED: t("cli_acquisition.seed.ledger.back_dated", day=day),
             Outlook.BEYOND_YEAR: t("cli_acquisition.seed.ledger.back_beyond_year"),
@@ -509,7 +480,7 @@ def _threshold_line(threshold: LedgerThreshold) -> str:
         room = (
             t("cli_acquisition.seed.ledger.room_unknown")
             if threshold.below is None
-            else t("cli_acquisition.seed.ledger.room", volume=_volume(threshold.download_room_bytes))
+            else t("cli_acquisition.seed.ledger.room", volume=volume(threshold.download_room_bytes))
         )
         outlooks = {
             Outlook.DATED: t("cli_acquisition.seed.ledger.under_dated", day=day),
@@ -549,7 +520,7 @@ def _say_ledger(ledger: TrackerLedger) -> None:
     table.add_column(t("cli_acquisition.seed.ledger.col_downloaded"), justify="right")
     table.add_column(t("cli_acquisition.seed.ledger.col_state"))
     for day in ledger.days:
-        table.add_row(day.day, _volume(day.uploaded_bytes), _volume(day.downloaded_bytes), states[day.state])
+        table.add_row(day.day, volume(day.uploaded_bytes), volume(day.downloaded_bytes), states[day.state])
     console.print(table)
     if ledger.trend is None:
         console.print(t("cli_acquisition.seed.ledger.no_trend"))
@@ -559,8 +530,8 @@ def _say_ledger(ledger: TrackerLedger) -> None:
                 "cli_acquisition.seed.ledger.trend",
                 since=calendar_day(ledger.trend.since),
                 until=calendar_day(ledger.trend.until),
-                uploaded=_volume(ledger.trend.uploaded_per_day),
-                downloaded=_volume(ledger.trend.downloaded_per_day),
+                uploaded=volume(ledger.trend.uploaded_per_day),
+                downloaded=volume(ledger.trend.downloaded_per_day),
             )
         )
     for threshold in ledger.thresholds:

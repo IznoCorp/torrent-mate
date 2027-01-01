@@ -233,7 +233,8 @@
   },
   "write_hold": {
     "refused": "A supervisor is running: `{{command}}` does not write beside it. Run `personalscraper run` or ask for it in the interface; `--dry-run` still works.",
-    "refused_flag": "A supervisor is running and `--{{flag}}` cannot be handed to it: `{{command}}` does not write beside it with that flag. Run `personalscraper run` or ask for the action in the interface without it, or use `--dry-run`."
+    "refused_flag": "A supervisor is running and `--{{flag}}` cannot be handed to it: `{{command}}` does not write beside it with that flag. Run `personalscraper run` or ask for the action in the interface without it, or use `--dry-run`.",
+    "refused_flag_apply": "A supervisor is running and `--{{flag}}` cannot be handed to it: `{{command}}` does not write beside it with that flag. Without `--apply` it still only shows what it would do; type `--apply` again once the supervisor is stopped."
   },
   "retired": {
     "torrent_client": "torrent.clients.{{client}} is ignored: that client was removed. Delete the entry from torrent.json5."

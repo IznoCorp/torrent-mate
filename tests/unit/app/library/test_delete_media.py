@@ -78,6 +78,26 @@ class _Permit:
         return veto("seed obligation") if path in self.kept else ALLOW
 
 
+def as_read(shelf: Shelf) -> None:
+    """The index holds every file of the shelf's disk as it is now, its headers just read: what a keep proves.
+
+    Args:
+        shelf: The shelf.
+    """
+    for file_id, rel_path, name in shelf.index.conn.execute(
+        "SELECT f.id, p.rel_path, f.filename FROM media_file f JOIN path p ON p.id = f.path_id"
+        " WHERE f.deleted_at IS NULL"
+    ).fetchall():
+        path = shelf.root / rel_path / name
+        if path.is_file():
+            held = path.stat()
+            shelf.index.conn.execute(
+                "UPDATE media_file SET size_bytes = ?, mtime_ns = ?, enriched_at = ? WHERE id = ?",
+                (held.st_size, held.st_mtime_ns, int(held.st_ctime) + 60, file_id),
+            )
+    shelf.index.conn.commit()
+
+
 @dataclass
 class Shelf:
     """Everything one deletion test touches."""

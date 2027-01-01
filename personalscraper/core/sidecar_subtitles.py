@@ -14,6 +14,9 @@ from typing import Final
 from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES, file_words
 from personalscraper.core.path_forms import after_prefix
 
+#: The folders beside a video that hold its subtitle files.
+_SUBTITLE_FOLDERS: Final[frozenset[str]] = frozenset({"subs", "subtitles"})
+
 _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
 
 
@@ -65,8 +68,8 @@ def owner_of(stem: str, videos: Mapping[str, str]) -> str | None:
 def subtitles_of(videos: Collection[str], subtitles: Collection[str], kind: str) -> dict[str, list[Subtitle]]:
     """The subtitle files that go with each video of a folder.
 
-    A video takes those named after it. One named after no video may go with any: it counts
-    toward what a copy may hold, but is certain only in a film's folder, which holds one film.
+    A video takes those named after it, beside it or in its ``Subs/`` folder. One named after no video may go with
+    any: it counts toward what a copy may hold, but is certain only in a film's folder, which holds one film.
 
     Args:
         videos: Each video's path below the folder.
@@ -81,11 +84,15 @@ def subtitles_of(videos: Collection[str], subtitles: Collection[str], kind: str)
     strays: list[Subtitle] = []
     for subtitle in subtitles:
         stem = str(PurePosixPath(subtitle).with_suffix(""))
+        path = PurePosixPath(stem)
+        # One bearing a video's name in the subtitles folder beside it is read as if it lay beside it.
+        if owner_of(stem, stems) is None and path.parent.name.casefold() in _SUBTITLE_FOLDERS:
+            stem = str(path.parent.parent / path.name)
         owner = owner_of(stem, stems)
         if owner is not None:
             language, forced = read_name(after_prefix(stem, owner) or "", attached=True)
             found[stems[owner]].append(Subtitle(language, forced, certain=True))
         else:
-            language, forced = read_name(PurePosixPath(stem).name, attached=False)
+            language, forced = read_name(path.name, attached=False)
             strays.append(Subtitle(language, forced, certain=kind == "movie"))
     return {video: [*own, *strays] for video, own in found.items()}

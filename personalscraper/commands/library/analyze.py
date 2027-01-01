@@ -12,6 +12,7 @@ from personalscraper import cli_helpers
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_helpers.output import for_interface, print_payload
+from personalscraper.cli_helpers.volume import volume
 from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, would_delete
 from personalscraper.core.unread import Unread
@@ -276,10 +277,10 @@ def library_recommend(
                         r.disk,
                         r.current.codec,
                         r.current.resolution,
-                        f"{r.current.size_gb:.1f}",
+                        r.current.size_gb,
                         r.current.audio_profile,
                         r.priority,
-                        f"{r.estimated_savings_gb or 0:.1f}",
+                        r.estimated_savings_gb or 0,
                         "; ".join(r.reasons),
                     ]
                 )
@@ -311,7 +312,7 @@ def library_recommend(
         + t(
             "cli_library.analyze.recommendations_summary",
             items=result.total_recommendations,
-            savings=f"{result.estimated_total_savings_gb:.1f}",
+            savings=volume(_bytes(result.estimated_total_savings_gb)),
             path=output_path,
         )
     )

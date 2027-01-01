@@ -34,7 +34,7 @@
     "recommend_from_index_help": "Deprecated no-op: recommendations always read enrich-populated streams from the indexer DB. Kept for back-compat; the flag has no effect.",
     "recommend_help": "Generate re-download recommendations from the indexer DB.\n\nReads the ``media_stream`` rows populated by the enrich pass — requires a\nprior ``library-index --mode enrich`` run — and feeds the in-memory\nanalysis to the recommender. No ffprobe is launched and no filesystem walk\nhappens (the legacy inline ffprobe re-scan was removed). Preferences come\nfrom ``config.library``. Output is written to\n``library_recommendations.json``.\n\nThe ``--from-index`` flag is a deprecated no-op (always on) kept for\nback-compat.\n\nExamples:\n    personalscraper library-recommend\n    personalscraper library-recommend --sort size\n    personalscraper library-recommend --export csv",
     "recommendations_label": "Recommendations:",
-    "recommendations_summary": "{{items}} items, ~{{savings}} GB potential savings → {{path}}",
+    "recommendations_summary": "{{items}} items, ~{{savings}} potential savings → {{path}}",
     "report_data_corrupted": "Warning: {{name}} corrupted ({{error}}), skipping.",
     "report_help": "Display library statistics and health report.\n\nAggregates data from the indexer DB (totals, NFO / artwork health, disk\ndistribution, per-item sizes) and supplementary JSON outputs from\n``library-validate``, ``library-recommend``, and ``library-rescrape``.\nOutput format respects the global ``--format`` flag.\n\nExamples:\n    personalscraper library-report\n    personalscraper --format json library-report",
     "report_query_failed": "Warning: indexer DB query failed ({{error}}), skipping analysis.",
