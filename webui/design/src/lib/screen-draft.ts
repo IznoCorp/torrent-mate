@@ -170,6 +170,15 @@ export function draftsHeld(drawn: string): DraftsLeft | null {
   return lastDrawn === drawn ? leftAt([...held.keys()]) : null;
 }
 
+/**
+ * Every draft held, drawn or left under another screen: what a sign-out would lose.
+ *
+ * @returns The drafts, or null when none waits.
+ */
+export function everyDraft(): DraftsLeft | null {
+  return leftAt([...held.keys()]);
+}
+
 /** Whether any screen, drawn or left under another, holds a change that is not saved. */
 export function anyDraft(): boolean {
   return [...held.values()].some((screen) => screen.waiting > 0);

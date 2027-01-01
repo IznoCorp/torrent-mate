@@ -181,3 +181,14 @@ export function bypassesRights(role: Role): boolean {
 export function sameRole(one: Role, other: Role): boolean {
   return one.id === other.id;
 }
+
+/**
+ * Whether an account may make a read that states the rights its address asks, any one of them.
+ *
+ * @param need The read; one that states none is any signed-in account's.
+ * @param rights Says what the account may do, asked only where a right is stated.
+ * @returns True when it may.
+ */
+export function mayRead(need: { right?: Right | readonly Right[] }, rights: () => Rights): boolean {
+  return need.right === undefined || rights().holdsAny([need.right].flat());
+}

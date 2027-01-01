@@ -5,10 +5,10 @@
 // the reserve of suggestions its deck draws, and the follows it lists.
 import i18next from "i18next";
 import { accountQuery, heldRights, useRights, type Account } from "../../lib/account";
+import { isOwn, mayRead, rightsOf } from "../../lib/rights";
 import { followedByOthers, followedWith, othersOf } from "../../lib/co-followers";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isSameMedium } from "../../lib/adds-out";
-import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -46,6 +46,7 @@ import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHE
  */
 export const suggestionsQuery = {
   queryKey: SUGGESTIONS_KEY,
+  right: "acquisition.request" as const,
   queryFn: async () => {
     // ONE BATCH, and the rest is asked for. This drained the layer — twenty
     // pages in a loop — so that the deck, which indexes into a list it holds,
@@ -238,7 +239,18 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
   // file belongs to a component that subscribes; the deck belongs to the
   // engine, and a seam over a cache nobody filled answers empty for ever.
   reserveExhausted = false;
-  void queryClient.prefetchQuery(suggestionsQuery);
+  // BY AN ACCOUNT THAT MAY (an Invité was refused 403 on every page), and once it may: at the account's landing, and
+  // again when the right is gained with the page open.
+  let may = false;
+  const askWhereMay = () => {
+    const was = may;
+    may = mayRead(suggestionsQuery, () => rightsOf(queryClient.getQueryData<Account>(accountQuery.queryKey)));
+    if (may && !was) void queryClient.prefetchQuery(suggestionsQuery);
+  };
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.query.queryKey[0] === accountQuery.queryKey[0]) askWhereMay();
+  });
+  askWhereMay();
 }
 
 /**
