@@ -270,6 +270,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "DecisionsChanged": ("readDecisions",),
         "StagingChanged": (
             "readStaging",
+            "readAcquisitionQueue",
+            "readJourney",
             "readDeletionJournal",
             "readQuarantine",
             "readDisks",
