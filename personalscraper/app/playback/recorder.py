@@ -140,4 +140,6 @@ class Recorder:
         Returns:
             Whether it is; ``False`` for an item of unknown length.
         """
-        return bool(session.duration_ms) and session.position_ms * 100 >= (session.duration_ms or 0) * self.threshold_pct
+        return (
+            bool(session.duration_ms) and session.position_ms * 100 >= (session.duration_ms or 0) * self.threshold_pct
+        )

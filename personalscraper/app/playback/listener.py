@@ -155,7 +155,7 @@ class PlaybackListener:
             if self._history.catch_up(now, keep_days=self._keep_days):
                 self._bus.emit(ViewingRecorded())
 
-    def read(self, now: float) -> bool:
+    def read(self, now: float) -> bool:  # noqa: C901 — one reading, its steps in order
         """Read what plays and write it down.
 
         Args:

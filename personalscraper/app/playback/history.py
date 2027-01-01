@@ -180,9 +180,7 @@ class PlaybackHistory:
         playback = self._store.playback
         if row.kind not in _ORDER or row.account_id == _NOBODY or playback.has_history_key(row.history_key):
             return 0
-        person = playback.person_of(
-            row.account_id, name=self._names.get(row.account_id, str(row.account_id)), now=now
-        )
+        person = playback.person_of(row.account_id, name=self._names.get(row.account_id, str(row.account_id)), now=now)
         at = float(row.viewed_at)
         if row.rating_key:
             heard = playback.heard_without_key(person, row.rating_key, at, MATCH_S)

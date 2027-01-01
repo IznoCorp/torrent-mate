@@ -19,7 +19,7 @@ __all__ = ["PlaybackRepository"]
 _VIEWING_COLUMNS: Final = tuple(one.name for one in fields(ViewingRow))
 #: The columns a viewing is written with or updated by.
 _WRITABLE: Final = frozenset(_VIEWING_COLUMNS) - {"id"} | {"saved_at", "history_key"}
-_SELECT: Final = "SELECT " + ", ".join(f"viewing.{one}" for one in _VIEWING_COLUMNS) + " FROM viewing"
+_SELECT: Final = "SELECT " + ", ".join(f"viewing.{one}" for one in _VIEWING_COLUMNS) + " FROM viewing"  # noqa: S608 — column names of this module
 #: When a viewing happened, as the indexes order it.
 _WHEN: Final = "COALESCE(viewing.ended_at, viewing.started_at)"
 #: The most ids one statement names.
@@ -79,7 +79,10 @@ class PlaybackRepository:
         rows = self._conn.execute(
             "SELECT id, server_account_id, plex_id, name, circle FROM plex_person ORDER BY name COLLATE NOCASE, id"
         )
-        return [PersonRow(*row[:4], Circle(row[4])) for row in rows]
+        return [
+            PersonRow(id=row[0], server_account_id=row[1], plex_id=row[2], name=row[3], circle=Circle(row[4]))
+            for row in rows
+        ]
 
     @serialised
     def put_person(self, server_account_id: int, *, plex_id: int | None, name: str, circle: Circle, now: float) -> int:
@@ -149,7 +152,23 @@ class PlaybackRepository:
             "SELECT id, machine_id, name, platform, product, version, capabilities, listed_at, seen_at, last_act,"
             " last_act_by, last_act_at FROM plex_device ORDER BY name COLLATE NOCASE, id"
         )
-        return [DeviceRow(*row[:6], tuple(json.loads(row[6])), *row[7:]) for row in rows]
+        return [
+            DeviceRow(
+                id=row[0],
+                machine_id=row[1],
+                name=row[2],
+                platform=row[3],
+                product=row[4],
+                version=row[5],
+                capabilities=tuple(json.loads(row[6])),
+                listed_at=row[7],
+                seen_at=row[8],
+                last_act=row[9],
+                last_act_by=row[10],
+                last_act_at=row[11],
+            )
+            for row in rows
+        ]
 
     @serialised
     def put_device(
@@ -277,7 +296,7 @@ class PlaybackRepository:
             It, or ``None``.
         """
         row = self._conn.execute(
-            f"{_SELECT} WHERE person_id = ? AND device_id IS ? AND rating_key = ? AND source = 'heard'"  # noqa: S608
+            f"{_SELECT} WHERE person_id = ? AND device_id IS ? AND rating_key = ? AND source = 'heard'"
             " AND finished = 0 AND ended_at >= ? ORDER BY ended_at DESC LIMIT 1",
             (person_id, device_id, rating_key, since),
         ).fetchone()
@@ -307,9 +326,7 @@ class PlaybackRepository:
         Returns:
             Whether it is.
         """
-        return (
-            self._conn.execute("SELECT 1 FROM viewing WHERE history_key = ?", (history_key,)).fetchone() is not None
-        )
+        return self._conn.execute("SELECT 1 FROM viewing WHERE history_key = ?", (history_key,)).fetchone() is not None
 
     @serialised
     def heard_without_key(self, person_id: int, rating_key: str, at: float, slack: float) -> int | None:
@@ -422,7 +439,7 @@ class PlaybackRepository:
         where, values = self._where(query)
         total = self._conn.execute(f"SELECT COUNT(*) FROM viewing WHERE {where}", values).fetchone()[0]  # noqa: S608
         rows = self._conn.execute(
-            f"{_SELECT} WHERE {where} ORDER BY {_WHEN} DESC, viewing.id DESC LIMIT ? OFFSET ?",  # noqa: S608
+            f"{_SELECT} WHERE {where} ORDER BY {_WHEN} DESC, viewing.id DESC LIMIT ? OFFSET ?",
             (*values, query.limit, query.offset),
         )
         return int(total), [_viewing(row) for row in rows]
@@ -474,7 +491,7 @@ class PlaybackRepository:
         if not people:
             return []
         rows = self._conn.execute(
-            f"{_SELECT} WHERE provider = ? AND provider_id = ? AND kind = ?"  # noqa: S608 — placeholders alone
+            f"{_SELECT} WHERE provider = ? AND provider_id = ? AND kind = ?"
             f" AND person_id IN ({_marks(len(people))}) ORDER BY {_WHEN} DESC, viewing.id DESC",
             (provider, provider_id, kind, *sorted(people)),
         )
@@ -565,4 +582,17 @@ class PlaybackRepository:
             f" reason, {columns} FROM playback_now JOIN viewing ON viewing.id = viewing_id"
             " ORDER BY viewing.started_at DESC, viewing.id DESC"
         )
-        return [NowRow(row[0], row[1], row[2] or "", *row[3:8], viewing=_viewing(row[8:])) for row in rows]
+        return [
+            NowRow(
+                play_id=row[0],
+                session_key=row[1],
+                session_id=row[2] or "",
+                state=row[3],
+                position_ms=row[4],
+                position_at=row[5],
+                kbps=row[6],
+                reason=row[7],
+                viewing=_viewing(row[8:]),
+            )
+            for row in rows
+        ]

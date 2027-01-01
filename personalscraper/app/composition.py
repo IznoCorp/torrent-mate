@@ -74,8 +74,6 @@ ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 _ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
 
 if TYPE_CHECKING:
-    from personalscraper.app.playback.listener import PlaybackListener
-    from personalscraper.app.playback.service import PlaybackService
     from datetime import date
 
     from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
@@ -102,6 +100,8 @@ if TYPE_CHECKING:
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.owed.reads import OwedReads
+    from personalscraper.app.playback.listener import PlaybackListener
+    from personalscraper.app.playback.service import PlaybackService
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.model import CrossSeedJob
