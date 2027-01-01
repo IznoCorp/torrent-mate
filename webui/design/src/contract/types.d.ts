@@ -3417,7 +3417,7 @@ export interface components {
             searchInconclusive?: boolean;
             /** @description a row waiting on a search was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): served beside `searchInconclusive`, so the card says the identifier is refused and never the outage's sentence. Left out otherwise */
             searchKeyRefused?: boolean;
-            /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
+            /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 en attente · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];

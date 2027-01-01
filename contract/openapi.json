@@ -14883,7 +14883,7 @@
           },
           "askCounts": {
             "$ref": "#/components/schemas/AskCounts",
-            "description": "the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue (\"Non vérifié\") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633)"
+            "description": "the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue (\"Non vérifié\") still says what its asks found (« 18 en attente · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633)"
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",

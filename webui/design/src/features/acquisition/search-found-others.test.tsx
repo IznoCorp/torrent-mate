@@ -84,8 +84,8 @@ describe("a search that met releases, none of what was asked", () => {
 
   it("counts the follow's asks that met releases apart from those that met none", () => {
     const counts = { foundNothing: 18, allFiltered: 0, inconclusive: 0, notSearched: 0 };
-    expect(askLine({ ...counts, foundOthers: 18 })).toBe("18 demandes · rien qui corresponde"); // french-ok: the line, asserted
-    expect(askLine({ ...counts, foundOthers: 3 })).toBe("18 demandes · 15 rien trouvé, 3 rien qui corresponde"); // french-ok: the line, asserted
+    expect(askLine({ ...counts, foundOthers: 18 })).toBe("18 en attente · rien qui corresponde"); // french-ok: the line, asserted
+    expect(askLine({ ...counts, foundOthers: 3 })).toBe("18 en attente · 15 rien trouvé, 3 rien qui corresponde"); // french-ok: the line, asserted
   });
 
   it("says how many on the card of a follow with no catalogue, once: a waiting follow says it in its own sentence", () => {
