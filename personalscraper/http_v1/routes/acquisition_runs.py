@@ -191,3 +191,45 @@ def grab_season_for_follow(
     if asked.reused:
         response.status_code = 200
     return SeasonGrabbed.from_asked(asked)
+
+
+@router.post(
+    "/acquisition/follows/{followedId}/seasons/{season}/episodes",
+    operation_id="takeSeasonEpisodes",
+    response_model=SeasonGrabbed,
+    status_code=201,
+    responses={
+        **_KEYED_RESPONSES,
+        200: {"model": SeasonGrabbed, "description": "the episodes were already asked one by one"},
+    },
+)
+def take_season_episodes(
+    followed_id: FollowedIdParam,
+    season: Annotated[int, Path(description="the season, 1-based")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+    response: Response,
+) -> SeasonGrabbed:
+    """Take the episodes of a season whose request found no pack: « Prendre les épisodes ».
+
+    Args:
+        followed_id: The medium's key.
+        season: The season, from 1.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+        response: The response, whose status says whether the episodes were already asked.
+
+    Returns:
+        201 the episodes asked one by one, or 200 ``reused``.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.
+        AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.
+        AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.
+        AppConflict: ``acquisition.season_pack_found``, ``acquisition.nothing_to_take``, ``follow.paused`` or
+            ``follow.ambiguous``.
+    """
+    taken = app_services.acquisition.seasons.take_episodes(signed_in, AcquisitionKey.parse(followed_id), season)
+    if taken.reused:
+        response.status_code = 200
+    return SeasonGrabbed.from_asked(taken)

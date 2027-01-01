@@ -10,21 +10,27 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.domain import WantedCandidate, aired_of_season
+from personalscraper.acquire.arriving import read_arriving
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedCandidate, aired_of_season
 from personalscraper.acquire.numbering import ReleaseNumbering
-from personalscraper.acquire.refusals import PICK_CAUSES, SearchRefusals
+from personalscraper.acquire.reconcile import missing_of_season
+from personalscraper.acquire.refusals import PICK_CAUSES, EpisodesAlone, RefusalCause, SearchRefusals
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.arriving import ReadsArriving
+    from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem
-    from personalscraper.acquire.orchestrator import SearchVerdict
+    from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
     from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.service")
 
@@ -41,6 +47,87 @@ class SearchRecordMixin:
     """The stored set of a wanted row, replaced by each search that concludes."""
 
     _store: AcquireStore
+    _orchestrator: GrabOrchestrator
+    _ownership: OwnershipChecker | None
+    _on_its_way: ReadsArriving | None
+
+    def _refusals_with_alone(
+        self, item: WantedItem, profile: QualityProfile, verdict: SearchVerdict, *, until: int
+    ) -> SearchRefusals | None:
+        """What a concluded search refused, and for a season the episodes it read that it would take one by one.
+
+        Args:
+            item: The row searched.
+            profile: The profile the search ran under.
+            verdict: The search's verdict.
+            until: When a season's request goes on by episodes by itself, epoch seconds.
+
+        Returns:
+            :func:`refusals_of`; with the episodes alone for a season's search that took no pack and read at least
+            one, unless releases of it wait for a person's pick.
+        """
+        refusals = refusals_of(verdict)
+        if refusals is None or item.kind != "season" or refusals.leaves_a_pick:
+            return refusals
+        return replace(refusals, alone=self._episodes_alone(item, profile, verdict, until=until))
+
+    def _episodes_alone(
+        self, item: WantedItem, profile: QualityProfile, verdict: SearchVerdict, *, until: int
+    ) -> EpisodesAlone | None:
+        """Choose, among what a season's search read, a release for each wanted episode of it. Asks no tracker.
+
+        The season's query is answered by its episodes too: each wanted one is selected from those answers by the
+        chain an episode's own search runs, under the same profile, language, ceilings and freeleech rules.
+
+        Args:
+            item: The season's row.
+            profile: The profile the search ran under.
+            verdict: The season's verdict, with what the trackers answered.
+            until: When the request goes on by episodes by itself, epoch seconds.
+
+        Returns:
+            The episodes it would take and those it would not; ``None`` when it would take none, or what the
+            library holds of the season is unknown.
+        """
+        if not verdict.answers or item.season is None:
+            return None
+        lacking = missing_of_season(self._store, self._ownership, item)
+        if lacking is None:
+            return None
+        coming = read_arriving(self._store, self._on_its_way, self._ownership)
+        rows = {
+            row.episode: row
+            for row in self._store.wanted.list_for_followed(item.followed_id, kind="episode")
+            if row.season == item.season
+        }
+        season_tried = frozenset(self._store.wanted.list_tried_hashes(item.id)) if item.id is not None else frozenset()
+        found: list[int] = []
+        missing: list[int] = []
+        causes: Counter[RefusalCause] = Counter()
+        for number in lacking:
+            one = replace(item, id=None, kind="episode", episode=number)
+            row = rows.get(number)
+            if (
+                self._store.set_aside.holds(item.followed_id, item.season, number)
+                or coming.holds_back(one)
+                or (row is not None and row.grabbed_hash is not None and row.status in OPEN_WANTED_STATUSES)
+            ):
+                continue
+            tried = season_tried
+            if row is not None and row.id is not None:
+                tried |= frozenset(self._store.wanted.list_tried_hashes(row.id))
+            chosen = self._orchestrator.search_among(one, profile, verdict.answers, exclude_hashes=tried)
+            if chosen.disposition == "available":
+                found.append(number)
+                continue
+            missing.append(number)
+            causes.update(
+                {cause: n for cause, n in chosen.refusals.items() if cause is not RefusalCause.NOT_THE_EPISODE}
+            )
+        log.info("acquire.service.episodes_alone", wanted_id=item.id, season=item.season, found=found, missing=missing)
+        if not found:
+            return None
+        return EpisodesAlone(found=tuple(found), missing=tuple(missing), causes=dict(causes), until=until)
 
     def _store_candidates(self, item: WantedItem, ranked: Sequence[tuple[TrackerResult, int]]) -> None:
         """Replace the row's candidates with what a CONCLUDED search ranked (K3 P9b, DESIGN O-7).

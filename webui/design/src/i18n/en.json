@@ -2716,7 +2716,16 @@
       "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case, accents and punctuation.",
       "pickDoor": "Choose a release",
       "answeredBy": "The file that came for this film was “{{other}}”. This film is neither in the library nor searched for.",
-      "askAgainFoot": "Search “{{title}}” again"
+      "askAgainFoot": "Search “{{title}}” again",
+      "seasonAlone": {
+        "said_one": "No complete season, {{count}} episode found on its own",
+        "said_other": "No complete season, {{count}} episodes found on their own",
+        "wait": "With no action, one by one from {{day}}.",
+        "missing_one": "{{count}} episode is missing ({{episodes}}).",
+        "missing_other": "{{count}} episodes are missing ({{episodes}}).",
+        "missingWhy_one": "{{count}} episode is missing ({{episodes}}): {{why}}.",
+        "missingWhy_other": "{{count}} episodes are missing ({{episodes}}): {{why}}."
+      }
     },
     "accountPage": {
       "install": {
@@ -4270,7 +4279,8 @@
       "verifiedEpisode": "episode verified in Plex",
       "verifiedSeason": "episodes verified in Plex",
       "yearUnsaid": "year not stated",
-      "undersized": "too light for its length"
+      "undersized": "too light for its length",
+      "noWholeSeason": "no complete season"
     },
     "filingCard": {
       "waiting": "Waiting for its disk to be free",
@@ -5402,7 +5412,9 @@
         "done": "{{unit}} of “{{title}}” is no longer awaited: its torrent keeps seeding, nothing is deleted.",
         "refused": "The request was refused: the episode is still awaited.",
         "held": "Offline: the request will go out when the network is back, {{unit}} of “{{title}}” is awaited until then.",
-        "failed": "The network did not answer: nothing confirms that {{unit}} of “{{title}}” is no longer awaited."
+        "failed": "The network did not answer: nothing confirms that {{unit}} of “{{title}}” is no longer awaited.",
+        "bodyAfterNothing": " will no longer be searched or fetched: nothing was downloaded and nothing will be deleted. The follow goes on for the other seasons. To wait for it again: “Resume”, on its season's row in the follow's panel.",
+        "doneNothing": "{{unit}} of “{{title}}” is no longer awaited: nothing was downloaded."
       },
       "requestDrop": {
         "act": "Drop the request",
@@ -5501,7 +5513,16 @@
       "rescrapeFailedSaid": "The refresh of “{{title}}” failed. {{reason}}",
       "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to refresh until it is identified.",
       "seasonForbidden": "Season {{season}} of “{{title}}”: your role does not give you the right to download it.",
-      "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."
+      "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet.",
+      "seasonEpisodes": {
+        "act": "Take the episodes",
+        "done_one": "Season {{season}} of “{{title}}”: {{count}} episode asked on its own.",
+        "done_other": "Season {{season}} of “{{title}}”: {{count}} episodes asked one by one.",
+        "already": "The episodes of season {{season}} of “{{title}}” are already asked.",
+        "held": "Season {{season}} of “{{title}}”: waiting for the network, the ask of the episodes will go when it returns.",
+        "refused": "Season {{season}} of “{{title}}”: the episodes could not be taken.",
+        "failed": "The network did not answer: nothing confirms the episodes of season {{season}} of “{{title}}” are asked."
+      }
     },
     "journey": {
       "requeueAsked": "Requeued — the passage resumes where it stopped.",
@@ -6230,7 +6251,9 @@
       "still_arriving": "Its download is still awaited: nothing has changed.",
       "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
       "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
-      "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
+      "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server.",
+      "season_pack_found": "A pack of this season was found: its episodes are not taken one by one.",
+      "nothing_to_take": "No episode of this season is left to take one by one."
     },
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",

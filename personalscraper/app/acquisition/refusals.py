@@ -37,11 +37,13 @@ __all__ = [
     "refuse_not_restorable",
     "refuse_nothing_sought",
     "refuse_now_followed",
+    "refuse_nothing_to_take",
     "refuse_ownership_unknown",
     "refuse_paused",
     "refuse_quality_unknown",
     "refuse_release_chosen",
     "refuse_release_unavailable",
+    "refuse_season_pack_found",
     "refuse_season_unknown",
     "refuse_shared",
     "refuse_show_only",
@@ -424,4 +426,36 @@ def refuse_ambiguous(key: AcquisitionKey) -> AppConflict:
     """
     return AppConflict(
         "Several follow rows hold this key.", code=RefusalCode.FOLLOW_AMBIGUOUS, params={_KEY_PARAM: key.wire}
+    )
+
+
+def refuse_season_pack_found(key: AcquisitionKey) -> AppConflict:
+    """The season's episodes cannot be taken one by one: a pack of it was found since, or is downloading.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 acquisition.season_pack_found`` refusal.
+    """
+    return AppConflict(
+        "A pack of that season was found.",
+        code=RefusalCode.ACQUISITION_SEASON_PACK_FOUND,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_nothing_to_take(key: AcquisitionKey) -> AppConflict:
+    """No episode of the season is there to take one by one: the request ended, or the last search found none.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 acquisition.nothing_to_take`` refusal.
+    """
+    return AppConflict(
+        "No episode of that season is left to take.",
+        code=RefusalCode.ACQUISITION_NOTHING_TO_TAKE,
+        params={_KEY_PARAM: key.wire},
     )

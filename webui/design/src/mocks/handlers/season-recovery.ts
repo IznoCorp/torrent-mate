@@ -160,3 +160,31 @@ export function poseUncatalogued(title: string): void {
   const state = mockState();
   state.uncataloguedShows = [...state.uncataloguedShows, title];
 }
+
+/**
+ * « Prendre les épisodes »: the season's card that found no pack becomes one card per episode it lacks, in every
+ * world that holds it.
+ *
+ * @param title The medium.
+ * @param season The season, 1-based.
+ * @returns How many episodes are asked; null when no card of the season offers any.
+ */
+export function takeAloneEpisodes(title: string, season: number): number | null {
+  const state = mockState();
+  let asked: number | null = null;
+  for (const list of [...FLIGHT_LISTS, BLOCKED] as const) {
+    const offering = state[list].find((card) => card.title === title && isSeason(card) && card.season === season
+      && card.searchRefusals?.episodesAlone !== undefined);
+    const alone = offering?.searchRefusals?.episodesAlone;
+    if (offering === undefined || alone === undefined) continue;
+    const numbers = [...alone.found, ...alone.missing];
+    asked = numbers.length;
+    const { searchRefusals: _refusals, foundNothing: _nothing, allFiltered: _filtered, ...card } = offering;
+    state[list] = (state[list] as HeldCard[]).flatMap((one) => (one !== offering ? [one]
+      : numbers.map((episode): HeldCard => ({
+        ...card, episode: episode as HeldCard["episode"],
+        secondaryLine: `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`,
+      }))));
+  }
+  return asked;
+}

@@ -160,6 +160,62 @@ PICK_CAUSES: Final = frozenset({RefusalCause.YEAR, RefusalCause.UNDERSIZED})
 
 
 @dataclass(frozen=True)
+class EpisodesAlone:
+    """What a season's search that took no pack also read: the wanted episodes it would take one by one.
+
+    Said to a person, who alone may turn the season's request into them (the operator, 2027-01-01).
+
+    Attributes:
+        found: The wanted episodes a release of the search would be taken for, by the one selection.
+        missing: The other wanted episodes, sorted.
+        causes: How many releases of the missing episodes each filter refused; empty when the search read none of
+            them.
+        until: When the season's request goes on by episodes by itself, epoch seconds.
+    """
+
+    found: tuple[int, ...]
+    missing: tuple[int, ...] = ()
+    causes: Mapping[RefusalCause, int] = field(default_factory=dict)
+    until: int = field(kw_only=True)
+
+    def to_data(self) -> dict[str, object]:
+        """Encode it for the refusals' JSON.
+
+        Returns:
+            The object.
+        """
+        return {
+            "found": list(self.found),
+            "missing": list(self.missing),
+            "causes": {cause.value: count for cause, count in self.causes.items()},
+            "until": self.until,
+        }
+
+    @classmethod
+    def from_data(cls, data: object) -> EpisodesAlone | None:
+        """Decode what :meth:`to_data` wrote.
+
+        Args:
+            data: The object, or ``None``.
+
+        Returns:
+            It; ``None`` when there is none.
+        """
+        if not isinstance(data, dict) or not data.get("found"):
+            return None
+        return cls(
+            found=tuple(int(one) for one in data["found"]),
+            missing=tuple(int(one) for one in data.get("missing") or ()),
+            causes={
+                RefusalCause(name): int(count)
+                for name, count in dict(data.get("causes") or {}).items()
+                if name in RefusalCause._value2member_map_
+            },
+            until=int(data.get("until") or 0),
+        )
+
+
+@dataclass(frozen=True)
 class SearchRefusals:
     """What one concluded search found and why it kept none of it, or what it left beside the release it kept.
 
@@ -178,6 +234,8 @@ class SearchRefusals:
             freeleech, sorted; empty when it refused none for that.
         unanswered_trackers: The trackers that did not answer the search that kept a release, sorted: what they
             hold was not compared. Empty when all answered.
+        alone: On a season's search that took no pack, the wanted episodes it would take one by one; ``None``
+            when it would take none, and for a film or an episode.
     """
 
     raw: int
@@ -187,6 +245,7 @@ class SearchRefusals:
     max_release_size_for: WantedKind | None = None
     freeleech_only_trackers: tuple[str, ...] = ()
     unanswered_trackers: tuple[str, ...] = ()
+    alone: EpisodesAlone | None = None
 
     @property
     def leaves_a_pick(self) -> bool:
@@ -228,6 +287,9 @@ class SearchRefusals:
         """
         if self.leaves_a_pick:
             return "pick"
+        if self.alone is not None:
+            # Nothing of the profile is to change: the episodes are there to take.
+            return None
         causes = self.causes.keys() - {RefusalCause.TITLE, RefusalCause.IDENTITY}
         if causes & ({RefusalCause.NOT_BETTER, RefusalCause.HELD_COPY} | TAKEN_CAUSES) or not causes & _DEMANDS:
             return None
@@ -267,6 +329,8 @@ class SearchRefusals:
             data["freeleech_only_trackers"] = list(self.freeleech_only_trackers)
         if self.unanswered_trackers:
             data["unanswered_trackers"] = list(self.unanswered_trackers)
+        if self.alone is not None:
+            data["alone"] = self.alone.to_data()
         return json.dumps(data)
 
     @classmethod
@@ -299,6 +363,7 @@ class SearchRefusals:
                 max_release_size_for=cast("WantedKind", asked) if asked in ("movie", "episode", "season") else None,
                 freeleech_only_trackers=tuple(str(name) for name in data.get("freeleech_only_trackers") or ()),
                 unanswered_trackers=tuple(str(name) for name in data.get("unanswered_trackers") or ()),
+                alone=EpisodesAlone.from_data(data.get("alone")),
             )
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             log.warning("acquire.refusals.undecodable", error=str(exc))
@@ -325,4 +390,4 @@ def with_kept_pick(refusals: SearchRefusals | None, before: SearchRefusals | Non
     return replace(refusals, causes={**refusals.causes, **doubt})
 
 
-__all__ = ["PICK_CAUSES", "PROFILE_CAUSES", "RefusalCause", "SearchRefusals", "with_kept_pick"]
+__all__ = ["PICK_CAUSES", "PROFILE_CAUSES", "EpisodesAlone", "RefusalCause", "SearchRefusals", "with_kept_pick"]

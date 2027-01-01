@@ -54,6 +54,8 @@
     "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
     "held": "« {{title}} » est déjà dans votre médiathèque : rien n'a été téléchargé de nouveau.",
     "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
+    "season_pack_found": "Un pack de cette saison a été trouvé : ses épisodes ne sont pas pris un par un.",
+    "nothing_to_take": "Il n'y a plus d'épisode de cette saison à prendre un par un.",
     "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
     "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
     "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
