@@ -36,6 +36,7 @@ import { heldAccounts, roleFor, roles, roster, signInAllowed, signedInId, type H
 import type { components } from "../../contract/types";
 import type { Right } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
+import { roleLabel } from "../../lib/account";
 
 type Role = components["schemas"]["Role"];
 
@@ -146,9 +147,9 @@ function nextRoleId(): string {
 }
 
 /**
- * Whether another role already carries a name — the contract's rule: the
- * `name` a role carries, trimmed, regardless of case (a seeded role carries
- * none; its words are the interface's). Case is folded by `toLowerCase`,
+ * Whether another role already carries a name — the contract's rule: the name
+ * a role is shown under, trimmed, regardless of case (a seeded role never
+ * renamed is shown by the interface's words). Case is folded by `toLowerCase`,
  * Unicode's default lowercase mapping — the server's `str.lower`, never a
  * `casefold` the layer could only approximate.
  *
@@ -158,7 +159,7 @@ function nextRoleId(): string {
  */
 function nameCarried(name: string, except?: string): boolean {
   const wanted = name.toLowerCase();
-  return roles().some((one) => one.id !== except && one.name?.trim().toLowerCase() === wanted);
+  return roles().some((one) => one.id !== except && roleLabel(one).trim().toLowerCase() === wanted);
 }
 
 /** Every route this subject answers. */
@@ -322,6 +323,10 @@ export function accountRoutes(): MockRoute[] {
         if (typeof name === "string" && !within(role.rights))
           return refused(FORBIDDEN, "a manager renames only a role within its own rights", "role.escalation");
       }
+      // A RENAME MADE OVER ANOTHER'S is refused: the last would win, and neither be told.
+      const seenName = field(request.body, "seenName");
+      if (typeof name === "string" && typeof seenName === "string" && seenName !== roleLabel(role))
+        return refused(CONFLICT, "the role was renamed meanwhile", "role.changed");
       // A RENAME KEEPS NAMES UNIQUE, by the same rule as a creation; a role may
       // keep its own name, in another case.
       if (typeof name === "string" && name.trim() && nameCarried(name.trim(), role.id))

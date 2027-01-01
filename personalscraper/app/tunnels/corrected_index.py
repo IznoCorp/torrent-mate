@@ -95,7 +95,15 @@ class _Owed:
     next_at: float = 0.0
 
 
-def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: str, *, event_bus: EventBus) -> None:
+def refresh_corrected(
+    config: Config,
+    folder: Path,
+    scraped: Path,
+    media_type: str,
+    *,
+    event_bus: EventBus,
+    registry: ProviderRegistry | None = None,
+) -> None:
     """Tell the index what a filed medium's in-place scrape changed: its identity, its folder, its files.
 
     The folder is given the row its new NFO names, the new path is scanned again and the old one retired, and a row
@@ -110,6 +118,8 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
         scraped: The folder after it.
         media_type: ``movie`` or ``tvshow``, as the scrape says it.
         event_bus: Where the pages that show the library are told to read it again.
+        registry: The metadata providers a corrected show's catalogue is asked of; ``None`` leaves it to the daily
+            refresh.
     """
     disk = _disk_of(config, folder, scraped)
     if disk is None:
@@ -130,7 +140,7 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
 
     keep(said)
     try:
-        left = _tell(config, disk, said, event_bus, keep)
+        left = _tell(config, disk, said, event_bus, keep, registry)
     except BaseException:  # the worker is stopped, and nobody may relaunch the correction
         keep(replace(said, pid=0))
         raise
@@ -206,7 +216,9 @@ def _to_tell(record: Path) -> _Owed | None:
     return None if telling else owed
 
 
-def tell_owed(config: Config, *, event_bus: EventBus, now: float | None = None) -> int:
+def tell_owed(
+    config: Config, *, event_bus: EventBus, now: float | None = None, registry: ProviderRegistry | None = None
+) -> int:
     """Tell the index the corrections it could not be told of: the supervisor asks it at each watch cycle.
 
     Each is tried once, save those a worker is telling. One it cannot be told yet stays written down; it never raises.
@@ -216,6 +228,7 @@ def tell_owed(config: Config, *, event_bus: EventBus, now: float | None = None) 
         config: The configuration.
         event_bus: Where the pages that show the library are told to read it again.
         now: The time (epoch seconds); the clock when ``None``.
+        registry: The metadata providers a corrected show's catalogue is asked of.
 
     Returns:
         How many it was told of.
@@ -229,7 +242,7 @@ def tell_owed(config: Config, *, event_bus: EventBus, now: float | None = None) 
         disk = _disk_of(config, Path(owed.folder), Path(owed.scraped))
         if disk is not None and not is_mounted(str(disk.path)):
             continue  # a folder of an absent disk would read as gone
-        still = None if disk is None else _tell(config, disk, owed, event_bus, partial(_write_owed, record))
+        still = None if disk is None else _tell(config, disk, owed, event_bus, partial(_write_owed, record), registry)
         if still is not None and still.failed >= _ATTEMPTS and still.failed > owed.failed:
             wait = min(_FIRST_WAIT_S * 2 ** (still.failed - _ATTEMPTS), _LONGEST_WAIT_S)
             still = replace(still, next_at=at + wait)
@@ -266,7 +279,12 @@ def _disk_of(config: Config, folder: Path, scraped: Path) -> DiskConfig | None:
 
 
 def _tell(
-    config: Config, disk: DiskConfig, owed: _Owed, event_bus: EventBus, keep: Callable[[_Owed], None]
+    config: Config,
+    disk: DiskConfig,
+    owed: _Owed,
+    event_bus: EventBus,
+    keep: Callable[[_Owed], None],
+    registry: ProviderRegistry | None,
 ) -> _Owed | None:
     """Tell the index of one correction, from what the disk holds now, then read the quality of its files.
 
@@ -276,6 +294,7 @@ def _tell(
         owed: The correction.
         event_bus: Where the pages that show the library are told to read it again.
         keep: Writes down the rows to retire, before the index forgets whose the folder was.
+        registry: The metadata providers a corrected show's catalogue is asked of, or ``None``.
 
     Returns:
         ``None`` once it is told; else what is still owed, the rows the folder left kept with it.
@@ -330,8 +349,35 @@ def _tell(
     _say_renamed(config, folder, scraped)
     # NOW, not once its files are read: that takes minutes, and says nothing when none was left to read.
     event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.corrected_index", files=1))
+    _fill_catalogue(config, registry, kind, disk.id, scraped, event_bus)
     read_filed_files(config, {disk.id: {scraped}}, event_bus=event_bus)
     return None
+
+
+def _fill_catalogue(
+    config: Config, registry: ProviderRegistry | None, kind: str, disk_id: str, scraped: Path, event_bus: EventBus
+) -> None:
+    """Read the catalogue of the show a correction just named, as a filing does; it never raises.
+
+    Without it a show never catalogued under its new id has no aired count until the daily refresh.
+
+    Args:
+        config: The configuration.
+        registry: The metadata providers; ``None`` reads nothing.
+        kind: ``"movie"`` or ``"show"``; a film has no catalogue.
+        disk_id: The disk of the folder.
+        scraped: The corrected folder, whose show is read first.
+        event_bus: Where the pages that show the library are told to read it again.
+    """
+    if registry is None or kind != "show":
+        return
+    from personalscraper.app.jobs import catalogue  # noqa: PLC0415 — the engine loads here
+    from personalscraper.dispatch.dispatcher import DispatchResult  # noqa: PLC0415 — idem
+
+    filed = DispatchResult(source=scraped, destination=scraped, disk=disk_id, action="moved")
+    report = catalogue.fill_after_dispatch(config, registry, [filed], dry_run=False)
+    if report is not None and report.refreshed:
+        event_bus.emit(LibraryEpisodesCorrected(source="app.tunnels.corrected_index", files=report.refreshed))
 
 
 def _say_renamed(config: Config, folder: Path, scraped: Path) -> None:
@@ -366,7 +412,7 @@ class OwedIndex:
         Args:
             config: The configuration.
             event_bus: Where the pages that show the library are told to read it again.
-            registry: The metadata providers a filed show's catalogue is asked of.
+            registry: The metadata providers a filed or corrected show's catalogue is asked of.
             reconcile: Closes the acquisitions the library now answers.
             filing: Whether something files or writes the library now: no unread file is opened beside it.
             clock: The epoch clock.
@@ -384,7 +430,7 @@ class OwedIndex:
 
     def tell(self) -> None:
         """Tell the index what it is owed, then look after what no one asks for; it never raises."""
-        tell_owed(self._config, event_bus=self._event_bus, now=self._clock())
+        tell_owed(self._config, event_bus=self._event_bus, now=self._clock(), registry=self._registry)
         filed_index.settle_owed(
             self._config,
             event_bus=self._event_bus,

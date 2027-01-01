@@ -63,6 +63,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ROLE_ESCALATION: "The change would give rights the caller's role does not hold.",
     RefusalCode.ROLE_NAME_REQUIRED: "A role carries the name the manager typed.",
     RefusalCode.ROLE_NAME_TAKEN: "Another role already carries this name.",
+    RefusalCode.ROLE_CHANGED: "The role was renamed meanwhile.",
     RefusalCode.ROLE_IN_USE: "An account holds this role.",
     RefusalCode.ROLE_DEFAULT: "A newcomer starts on this role.",
     RefusalCode.RIGHT_UNKNOWN: "No right answers this name.",

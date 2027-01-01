@@ -70,6 +70,7 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
 from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.run_reaper import pid_alive as process_runs
 from personalscraper.scheduler import next_fire
 
@@ -417,10 +418,21 @@ class Locks:
     sweep: TmpOrphanSweep
 
 
-#: What a deletion of the journal removed: a download with its torrent, a folder or a file of the library, the
+#: What a deletion of the journal removed: a download with its torrent, a medium's folder, a season's folder, something
+#: inside one of those, or a file of the library, the
 #: index's record of a medium or its second record, something the pipeline works on outside the library, or a staged
 #: folder put in the quarantine, which removes nothing yet.
-RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work", "quarantined"]
+RemovedThing = Literal[
+    "download",
+    "library-folder",
+    "library-season",
+    "library-leftover",
+    "library-file",
+    "index",
+    "index-duplicate",
+    "work",
+    "quarantined",
+]
 
 
 def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing | None:
@@ -438,11 +450,17 @@ def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing |
     if entry.removed is not None and entry.removed != "file":
         return entry.removed
     path = Path(entry.path)
-    if not any(path.is_relative_to(disk) for disk in disks):
+    disk = next((one for one in disks if path.is_relative_to(one)), None)
+    if disk is None:
         return "work"
     # A folder's name may hold a dot: only the extensions a medium's folder holds make a file of it.
-    is_file = entry.removed == "file" or rewritten_kind(path) != "other"
-    return "library-file" if is_file else "library-folder"
+    if entry.removed == "file" or rewritten_kind(path) != "other":
+        return "library-file"
+    # <category>/<medium> is a medium's folder; deeper, only a season's is more than what it holds.
+    below = path.relative_to(disk).parts
+    if len(below) <= 2:
+        return "library-folder"
+    return "library-season" if len(below) == 3 and SEASON_DIR_RE.match(below[2]) else "library-leftover"
 
 
 def _act_key(entry: JournalEntry, disks: Sequence[Path]) -> str | None:

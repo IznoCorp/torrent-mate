@@ -315,6 +315,7 @@ export const incompleteShowsQuery = {
 export const schedulersQuery = {
   queryKey: SCHEDULERS_KEY,
   queryFn: async () => read<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers"),
+  right: "system.view" as const,
 };
 
 /** What the scheduler answers about the acquisition engine: its cadence, and where an asked run stands. */

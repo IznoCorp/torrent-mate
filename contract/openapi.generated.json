@@ -5345,6 +5345,8 @@
             "enum": [
               "download",
               "library-folder",
+              "library-season",
+              "library-leftover",
               "library-file",
               "index",
               "index-duplicate",
@@ -9590,7 +9592,7 @@
       },
       "QuarantinedModel": {
         "additionalProperties": false,
-        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.\n    former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.\n    vertical_trailer: Whether what was moved out is a vertical trailer taken out by hand, no identity corrected.",
+        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was: relative to the staging, or for a library folder's files the name the folder had when\n        they left it, with its category and disk; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.\n    former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.\n    vertical_trailer: Whether what was moved out is a vertical trailer taken out by hand, no identity corrected.",
         "properties": {
           "deletionQueued": {
             "title": "Deletionqueued",
@@ -11281,6 +11283,7 @@
           "role.escalation",
           "role.name_required",
           "role.name_taken",
+          "role.changed",
           "role.in_use",
           "role.default",
           "right.unknown",
@@ -16687,7 +16690,7 @@
       },
       "UpdateRoleBody": {
         "additionalProperties": false,
-        "description": "``updateRole``'s body; an absent field is left as it is.\n\nAttributes:\n    name: The new name.\n    rights: The new rights, replacing the list whole.",
+        "description": "``updateRole``'s body; an absent field is left as it is.\n\nAttributes:\n    name: The new name.\n    rights: The new rights, replacing the list whole.\n    seen_name: The name the person renaming had under their eyes (``seenName``).",
         "properties": {
           "name": {
             "anyOf": [
@@ -16713,6 +16716,17 @@
               }
             ],
             "title": "Rights"
+          },
+          "seenName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenname"
           }
         },
         "title": "UpdateRoleBody",

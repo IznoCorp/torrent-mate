@@ -877,9 +877,19 @@ class TestCreateRole:
         refusal = _refusal(lambda: roles.create_role(admin, name="strasse", rights=[]))
         assert refusal.code is RefusalCode.ROLE_NAME_TAKEN
 
-    def test_a_seeded_roles_interface_words_are_free(self, roles: RoleService, admin: Actor) -> None:
-        """A seeded role carries no name (its words are the interface's): « Household » is free."""
-        assert roles.create_role(admin, name="Household", rights=[]).name == "Household"
+    @pytest.mark.parametrize("name", ["Invité", "invité", "Guest", "Membre du foyer", "Household member", "admin"])
+    def test_a_name_a_seeded_role_is_shown_under_is_taken(
+        self, store: AppStore, roles: RoleService, admin: Actor, name: str
+    ) -> None:
+        """A seeded role never renamed is shown by the interface's words: two « Invité » read as one."""
+        before = len(store.roles.roles())
+        refusal = _refusal(lambda: roles.create_role(admin, name=name, rights=[]))
+        assert refusal.code is RefusalCode.ROLE_NAME_TAKEN
+        assert len(store.roles.roles()) == before
+
+    def test_a_seeded_role_may_be_named_as_it_is_already_shown(self, roles: RoleService, admin: Actor) -> None:
+        """Its own words are not another role's."""
+        assert roles.update_role(admin, "local-guest", name="Invité").name == "Invité"
 
     def test_an_unknown_right_is_refused(self, roles: RoleService, admin: Actor) -> None:
         """400 ``right.unknown``."""
@@ -1022,6 +1032,19 @@ class TestUpdateRole:
         refusal = _refusal(lambda: roles.update_role(manager, "household", name="Family"))
         assert isinstance(refusal, AppForbidden)
         assert refusal.code is RefusalCode.ROLE_ESCALATION
+
+    def test_a_rename_made_over_a_name_since_changed_is_refused(
+        self, store: AppStore, roles: RoleService, admin: Actor
+    ) -> None:
+        """409 ``role.changed``: two people renaming one role, the second is told and the first's name stands."""
+        roles.update_role(admin, "local-guest", name="Cousins", seen_name="Invité")
+
+        refusal = _refusal(lambda: roles.update_role(admin, "local-guest", name="Neighbours", seen_name="Guest"))
+
+        assert refusal.code is RefusalCode.ROLE_CHANGED
+        role = store.roles.role("local-guest")
+        assert role is not None and role.name == "Cousins"
+        assert roles.update_role(admin, "local-guest", name="Neighbours", seen_name="Cousins").name == "Neighbours"
 
     def test_a_rename_onto_another_roles_name_is_taken(self, store: AppStore, roles: RoleService, admin: Actor) -> None:
         """409 ``role.name_taken``, whatever the case; the role keeps its name."""

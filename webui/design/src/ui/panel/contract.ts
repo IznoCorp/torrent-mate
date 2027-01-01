@@ -19,6 +19,7 @@
 // the legacy engine builds these objects — so they stay whatever the fragment
 // writes.
 import type { JSX } from "react";
+import type { Schemas } from "../../lib/contract-schemas";
 
 // A `richText` segment: plain text, a mono/code aside (`{ m }`), or an
 // emphasised aside (`{ e }`) — exactly the three shapes `richText` switches
@@ -265,6 +266,8 @@ export type PanelProducer = (
 export type PanelNeed = {
   queryKey: readonly unknown[];
   queryFn: () => Promise<unknown>;
+  /** The right its address asks of the account; the host asks it only for one that holds it. */
+  right?: Schemas["Right"];
   /**
    * How long an answer stands, by what it says — absent, the cache's own policy. A need whose answer can say
    * « not yet » asks again when it said so (the follow producers' resolved subject).

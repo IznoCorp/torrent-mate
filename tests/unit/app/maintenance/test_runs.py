@@ -429,6 +429,46 @@ class TestDryRunFirst:
         assert maintenance.refusal(_PILOT, "library-clean", dry_run=False) is RefusalCode.LIBRARY_UNAVAILABLE
 
 
+class TestTheJournalIsAskedBeforeTheQueueIsHeld:
+    """The probe writes to ``app.db``: under the ask's own transaction it waits on the ask itself."""
+
+    @pytest.mark.parametrize("action", ["library-clean", "library-keep-best-copy"])
+    def test_the_store_takes_a_write_while_the_probe_runs(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch, action: str
+    ) -> None:
+        """No write lock of the ask is held while the journal is probed (one ``app.db``, as the app has)."""
+        _migrate(test_config)
+        clock = _Clock()
+        _history(test_config, action, ended_at=clock.now - 60)
+        free: list[bool] = []
+
+        def probe(db_path: Path) -> bool:
+            conn = sqlite3.connect(str(db_path), timeout=0, isolation_level=None)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("ROLLBACK")
+                free.append(True)
+            except sqlite3.OperationalError:
+                free.append(False)
+            finally:
+                conn.close()
+            return True
+
+        monkeypatch.setattr(maintenance_runs, "journal_reachable", probe)
+        store = AppStore(test_config.app_db_path)
+        try:
+            runs = MaintenanceRuns(
+                runs=RunService(store=store, data_dir=test_config.paths.data_dir, clock=clock),
+                store=store,
+                db_path=test_config.app_db_path,
+            )
+
+            assert runs.run(_PILOT, action, dry_run=False).state == "queued"
+        finally:
+            store.close()
+        assert free == [True]
+
+
 class TestTheJournal:
     """An action that deletes files is refused when its deletions could not be traced."""
 

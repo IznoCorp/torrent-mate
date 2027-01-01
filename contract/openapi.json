@@ -9541,6 +9541,10 @@
                     "type": "string",
                     "description": "refused on a system role; a name another role already carries — compared trimmed and regardless of case, the role's own excepted — refused 409 `role.name_taken`, as at creation"
                   },
+                  "seenName": {
+                    "type": "string",
+                    "description": "the name the person had under their eyes when they typed the new one: a role renamed since is refused 409 `role.changed`, and keeps the name it was given. Absent, nothing is checked"
+                  },
                   "rights": {
                     "type": "array",
                     "items": {
@@ -14261,6 +14265,8 @@
             "enum": [
               "download",
               "library-folder",
+              "library-season",
+              "library-leftover",
               "library-file",
               "index",
               "index-duplicate",
@@ -14268,7 +14274,7 @@
               "quarantined",
               null
             ],
-            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a medium's folder, a season's folder, something inside one of those (`library-leftover`: a residue folder, its medium stays) or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
           },
           "partial": {
             "type": "boolean",
@@ -20184,6 +20190,7 @@
           "role.escalation",
           "role.name_required",
           "role.name_taken",
+          "role.changed",
           "role.in_use",
           "role.default",
           "right.unknown",
@@ -21957,7 +21964,7 @@
               "string",
               "null"
             ],
-            "description": "where it was: relative to the staging, or `<disk>:<category>/<folder>` for a corrected folder's files; null when nothing says"
+            "description": "where it was: relative to the staging, or for a corrected folder's files the name the folder had when they left it, then its category and disk in parentheses; null when nothing says"
           },
           "setAsideAt": {
             "type": [

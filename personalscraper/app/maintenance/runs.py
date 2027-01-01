@@ -166,22 +166,27 @@ class MaintenanceRuns:
             raise AppBadRequest("The action has no dry run.", code=RefusalCode.REQUEST_INVALID)
         if listed.risk is ActionRisk.DESTRUCTIVE and not dry_run:
             authorise(actor, AnyOf(frozenset({Right.LIBRARY_DELETE})))
+        # ASKED BEFORE THE ASK'S TRANSACTION: the probe writes to ``app.db`` on a connection of its own, so
+        # under that transaction it only waits out its busy timeout on this very request, holding every other
+        # write of the application meanwhile, and reads « busy » as writable.
+        untraceable = not dry_run and listed.id in _DELETES_FILES and not journal_reachable(self._db_path)
         return self._runs.ask_maintenance(
             actor,
             listed.command,
             dry_run=dry_run,
             options=options,
             trigger=trigger,
-            guard=lambda asked_at: self._guard(listed, dry_run, asked_at),
+            guard=lambda asked_at: self._guard(listed, dry_run, asked_at, untraceable=untraceable),
         )
 
-    def _guard(self, action: CatalogueAction, dry_run: bool, asked_at: float) -> None:
+    def _guard(self, action: CatalogueAction, dry_run: bool, asked_at: float, *, untraceable: bool) -> None:
         """Refuse a destructive real run that was not previewed, or whose deletions could not be traced.
 
         Args:
             action: The action.
             dry_run: The mode asked.
             asked_at: The moment of the ask.
+            untraceable: Whether the run deletes files and the journal cannot take a row.
 
         Raises:
             AppConflict: ``maintenance.dry_run_first``.
@@ -199,7 +204,7 @@ class MaintenanceRuns:
                     "A successful dry run of this action is required first.",
                     code=RefusalCode.MAINTENANCE_DRY_RUN_FIRST,
                 )
-        if action.id in _DELETES_FILES and not journal_reachable(self._db_path):
+        if untraceable:
             raise AppUnavailable(
                 "The deletion journal does not answer.", code=RefusalCode.MAINTENANCE_JOURNAL_UNAVAILABLE
             )
