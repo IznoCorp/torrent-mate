@@ -68,7 +68,13 @@ from personalscraper.acquire.domain import (
     grab_failure_of,
     held_pick_of,
 )
-from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
+from personalscraper.acquire.events import (
+    AcquisitionChanged,
+    SeriesFollowed,
+    SeriesUnfollowed,
+    WantedAbandoned,
+    WantedEnqueued,
+)
 from personalscraper.acquire.film_release import (
     Awaited,
     FilmRelease,
@@ -835,6 +841,7 @@ class FollowService:
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
         ref = self._identity(key, kind)
+        coming = self._on_its_way(actor)
         with self._guarded(key) as store:
             if guard is not None:
                 guard.before(store)
@@ -871,10 +878,74 @@ class FollowService:
             again = [] if profile is None else self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
             started = started or ((only_asked or strayed) and row is not None and row.active)
+            # THE FILM'S ASK IS IN THE QUEUE FROM THE TAP: its search waits its turn behind the other passes, and
+            # « En cours », which reads the asks, showed nothing of the film until the detection opened it.
+            opened = started and prime and self._open_film_ask(store, row, coming, now)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
-        if not held and row is not None:
-            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.shown_title))
+        self._say_asked(row, held=held, opened=opened)
         return self._after_write(actor, key, follow.id, started and prime, again, until)
+
+    def _say_asked(self, row: FollowedSeries | None, *, held: bool, opened: bool) -> None:
+        """Say a follow asked, and the film's ask it opened, once committed.
+
+        Args:
+            row: The follow's row.
+            held: Whether the actor asked for it already: nothing new is followed.
+            opened: Whether a film's ask was written.
+        """
+        if row is None:
+            return
+        if not held:
+            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.shown_title))
+        if opened:
+            self._bus.emit(
+                WantedEnqueued(media_ref=row.media_ref, kind="movie", season=None, episode=None, trigger="automatic")
+            )
+
+    def _open_film_ask(self, store: AcquireStore, row: FollowedSeries | None, coming: Coming, now: int) -> bool:
+        """Open a film follow's ask, as the detection of its first search would.
+
+        Inside the caller's transaction. Nothing is written for a film the library holds or one already on its way,
+        nor when the library cannot say: the detection decides those, as before.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row; nothing is written for a show's.
+            coming: What is on its way to the library.
+            now: The instant of the ask.
+
+        Returns:
+            Whether a new row was written.
+        """
+        if row is None or row.kind != "movie":
+            return False
+        assert row.id is not None
+        want = WantedItem(
+            media_ref=row.media_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=now,
+            followed_id=row.id,
+            trigger="automatic",
+        )
+        open_ask, dropped = (
+            store.wanted.find(followed_id=row.id, kind="movie", season=None, episode=None, statuses=statuses)
+            for statuses in (tuple(sorted(OPEN_WANTED_STATUSES)), ("abandoned",))
+        )
+        if open_ask is not None:
+            return False
+        try:
+            with closing(self._open_ownership()) as ownership:
+                if owned_for(store, ownership, want) or ArrivingRead(store, coming, ownership).holds_back(want):
+                    return False
+        except Exception:  # a library that cannot answer is no « not owned »
+            log.warning("app.follows.film_ask_left_to_detection", followed_id=row.id, exc_info=True)
+            return False
+        if dropped is not None and dropped.id is not None:
+            store.wanted.resurrect(dropped.id, now)
+            return False
+        store.wanted.add(want)
+        return True
 
     def _asked_anew(self, store: AcquireStore, follow: Follow, found: Follow | None, now: int) -> tuple[Follow, bool]:
         """Date from now the ask of a film whose request brought another one in its place.

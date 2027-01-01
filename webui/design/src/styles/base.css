@@ -1506,3 +1506,13 @@ input[type="search"]::-webkit-search-decoration {
   display: flex;
   flex-direction: column;
 }
+
+/*
+ * THE RING IS THE KEYBOARD READER'S (`app/input-modality.ts`). A browser draws it on a clicked
+ * control at the next key, Shift or Escape alone included: withheld until Tab, an arrow or « / ».
+ * A field keeps its own, which says where the typing goes. UNLAYERED, to beat the components'
+ * `focus-visible:` utilities.
+ */
+:root[data-input="pointer"] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
