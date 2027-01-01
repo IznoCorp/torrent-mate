@@ -8,7 +8,8 @@ import "../../lib/unit-words";
 import { sizeOf } from "../../lib/byte-size";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import type { Download, Setting } from "./queries";
-import { roomRows, trackerRows, type RatioKeeper } from "./ratio-tab";
+import { roomRows, type RatioKeeper } from "./ratio-tab";
+import { holdingOf } from "./ratio-trackers";
 import type { TorrentYield } from "./ratio-measures";
 import { ORIGIN_MARK, torrentItemMarkup } from "./torrent-card";
 import { ratioTorrents, torrentsInView } from "./torrents-in-view";
@@ -97,13 +98,14 @@ describe("what each tracker holds", () => {
       { infoHash: kept[0].infoHash, recent: { uploadedBytes: 7 * GIB } },
       { infoHash: kept[1].infoHash, recent: null },
     ] as unknown as TorrentYield[];
-    const [row, ...more] = trackerRows(kept, yields, say);
-    expect(more).toEqual([]);
-    expect(row.value).toBe(`2 torrents · ${sizeOf(5 * GIB)}`);
-    expect(row.secondaryLine).toBe(`${say("sent", { count: 1, size: sizeOf(7 * GIB) })} · ${say("owed", { count: 1 })}`);
+    expect(holdingOf(kept, yields)).toEqual({
+      held: `2 torrents · ${sizeOf(5 * GIB)}`,
+      sent: say("sent", { count: 1, size: sizeOf(7 * GIB) }),
+      owed: say("owed", { count: 1 }),
+    });
   });
 
   it("says sending is not measured, never 0", () => {
-    expect(trackerRows(kept, undefined, say)[0].secondaryLine).toContain(say("sentUnknown"));
+    expect(holdingOf(kept, undefined).sent).toBe(say("sentUnknown"));
   });
 });

@@ -21,6 +21,7 @@ import "./panel-torrent";
 import "./panel-selector";
 import "./panel-tracker";
 import "./cross-seed-verbs";
+import "./ratio-verbs";
 import { RATIO_KEEPER_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 // « TORRENTS » THE FIRST TIME, THEN THE TAB OPENED LAST on this device — the

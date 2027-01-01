@@ -31,6 +31,7 @@ import { pageNow, stampOf } from "../../lib/clock";
 import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
 import { stateOf } from "./obligation-state";
+import { isRatioUnfinished, isUnfinished } from "./ratio-unfinished";
 import { trackerName } from "../../lib/tracker-name";
 
 /** The tone each of the client's states wears — the legend reads the same map. */
@@ -196,7 +197,7 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   // the card's own on `satisfiedAt`, which a row met since a stricter rule bound it is served without (row 1005).
   const state = obligation === undefined ? undefined : stateOf(obligation);
   // RUNNING: nothing has closed it — neither met, nor broken, nor released.
-  const running = state === "running";
+  const running = state === "running" && !isRatioUnfinished(entry);
   // MET AND STILL SEEDING: the entry kept going past its own requirement.
   const done = state === "met";
   const origin = ORIGIN_MARK[entry.provenance];
@@ -253,7 +254,7 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
     marks.push({ label: say("obligationDone"), tone: "success", attributes: { "data-part": "torrents/obligation-done" } });
   }
   // MET, BROKEN OR RELEASED: the obligation's own mark says it, with its date — no second word for it.
-  const deadline = deadlineOf(entry);
+  const deadline = isRatioUnfinished(entry) ? null : deadlineOf(entry);
   if (deadline !== null) {
     marks.push({
       // THE PANEL'S LINE CARRIES « ÉCHÉANCE » AS ITS LABEL; the card's mark says it itself.
@@ -399,7 +400,8 @@ export function torrentItemMarkup(
         attributes: { "data-part": "torrents/ratio" },
       },
     ],
-    progress: transfer.mode === "downloading"
+    // WHILE IT IS NOT WHOLE, whatever the client does with it: a stalled one said no percent.
+    progress: isUnfinished(entry)
       ? { value: entry.progress, label: say("progress", { percent: written(entry.progress * 100, 0) }) }
       : undefined,
     notes: [
