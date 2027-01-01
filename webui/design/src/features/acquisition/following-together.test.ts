@@ -54,12 +54,10 @@ describe("a title others follow and the account does not", () => {
     const follows = [heldBy([LEA], [LEA])];
     expect(isFollowed(RESULT, follows)).toBe(false);
     expect(othersFollow(RESULT, follows)).toBe("Léa");
-    // IN THE LIST TO BROWSE AS IN AN IDENTIFIER'S ANSWER.
-    for (const withAct of [false, true]) {
-      const card = resultCard(RESULT, "0", follows, withAct);
-      expect(card).toContain(say("screens.add.followedBy", { names: "Léa" }));
-      expect(card).toContain(say("panels.follow.followToo"));
-    }
+    // ITS CARD SAYS WHO, and holds no act: « follow too » leads its panel.
+    const card = resultCard(RESULT, "0", follows);
+    expect(card).toContain(say("screens.add.followedBy", { names: "Léa" }));
+    expect(card).not.toMatch(/data-add|data-part="card\/foot"/);
   });
 
   it("is not followed too when it is a film the library holds: said held, no act", () => {
@@ -70,7 +68,7 @@ describe("a title others follow and the account does not", () => {
     }
     expect(joinAct(heldBy([LEA], [], { ...film, status: "acquiring" }))).not.toBeNull();
     const result = { ...RESULT, kind: "movie", owned: true, ids: { tmdb: 9002 } } as SearchResult;
-    const card = resultCard(result, "0", [heldBy([LEA], [], film)], true);
+    const card = resultCard(result, "0", [heldBy([LEA], [], film)]);
     expect(card).toContain(say("screens.add.alreadyInLibrary"));
     expect(card).not.toContain(say("panels.follow.followToo"));
   });
@@ -101,7 +99,7 @@ describe("a follow the account shares", () => {
         const follows = [heldBy([...order], [other])];
         expect(isFollowed(RESULT, follows)).toBe(true);
         expect(followedByOthersOnly(follows, RESULT)).toBeNull();
-        expect(resultCard(RESULT, "0", follows, true)).toContain(say("screens.add.alreadyFollowedWith", { names: other.name }));
+        expect(resultCard(RESULT, "0", follows)).toContain(say("screens.add.alreadyFollowedWith", { names: other.name }));
       }
     });
 

@@ -109,8 +109,12 @@ export const cardOneLine = cva("block min-w-0 max-w-full truncate");
  * list scannable — and that is why the two are separate blocks.
  */
 export const cardOverview = cva(
-  "cov [display:-webkit-box] [-webkit-line-clamp:4] text-ellipsis [-webkit-box-orient:vertical] overflow-hidden " +
-    "mt-2 text-2 leading-[1.4] text-muted-foreground",
+  "cov [display:-webkit-box] text-ellipsis [-webkit-box-orient:vertical] overflow-hidden " +
+    "text-2 leading-[1.4] text-muted-foreground",
+  {
+    variants: { dense: { true: "mt-1 [-webkit-line-clamp:2]", false: "mt-2 [-webkit-line-clamp:4]" } },
+    defaultVariants: { dense: false },
+  },
 );
 
 /**

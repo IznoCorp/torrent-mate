@@ -1,19 +1,20 @@
 // The words of Découvrir's deck card: what the medium is, why it is suggested and what its sheet says. Beside the
-// poster on a desktop, with the acts at its foot (ruling 6A, 2027-01-01); under the poster on a phone, scrolled up
-// over it, where the swipes are the acts (the operator, 2027-01-01).
+// poster on a desktop (ruling 6A, 2027-01-01); under the poster on a phone, scrolled up over it, where the swipes are
+// the acts. No act stands on the card (the operator, 2027-01-01): its panel holds them, and the swipes' two buttons, a
+// mouse's, stand under the pile.
 //
 // PORTALS INTO THE CARD'S OWN PLACE. The pile is markup the feed writes and animates (`discover-feed.ts`); each card
 // holds an empty element, and React draws the column into it, so the column leaves with its card.
 //
 // THE SHEET IS READ FOR THE CARD ON TOP AND THE NEXT ONE ONLY, through the sheet's own query and cache
 // (`lib/media-sheet.ts`): the next card is whole before it comes up, and opening a sheet asks nothing again.
-import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ratingOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
-import { identityAttributes, providerAddress, sheetLinkAttributes } from "../../lib/held-identity";
+import { providerAddress } from "../../lib/held-identity";
 import { catalogueWords, knownCatalogue, mediaSheetQuery } from "../../lib/media-sheet";
 import { icons } from "../../lib/shell-doors";
 import { useStoreContent } from "../../lib/store-access";
@@ -21,12 +22,12 @@ import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants";
 import { theirsWords } from "./discover-cards";
-import { followAct } from "./panel-suggestion";
+import { mountDeck } from "./discover-feed";
 import { suggestions, suggestionsQuery } from "./queries";
 import { factsLine, reasonPieces } from "./suggestion-words";
 import {
-  deckColumn, deckColumnActs, deckColumnFoot, deckColumnHead, deckColumnLine, deckColumnMore, deckColumnOpener,
-  deckColumnRead, deckColumnSheetLine, deckColumnSwipes, deckColumnTitle, deckMeta, deckReason, deckTitle,
+  deckActs, deckColumn, deckColumnFoot, deckColumnHead, deckColumnLine, deckColumnMore, deckColumnOpener,
+  deckColumnRead, deckColumnSheetLine, deckColumnTitle, deckMeta, deckReason, deckTitle,
 } from "./variants";
 
 type Suggestion = Schemas["Suggestion"];
@@ -91,15 +92,6 @@ function useSlots(): Slot[] {
   }, []);
   return slots;
 }
-
-/**
- * The attributes an act carries on its button.
- *
- * @param target The act's target.
- * @returns Them.
- */
-const dataOf = (target: Record<string, unknown>): Record<`data-${string}`, string> =>
-  Object.fromEntries(Object.entries(target).map(([name, value]) => [`data-${name}`, String(value)]));
 
 /**
  * Whether a sheet holds none of the parts a card draws below its facts.
@@ -182,33 +174,20 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
     theirsWords(suggestion) ?? "",
   ].filter(Boolean).join(" · ");
   const genres = (sheet?.genres ?? []).map((genre) => t(`screens.media.genreNames.${genre}`)).join(" · ");
-  const addressed = providerAddress(suggestion.ids, suggestion.kind) !== null;
-  // A TAP ON WHAT THE CARD SAYS AT FIRST opens the sheet, as a tap on its poster does.
-  const opener = addressed
-    ? { "data-mediasheet": suggestion.title, ...identityAttributes(suggestion.ids, suggestion.kind) }
-    : {};
-  const take = followAct(suggestion);
+  // ITS WORDS OPEN ITS PANEL, as on every card (the operator, 2027-01-01): the poster opens the sheet.
+  const opener = { "data-panel": `sug:${suggestion.id}` };
   // A SHEET THAT ANSWERED WITH NOTHING leaves the words at the card's foot, on a phone — decided while the card is
   // still under the pile: one already on top stays where it was read.
   const silent = !!sheet && error === null && length === "" && genres === "" && saysNothing(sheet);
   const [sunk, setSunk] = useState(false);
   if (depth !== "0" && sunk !== silent) setSunk(silent);
-  const swipes = [
-    ["deck-pass", t("discover.skip"), icons.right, "plain"],
-    ["deck-drop", t("discover.notInterested"), icons.x, "danger"],
-  ] as const;
   return (
     <div className={deckColumn()} data-part="deck/column" data-sunk={sunk ? "" : undefined} inert={depth !== "0"}>
       <div className={deckColumnHead()} {...opener}>
         <h2 className={deckColumnTitle()}>
-          {addressed ? (
-            <a className={`${deckColumnOpener()} ${deckTitle()}`} data-part="deck/title" {...opener}
-              {...sheetLinkAttributes(suggestion.ids, suggestion.kind)}>
-              {suggestion.title}
-            </a>
-          ) : (
-            <span className={deckTitle()} data-part="deck/title">{suggestion.title}</span>
-          )}
+          <button type="button" className={`${deckColumnOpener()} ${deckTitle()}`} data-part="deck/title" {...opener}>
+            {suggestion.title}
+          </button>
         </h2>
         <p className={`${deckMeta()} ${deckColumnLine()}`}>
           {factsLine(suggestion)}
@@ -232,22 +211,6 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
         <p className={`${deckReason()} ${deckColumnLine({ why: true })}`} {...opener}>
           {reasonPieces(suggestion.why).map((piece, at) => (typeof piece === "string" ? piece : <b key={at}>{piece.emphasis}</b>))}
         </p>
-        <div className={deckColumnActs()}>
-          {take === null ? null : (
-            <button className={actionButton({ kind: "panelAction", tone: "primary" })} {...dataOf(take.target ?? {})}>
-              <Icon paths={take.icone ?? ""} />
-              {take.text}
-            </button>
-          )}
-          <div className={deckColumnSwipes()}>
-            {swipes.map(([verb, words, paths, tone]) => (
-              <button key={verb} className={actionButton({ kind: "panelAction", tone })} {...{ [`data-${verb}`]: suggestion.id }}>
-                <Icon paths={paths} />
-                {words}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
       <button type="button" className={deckColumnMore({ more })} data-part="deck/column-more" onClick={further}>
         <Icon paths={icons.down} />
@@ -258,7 +221,34 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
 }
 
 /**
- * The columns of the pile's cards, on a desktop.
+ * The two swipes as buttons, under the pile: a mouse makes no swipe, and no act stands on a card (the operator,
+ * 2027-01-01). They act on the card on top, and stay where they are card after card.
+ *
+ * @param props.top The suggestion on top, or undefined when the pile holds none.
+ * @returns The two buttons, or nothing without a card.
+ */
+export function DeckActs({ top }: { top: string | undefined }): ReactElement | null {
+  const { t } = useTranslation();
+  const shown = top !== undefined;
+  // THE PILE LEAVES THEM THEIR ROOM: it was measured before they stood under it.
+  useLayoutEffect(mountDeck, [shown]);
+  if (top === undefined) return null;
+  return (
+    <div className={deckActs()} data-part="deck/acts">
+      <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-deck-pass={top}>
+        <Icon paths={icons.right} />
+        {t("discover.skip")}
+      </button>
+      <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-deck-drop={top}>
+        <Icon paths={icons.x} />
+        {t("discover.notInterested")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The columns of the pile's cards, and the acts under the pile.
  *
  * @param props.about Draws the sheet's own parts.
  * @returns The columns, drawn into the cards.
@@ -272,6 +262,7 @@ export function DeckColumns({ about }: { about: AboutSheet }): ReactElement {
   const sheets = useQueries({ queries: cards.map((card) => card.query) });
   return (
     <>
+      <DeckActs top={slots.find((slot) => slot.depth === "0")?.id} />
       {cards.map(({ slot, suggestion, query }, at) => {
         const read = sheets[at];
         return createPortal(

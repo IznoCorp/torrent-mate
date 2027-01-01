@@ -71,8 +71,7 @@ beforeEach(async () => {
 describe("a film already asked for, in the « + » screen", () => {
   it("wears the mark on its card, and its panel says where its request stands and leads to it", () => {
     serve(card());
-    expect(resultCard(film, "0", [], true)).toContain(i18next.t("screens.add.alreadyRequested"));
-    expect(resultCard(film, "0", [], true)).not.toContain("data-add=");
+    expect(resultCard(film, "0", [])).toContain(i18next.t("screens.add.alreadyRequested"));
     const { words, acts } = panelOf(film);
     expect(words).toContain(i18next.t("screens.media.acquisitionNotFiled"));
     expect(acts.find((act) => "add" in act.target)).toMatchObject({ desactive: true, text: i18next.t("screens.add.alreadyRequested") });
@@ -80,7 +79,6 @@ describe("a film already asked for, in the « + » screen", () => {
   });
 
   it("stays offered where nothing asks for it", () => {
-    expect(resultCard(film, "0", [], true)).toContain("data-add=");
     expect(panelOf(film).acts.find((act) => "add" in act.target)?.desactive).toBe(false);
   });
 
@@ -136,14 +134,12 @@ describe("a film found while the queue could not be read", () => {
     ["read again", { status: "pending", error: null, errorUpdateCount: 1, fetchStatus: "fetching" }],
   ])("is not offered as if nobody had asked for it (%s)", (_, state) => {
     unread(state);
-    expect(resultCard(film, "0", [], true)).not.toContain("data-add=");
     const { words, acts } = panelOf(film);
     expect(acts.filter((act) => "add" in act.target)).toEqual([]);
     expect(words).toContain(i18next.t("screens.media.askWaitsForRead"));
   });
 
   it("is offered once the queue has answered", () => {
-    expect(resultCard(film, "0", [], true)).toContain("data-add=");
     expect(panelOf(film).acts.filter((act) => "add" in act.target)).toHaveLength(1);
   });
 });

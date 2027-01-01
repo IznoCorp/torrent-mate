@@ -27,6 +27,7 @@ import "../features/account/verbs";
 import "../features/maintenance/panel-action";
 import "../features/library/panel-sort";
 import "../features/library/panel-filter";
+import "../features/library/panel-folders";
 import "../features/acquisition/panels";
 // Acquisition contributes the verb `data-take` reads (B-309) and the candidates
 // screen's verbs.

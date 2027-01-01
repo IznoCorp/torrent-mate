@@ -328,7 +328,7 @@ export function advanceDeck(position: number, direction: number): void {
 
 /**
  * Throws the top card off the pile: to the right it is rejected, to the left it goes to the back. The swipe and the
- * column's buttons make the same act.
+ * buttons under the pile make the same act.
  *
  * Args:
  *     position: The card's index into the reserve.
