@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * Who saw a film or a show
-         * @description The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.
          */
         get: operations["readMediumViewings"];
         put?: never;
@@ -3034,7 +3034,7 @@ export interface paths {
         };
         /**
          * One device's remote
-         * @description What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. Nobody is named. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.
+         * @description What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.
          */
         get: operations["readRemote"];
         put?: never;
@@ -7026,7 +7026,6 @@ export interface components {
             positionMs: number;
             /** @enum {string} */
             state: "playing" | "paused" | "buffering";
-            played?: components["schemas"]["MediumPlayed"];
         };
         /** @description The device's queue. */
         RemoteQueue: {
@@ -13969,9 +13968,14 @@ export interface operations {
                         played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };

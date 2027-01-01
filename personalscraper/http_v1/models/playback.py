@@ -94,6 +94,7 @@ class MediumPlayedModel(ContractModel):
         episode: Episode number.
         year: Year.
         poster: An address of TorrentMate's, never Plex's.
+        still: An episode's picture, idem.
     """
 
     medium: MediaRefModel | None = None
@@ -104,6 +105,7 @@ class MediumPlayedModel(ContractModel):
     episode: int | None = None
     year: int | None = None
     poster: str | None = None
+    still: str | None = None
 
     @classmethod
     def of(cls, played: Played) -> MediumPlayedModel:
@@ -127,6 +129,7 @@ class MediumPlayedModel(ContractModel):
             episode=played.episode,
             year=played.year,
             poster=played.poster,
+            still=played.still,
         )
 
 

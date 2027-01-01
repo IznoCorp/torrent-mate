@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,6 +56,15 @@ class FakePlex:
     url: str = ""
     requests: list[Request] = field(default_factory=list)
     _answers: dict[tuple[str, str], _Answer] = field(default_factory=dict)
+    _serving: list[Callable[[Request], dict[str, Any] | None]] = field(default_factory=list)
+
+    def serve(self, answer: Callable[[Request], dict[str, Any] | None]) -> None:
+        """Have some requests answered by a function, for what changes as it is written to.
+
+        Args:
+            answer: Gives the ``MediaContainer`` of a request, or ``None`` to leave it to what was told.
+        """
+        self._serving.append(answer)
 
     def json(self, path: str, container: dict[str, Any], *, method: str = "GET", status: int = 200) -> None:
         """Answer a path with a ``MediaContainer`` in JSON.
@@ -133,6 +142,11 @@ def fake_plex() -> Iterator[FakePlex]:
                 )
             )
             answer = fake._answers.get((self.command, parts.path), _Answer(404, b"", "text/plain"))
+            for serving in fake._serving:
+                made = serving(fake.requests[-1])
+                if made is not None:
+                    answer = _Answer(200, json.dumps({"MediaContainer": made}).encode(), "application/json")
+                    break
             if answer.delay:
                 time.sleep(answer.delay)
             try:

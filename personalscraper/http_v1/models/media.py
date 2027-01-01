@@ -131,12 +131,14 @@ class EpisodeModel(ContractModel):
         title: Its title; ``None`` when the catalogue gives none.
         air_date: Its air date, or ``None``.
         duration: Minutes, where known; never assigned (the catalogue holds none).
+        still: The episode's picture, for a reader of the playback while the remote is on.
     """
 
     number: int
     title: str | None
     air_date: date | None = None
     duration: int | None = None
+    still: str | None = None
 
     @classmethod
     def from_fact(cls, fact: EpisodeFact) -> EpisodeModel:
@@ -302,6 +304,16 @@ class MediaSheet(ContractModel):
     studios: list[SheetCompanyModel] | None = None
     networks: list[SheetCompanyModel] | None = None
     saga: SagaRefModel | None = None
+
+    def draw_stills(self, base: str) -> None:
+        """Give each catalogued episode the address of its picture.
+
+        Args:
+            base: The address the season and the episode are written after.
+        """
+        for season, episodes in (self.episodes or {}).items():
+            for episode in episodes:
+                episode.still = f"{base}/{season}/{episode.number}/still"
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:

@@ -260,6 +260,7 @@ class Played:
         episode: Episode number.
         year: Year.
         poster: An address of TorrentMate's, never Plex's.
+        still: An episode's picture, idem.
     """
 
     provider: str | None
@@ -271,6 +272,7 @@ class Played:
     episode: int | None
     year: int | None
     poster: str | None
+    still: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

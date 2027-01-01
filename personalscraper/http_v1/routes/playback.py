@@ -7,7 +7,7 @@ from typing import Annotated, Any, Final, Literal
 from fastapi import APIRouter, Depends, Path, Query, Response
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.library.identity import Provider
+from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES, SQLITE_MAX_INTEGER
 from personalscraper.http_v1.deps import actor, services
@@ -164,6 +164,45 @@ def read_viewing_poster(
         AppNotFound: ``media.not_found`` for a viewing the reader may not see, or one without a picture.
     """
     content, media_type = app_services.playback.read_poster(signed_in, viewing_id)
+    return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get(
+    "/media/{provider}/{providerId}/episodes/{season}/{episode}/still",
+    operation_id="readEpisodeStill",
+    response_class=Response,
+    status_code=200,
+    responses={
+        **_WITH_404,
+        200: {"description": "the picture", "content": {"image/jpeg": _IMAGE, "image/png": _IMAGE}},
+    },
+)
+def read_episode_still(
+    provider: Annotated[Provider, Path()],
+    provider_id: Annotated[str, Path(alias="providerId")],
+    season: Annotated[int, Path(ge=0, le=SQLITE_MAX_INTEGER)],
+    episode: Annotated[int, Path(ge=0, le=SQLITE_MAX_INTEGER)],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> Response:
+    """Plex's picture of an episode, relayed, the show matched by its provider id.
+
+    Args:
+        provider: The provider the id belongs to.
+        provider_id: The show's id at that provider.
+        season: Season number.
+        episode: Episode number.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The image.
+
+    Raises:
+        AppNotFound: ``media.not_found`` when Plex holds no picture of it.
+    """
+    ref = parse_media_ref(provider.value, provider_id)
+    content, media_type = app_services.playback.read_still(signed_in, ref, season, episode)
     return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
 
 

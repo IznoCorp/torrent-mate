@@ -27,7 +27,8 @@ CREATE TABLE plex_device (
     seen_at      REAL    NOT NULL,
     last_act     TEXT,
     last_act_by  TEXT    REFERENCES account (id) ON DELETE SET NULL,
-    last_act_at  REAL
+    last_act_at  REAL,
+    held_queue   TEXT                            -- JSON: what « stop after this one » took out of its queue
 );
 
 CREATE TABLE viewing (

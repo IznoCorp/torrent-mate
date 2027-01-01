@@ -13040,7 +13040,7 @@
         "operationId": "readMediumViewings",
         "x-rights": "playback.view",
         "summary": "Who saw a film or a show",
-        "description": "The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.",
+        "description": "The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.",
         "tags": [
           "playback"
         ],
@@ -13612,7 +13612,7 @@
         "operationId": "readRemote",
         "x-rights": "playback.command",
         "summary": "One device's remote",
-        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. Nobody is named. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
+        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
         "tags": [
           "remote"
         ],
@@ -13968,11 +13968,12 @@
                       "$ref": "#/components/schemas/RemoteQueue"
                     },
                     "state": {
+                      "type": "string",
                       "enum": [
                         "ready",
-                        "silent"
-                      ],
-                      "type": "string"
+                        "silent",
+                        "outdated"
+                      ]
                     },
                     "subtitles": {
                       "items": {
@@ -13985,6 +13986,31 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "version": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the application's version, for `outdated`"
+                    },
+                    "requiredVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "chapters": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteChapter"
+                      }
+                    },
+                    "markers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteMarker"
+                      }
                     }
                   },
                   "required": [
@@ -13992,7 +14018,9 @@
                     "state",
                     "controls",
                     "audio",
-                    "subtitles"
+                    "subtitles",
+                    "chapters",
+                    "markers"
                   ],
                   "type": "object"
                 }
@@ -26904,9 +26932,6 @@
               "buffering"
             ],
             "type": "string"
-          },
-          "played": {
-            "$ref": "#/components/schemas/MediumPlayed"
           }
         },
         "required": [
