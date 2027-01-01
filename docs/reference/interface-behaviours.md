@@ -33,6 +33,9 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
   with its own count. « À venir » stands over the main list, the others at its foot; a row that would open nothing is
   not drawn. Nothing folds open inside a list.
 - « Retour » gives the list back as it was: the filter, the sort and the place are kept.
+- A LIST STAYS STILL. Nothing moves what the reader looks at: not an answer of the server, not a next page, not a row that
+  leaves or comes above. Only the rows that changed are drawn again: React draws with keys, and markup goes through
+  `lib/keyed-rows.ts`, never `innerHTML` over a whole list. Held by `tests/app_e2e/test_lists_hold_still.py`.
 
 ## What every medium does
 
@@ -42,6 +45,7 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 | Tap on the rest of a card | Its bottom panel |
 | Long press or right click on any poster, anywhere | The same bottom panel, with the acts that fit its state |
 
+- A press is said by a slight shrink. A card, a row or a poster is never see-through, held, tapped or moved.
 - Every act stands in the bottom panel or on the sheet. None on a card, a row or a poster.
 - The panel leads with the act that answers the state; what takes away comes last.
 - Only a medium is followed: never a person, a studio or a saga.
