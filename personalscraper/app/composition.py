@@ -1162,6 +1162,7 @@ def _build_tunnel_services(
         ReadingStore,
         SharedTorrentClient,
         WatchedDownloads,
+        held_searches_under_way,
         queued_follow_passes,
         searches_under_way,
         takes_under_way,
@@ -1243,6 +1244,7 @@ def _build_tunnel_services(
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
+                searched_rows=lambda: held_searches_under_way(app_store.runs),
                 takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
                 on_its_way=_way_of(config, acquire_db),
@@ -2040,6 +2042,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         AcquireTrackers,
+        held_searches_under_way,
         searches_under_way,
         takes_under_way,
     )
@@ -2053,6 +2056,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
         searches=lambda: searches_under_way(app_store.runs),
+        searched_rows=lambda: held_searches_under_way(app_store.runs),
         takes=lambda: takes_under_way(app_store.runs),
         down=AcquireTrackers(
             open_store=open_store,

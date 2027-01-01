@@ -776,15 +776,25 @@ class RunRequest:
         self.options_json = asked.options_json
         return True
 
+    @property
+    def holds_rows(self) -> bool:
+        """Whether it is an acquisition pass held to the rows it was given (a season tapped, a profile changed)."""
+        return self.kind is RunKind.ACQUISITION and bool(self.job.wanted_ids)
+
     def taken_up(self, asked: RunRequest) -> bool:
         """Give a queued repair the application asked by itself to the person who asks the same: it is then theirs.
+
+        A queued pass held to rows asked again takes the instant of the last ask, which is its turn.
 
         Args:
             asked: The ask that joins this request.
 
         Returns:
-            ``True`` when this request took the ask's trigger and its asker.
+            ``True`` when this request took the ask's trigger and its asker, or its instant.
         """
+        if self.state is RequestState.QUEUED and self.holds_rows:
+            self.asked_at = asked.asked_at
+            return True
         if (
             self.kind is not RunKind.RESCRAPE
             or self.state is not RequestState.QUEUED

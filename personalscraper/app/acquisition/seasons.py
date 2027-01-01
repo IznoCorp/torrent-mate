@@ -15,8 +15,10 @@ projection, the season row and its absorptions commit together or not at all.
 The season row is written ``trigger = 'manual'`` (SR5) and absorbs the live episode rows of its season,
 pointing those already holding a torrent without touching them (SR2 under Q9) — the store's
 ``absorb_episodes`` does both. An open season row answers ``reused`` and no season is written. A fresh
-season, or a subject the write turned on, asks the supervisor for a ``prime`` of its subject after the
-commit; a refused or failed ask is logged and answered ``queued: false``, the season standing.
+season, or a subject the write turned on, asks the supervisor for a ``prime`` after the commit, held to that
+season's rows: the others keep their own turn, another season is tapped while it is searched, and of the
+seasons waiting the one tapped last goes first; a refused or failed ask is logged and answered ``queued: false``,
+the season standing.
 
 ONE SEASON IS TAKEN ONCE. Its row closes when its files are filed, while its journey still waits for Plex, and a
 screen left open offers it still: written again, the season would be searched and grabbed a second time. An ask of
@@ -61,6 +63,7 @@ from personalscraper.app.acquisition.refusals import (
 from personalscraper.app.acquisition.removed_downloads import Freed, RemovedDownloads
 from personalscraper.app.errors import AppBadRequest, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.listing import held_of, open_reader
+from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.tunnels.facts import coming_by_itself
 from personalscraper.app.tunnels.on_its_way import Coming, brought
 from personalscraper.logger import get_logger
@@ -406,12 +409,15 @@ class SeasonAsk:
                 if covering is not None and covering.id is not None:
                     # Theirs from now on, whoever opened it: searched in vain it stays asked, and is not missing.
                     store.wanted.ask_by_person((covering.id,))
+                rows = self._to_search(store, follow_id, season)
         self._announce(subject, season, written.season_id, written.absorbed, written.episodes, freed)
         if written.season_id is None and not written.episodes:
             # OPEN ROWS NOTHING BRINGS ARE SEARCHED AT ONCE, the season's or its episodes': searched in vain, or put
             # back in the queue, they were no recovery under way, and « already asked » started nothing.
             log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started, coming=coming)
-            run_uid = self._ask_prime(actor, follow_id) if started or not coming else None
+            run_uid = self._ask_prime(actor, follow_id, rows) if started or not coming else None
+            if run_uid is None:
+                self._ask_again(actor, follow_id, rows)
             return SeasonAsked(
                 season=season,
                 absorbed_count=absorbed_count,
@@ -429,7 +435,7 @@ class SeasonAsk:
             episodes=len(written.episodes),
             scope=subject.follow.scope.value,
         )
-        run_uid = self._ask_prime(actor, follow_id)
+        run_uid = self._ask_prime(actor, follow_id, rows)
         return SeasonAsked(
             season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=False
         )
@@ -885,18 +891,61 @@ class SeasonAsk:
             owned |= subject.held.owned
         return _numbers(aired), _numbers(aired - owned)
 
-    def _ask_prime(self, actor: Actor, follow_id: FollowId) -> str | None:
-        """Ask the supervisor for a prime of the subject; a refusal or a failure is logged.
+    @staticmethod
+    def _to_search(store: AcquireStore, follow_id: FollowId, season: int) -> tuple[int, ...]:
+        """The rows of a season a search has to take: open, and holding no torrent.
+
+        Args:
+            store: The open store.
+            follow_id: The subject's row.
+            season: The season.
+
+        Returns:
+            Their ids, sorted.
+        """
+        return tuple(
+            sorted(
+                row.id
+                for kind in _NARROWED_KINDS
+                for row in store.wanted.list_for_followed(follow_id, kind=kind)
+                if row.season == season
+                and row.status in _ABANDONED_OUTSIDE
+                and row.grabbed_hash is None
+                and row.id is not None
+            )
+        )
+
+    def _ask_again(self, actor: Actor, follow_id: FollowId, rows: tuple[int, ...]) -> None:
+        """Give a pass still waiting for a tapped season the turn of this last tap.
+
+        Args:
+            actor: Who tapped.
+            follow_id: The subject.
+            rows: The season's rows to search.
+        """
+        for request in self._app_store.runs.queued(Lane.ACQUISITION):
+            if request.holds_rows and request.job.followed_id == follow_id and set(rows) & set(request.job.wanted_ids):
+                # Its very rows: the ask joins it, and no pass is added.
+                self._ask_prime(actor, follow_id, request.job.wanted_ids)
+                return
+
+    def _ask_prime(self, actor: Actor, follow_id: FollowId, rows: tuple[int, ...]) -> str | None:
+        """Ask the supervisor for a prime held to the season tapped; a refusal or a failure is logged.
+
+        THE SEASON TAPPED ALONE: the others keep their own turn. An empty prime would be the whole show's.
 
         Args:
             actor: Who asked the season.
             follow_id: The subject.
+            rows: The season's rows to search.
 
         Returns:
-            The request's uid, ``None`` when the ask failed.
+            The request's uid, ``None`` when nothing is to search or the ask failed.
         """
+        if not rows:
+            return None
         try:
-            asked = self._runs.ask_acquisition(actor, prime(follow_id))
+            asked = self._runs.ask_acquisition(actor, prime(follow_id, rows))
         except Exception:  # the season stands whatever the ask does
             log.warning("app.seasons.prime_ask_failed", followed_id=follow_id, exc_info=True)
             return None
