@@ -271,6 +271,24 @@ def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
     assert shelf.payload("--apply")["groups"] == []
 
 
+def test_the_page_is_given_each_copys_exact_bytes(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run asked from the interface words no size: it sends the bytes, and a small copy is never « 0 »."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "run-1")
+
+    printed = shelf.run("library-keep-best-copy")
+
+    assert printed.exit_code == 0, printed.output
+    raw = re.sub(r"\x1b\[[0-9;]*m", "", printed.stdout)
+    [line] = [one for one in raw.splitlines() if one.startswith('{"apply"')]
+    [group] = json.loads(line)["copy_groups"]
+    copies = [note for note in group["notes"] if isinstance(note, dict)]
+    assert [note["size_bytes"] for note in copies] == [best.stat().st_size, lesser.stat().st_size]
+    assert all("%size%" in note["text"] for note in copies)
+
+
 def _tie(shelf: Shelf) -> None:
     """Two copies with the same facts."""
     release = shelf.movie()

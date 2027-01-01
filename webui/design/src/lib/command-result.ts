@@ -108,6 +108,19 @@ function nameOf(entry: unknown): string | null {
 }
 
 /**
+ * One of a command's own sentences. A SIZE IS NEVER WORDED BY THE SERVER: a sentence holding one comes with its exact
+ * bytes, and `%size%` stands where the interface's formatter writes them.
+ *
+ * @param note The sentence, or the sentence and its bytes.
+ * @returns The line, none for anything else.
+ */
+function lineOf(note: unknown): string[] {
+  if (typeof note === "string") return [note];
+  if (!isObject(note) || typeof note.text !== "string" || typeof note.size_bytes !== "number") return [];
+  return [note.text.replace("%size%", sizeOf(note.size_bytes))];
+}
+
+/**
  * What a correction did to a medium's folder, or would do.
  *
  * @param entry The medium, with the empty folders taken out and the names changed.
@@ -155,7 +168,7 @@ function notesOf(entry: unknown, trial: boolean): string[] {
   const toImprove = checksInWords(entry.to_improve);
   if (toImprove !== "") notes.push(said("toImprove", { checks: toImprove }));
   notes.push(...correctionsOf(entry, trial));
-  if (Array.isArray(entry.notes)) notes.push(...entry.notes.filter((one) => typeof one === "string"));
+  if (Array.isArray(entry.notes)) notes.push(...entry.notes.flatMap(lineOf));
   return notes;
 }
 
