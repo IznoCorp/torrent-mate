@@ -460,7 +460,7 @@
       "audio_language": "langue d’une piste audio non précisée",
       "duration": "durée",
       "episode": "numéro d’épisode",
-      "outdated": "pistes lues avant le dernier changement du fichier : analyser et enrichir la médiathèque, puis recommencer"
+      "outdated": "pistes lues avant le dernier changement du fichier, et le fichier n’a pas pu être relu : analyser la médiathèque, puis recommencer"
     },
     "unnamed": "langue non précisée",
     "why_deleted": "Les copies à supprimer sont moins bien notées que celle gardée.",

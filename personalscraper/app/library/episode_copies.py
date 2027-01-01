@@ -290,6 +290,19 @@ def _doubled(copy: IndexCopy) -> list[tuple[int, tuple[int, ...], list[tuple[Ind
     return found
 
 
+def compared_videos(copy: IndexCopy) -> list[IndexFile]:
+    """The videos of a show's folder whose facts choose between them: those of an episode held by several.
+
+    Args:
+        copy: The folder, as the index holds it.
+
+    Returns:
+        Each once; none of a set already kept whole for another reason.
+    """
+    found = {one.file_id: one for _s, _n, held, doubt in _doubled(copy) if doubt is None for one, _certain in held}
+    return list(found.values())
+
+
 def _not_as_named(held: Sequence[tuple[IndexFile, bool]], content: FolderContent) -> str | None:
     """Why a set cannot be judged: an unsure name, or a file that is not as indexed on the disk now."""
     if not all(certain for _one, certain in held):

@@ -39,7 +39,7 @@ import socket
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -58,6 +58,7 @@ from personalscraper.app.library.copies import (
     holds_video,
     indexed_videos,
     is_disposable,
+    is_video,
     names_on_disk,
     read_folder,
     settle,
@@ -74,7 +75,12 @@ from personalscraper.app.library.deletion import (
     PlexOutcome,
     PreviewVerdict,
 )
-from personalscraper.app.library.episode_copies import EpisodeCopies, EpisodeVideo, episode_copies
+from personalscraper.app.library.episode_copies import (
+    EpisodeCopies,
+    EpisodeVideo,
+    compared_videos,
+    episode_copies,
+)
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.library.plex_gone import PlexGone
@@ -100,11 +106,12 @@ from personalscraper.indexer.deletion import (
     tell_gone,
 )
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
-from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
+from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, IndexFile
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader, parse_ids
 from personalscraper.indexer.outbox import drain_library
+from personalscraper.indexer.read_headers import read_headers
 from personalscraper.indexer.reidentify import stage_kept_folder
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
@@ -1355,11 +1362,67 @@ class LibraryDeletion:
                 plans.append(plan)
         return plans
 
+    def _compared_copies(self) -> list[tuple[IndexCopy, IndexFile]]:
+        """The videos whose facts choose between the folders of one row, every folder of it mounted."""
+        with open_reader(self._index) as reader:
+            held = [
+                reader.item_copies(ItemId(group.rows[0].item_id))
+                for group in reader.duplicate_groups()
+                if len(group.rows) == 1
+            ]
+        return [
+            (copy, one)
+            for copies in held
+            if all(copy.mounted for copy in copies)
+            for copy in copies
+            for one in copy.files
+            if is_video(one.name)
+        ]
+
+    def _compared_episodes(self, shows: Sequence[str]) -> list[tuple[IndexCopy, IndexFile]]:
+        """The videos of the episodes held by several in one folder, of the shows asked.
+
+        Args:
+            shows: Titles or provider ids chosen; every show when empty.
+
+        Returns:
+            Each with its folder.
+        """
+        wanted = {fold_text(one) for one in shows}
+        found: list[tuple[IndexCopy, IndexFile]] = []
+        with open_reader(self._index) as reader:
+            for row_id, title, external_ids, canonical in reader.shows_with_files_side_by_side():
+                key = catalogue_key(parse_ids(external_ids), canonical)
+                if wanted and not {fold_text(title), fold_text(key[1] if key else "")} & wanted:
+                    continue
+                for copy in reader.item_copies(ItemId(row_id)):
+                    if copy.mounted:
+                        found += [(copy, one) for one in compared_videos(copy)]
+        return found
+
+    def _read_stale(self, videos: Iterable[tuple[IndexCopy, IndexFile]]) -> None:
+        """Read again, one disk after the other, the compared videos whose streams are older than their file.
+
+        Only those: no pass takes a video again for its change time alone, and no disk is read whole. One that
+        cannot be read again stays out of date, and everything it is compared with stays.
+
+        Args:
+            videos: Each compared video with its folder.
+        """
+        asked: dict[int, Path] = {}
+        for copy, one in sorted(videos, key=lambda pair: pair[0].disk_id):
+            if one.stale and (folder := _copy_folder(copy)) is not None:
+                asked[one.file_id] = folder[1] / one.name
+        read_headers(self._index_db, list(asked.items()))
+
     @requires("deleteLibraryItems")
     def delete_lesser_copies(
         self, actor: Actor, ranking: RankingConfig, *, apply: bool, run_uid: str | None = None
     ) -> tuple[GroupReport, ...]:
         """Keep the best copy of each medium one row holds in several folders, and delete the others.
+
+        A compared video whose streams are older than its file is read again first, its headers only, and its
+        tracks written in the index: a trial does it too.
 
         Each copy is scored by the acquisition ranking over the index's facts
         (``app/library/copies.py``). A group the facts do not settle, one with a copy on an
@@ -1387,6 +1450,7 @@ class LibraryDeletion:
                 ``library.unavailable`` when ``library.db`` cannot be read.
         """
         permit = self._required_permit()
+        self._read_stale(self._compared_copies())
         with open_reader(self._index) as reader:
             groups = [group for group in reader.duplicate_groups() if len(group.rows) == 1]
             judged = [self._judge(reader, group, ranking) for group in groups]
@@ -1451,6 +1515,7 @@ class LibraryDeletion:
             AppUnavailable: ``library.obligations_unreadable``, ``library.unavailable``.
         """
         permit = self._required_permit()
+        self._read_stale(self._compared_episodes(shows))
         chosen, left = self._episodes_judged(ranking, titles, shows)
         with ExitStack() as held:
             if apply:

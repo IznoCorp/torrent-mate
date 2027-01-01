@@ -8,7 +8,8 @@ facts do not settle is kept whole and reported with its reason. Nothing schedule
 (``app/library/episode_copies.py``).
 
 ``--apply`` deletes; without it (the default) the verdicts are printed, with each copy's
-translated facts and score, and nothing is written to the disks or to ``library.db``.
+translated facts and score, and nothing is written to the disks. Either way, a compared video whose
+indexed streams are older than its file is read again first (its headers), and ``library.db`` holds its tracks.
 
 Examples:
     personalscraper library-keep-best-copy
