@@ -602,5 +602,6 @@ def test_a_kept_folder_whose_video_cannot_be_proved_keeps_them_all(
     finally:
         first.chmod(0o644)
 
-    assert refused.value.code == RefusalCode.LIBRARY_FOLDER_UNREADABLE
+    assert refused.value.code == RefusalCode.LIBRARY_KEPT_VIDEO_UNSOUND
+    assert refused.value.params == {"file": f"Saison 01/{first.name}"}
     assert (shelf.root / _UNCUT).is_dir() and shelf.journal() == []

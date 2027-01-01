@@ -131,10 +131,10 @@ export function isCutShort(act: QueuedAct): boolean {
   return act.reason === "library.deletion_cut_short" && act.videosLeft !== null;
 }
 
-/** The refusals that mean the medium, or the correction, is no longer what was confirmed. */
+/** The refusals that mean the medium, its files or the correction are not what was confirmed. */
 const CHANGED: readonly string[] = [
   "library.folders_changed", "media.ambiguous", "library.folder_unreadable", "library.correction_gone",
-  "library.file_not_waiting",
+  "library.file_not_waiting", "library.kept_video_unsound",
 ];
 
 /** The acts whose object another person may have dealt with first, and what was asked of it. */

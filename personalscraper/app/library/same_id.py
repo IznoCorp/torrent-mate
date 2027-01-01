@@ -393,7 +393,8 @@ class SameIdFolders:
 
         ALL OR NOTHING: a folder that still owes its seeding, or that the sandbox's guard refuses, keeps them all.
         So does a kept folder one of whose videos is not proved on the disk just before the others would go
-        (``app/library/kept_video.py``): the act is refused ``library.folder_unreadable``.
+        (``app/library/kept_video.py``): the act is refused ``library.kept_video_unsound``, its ``params.file``
+        the video's name.
 
         Args:
             actor: Who decides; authorised by ``@requires``.
@@ -411,8 +412,8 @@ class SameIdFolders:
             AppNotFound: ``media.not_found`` when no such id is held twice any more.
             AppBadRequest: ``request.invalid`` naming ``keep`` when it names no folder of the medium.
             AppConflict: ``library.folders_changed`` when the folders are not the ones seen;
-                ``library.folder_unreadable`` when one of them cannot be acted on; ``library.locked`` while a run or a
-                dispatch writes there. Nothing is deleted.
+                ``library.folder_unreadable`` when one of them cannot be acted on; ``library.kept_video_unsound``;
+                ``library.locked`` while a run or a dispatch writes there. Nothing is deleted.
             AppUnavailable: ``library.obligations_unreadable``, ``library.unavailable``. Nothing is deleted.
             AppInternalError: ``internal`` when no deletion authority is wired.
         """
@@ -451,7 +452,7 @@ class SameIdFolders:
                 )
             decided = _Decided.read(permit, plans)
             if any(plan.targets for plan in plans):
-                self._prove(self._named(held_now, keep, "keep"), group)
+                self._prove(self._named(held_now, keep, "keep"))
             stays = (kept.copy.disk_label, str(Path(kept.copy.mount_path) / kept.copy.spellings[0]))
             done = self._deletion._delete_together(actor, plans, decided, kept=stays)
         log.info(
@@ -464,21 +465,50 @@ class SameIdFolders:
         )
         return done
 
-    def _prove(self, kept: _Held, group: DuplicateGroup) -> None:
+    def _prove(self, kept: _Held) -> None:
         """Refuse the act unless every video of the folder that stays is proved on the disk now.
 
         Args:
             kept: That folder, as read under the locks.
-            group: Its group.
 
         Raises:
-            AppConflict: ``library.folder_unreadable``.
+            AppConflict: ``library.kept_video_unsound``.
         """
         assert kept.target is not None  # it can be acted on
         for one in kept.copy.files:
             if is_video(one.name) and (doubt := unproved(kept.target[1] / one.name, one)) is not None:
                 log.warning("app.library.same_id_kept_unproved", kept=kept.id, file=one.name, reason=doubt.value)
-                raise self._unreadable(group)
+                raise AppConflict(
+                    "A video of the folder kept is not proved sound.",
+                    code=RefusalCode.LIBRARY_KEPT_VIDEO_UNSOUND,
+                    params={"file": one.name},
+                )
+
+    def proves_several(self, provider: str, provider_id: str, kind: str, *, keep: str, seen: str) -> bool:
+        """Whether keeping a folder proves more than one video: too long a reading for a request.
+
+        Args:
+            provider: The medium's provider.
+            provider_id: Its id there.
+            kind: ``"movie"`` or ``"show"``.
+            keep: The folder that stays.
+            seen: The fingerprint the operator decided on.
+
+        Returns:
+            Whether it does; never for a folder kept as another medium, which is not read.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+            AppBadRequest: ``request.invalid`` naming ``keep``.
+            AppConflict: ``library.folders_changed``; ``library.folder_unreadable`` when a folder cannot be acted
+                on, said at once as ``keep`` says it.
+            AppUnavailable: ``library.unavailable``.
+        """
+        group, held = self._as_seen(provider, provider_id, kind, seen)
+        kept = self._named(held, keep, "keep")
+        if any(one.block is not None for one in held):
+            raise self._unreadable(group)
+        return not kept.another and sum(is_video(one.name) for one in kept.copy.files) > 1
 
     def going(self, provider: str, provider_id: str, kind: str, *, keep: str, seen: str) -> GoingFolders:
         """What keeping one folder deletes, for an act that waits its turn.

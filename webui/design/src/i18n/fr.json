@@ -6212,6 +6212,7 @@
       "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
       "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
+      "kept_video_unsound": "Dans le dossier à garder, une vidéo est abîmée, illisible ou a changé depuis son analyse : rien n'a été supprimé.",
       "correction_gone": "Cette correction n'est plus en place : elle a été annulée, fermée, ou elle a quitté la liste. Rien n'a changé.",
       "file_not_waiting": "Ce fichier n'est plus en attente : il a été renommé, accepté, ou il a quitté la liste. Rien n'a changé.",
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."

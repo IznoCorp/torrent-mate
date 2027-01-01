@@ -329,11 +329,15 @@ class HandActs:
         Raises:
             AppRefusal: Any refusal of the act but ``library.locked``; nothing is deleted nor queued.
         """
-        try:
-            return self._same_id.keep(actor, provider, provider_id, kind, keep=keep, seen=seen, wait_s=DIRECT_WAIT_S)
-        except AppConflict as exc:
-            if exc.code not in _HELD:
-                raise
+        # SEVERAL VIDEOS TO PROVE take their turn: no request is held open for the reading of a whole show.
+        if not self._same_id.proves_several(provider, provider_id, kind, keep=keep, seen=seen):
+            try:
+                return self._same_id.keep(
+                    actor, provider, provider_id, kind, keep=keep, seen=seen, wait_s=DIRECT_WAIT_S
+                )
+            except AppConflict as exc:
+                if exc.code not in _HELD:
+                    raise
         going = self._same_id.going(provider, provider_id, kind, keep=keep, seen=seen)
         act = HandAct(
             verb=ActVerb.KEEP_FOLDER,

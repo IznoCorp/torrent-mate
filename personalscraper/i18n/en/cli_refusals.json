@@ -106,6 +106,7 @@
     "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
     "correction_refused": "This file cannot be renamed so: nothing changed.",
     "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+    "kept_video_unsound": "A video of the folder to keep is damaged, unreadable or has changed since it was analysed: nothing was deleted.",
     "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
     "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
     "disk_away": "The disk “{{disk}}” is not connected: this medium cannot be corrected for now. Nothing changed.",

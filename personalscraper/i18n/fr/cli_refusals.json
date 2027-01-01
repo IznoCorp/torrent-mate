@@ -106,6 +106,7 @@
     "file_not_waiting": "Ce fichier n'est plus en attente : il a été renommé, accepté, ou il a quitté la liste. Rien n'a changé.",
     "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé.",
     "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
+    "kept_video_unsound": "Dans le dossier à garder, une vidéo est abîmée, illisible ou a changé depuis son analyse : rien n'a été supprimé.",
     "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
     "locked": "Le pipeline tient la médiathèque : réessayez à la fin de l'exécution ; rien n'a été supprimé.",
     "disk_away": "Le disque « {{disk}} » n'est pas branché : ce média ne peut pas être corrigé pour l'instant. Rien n'a changé.",

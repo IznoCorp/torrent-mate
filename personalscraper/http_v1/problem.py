@@ -91,6 +91,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.PROVIDER_KEY_REFUSED: "A metadata provider refuses the key it is given.",
     RefusalCode.LIBRARY_FOLDERS_CHANGED: "The medium's folders changed since they were shown.",
     RefusalCode.LIBRARY_FOLDER_UNREADABLE: "A folder of the medium cannot be read whole.",
+    RefusalCode.LIBRARY_KEPT_VIDEO_UNSOUND: "A video of the folder kept is not proved sound.",
     RefusalCode.LIBRARY_CORRECTION_REFUSED: "The episode file cannot be renamed so.",
     RefusalCode.LIBRARY_FILE_NOT_WAITING: "The file waits no more: renamed, accepted or no longer listed.",
     RefusalCode.LIBRARY_CORRECTION_GONE: "The correction stands no more: undone, closed or no longer listed.",

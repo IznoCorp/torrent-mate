@@ -365,7 +365,9 @@ folders, or several library entries, hold. The screen draws them above the listi
 - **the same medium, keep this one**: the other folders, and the entries that hold no file, go through the ordinary
   deletion (folder locks, seed obligations, sandbox guard, journal, index, Plex). All of them go or none does: a folder that
   still owes its seeding keeps them all, and so does a kept video that is not proved (above), refused
-  `library.folder_unreadable`. `library-keep-best-copy` remains the hand command, which chooses by quality;
+  `library.kept_video_unsound` (`params.file` names it). A kept folder of several videos takes the act's turn: no
+  request is held open while they are read, and its refusal is the queued act's end, which names the code and no file; a
+  folder of one video is answered at once. `library-keep-best-copy` remains the hand command, which chooses by quality;
 - **another medium**: the folder's identity waits for a decision, the wrong id left out of its candidates. Choosing one
   scrapes the folder in place and the index follows: `indexer/reidentify.py` gives the folder its own entry and removes the
   entry it left empty. Dismissing the decision leaves the folder as it was. The folder keeps what it owes: its seeding
