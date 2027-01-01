@@ -103,6 +103,7 @@ import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
 import { drawRefusing } from "../lib/held-controls";
 import { installTapGuard } from "../lib/tap-guard";
+import { installHoldStill } from "../lib/hold-still";
 import { installReadAhead } from "./read-ahead";
 import { installRedraw } from "./redraw";
 import { onMessageShown } from "./toast-host";
@@ -204,6 +205,8 @@ if (__MOCKS_BUILT_IN__) {
 // THE NAVIGATION TABLE, PUBLISHED BEFORE THE ENGINE STARTS. The engine's own
 // first render draws the tab bar from it; a seam installed afterwards would
 // leave the interface opening with an empty bar until something moved.
+// EVERY SCROLLING VIEW KEEPS THE ROW READ WHERE IT IS, whatever draws it.
+installHoldStill();
 installNavigationSeam();
 installRedraw();
 
