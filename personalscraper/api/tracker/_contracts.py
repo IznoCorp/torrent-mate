@@ -57,6 +57,19 @@ class CategoryListable(Protocol):
 
 
 @runtime_checkable
+class RecentListable(Protocol):
+    """A tracker that lists its newest releases in one request, with no query."""
+
+    def recent(self) -> list[TrackerResult]:
+        """List the newest releases, as a search would answer them.
+
+        Returns:
+            At most one page, newest first.
+        """
+        ...
+
+
+@runtime_checkable
 class AccountStatsReadable(Protocol):
     """Capability — read the account's standing from the tracker itself.
 

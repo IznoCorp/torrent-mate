@@ -570,6 +570,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     PreprodPurgeCompleted,
     RatioAlertRaised,
     RatioMeasured,
+    RatioPassChanged,
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
     SeasonFellBackToEpisodes,
@@ -736,6 +737,12 @@ def make_seed_obligation_released() -> SeedObligationReleased:
 def make_preprod_purge_completed() -> PreprodPurgeCompleted:
     """Realistic PreprodPurgeCompleted factory — one purged, three kept."""
     return PreprodPurgeCompleted(purged=1, kept=3, dry_run=False)
+
+
+@register_factory(RatioPassChanged)
+def make_ratio_pass_changed() -> RatioPassChanged:
+    """Realistic RatioPassChanged factory — one pass's results moved."""
+    return RatioPassChanged(run_uid="f3a1c2d4e5f60718293a4b5c6d7e8f90")
 
 
 @register_factory(RatioMeasured)

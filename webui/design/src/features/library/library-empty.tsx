@@ -6,6 +6,7 @@ import { actionButton, emptyNote } from "../../ui/variants";
 import { useRights } from "../../lib/account";
 import { screens } from "../../lib/shell-doors";
 import { readsTheMocksSample } from "../../lib/mock-sample";
+import { isWholeLibrary } from "./category-filter";
 
 // The note stands in the list's own container: across all of it, never in the
 // first column of the gallery.
@@ -50,6 +51,28 @@ export function EmptyLibrary(): ReactElement {
               onClick={() => screens.add((state.q as string).trim(), "follow")}
             >
               {t("screens.library.emptySearchElsewhereAction")}
+            </button>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+  // NOTHING SEARCHED AND NO CATEGORY CHOSEN: the library holds nothing, and no view is hiding it.
+  if (isWholeLibrary(state)) {
+    return (
+      <div className={NOTE} data-part="empty-state">
+        <b>{t("screens.library.emptyWholeLead")}</b>
+        {t("screens.library.emptyWholeBody")}
+        {mayAsk ? (
+          <>
+            <br />
+            <button
+              type="button"
+              className={`${actionButton({ kind: "panelAction" })} mt-5`}
+              data-part="empty-state/add"
+              onClick={() => screens.add("", "follow")}
+            >
+              {t("screens.library.emptyWholeAction")}
             </button>
           </>
         ) : null}

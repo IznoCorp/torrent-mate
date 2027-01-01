@@ -130,11 +130,11 @@ describe("followGroups", () => {
 describe("cadenceSentence", () => {
   it("says a readable schedule as a sentence", () => {
     expect(cadenceSentence("20 3,15 * * *")).toBe(
-      "Recherche automatique : 2 fois par jour, à 3 h 20 et 15 h 20", // french-ok: the engine's own output, asserted
+      "Recherche automatique : 2 fois par jour, à 3\u00a0h\u00a020 et 15\u00a0h\u00a020", // french-ok: the engine's own output, asserted
     );
-    expect(cadenceSentence("5 4 * * *")).toBe("Recherche automatique : une fois par jour, à 4 h 05"); // french-ok: the engine's own output, asserted
+    expect(cadenceSentence("5 4 * * *")).toBe("Recherche automatique : une fois par jour, à 4\u00a0h\u00a005"); // french-ok: the engine's own output, asserted
     expect(cadenceSentence("0 1,2,3 * * *")).toBe(
-      "Recherche automatique : 3 fois par jour, à 1 h 00, 2 h 00 et 3 h 00", // french-ok: the engine's own output, asserted
+      "Recherche automatique : 3 fois par jour, à 1\u00a0h\u00a000, 2\u00a0h\u00a000 et 3\u00a0h\u00a000", // french-ok: the engine's own output, asserted
     );
   });
 

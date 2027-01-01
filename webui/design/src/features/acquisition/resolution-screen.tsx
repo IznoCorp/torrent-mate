@@ -191,6 +191,12 @@ export function ResolutionScreen() {
   const cardsUnread = unreadOf(stagingRead, queueRead);
   const unknown = !held && !decision && !settledHere;
   const unread = identityUnread || !held && decisions === undefined || unknown && (stagingOut || queueOut || cardsUnread !== null);
+  // A FOLDER'S NAME NOTHING KNOWS is not there (any more): no card, no decision, no door that brought its medium. No
+  // act is offered on it. A path keeps its ways out: a sorted folder no list names by it has its own.
+  const gone = unknown && !unread && corrected === null && !folder.startsWith("/") &&
+    carried === undefined && medium === null &&
+    !cards.some((card) => card.title === folder) &&
+    ![...(decisions?.pending ?? []), ...settledDecisions].some((one) => folderName(one.folder).normalize("NFC") === settledName);
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
   const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one !== former);
   // The legacy screen picked its own subject between `decision.folder` and
@@ -237,7 +243,7 @@ export function ResolutionScreen() {
               ? t("screens.resolution.plexHeld", { title: held.title })
               : settledHere
               ? t("screens.resolution.settledHere")
-              : t("screens.resolution.noMediaIdentified")}
+              : t(gone ? "screens.resolution.gone" : "screens.resolution.noMediaIdentified")}
           </p>}
           {unread || corrected || !shared?.journeys.length ? null : (
             <p className={ruleNote()} data-part="resolution/whole-folder">
@@ -260,7 +266,7 @@ export function ResolutionScreen() {
           {identity && !unread ? <CorrectionFiles identity={identity} /> : null}
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
-          {unread || (identity && !canCorrect(identity)) ? null : decision && decision.candidates.length > 0 ? (
+          {unread || gone || (identity && !canCorrect(identity)) ? null : decision && decision.candidates.length > 0 ? (
             <Candidates decision={decision} current={identity?.current} />
           ) : held && nothingFound ? (
             <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
@@ -298,7 +304,7 @@ export function ResolutionScreen() {
           ) : (
             <p className={ruleNote()}>{t(noneWords(corrected === null ? undefined : identity))}</p>
           )}
-          {nothingFound || settledHere || unread || (identity && !canCorrect(identity)) ? null : (
+          {nothingFound || settledHere || unread || gone || (identity && !canCorrect(identity)) ? null : (
             <>
               <div className={emptyNote()} data-part="empty-state">
                 <b>{t("screens.resolution.emptyTitle")}</b>

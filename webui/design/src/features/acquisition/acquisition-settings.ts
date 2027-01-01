@@ -92,7 +92,15 @@ export function installAcquisitionSettingVerbs(client: QueryClient): void {
         return void toast?.show({ message: i18next.t("verbs.follows.gone", { title }) });
       }
       if (sent.kind === "refused") return void toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
-      await client.refetchQueries({ queryKey: followsQuery().queryKey });
+      // SAID AT THE TAP, FROM THE ACT'S OWN ANSWER: the follow it returns is drawn at once, and the whole list is read
+      // again behind it, never waited for (« nothing within 3 s » on a member's page).
+      const answered = sent.answer;
+      const held = client.getQueryData<Schemas["Follow"][]>(followsQuery().queryKey);
+      if (answered !== undefined && held !== undefined) {
+        client.setQueryData(followsQuery().queryKey,
+          held.map((one) => (followKeyOf(one) === key ? { ...one, ...answered } : one)));
+      }
+      void client.invalidateQueries({ queryKey: followsQuery().queryKey });
       panel?.redraw();
       // WHAT IT CAME TO, as the server answered: the searches stop with the last one to pause, and go on otherwise.
       const noted = i18next.t(paused ? "verbs.acquisitionSettings.paused" : "verbs.acquisitionSettings.resumed");

@@ -7,7 +7,7 @@ and drove the one-minute load to 84 on 8 cores until the operator had it killed.
 `heavy.sh`, and nothing else on the machine watched the load.
 
 WHAT IT DOES. Once a minute it reads the one-minute load. When the load has
-stayed above the machine's capacity (its core count) for SUSTAINED_MINUTES
+stayed above the machine's capacity (its core count and SHARED_LOAD) for SUSTAINED_MINUTES
 minutes in a row, it logs the heaviest process trees, then kills the trees that
 run from an agent's checkout or scratchpad (`~/dev/workspaces/*` and those
 checkouts' `/private/tmp/claude-<uid>/-Users-<user>-dev-workspaces-*`, by working
@@ -52,6 +52,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+# Load above the core count that is no saturation (the operator, 2027-01-01): `heavy.sh` admits low-priority runs
+# up to a load of 10 on 8 cores.
+SHARED_LOAD = 4
 # Minutes in a row the load must stay above the capacity before the guard acts.
 SUSTAINED_MINUTES = 3
 # A tree burning less than this (% of one core) is not what saturates the machine.
@@ -585,7 +588,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
 
     log = Log(Path(os.environ.get("MACHINE_GUARD_LOG", Path.home() / "Library" / "Logs" / "machine-guard.log")))
-    capacity = float(os.environ.get("MACHINE_GUARD_CAPACITY", os.cpu_count() or 8))
+    capacity = float(os.environ.get("MACHINE_GUARD_CAPACITY", (os.cpu_count() or 8) + SHARED_LOAD))
     home = str(Path.home())
 
     def look(minutes: int) -> int:

@@ -12,7 +12,9 @@
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
 import { useParams } from "@tanstack/react-router";
-import { QualityScreen } from "../features/releases/quality-screen";
+import { QualityScreen, type NextSearchSaid } from "../features/releases/quality-screen";
+import { nextSearchSentence } from "../features/acquisition/follow-vocabulary";
+import { useGrabNextSearch } from "../features/acquisition/queries";
 import { gatedScreen } from "../app/screen-gate";
 import { mediaSearch, type MediaKind } from "../lib/held-identity";
 
@@ -27,6 +29,25 @@ const GLOBAL_PROFILE = "global";
 function useQualityPage(): string {
   const { name } = useParams({ from: "/quality/$name" });
   return name === GLOBAL_PROFILE ? "cfg" : "acq";
+}
+
+/**
+ * What says when a follow is searched next, in Acquisition's own words, which the profile's screen repeats.
+ *
+ * @returns The sentence of a follow, or null while the schedule is unread.
+ */
+function useNextSearchSaid(): NextSearchSaid {
+  const { data: fire } = useGrabNextSearch();
+  return (follow) => nextSearchSentence(follow, fire);
+}
+
+/**
+ * The profile's screen, given Acquisition's words: two features never import each other.
+ *
+ * @returns The screen.
+ */
+function QualityPage() {
+  return <QualityScreen useNextSearchSaid={useNextSearchSaid} />;
 }
 
 // The quality-profile screen: a real route, rendering a final component
@@ -45,5 +66,5 @@ export const qualityRoute = createRoute({
     ...(typeof raw.title === "string" || typeof raw.title === "number" ? { title: String(raw.title) } : {}),
     ...mediaSearch(raw),
   }),
-  component: gatedScreen(useQualityPage, QualityScreen),
+  component: gatedScreen(useQualityPage, QualityPage),
 });

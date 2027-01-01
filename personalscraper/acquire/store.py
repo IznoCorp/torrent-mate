@@ -72,7 +72,7 @@ from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
-from personalscraper.acquire._ratio_store import _GrabCostSubStore, _TorrentUploadSubStore
+from personalscraper.acquire._ratio_store import _GrabCostSubStore, _RatioSubStore, _TorrentUploadSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._rule_store import _RuleSubStore
 from personalscraper.acquire._set_aside_store import _SetAsideSubStore
@@ -548,7 +548,7 @@ class _FollowSubStore:
         return target.id
 
     def learn_ids(self, followed_id: int, ref: MediaRef) -> None:
-        """Add to a row the provider ids it lacks, unless another row already names exactly the widened set.
+        """Add to a row the provider ids it lacks, unless another standing row already names exactly the widened set.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -561,7 +561,7 @@ class _FollowSubStore:
         with _write_tx(self._conn):
             self._conn.execute(
                 "UPDATE followed_series SET media_ref_json = ? WHERE id = ? AND NOT EXISTS "
-                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ?)",
+                "(SELECT 1 FROM followed_series WHERE media_ref_json = ? AND id != ? AND removed_at IS NULL)",
                 (_media_ref_to_json(widened), followed_id, _media_ref_to_json(widened), followed_id),
             )
 
@@ -2283,6 +2283,7 @@ class ConcreteAcquireStore:
         self._candidates: _CandidateSubStore | None = None
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
+        self._ratio: _RatioSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
         self._rules: _RuleSubStore | None = None
         self._synopses: _SynopsisSubStore | None = None
@@ -2457,6 +2458,13 @@ class ConcreteAcquireStore:
         if self._grab_costs is None:
             self._grab_costs = _GrabCostSubStore(self._ensure_open(), _write_tx)
         return self._grab_costs
+
+    @property
+    def ratio(self) -> _RatioSubStore:
+        """``ratio_pass``/``ratio_take`` sub-store: RWK's passes and takes (ensures open)."""
+        if self._ratio is None:
+            self._ratio = _RatioSubStore(self._ensure_open(), _write_tx)
+        return self._ratio
 
     @property
     def torrent_uploads(self) -> _TorrentUploadSubStore:

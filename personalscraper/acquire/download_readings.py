@@ -269,7 +269,7 @@ class DownloadReader:
             listed: Of some hashes, the torrents the client holds, by lower-case hash; it raises when the client does
                 not answer, which proves nothing of any torrent.
             every: The lower-case hash of every torrent the client holds, whoever's; it raises as *listed* does. Asked
-                once a minute, and at each look while a torrent is missing and not said removed yet.
+                every :data:`READ_EVERY_S`, so that one added by hand is said at once.
             bus: The process's bus.
         """
         self._open_store = open_store
@@ -284,6 +284,8 @@ class DownloadReader:
         self._held: dict[str, DownloadReading] | None = None
         self._asked_at = 0
         self._coming = False
+        self._shown: frozenset[str] | None = None
+        self._shown_at = 0
 
     def tick(self, now: float) -> None:
         """Read them if it is time to. It never raises: the next tick reads again.
@@ -293,11 +295,36 @@ class DownloadReader:
         """
         try:
             moved = self._read(int(now))
+            moved = self._holds_new_ones(int(now)) or moved
         except Exception:  # a look never stops the supervisor's loop
             log.exception("acquire.download_readings.failed")
             return
         if moved:
             self._bus.emit(DownloadsMoved(coming=self._coming))
+
+    def _holds_new_ones(self, now: int) -> bool:
+        """Whether the client holds a torrent it did not at the last look, whoever added it.
+
+        One added by hand is no request's, so no reading is held of it: « Trackers » said « Rien en cours » until the
+        watcher's next poll, a minute away. One that left is not said here: one absent answer proves nothing of it.
+
+        Args:
+            now: The instant, Unix epoch seconds.
+
+        Returns:
+            Whether one appeared; ``False`` at the first look, between two looks :data:`READ_EVERY_S` apart, and while
+            the client does not answer.
+        """
+        if now - self._shown_at < READ_EVERY_S:
+            return False
+        self._shown_at = now
+        try:
+            listed = frozenset(self._every())
+        except Exception as exc:  # noqa: BLE001 — a client that does not answer proves nothing of any torrent
+            log.debug("acquire.download_readings.client_silent", error=type(exc).__name__)
+            return False
+        before, self._shown = self._shown, listed
+        return before is not None and bool(listed - before)
 
     def _read(self, now: int) -> bool:
         """Ask the client and hold its answer.

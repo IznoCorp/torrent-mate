@@ -15,6 +15,7 @@ import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
 import { askForSeason } from "./season-grab";
+import { SeasonAlone } from "./season-alone";
 import { SeasonGrabPlace } from "./season-grab-place";
 import { followKeyOf } from "../../lib/follow-key";
 import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
@@ -341,6 +342,8 @@ export function SeasonList({
         );
         return (
           <Disclosure kind="season" data-part="season" key={row.n}
+            // A SEASON THAT CAN STILL GO THROUGH STEPS: one held whole, or not aired, carries none.
+            room={(owns || followed) && !complete && row.aired !== 0}
             open={ownershipKnown && !(complete || !owns)} summary={<>
               {/* The blanks between these children are NOT decoration: the
                   legacy template carried a line break at each of them, and a
@@ -443,7 +446,9 @@ export function SeasonList({
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. Searched in vain, a tap searches it again. */}
-            {!standing.takeable && !standing.searchedOnly ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
+            {/* NO PACK, AND EPISODES FOUND ONE BY ONE: that proposal stands in the place of asking the season again. */}
+            <SeasonAlone title={followTitle} season={row.n} recovery={asked.get(row.n)} mediumKey={grabKey} offered={takeOffered} />
+            {asked.get(row.n)?.searchRefusals?.episodesAlone !== undefined || (!standing.takeable && !standing.searchedOnly) ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
               !standing.takeable ? <SeasonGrabPlace season={row.n} /> : followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}

@@ -111,9 +111,9 @@ HOME_FILES: Final[Mapping[str, str]] = {
 #: The one setting the Système page's levers draw, readable with ``system.view`` alone.
 _BOUND_KEY: Final = "pipeline.tunnels.max_parallel"
 
-#: What the keys of the Trackers page start with, readable with ``trackers.view`` alone: RWK's two bounds, never its
-#: folder, a path of the machine.
-_TRACKER_PREFIXES: Final = ("tracker.", "rwk.disk_ceiling_gb", "rwk.free_space_floor_gb")
+#: What the keys of the Trackers page start with, readable with ``trackers.view`` alone: RWK's switches and its two
+#: bounds, never its folder, a path of the machine.
+_TRACKER_PREFIXES: Final = ("tracker.", "rwk.mode", "rwk.trackers.", "rwk.disk_ceiling_gb", "rwk.free_space_floor_gb")
 
 #: The master's own key, which no model field holds.
 _OVERLAYS_KEY: Final = "overlays"

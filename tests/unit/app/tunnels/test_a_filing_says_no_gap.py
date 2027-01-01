@@ -55,13 +55,16 @@ STEPS: dict[str, tuple[Callable[[Taken], None], bool]] = {
 }
 
 
-@pytest.mark.parametrize(("step", "indexed"), STEPS.values(), ids=STEPS)
+@pytest.mark.parametrize(
+    ("step", "indexed", "checking"), [(*one, name.startswith("placed")) for name, one in STEPS.items()], ids=STEPS
+)
 def test_a_season_being_filed_lacks_nothing_on_any_screen(
     screens: Screens,  # noqa: F811 — the fixture imported above
     world: World,  # noqa: F811 — the fixture imported above
     tmp_path: Path,
     step: Callable[[Taken], None],
     indexed: bool,
+    checking: bool,
 ) -> None:
     """« Suivis », the season's panel and the show's sheet: the three episodes held, or on their way."""
     row = screens.world.season_row(1, 1)
@@ -78,6 +81,7 @@ def test_a_season_being_filed_lacks_nothing_on_any_screen(
     assert (follow.owned, follow.on_its_way, follow.only_asked) == (held, comes, 0)
     assert (season.owned, season.on_its_way) == (held, comes)
     assert {one.state for one in season.episodes if one.episode in LACKED} == {"in_library" if indexed else "acquiring"}
-    assert follow.status == ("up_to_date" if indexed else "acquiring")
+    # UP TO DATE ONLY ONCE PLEX ANSWERED: the episodes are held, and their journey still asks it.
+    assert follow.status == ("up_to_date" if indexed and not checking else "acquiring")
     assert sheet.on_its_way.get(1, ()) == (() if indexed else LACKED)
     assert sheet.missing.get(1, ()) == (() if indexed else LACKED)

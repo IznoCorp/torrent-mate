@@ -70,14 +70,14 @@ describe("the follow sheet's next search", () => {
   it("names no search when the server schedules none, even though the cadence is set", () => {
     const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: null, runState: null });
     expect(words).toContain(i18next.t("panels.follow.foundNoNextPass"));
-    expect(words).not.toContain(i18next.t("panels.follow.foundNextPassAt", { at: "15 h 20" }));
+    expect(words).not.toContain(i18next.t("panels.follow.foundNextPassAt", { at: "15\u00a0h\u00a020" }));
   });
 
   it("names the hour the server states, not the cadence's next slot", () => {
     const at = new Date(2026, 7, 10, 9, 45).toISOString();
     const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: at, runState: null });
-    expect(words).toContain(i18next.t("panels.follow.foundNextPassAt", { at: "9 h 45" }));
-    expect(words).not.toContain("15 h 20");
+    expect(words).toContain(i18next.t("panels.follow.foundNextPassAt", { at: "9\u00a0h\u00a045" }));
+    expect(words).not.toContain("15\u00a0h\u00a020");
   });
 });
 
@@ -93,6 +93,6 @@ describe("the follow sheet while its follow is searched", () => {
     };
     const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: new Date(2030, 0, 1, 3, 40).toISOString(), runState: null });
     expect(words).toContain(i18next.t("surfaces.ladder.rungsInProgress.searched").slice(1));
-    expect(words).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "3 h 40" }));
+    expect(words).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "3\u00a0h\u00a040" }));
   });
 });

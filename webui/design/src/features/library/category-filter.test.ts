@@ -5,7 +5,7 @@
 // went on counting them. The rows the lens shows and the figure its pill prints
 // are one derivation; it is asked here with a query, a category and both.
 import { describe, expect, it } from "vitest";
-import { incompleteListed, incompleteShown } from "./category-filter";
+import { categoryCount, incompleteListed, incompleteShown } from "./category-filter";
 import type { LibraryCategory } from "./types";
 
 const ROWS = [
@@ -50,5 +50,18 @@ describe("the count over « Incomplets »' list", () => {
 
   it("is the lens' own count while every row is drawn", () => {
     expect(incompleteListed(ROWS, undefined, "", WHOLE)).toBe(WHOLE);
+  });
+});
+
+// « Récents » and « Médias » are the same library: 24 under one and 26 under the other was the first page counted.
+describe("the category count on « Récents »", () => {
+  const PAGE = [{ category: "tv_shows_animation" }];
+
+  it("is the library's own, as on « Médias », whatever is read of it so far", () => {
+    expect(categoryCount(CATEGORY_PILL, "rec", [], PAGE, "")).toBe(CATEGORY_PILL.count);
+  });
+
+  it("is the rows held under a search", () => {
+    expect(categoryCount(CATEGORY_PILL, "rec", [], PAGE, "ani")).toBe(1);
   });
 });

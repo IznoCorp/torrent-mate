@@ -154,6 +154,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchForFollow": _PILOT,
         "grabForFollow": _PILOT,
         "grabSeasonForFollow": _PILOT,
+        "takeSeasonEpisodes": _PILOT,
         # An episode set aside by hand, and its « Reprendre »: acts on ONE acquisition, own or any.
         "setEpisodeAside": _PILOT,
         "resumeSeason": _PILOT,
@@ -209,6 +210,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readRatioCosts": holds(Right.TRACKERS_VIEW),
         "readTorrentYields": holds(Right.TRACKERS_VIEW),
         "readRatioKeeper": holds(Right.TRACKERS_VIEW),
+        "readRatioPass": holds(Right.TRACKERS_VIEW),
+        "runRatioPass": holds(Right.TRACKERS_CONTROL),
+        "takeRatioCandidate": holds(Right.TRACKERS_CONTROL),
         "readDownloads": holds(Right.TRACKERS_VIEW),
         "readObligations": holds(Right.TRACKERS_VIEW),
         # The media sheet's block summarises the Trackers page: the same right.
@@ -245,6 +249,7 @@ OWN_SCOPED: Final[frozenset[str]] = frozenset(
         "searchForFollow",
         "grabForFollow",
         "grabSeasonForFollow",
+        "takeSeasonEpisodes",
         "setEpisodeAside",
         "resumeSeason",
         "requeueJourney",

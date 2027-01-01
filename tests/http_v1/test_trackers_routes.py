@@ -672,6 +672,11 @@ class TestRatioKeeper:
             "freeSpaceFloorBytes": 150 * self.GIB,
             "freeSpaceBytes": None,
             "folderSet": False,
+            "mode": "off",
+            "trackers": [
+                {"name": name, "enabled": False, "batch": 10, "takenToday": 0} for name in ("v3x", "draupnirr", "c411")
+            ],
+            "engineRunning": False,
         }
 
     def test_a_silent_client_leaves_the_room_unknown(

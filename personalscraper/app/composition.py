@@ -105,7 +105,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.facts import AskedUnit
     from personalscraper.app.tunnels.levers import PipelineLevers
-    from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.model import FiledRelease, LibraryCorrection, Tunnel, TunnelId
     from personalscraper.app.tunnels.on_its_way import OnItsWay
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
@@ -828,6 +828,7 @@ def _build_system_services(
     Returns:
         The bundle.
     """
+    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.history.detected import with_what_became  # noqa: PLC0415 — the indexer loads on first use
     from personalscraper.app.history.passages import (  # noqa: PLC0415 — idem
         completed_steps,
@@ -838,6 +839,7 @@ def _build_system_services(
     )
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
+    from personalscraper.app.schedulers.jobs import rwk_gates  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
@@ -854,6 +856,7 @@ def _build_system_services(
         environment=current_environment(),
         schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
         plex_token_set=plex_token_set,
+        gates=rwk_gates(LiveSwitches(resolve_config_path(), config).read),
     )
 
     next_pass = _retry_passes(config)
@@ -1386,6 +1389,17 @@ class _AppTunnels:
         """
         return self._app_store.tunnels.by_hash(info_hash)
 
+    def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Return the records in place that carry a tunnel.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its records.
+        """
+        return self._app_store.tunnels.filed_by(tunnel_id)
+
     def library_corrections(self) -> list[LibraryCorrection]:
         """Return the corrections of library folders.
 
@@ -1430,6 +1444,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.ratio_control import RatioControlService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ratio_keeper import RatioKeeperService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ratio_measures import RatioMeasureService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
@@ -1545,7 +1560,13 @@ def _build_tracker_services(
         cross_seed=cross_seed,
         uploads=uploads,
         measures=RatioMeasureService(open_store),
-        keeper=RatioKeeperService(session, switches=switches),
+        keeper=RatioKeeperService(
+            session,
+            switches=switches,
+            open_store=open_store,
+            engine_running=lambda: runs.queue_view().lease_live,
+        ),
+        ratio=RatioControlService(open_store, runs, switches=switches),
     )
 
 

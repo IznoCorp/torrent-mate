@@ -21,6 +21,9 @@ const NAMED: ReadonlySet<DownloadStanding["state"]> = new Set(["paused", "still"
 /** The states whose line on a card is their beginning. */
 const DATED: ReadonlySet<DownloadStanding["state"]> = new Set(["still", "broken"]);
 
+/** How long a download that receives nothing is left before another release may replace it, in seconds. */
+const REPLACED_AFTER_S = 2 * 60 * 60;
+
 /** What a float loses: 0.57 times 100 is 56.99…, and « 56 % » would contradict the client by one. */
 const ROUNDING = 1e-6;
 
@@ -89,7 +92,13 @@ export function downloadSentences(download: DownloadStanding, withheld = false, 
     said.push(dated ? i18next.t(`surfaces.download.since.${state}`, { moment: moment(since) })
       : i18next.t(`surfaces.download.said.${state}`));
   }
-  if (!withheld && i18next.exists(`surfaces.download.next.${state}`)) said.push(i18next.t(`surfaces.download.next.${state}`));
+  // NOTHING RECEIVED says from when: the engine replaces such a download once its deadline has passed.
+  const from = state === "still" && download.progress === 0 && since != null ? since + REPLACED_AFTER_S : null;
+  if (!withheld && from != null && from * 1000 > now) {
+    said.push(i18next.t("surfaces.download.next.stillEmpty", { moment: moment(from) }));
+  } else if (!withheld && i18next.exists(`surfaces.download.next.${state}`)) {
+    said.push(i18next.t(`surfaces.download.next.${state}`));
+  }
   if (knownAt != null) said.push(i18next.t("surfaces.download.knownAt", { moment: moment(knownAt) }));
   return said;
 }

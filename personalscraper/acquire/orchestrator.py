@@ -111,9 +111,16 @@ from personalscraper.acquire.profile_override import language_scored, ranking_fo
 from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause, WantedKind
 from personalscraper.acquire.show_length import SeasonLength, longest_held
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
+from personalscraper.api.torrent._base import (
+    TorrentLimits,
+    category_refusal,
+    in_sandbox,
+    is_ratio,
+    lookup_scoped,
+    whole_hashes,
+)
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
-from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS, add_refused
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._ranking import quality_of, rank
@@ -290,7 +297,8 @@ def light_ones(
         """The minutes past which a release is not doubted: a film's own limit, or that of the episodes it holds."""
         return None if kind == "movie" else longest_held(release.title, aired_count)
 
-    if not any(undersized(one, at_most(one)) for one, _score in ranked):
+    film = kind == "movie"
+    if not any(undersized(one, at_most(one), film=film) for one, _score in ranked):
         return []
     length = length_of()
     if length is None:
@@ -302,7 +310,7 @@ def light_ones(
             return length
         return length.minutes_of(episodes_listed(release.title, bare_numbers=True))
 
-    light = [pair for pair in ranked if undersized(pair[0], minutes(pair[0]))]
+    light = [pair for pair in ranked if undersized(pair[0], minutes(pair[0]), film=film)]
     if light:
         log.info(
             "acquire.search.undersized",
@@ -380,6 +388,7 @@ class _SearchChainResult:
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
         unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
         unanswered_on: The trackers that did not answer the search that chose ``top``, sorted.
+        answers: On a season's search, every release the trackers answered, its episodes among them.
     """
 
     exit_path: str
@@ -395,6 +404,7 @@ class _SearchChainResult:
     sure: int = 0
     unread_cause: UnreadCause | None = None
     unanswered_on: tuple[str, ...] = ()
+    answers: tuple[TrackerResult, ...] = ()
 
 
 #: How many of the releases a search set aside whole are named in the log.
@@ -561,6 +571,8 @@ class SearchVerdict:
     """What stopped the search, when it did not conclude; ``None`` when it did."""
     unanswered_on: tuple[str, ...] = ()
     """The trackers that did not answer the search that found a release to take, sorted; empty when all did."""
+    answers: tuple[TrackerResult, ...] = ()
+    """On a season's search, every release the trackers answered, its episodes among them."""
 
 
 def _with_ratio_standing(results: list[TrackerResult], standing_of: Callable[[str], str | None]) -> list[TrackerResult]:
@@ -704,6 +716,7 @@ def rank_candidates(
             exclude_hashes=exclude_hashes,
             language_of=language_of,
             cost_apart=cost_limits.prefer_low_ratio_cost,
+            preferred=profile.override.prefers,
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
@@ -727,7 +740,7 @@ def rank_candidates(
         return None if tracker_ratio_state_of is None else tracker_ratio_state_of(tracker)
 
     def quality(result: TrackerResult) -> tuple[object, ...]:
-        return (is_french(result), *quality_of(result, language_of))
+        return (is_french(result), *quality_of(result, ranking, language_of, profile.override.prefers))
 
     def cheapest_copy(kept: TrackerResult) -> tuple[TrackerResult, int]:
         offered = [
@@ -871,25 +884,6 @@ def _in_client(client: TorrentAdder, info_hash: str, scope: ClientScope | None) 
         return None
 
 
-def _answered(exc: Exception) -> bool:
-    """Say whether a failed add was refused by an answer, so that nothing of it can land later.
-
-    Args:
-        exc: What the add raised.
-
-    Returns:
-        ``True`` for a circuit already open (nothing was sent), an HTTP refusal (4xx), and a refusal the client
-        module read in an answer (raised with no cause); ``False`` for a call that broke on the way, a server's
-        error or a gateway's included (5xx): the client may have taken the torrent before it.
-    """
-    if isinstance(exc, CircuitOpenError):
-        return True
-    if isinstance(exc, TorrentUnreachableError):
-        return False
-    status = getattr(exc, "http_status", 0)
-    return 400 <= status < 500 or (status == 0 and exc.__cause__ is None)
-
-
 def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
     """Say why a downloaded torrent must not be added under the instance's scope.
 
@@ -969,6 +963,30 @@ def _payload_tried(source: TorrentSource, exclude_hashes: frozenset[str]) -> boo
         log.info("acquire.grab.tried_hash", info_hash=info_hash)
         return True
     return False
+
+
+def _ratio_held(client: object, source: TorrentSource) -> bool:
+    """Say whether the client already holds a release's payload as one of RWK's ratio torrents.
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+
+    Returns:
+        ``True`` when a torrent of that hash carries a ``rwk-`` tag; ``False`` when none does, or when the
+        client cannot be asked (the scope checks and the add then answer).
+    """
+    if not isinstance(client, TorrentLister):
+        return False
+    try:
+        info_hash = source.info_hash.lower()
+    except ValueError:
+        return False
+    try:
+        held = client.get_by_hashes({info_hash})
+    except TORRENT_LISTING_ERRORS:
+        return False
+    return any(item.hash.lower() == info_hash and is_ratio(item) for item in held)
 
 
 def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
@@ -1354,6 +1372,7 @@ class GrabOrchestrator:
         year: int | None,
         *,
         only: frozenset[str] | None = None,
+        answers: tuple[TrackerResult, ...] | None = None,
     ) -> _QueryAttempt:
         """Run ONE tracker query and the kind-specific identity narrowing.
 
@@ -1379,6 +1398,7 @@ class GrabOrchestrator:
             original_title: The follow's original-language title (idem).
             year: The follow's release year.
             only: The trackers to ask, or ``None`` for every one.
+            answers: Releases already read, narrowed in place of asking any tracker.
 
         Returns:
             The :class:`_QueryAttempt` for this query.
@@ -1391,7 +1411,9 @@ class GrabOrchestrator:
         # failures come back as taxa on the outcome — see _search_chain.
         try:
             outcome: SearchOutcome = (
-                self._tracker_registry.search_candidates(query, media_type, year)
+                SearchOutcome(results=list(answers), trackers_queried=1)
+                if answers is not None
+                else self._tracker_registry.search_candidates(query, media_type, year)
                 if only is None
                 else self._tracker_registry.search_candidates(query, media_type, year, only=only)
             )
@@ -1558,6 +1580,7 @@ class GrabOrchestrator:
         *,
         exclude_hashes: frozenset[str] = frozenset(),
         picked: bool = False,
+        answers: tuple[TrackerResult, ...] | None = None,
     ) -> _SearchChainResult:
         """Run the chain, and never conclude « nothing » from a search read in part (row 709).
 
@@ -1572,15 +1595,27 @@ class GrabOrchestrator:
             profile: The effective :class:`QualityProfile`.
             exclude_hashes: Lowercase info-hashes to drop from ranking.
             picked: Whether a person named the release: a name that states no year is then theirs to judge.
+            answers: Releases already read, chosen from in place of asking any tracker.
 
         Returns:
-            The chain's result, or the inconclusive verdict of what could not be read.
+            The chain's result, or the inconclusive verdict of what could not be read. A season's carries what the
+            trackers answered, its episodes among them.
         """
         unread: list[_SearchChainResult] = []
         unanswered: set[str] = set()
+        seen: list[TrackerResult] = []
         result = self._search_chain_read(
-            item, profile, exclude_hashes=exclude_hashes, unread=unread, unanswered=unanswered, picked=picked
+            item,
+            profile,
+            exclude_hashes=exclude_hashes,
+            unread=unread,
+            unanswered=unanswered,
+            picked=picked,
+            answers=answers,
+            seen=seen,
         )
+        if item.kind == "season":
+            result = replace(result, answers=tuple({_release_key(one): one for one in seen}.values()))
         if result.top is not None and unread:
             # The best of what was READ: a better release may be at the tracker that did not answer. The release is
             # taken at once, and the verdict names the trackers for the screens to say.
@@ -1612,6 +1647,8 @@ class GrabOrchestrator:
         unread: list[_SearchChainResult],
         unanswered: set[str],
         picked: bool = False,
+        answers: tuple[TrackerResult, ...] | None = None,
+        seen: list[TrackerResult],
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
 
@@ -1695,6 +1732,8 @@ class GrabOrchestrator:
                 in error or held off beside a healthy one) or not at all (a retry's outage).
             unanswered: Receives the names of the trackers those queries were not answered by.
             picked: Whether a person named the release (:meth:`grab`).
+            answers: Releases already read, chosen from in place of asking any tracker.
+            seen: Receives every release the trackers answered, before any narrowing.
 
         Returns:
             A :class:`_SearchChainResult` whose ``exit_path`` is one of the
@@ -1722,7 +1761,8 @@ class GrabOrchestrator:
         judge = self._judge_of(item, title, original_title)
         spellings = search_spellings(item, title, original_title, year, other_titles=self._other_titles_of(item))
         first_query = spellings[0][1]
-        first = self._query_and_narrow(item, first_query, title, original_title, year)
+        first = self._query_and_narrow(item, first_query, title, original_title, year, answers=answers)
+        seen.extend(first.raw)
         if first.hard_stop is not None:
             return first.hard_stop
         if first.partly_unread:
@@ -1781,7 +1821,7 @@ class GrabOrchestrator:
         chosen = first
         served = _served(first)
         answered = first.answered
-        for kind, retry_query in spellings[1:]:
+        for kind, retry_query in spellings[1:] if answers is None else []:
             waiting = answered - served
             if served and not waiting:
                 break
@@ -1798,6 +1838,7 @@ class GrabOrchestrator:
             retried = self._query_and_narrow(
                 item, retry_query, title, original_title, year, only=waiting if served else None
             )
+            seen.extend(retried.raw)
             if retried.hard_stop is not None:
                 # The retry could not be read: the first attempt's verdict is not overwritten, and
                 # what this spelling holds is not known either (row 709).
@@ -2273,6 +2314,27 @@ class GrabOrchestrator:
         """
         return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes))
 
+    def search_among(
+        self,
+        item: WantedItem,
+        profile: QualityProfile,
+        answers: tuple[TrackerResult, ...],
+        *,
+        exclude_hashes: frozenset[str] = frozenset(),
+    ) -> SearchVerdict:
+        """State what :meth:`search` would take for a want among releases already read. Asks no tracker.
+
+        Args:
+            item: The wanted item.
+            profile: The effective quality profile.
+            answers: The releases read, by another search.
+            exclude_hashes: Lowercase info-hashes to drop from ranking.
+
+        Returns:
+            The verdict, by the chain :meth:`search` runs.
+        """
+        return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes, answers=answers))
+
     @staticmethod
     def _verdict_of(item: WantedItem, result: _SearchChainResult) -> SearchVerdict:
         """State what a run of the shared chain concluded, by the table of :meth:`search`.
@@ -2323,6 +2385,7 @@ class GrabOrchestrator:
             not_freeleech_on=result.not_freeleech_on,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
             unanswered_on=result.unanswered_on,
+            answers=result.answers,
         )
 
     def grab(
@@ -2523,6 +2586,9 @@ class GrabOrchestrator:
                     break
                 if _payload_tried(attempt.source, exclude_hashes):
                     refusal: str | None = "tried_hash"
+                elif _ratio_held(self._torrent_client, attempt.source):
+                    # RWK's torrent is never filed: taken as this request's, it would wait for ever.
+                    refusal = "ratio_hash"
                 elif isinstance(self._scope, TorrentScope):
                     refusal = _scope_refusal(self._torrent_client, attempt.source, self._scope)
                 elif self._sandbox_categories:
@@ -2531,7 +2597,7 @@ class GrabOrchestrator:
                     break
                 if refusal is None:
                     break
-                if refusal not in ("shared_hash", "sandbox_hash", "tried_hash"):
+                if refusal not in ("shared_hash", "sandbox_hash", "tried_hash", "ratio_hash"):
                     return self._retryable(media_ref, refusal, chosen=attempt.chosen)
                 remaining = [pair for pair in remaining if pair[0] is not attempt.chosen]
                 if not remaining:
@@ -2610,7 +2676,7 @@ class GrabOrchestrator:
                 # client, seeding for a request that would take another one. The client itself says.
                 landed = None if intent_hash is None else _in_client(self._torrent_client, intent_hash, self._scope)
                 if landed is not True:
-                    not_added = landed is False and _answered(exc)
+                    not_added = landed is False and add_refused(exc)
                     raise
                 assert intent_hash is not None  # only a known hash is looked up
                 log.warning("acquire.grab.add_failed_but_held", info_hash=intent_hash, error=str(exc))

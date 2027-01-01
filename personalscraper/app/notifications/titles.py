@@ -2,8 +2,8 @@
 
 The events of an obligation carry its torrent's hash, never a title. :func:`medium_title` reads it from
 ``acquire.db``, most telling first: the folder a correction renamed since, the medium its journey was identified
-as when it is not the one asked for, the follow the grab served (each with its season and episode), the release
-that was grabbed, then the folder or file the media went to.
+as when it is not the one asked for, the follow the grab served, its own journey when no follow served it (each
+with its season and episode), the release that was grabbed, then the folder or file the media went to.
 A torrent ``acquire.db`` says nothing of is named as the process's torrent client knows it.
 Nothing is invented and a hash is never a title: with no source it answers ``None``, and the relay words a
 neutral label in the recipient's language.
@@ -114,7 +114,10 @@ def _stored_title(
     Returns:
         The title, ``None`` when nothing names the torrent.
     """
+    from personalscraper.app.trackers.media import numbered  # noqa: PLC0415 — every command imports this module
+
     row = store.provenance.by_hash(info_hash)
+    season, episode = (None, None) if row is None else (row.season, row.episode)
     title = None
     if corrected is not None:
         media = corrected()
@@ -127,12 +130,13 @@ def _stored_title(
         followed = store.follow.get(row.followed_id)
         if followed is not None:
             title = followed.shown_title if titles is None else titles.of_follow(followed)
+    if title is None and corrected is not None and (row is None or row.followed_id is None):
+        # Added by hand: its own journey names it, as its card and what is owed on it do.
+        own = corrected().own(store, info_hash)
+        if own is not None and own.title is not None:
+            title, season, episode = own.title, own.season, own.episode
     if title is not None:
-        if row is not None and row.season is not None and row.episode is not None:
-            return f"{title} S{row.season:02d}E{row.episode:02d}"
-        if row is not None and row.season is not None:
-            return f"{title} S{row.season:02d}"
-        return title
+        return numbered(title, season, episode)
     if row is not None and row.release_name:
         return row.release_name
     named = path_title(dispatched_path) or (path_title(row.dispatch_path) if row is not None else None)

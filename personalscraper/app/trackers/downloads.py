@@ -33,6 +33,7 @@ from personalscraper.app.trackers.media import (
     held_instead,
     ids_of,
     ids_of_keys,
+    journey_medium,
     library_poster,
     library_title,
     taken_instead,
@@ -46,7 +47,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import SeedObligation, WantedItem
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
-    from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.app.tunnels.model import FiledRelease, Tunnel, TunnelId
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
@@ -285,6 +286,10 @@ class _TunnelsByHash(Protocol):
 
     def by_hash(self, info_hash: str) -> Tunnel | None:
         """Return a torrent's tunnel, or ``None``."""
+        ...
+
+    def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Return the records in place that carry a tunnel."""
         ...
 
 
@@ -644,7 +649,7 @@ class DownloadsRead:
         corrected: CorrectedMedia,
         filed: IndexItem | None,
     ) -> _Medium:
-        """Name the medium an entry carries: its wanted row's, else its tunnel's, its folder's, or its name's.
+        """Name the medium an entry carries: its wanted row's, else its journey's, its folder's, or its name's.
 
         Args:
             store: The open store.
@@ -708,9 +713,16 @@ class DownloadsRead:
             if ids is None and filed is not None and (filed.kind == "show" or kind == "movie"):
                 ids, named = filed.media_ref(), filed.title
                 kind = "season" if filed.kind == "show" and kind == "movie" else kind
+        # NOTHING GRABBED IT: its own journey names it, as what is owed on it and its notifications do.
+        own = None
+        if since is None and wanted is None:
+            own = journey_medium(store, tunnel, self._tunnels.filed_by)
+        if own is not None:
+            ids = ids or own.ids
         medium_kind: Literal["movie", "show"] = "movie" if kind == "movie" else "show"
         title = (
             (follow_title(store, followed_id) if since is None else library_title(since, medium_kind))
+            or (None if own is None else own.title)
             or named
             or item.name
         )

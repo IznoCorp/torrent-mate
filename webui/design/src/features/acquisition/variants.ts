@@ -321,5 +321,5 @@ export const filmYearField = cva(
  */
 export const followRows = cva(
   "[&_.card]:min-h-[130px] [&_.card:has([data-part='card/foot'])]:min-h-[196px] "
-    + "desktop:[&_.card:has([data-part='card/foot'])]:min-h-[166px]",
+    + "desk:[&_.card:has([data-part='card/foot'])]:min-h-[166px]",
 );

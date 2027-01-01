@@ -39,10 +39,11 @@ from personalscraper.app.notifications.push_events import AppStoreAccounts, AppS
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
 from personalscraper.app.notifications.wiring import notices_bus
+from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
-from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunTrigger
+from personalscraper.app.supervisor.model import AcquisitionJob, CrossSeedJob, JobKind, Lane, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system.components import (
     SUPERVISOR,
@@ -63,6 +64,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import EnvironmentIsolationError, assert_isolated, assert_prod_scoped
 from personalscraper.conf.loader import resolve_config_path
+from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
@@ -79,6 +81,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._reswitch import _StallClient
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
@@ -353,6 +356,43 @@ def library_plex_factory(config: Config, settings: Settings) -> Callable[[], Ple
     """
     library = library_settings(config, settings)
     return partial(PlexClient, library.plex_url, library.plex_token) if library.plex_token else None
+
+
+def _switch_asker(
+    services: AppServices, config: Config, store: AcquireStore, torrent_client: _StallClient
+) -> Callable[[float], None]:
+    """Build what asks a grab pass between two scheduled ones when a dead download is due a switch.
+
+    The scheduled grab passes are twelve hours apart: a download that received nothing would wait that long
+    past its deadline. Nothing is asked where the scheduled grab pass is off.
+
+    Args:
+        services: The application services (the run queue and the system actor).
+        config: The loaded configuration (the schedules and the client's scope).
+        store: The acquire store.
+        torrent_client: The torrent client.
+
+    Returns:
+        The tick, given the cycle's epoch; it never raises.
+    """
+    from personalscraper.acquire._reswitch import reswitch_due  # noqa: PLC0415 — with the engine only
+
+    def ask(now: float) -> None:
+        """Ask one grab pass when one is due."""
+        schedules = config.schedules
+        if not (schedules.enabled and cadence(JobId.GRAB, current_environment(), schedules).enabled):
+            return
+        try:
+            if reswitch_due(store, torrent_client, now, scope=config.torrent.active_scope()):
+                services.runs.ask_acquisition(
+                    services.credentials.system_actor(),
+                    AcquisitionJob(JobKind.GRAB),
+                    trigger=RunTrigger.SCHEDULE,
+                )
+        except Exception as exc:  # noqa: BLE001 — the watch goes on; the scheduled pass still judges
+            log.warning("supervisor.switch_not_asked", error=type(exc).__name__)
+
+    return ask
 
 
 def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable[[str], bool]:
@@ -645,14 +685,20 @@ def supervise(ctx: typer.Context) -> None:
         # when it was seen up for one whole deadline (row 732).
         from personalscraper.acquire._reswitch import record_client_connection  # noqa: PLC0415 — with the engine only
 
-        supervisor.attach_connection_watch(
-            partial(
-                record_client_connection,
-                acquire.store,
-                app_context.torrent_client,
-                cadence_s=config.watch.poll_interval_s,
-            )
+        read_connection = partial(
+            record_client_connection,
+            acquire.store,
+            app_context.torrent_client,
+            cadence_s=config.watch.poll_interval_s,
         )
+        switch_asker = _switch_asker(services, config, acquire.store, app_context.torrent_client)
+
+        def watch_connection(now: float) -> None:
+            """Record the client's connection, then ask the pass a dead download is due."""
+            read_connection(now)
+            switch_asker(now)
+
+        supervisor.attach_connection_watch(watch_connection)
     if app_context.torrent_client is not None:
         # What the queue says of the downloads under way: their progress, a pause, a standstill, a removal.
         from personalscraper.acquire.download_readings import DownloadReader  # noqa: PLC0415 — with the engine only

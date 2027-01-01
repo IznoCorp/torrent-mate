@@ -259,6 +259,7 @@ class SchedulerFact(ContractModel):
         "cross-seed-sweep",
         "owed-retry",
         "plex-watchlist-refresh",
+        "rwk",
     ]
     enabled: bool
     cron: str

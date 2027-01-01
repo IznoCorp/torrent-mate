@@ -3884,6 +3884,45 @@
         "title": "EpisodeRename",
         "type": "object"
       },
+      "EpisodesAloneModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``EpisodesAlone``: on a season that found no pack, the episodes to be had one by one.\n\nAttributes:\n    found: The wanted episodes a release was read for, which ``takeSeasonEpisodes`` takes.\n    missing: The other wanted episodes, searched one by one once taken.\n    causes: How many releases of the missing episodes each filter refused; empty when none of theirs was read.\n    by_episodes_at: When the season's request goes on by episodes by itself, epoch seconds.",
+        "properties": {
+          "byEpisodesAt": {
+            "title": "Byepisodesat",
+            "type": "integer"
+          },
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/RefusalCountModel"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "found": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "found",
+          "missing",
+          "causes",
+          "byEpisodesAt"
+        ],
+        "title": "EpisodesAloneModel",
+        "type": "object"
+      },
       "FilingProgressModel": {
         "additionalProperties": false,
         "description": "Where one filing stands; facts, which the interface words.\n\nAttributes:\n    item: The staged folder's name.\n    disk: The destination disk's id.\n    folder: The destination folder, relative to the disk's root.\n    state: What it is doing.\n    since: Since when, epoch seconds; for a stall, when the last byte was copied.\n    bytes_done: The bytes copied; ``None`` when the copy cannot say it.\n    bytes_total: The bytes to copy.\n    eta_seconds: The time left; ``None`` while nothing founds it.\n    position: Its rank in the queue; ``None`` when it is alone.\n    queue_length: How many that queue holds.",
@@ -8390,7 +8429,7 @@
       },
       "PendingDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PendingDecision``: a decision awaiting arbitration.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The staging folder it settles.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    at: When it was filed, epoch seconds.\n    candidates: What it offers.\n    year: The year, where the folder names one.\n    kept: A re-opened decision's earlier choice; left out on one never settled.",
+        "description": "The contract's ``PendingDecision``: a decision awaiting arbitration.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The staging folder it settles: its path for ``pipeline.control``, its name for anyone else.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    at: When it was filed, epoch seconds.\n    candidates: What it offers.\n    year: The year, where the folder names one.\n    kept: A re-opened decision's earlier choice; left out on one never settled.",
         "properties": {
           "at": {
             "title": "At",
@@ -10956,7 +10995,7 @@
       },
       "RatioKeeperModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RatioKeeper``: the room the ratio torrents take, and its bounds.\n\nAttributes:\n    client_available: Whether the download client answered.\n    client_off: Whether it is switched off, rather than silent.\n    tag: The tag of this environment's ratio torrents, ``None`` when none is set.\n    ceiling_bytes: The most every environment's may take together.\n    used_bytes: What they take, ``None`` when it is not known.\n    others_bytes: The part of it the other environments' take, ``None`` likewise.\n    free_space_floor_bytes: The free space their disk must keep.\n    free_space_bytes: Its free space now, ``None`` when no folder is set or it cannot be read.\n    folder_set: Whether the arrival folder is set.",
+        "description": "The contract's ``RatioKeeper``: the room the ratio torrents take, and its bounds.\n\nAttributes:\n    client_available: Whether the download client answered.\n    client_off: Whether it is switched off, rather than silent.\n    tag: The tag of this environment's ratio torrents, ``None`` when none is set.\n    ceiling_bytes: The most every environment's may take together.\n    used_bytes: What they take, ``None`` when it is not known.\n    others_bytes: The part of it the other environments' take, ``None`` likewise.\n    free_space_floor_bytes: The free space their disk must keep.\n    free_space_bytes: Its free space now, ``None`` when no folder is set or it cannot be read.\n    folder_set: Whether the arrival folder is set.\n    mode: ``rwk.mode``.\n    trackers: Each tracker's switch and batch, and what was taken from it in the last day.\n    engine_running: Whether the engine that runs queued passes is up.",
         "properties": {
           "ceilingBytes": {
             "title": "Ceilingbytes",
@@ -10969,6 +11008,17 @@
           "clientOff": {
             "title": "Clientoff",
             "type": "boolean"
+          },
+          "engineRunning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enginerunning"
           },
           "folderSet": {
             "title": "Folderset",
@@ -10988,6 +11038,15 @@
           "freeSpaceFloorBytes": {
             "title": "Freespacefloorbytes",
             "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "trial",
+              "on"
+            ],
+            "title": "Mode",
+            "type": "string"
           },
           "othersBytes": {
             "anyOf": [
@@ -11011,6 +11070,13 @@
             ],
             "title": "Tag"
           },
+          "trackers": {
+            "items": {
+              "$ref": "#/components/schemas/RwkTrackerSettingModel"
+            },
+            "title": "Trackers",
+            "type": "array"
+          },
           "usedBytes": {
             "anyOf": [
               {
@@ -11032,9 +11098,179 @@
           "othersBytes",
           "freeSpaceFloorBytes",
           "freeSpaceBytes",
-          "folderSet"
+          "folderSet",
+          "mode",
+          "trackers",
+          "engineRunning"
         ],
         "title": "RatioKeeperModel",
+        "type": "object"
+      },
+      "RatioPassModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RatioPass``.",
+        "properties": {
+          "byHand": {
+            "title": "Byhand",
+            "type": "boolean"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RwkCandidateModel"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "trial",
+              "on"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "runUid": {
+            "title": "Runuid",
+            "type": "string"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "number"
+          },
+          "stoppedReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "trial",
+                  "off",
+                  "tracker_off",
+                  "tracker_breached",
+                  "rules_unknown",
+                  "held_off",
+                  "batch_reached",
+                  "held_limit",
+                  "ceiling_reached",
+                  "floor_reached",
+                  "size_unknown",
+                  "client_unavailable",
+                  "no_folder",
+                  "folder_unavailable",
+                  "folder_outside_sandbox",
+                  "no_tag",
+                  "lock_busy",
+                  "freeleech_gone",
+                  "no_seeder",
+                  "too_many_seeders",
+                  "too_large",
+                  "in_library",
+                  "followed",
+                  "freeleech_unconfirmed",
+                  "in_client",
+                  "fetch_failed",
+                  "obligation_unwritten",
+                  "add_failed",
+                  "no_free_release",
+                  "library_unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stoppedreason"
+          },
+          "trackers": {
+            "items": {
+              "$ref": "#/components/schemas/RwkPassTrackerModel"
+            },
+            "title": "Trackers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runUid",
+          "mode",
+          "byHand",
+          "startedAt",
+          "endedAt",
+          "stoppedReason",
+          "trackers",
+          "candidates"
+        ],
+        "title": "RatioPassModel",
+        "type": "object"
+      },
+      "RatioPassStateModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RatioPassState``.",
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioPassModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pendingCandidateId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pendingcandidateid"
+          },
+          "pendingRunUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pendingrunuid"
+          }
+        },
+        "required": [
+          "pendingRunUid",
+          "pendingCandidateId",
+          "last"
+        ],
+        "title": "RatioPassStateModel",
+        "type": "object"
+      },
+      "RatioRunQueuedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RatioRunQueued``.",
+        "properties": {
+          "runUid": {
+            "title": "Runuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runUid"
+        ],
+        "title": "RatioRunQueuedModel",
         "type": "object"
       },
       "ReassignBody": {
@@ -11327,6 +11563,8 @@
           "acquisition.release_chosen",
           "acquisition.held",
           "acquisition.season_unknown",
+          "acquisition.season_pack_found",
+          "acquisition.nothing_to_take",
           "acquisition.nothing_sought",
           "acquisition.client_silent",
           "acquisition.still_arriving",
@@ -11384,6 +11622,9 @@
           "tracker.not_found",
           "tracker.broken_obligation_not_found",
           "download.not_found",
+          "ratio.off",
+          "ratio.no_tracker",
+          "ratio.candidate_not_found",
           "download.client_unavailable",
           "cross_seed.not_running",
           "cross_seed.duplicate",
@@ -11762,7 +12003,11 @@
               "pass_gap",
               "connection_recent",
               "size_unknown",
-              "download_path_unknown"
+              "download_path_unknown",
+              "no_other_release",
+              "search_unanswered",
+              "seeding_owed",
+              "rules_unknown"
             ],
             "title": "Reason",
             "type": "string"
@@ -13046,6 +13291,291 @@
         "title": "RunSummary",
         "type": "object"
       },
+      "RwkCandidateModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RwkCandidate``.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notTaken": {
+            "anyOf": [
+              {
+                "enum": [
+                  "trial",
+                  "off",
+                  "tracker_off",
+                  "tracker_breached",
+                  "rules_unknown",
+                  "held_off",
+                  "batch_reached",
+                  "held_limit",
+                  "ceiling_reached",
+                  "floor_reached",
+                  "size_unknown",
+                  "client_unavailable",
+                  "no_folder",
+                  "folder_unavailable",
+                  "folder_outside_sandbox",
+                  "no_tag",
+                  "lock_busy",
+                  "freeleech_gone",
+                  "no_seeder",
+                  "too_many_seeders",
+                  "too_large",
+                  "in_library",
+                  "followed",
+                  "freeleech_unconfirmed",
+                  "in_client",
+                  "fetch_failed",
+                  "obligation_unwritten",
+                  "add_failed",
+                  "no_free_release",
+                  "library_unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottaken"
+          },
+          "pointsPerGibDay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointspergibday"
+          },
+          "pointsSource": {
+            "enum": [
+              "published",
+              "estimate",
+              "none"
+            ],
+            "title": "Pointssource",
+            "type": "string"
+          },
+          "rankedBy": {
+            "enum": [
+              "points",
+              "seeders"
+            ],
+            "title": "Rankedby",
+            "type": "string"
+          },
+          "seeders": {
+            "title": "Seeders",
+            "type": "integer"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "taken": {
+            "title": "Taken",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tracker": {
+            "enum": [
+              "c411",
+              "v3x",
+              "draupnirr"
+            ],
+            "title": "Tracker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tracker",
+          "title",
+          "sizeBytes",
+          "seeders",
+          "pointsPerGibDay",
+          "pointsSource",
+          "rankedBy",
+          "taken",
+          "notTaken"
+        ],
+        "title": "RwkCandidateModel",
+        "type": "object"
+      },
+      "RwkPassTrackerModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RwkPassTracker``.",
+        "properties": {
+          "free": {
+            "title": "Free",
+            "type": "integer"
+          },
+          "name": {
+            "enum": [
+              "c411",
+              "v3x",
+              "draupnirr"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "searched",
+              "failed",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "trial",
+                  "off",
+                  "tracker_off",
+                  "tracker_breached",
+                  "rules_unknown",
+                  "held_off",
+                  "batch_reached",
+                  "held_limit",
+                  "ceiling_reached",
+                  "floor_reached",
+                  "size_unknown",
+                  "client_unavailable",
+                  "no_folder",
+                  "folder_unavailable",
+                  "folder_outside_sandbox",
+                  "no_tag",
+                  "lock_busy",
+                  "freeleech_gone",
+                  "no_seeder",
+                  "too_many_seeders",
+                  "too_large",
+                  "in_library",
+                  "followed",
+                  "freeleech_unconfirmed",
+                  "in_client",
+                  "fetch_failed",
+                  "obligation_unwritten",
+                  "add_failed",
+                  "no_free_release",
+                  "library_unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RwkRefusedModel"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "reason",
+          "seen",
+          "free",
+          "refused"
+        ],
+        "title": "RwkPassTrackerModel",
+        "type": "object"
+      },
+      "RwkRefusedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RwkRefused``.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "freeleech_unstated",
+              "not_free",
+              "no_seeder",
+              "too_many_seeders",
+              "size_unknown",
+              "too_large",
+              "in_library",
+              "followed",
+              "in_client"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "count"
+        ],
+        "title": "RwkRefusedModel",
+        "type": "object"
+      },
+      "RwkTrackerSettingModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RwkTrackerSetting``.",
+        "properties": {
+          "batch": {
+            "title": "Batch",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "enum": [
+              "c411",
+              "v3x",
+              "draupnirr"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "takenToday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takentoday"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "batch",
+          "takenToday"
+        ],
+        "title": "RwkTrackerSettingModel",
+        "type": "object"
+      },
       "SameIdFolderModel": {
         "additionalProperties": false,
         "description": "One folder of a medium several library folders hold, with what tells it from the others.\n\nAttributes:\n    id: What names it in an act.\n    disk: Its disk.\n    folder: ``<category>/<media folder>``.\n    videos: Its video files.\n    size_bytes: What they weigh together.\n    resolutions: The resolutions among them, the most files first.\n    codecs: The video codecs among them, likewise.\n    audio_languages: The languages their audio tracks name.\n    audio_unnamed: Whether an audio track of theirs names no language.\n    subtitle_languages: The languages their subtitles name.\n    episodes: The episodes they hold, in order; none for a film.\n    other_files: The files beside its videos that a deletion would lose for good.\n    block: Why it cannot be acted on, ``None`` when it can.\n    kept: Why a deletion would keep it now, ``None`` when it would go.\n    owed_until: On a seeding owed, when it is met, epoch seconds.\n    tracker: On seeding rules that are not written, the tracker.",
@@ -13309,7 +13839,8 @@
               "library-catalogue-refresh",
               "cross-seed-sweep",
               "owed-retry",
-              "plex-watchlist-refresh"
+              "plex-watchlist-refresh",
+              "rwk"
             ],
             "title": "Id",
             "type": "string"
@@ -13567,7 +14098,7 @@
       },
       "SearchRefusalsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    max_release_size_decimal_gigabytes: The size ceiling the search ran under, as it was set, in decimal gigabytes;\n        left out when no release was refused for its size.\n    max_release_size_for: What that ceiling is the ceiling of; left out with it.\n    freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;\n        left out when none was.\n    unanswered_trackers: The trackers that did not answer the search that kept a release: what they hold was\n        not compared; left out when all answered.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.",
+        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    max_release_size_decimal_gigabytes: The size ceiling the search ran under, as it was set, in decimal gigabytes;\n        left out when no release was refused for its size.\n    max_release_size_for: What that ceiling is the ceiling of; left out with it.\n    freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;\n        left out when none was.\n    unanswered_trackers: The trackers that did not answer the search that kept a release: what they hold was\n        not compared; left out when all answered.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.\n    episodes_alone: On a season's search that took no pack, the episodes to be had one by one; left out when\n        there is none.",
         "properties": {
           "acceptedAudio": {
             "items": {
@@ -13598,6 +14129,16 @@
               }
             ],
             "title": "Episode"
+          },
+          "episodesAlone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpisodesAloneModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "freeleechOnlyTrackers": {
             "anyOf": [
@@ -14402,7 +14943,7 @@
       },
       "SettledDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.\n    applying: Beside ``held_as``, ``True`` while ``choice`` is still being applied; left out where it was refused.",
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled: its path for ``pipeline.control``, its name for anyone else.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.\n    applying: Beside ``held_as``, ``True`` while ``choice`` is still being applied; left out where it was refused.",
         "properties": {
           "applying": {
             "anyOf": [
@@ -19656,6 +20197,150 @@
           }
         },
         "summary": "Set Episode Aside"
+      }
+    },
+    "/acquisition/follows/{followedId}/seasons/{season}/episodes": {
+      "post": {
+        "description": "Take the episodes of a season whose request found no pack: \u00ab Prendre les \u00e9pisodes \u00bb.\n\nArgs:\n    followed_id: The medium's key.\n    season: The season, from 1.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    response: The response, whose status says whether the episodes were already asked.\n\nReturns:\n    201 the episodes asked one by one, or 200 ``reused``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` or ``season``.\n    AppNotFound: ``acquisition.not_found`` when nothing the caller may see stands under the key.\n    AppForbidden: ``acquisition.not_requester`` on a follow that is not the caller's.\n    AppConflict: ``acquisition.season_pack_found``, ``acquisition.nothing_to_take``, ``follow.paused`` or\n        ``follow.ambiguous``.",
+        "operationId": "takeSeasonEpisodes",
+        "parameters": [
+          {
+            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+            "in": "path",
+            "name": "followedId",
+            "required": true,
+            "schema": {
+              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+              "title": "Followedid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the season, 1-based",
+            "in": "path",
+            "name": "season",
+            "required": true,
+            "schema": {
+              "description": "the season, 1-based",
+              "title": "Season",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonGrabbed"
+                }
+              }
+            },
+            "description": "the episodes were already asked one by one"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonGrabbed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Take Season Episodes"
       }
     },
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
@@ -34884,6 +35569,308 @@
           }
         },
         "summary": "Read Ratio Keeper"
+      }
+    },
+    "/trackers/ratio-keeper/candidates/{candidateId}/take": {
+      "post": {
+        "description": "Ask the take of one candidate.\n\nArgs:\n    candidate_id: The candidate.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queued request's uid.",
+        "operationId": "takeRatioCandidate",
+        "parameters": [
+          {
+            "description": "the candidate of the last pass",
+            "in": "path",
+            "name": "candidateId",
+            "required": true,
+            "schema": {
+              "description": "the candidate of the last pass",
+              "title": "Candidateid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioRunQueuedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Take Ratio Candidate"
+      }
+    },
+    "/trackers/ratio-keeper/pass": {
+      "get": {
+        "description": "RWK's latest pass and what is pending.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Both.",
+        "operationId": "readRatioPass",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioPassStateModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Ratio Pass"
+      },
+      "post": {
+        "description": "Ask a pass of RWK now.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queued request's uid.",
+        "operationId": "runRatioPass",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioRunQueuedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Run Ratio Pass"
       }
     },
     "/trackers/yields": {

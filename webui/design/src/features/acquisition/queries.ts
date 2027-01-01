@@ -25,6 +25,7 @@ import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { withStops } from "./follow-stop";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
@@ -394,7 +395,9 @@ export function useTriggerOff(): TriggerOff | null {
 /** What the operator follows. */
 export function useFollows() {
   const world = useUiState().scen === "loaded" ? "loaded" : "";
-  return useQuery(followsQuery(world));
+  // EACH FOLLOW WITH WHAT STOPS IT, read off the queue « À traiter » draws: one answer for every surface.
+  const queue = useAcquisitionQueue(world).data;
+  return useQuery({ ...followsQuery(world), select: (follows) => withStops(follows, queue) });
 }
 
 // The status a refusal by the account's rights answers with (§ 17).

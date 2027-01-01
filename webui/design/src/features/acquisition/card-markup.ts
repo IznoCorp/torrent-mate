@@ -11,7 +11,7 @@
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
 import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
-import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
+import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { identityAttributes, providerAddress } from "../../lib/held-identity";
@@ -862,6 +862,10 @@ function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>
   if (medium.releaseUndated && !medium.foundNothing) return awaitedUndatedSentence(medium);
   // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
   // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
+  // NO PACK, EPISODES TO BE HAD: what is offered, and when it goes by episodes without the gesture.
+  const alone = medium.searchRefusals?.episodesAlone;
+  if (alone !== undefined)
+    return `${episodesAloneSaid(alone, i18next.t)}. ${episodesAloneWaitSaid(alone, i18next.t)}`;
   return medium.foundNothing
     ? searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals, steady)
     : undefined;

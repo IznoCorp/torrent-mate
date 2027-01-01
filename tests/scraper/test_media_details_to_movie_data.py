@@ -236,3 +236,12 @@ class TestCoerceToShowData:
         assert out["title"] == "X"
         assert out["seasons"][0]["season_number"] == 1
         assert out["seasons"][0]["episode_count"] == 10
+
+
+def test_the_providers_vote_count_reaches_the_nfo() -> None:
+    """A rated film keeps its count; an unrated one states neither figure, never 0."""
+    rated = _media_details_to_movie_data(MediaDetails(provider="tmdb", provider_id="1", rating=6.5, vote_count=94))
+    unrated = _media_details_to_movie_data(MediaDetails(provider="tmdb", provider_id="2"))
+
+    assert (rated["vote_average"], rated["vote_count"]) == (6.5, 94)
+    assert (unrated["vote_average"], unrated["vote_count"]) == (None, None)

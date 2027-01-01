@@ -20,7 +20,7 @@ import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
-import { askRemoved } from "./request-drop";
+import { askRemoved, somethingTaken } from "./request-drop";
 import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
@@ -34,6 +34,9 @@ export const EPISODE_SET_ASIDE = "episode-set-aside";
 const SEASON = "set-aside-season";
 const EPISODE = "set-aside-episode";
 
+/** The mark of an act on a request nothing was downloaded for: no torrent is spoken of. */
+const NOTHING = "set-aside-nothing";
+
 /** Where a one-off asked: the contract's own `via` token. Its request ends by « Abandonner la demande ». */
 const ASKED_ONCE = "request";
 
@@ -46,28 +49,34 @@ type EpisodeCard = {
   kind?: string | null;
   season?: number | null;
   episode?: number | null;
+  journeyId?: string | null;
   requester?: { via?: string | null } | null;
   requesters?: readonly { id: string; via?: string | null }[];
   ladder?: readonly { rung: string; state: string; reason?: string | null }[];
 };
 
 /** The episode (or the whole season, `episode` null) an act sets aside, and the follow it is one of. */
-export type SetAsideUnit = { key: string; season: number; episode: number | null };
+export type SetAsideUnit = { key: string; season: number; episode: number | null; /** Nothing was downloaded. */ nothing?: true };
 
 /**
  * The episode a card's act sets aside, where the card offers it.
  *
  * @param card The card, as the queue serves it.
- * @returns The unit when the card is a followed show's episode (or season) whose complete download is never filed;
- *     else null — a film, a one-off and a removed follow's request end by « Abandonner la demande ».
+ * @returns The unit when the card is a followed show's episode (or season) whose complete download is never filed, or
+ *     a followed show's season request nothing was taken for (its way out); else null — a film, a one-off and a removed follow's request end by « Abandonner la demande ».
  */
 export function setAsideUnit(card: EpisodeCard): SetAsideUnit | null {
-  if (!leftByTheTriage(card) || card.kind === "movie" || card.season == null) return null;
+  if (card.kind === "movie" || card.season == null) return null;
+  const left = leftByTheTriage(card);
+  // A SEASON ASKED WHOLE WITH NOTHING TAKEN holds its episodes back: a person may stop waiting for it.
+  const waiting = !left && card.episode == null && card.journeyId == null && !somethingTaken(card);
+  if (!left && !waiting) return null;
   const via = (card.requesters ?? [])[0]?.via ?? card.requester?.via;
   // A REMOVED FOLLOW has no show to set an episode aside in: its request ends whole, by « Abandonner la demande ».
   if (via === ASKED_ONCE || askRemoved(card)) return null;
   const key = followKeyOf(card);
-  return key === null ? null : { key, season: card.season, episode: card.episode ?? null };
+  if (key === null) return null;
+  return { key, season: card.season, episode: card.episode ?? null, ...(waiting ? { nothing: true as const } : {}) };
 }
 
 /**
@@ -91,6 +100,7 @@ function carried(unit: SetAsideUnit): Record<string, string> {
     [FOLLOW_KEY]: unit.key,
     [SEASON]: String(unit.season),
     ...(unit.episode === null ? {} : { [EPISODE]: String(unit.episode) }),
+    ...(unit.nothing === true ? { [NOTHING]: "1" } : {}),
   };
 }
 
@@ -163,7 +173,7 @@ export async function setEpisodeAside(title: string, unit: SetAsideUnit | null):
   // THE SHEET IT WAS ASKED FROM speaks of a card that is gone: it leaves with it.
   closePanelOf(tappedIn);
   for (const queryKey of MOVED) await sharedQueryClient?.invalidateQueries({ queryKey });
-  toast?.show({ message: say("done") });
+  toast?.show({ message: say(unit.nothing === true ? "doneNothing" : "done") });
 }
 
 /**
@@ -179,7 +189,7 @@ export function openSetAsideConfirm(title: string, unit: SetAsideUnit | null): v
     heading: say("heading"),
     body: [{
       type: "paragraph",
-      runs: [...titledRuns(say("bodyBefore"), title), { text: say("bodyAfter") }],
+      runs: [...titledRuns(say("bodyBefore"), title), { text: say(unit?.nothing === true ? "bodyAfterNothing" : "bodyAfter") }],
     }],
     actions: [
       { text: say("confirm"), tone: "danger", run: () => setEpisodeAside(title, unit) },
@@ -199,7 +209,10 @@ function unitOn(element: HTMLElement | undefined): SetAsideUnit | null {
   const season = Number(element?.dataset.setAsideSeason);
   if (key === null || element?.dataset.setAsideSeason === undefined || !Number.isInteger(season)) return null;
   const episode = element.dataset.setAsideEpisode;
-  return { key, season, episode: episode === undefined ? null : Number(episode) };
+  return {
+    key, season, episode: episode === undefined ? null : Number(episode),
+    ...(element.dataset.setAsideNothing === undefined ? {} : { nothing: true as const }),
+  };
 }
 
 registerVerb(EPISODE_SET_ASIDE, (title, element) => openSetAsideConfirm(title, unitOn(element)));

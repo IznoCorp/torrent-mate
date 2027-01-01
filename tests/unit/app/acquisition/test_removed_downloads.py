@@ -374,6 +374,7 @@ def test_a_search_takes_again_what_will_never_be_filed_without_its_release(world
     if kind == "film":
         world.follows.create(actor(ALICE), FILM, title="Dune", kind="movie", year=2021)
         world.settle_all()
+        world.store._conn.execute("DELETE FROM wanted")  # noqa: SLF001 — the film has the one ask, grabbed
         row = world.store.wanted.add(
             WantedItem(
                 media_ref=FILM.ref(),

@@ -395,3 +395,20 @@ def test_only_a_removal_and_a_return_say_that_what_comes_changed(world: _World) 
     world.at(30)
 
     assert (world.said, world.coming) == (1, 1)
+
+
+def test_a_torrent_added_by_hand_is_said_at_the_next_look(world: _World) -> None:
+    """No request holds it, so no reading does: « Trackers » said « Rien en cours » until the watcher's poll."""
+    world.settled()
+    world.at(0)
+    world.client.others = world.client.others | {"c" * 40}
+
+    world.at(1 / 6)
+
+    assert world.said == 1
+    world.at(2 / 6)
+    assert world.said == 0
+
+    world.client.others = world.client.others | {"d" * 40}
+    world.at(2 / 6 + 1 / 60)
+    assert world.said == 0, "the client's list is asked every ten seconds, not at every turn of the loop"

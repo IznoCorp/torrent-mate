@@ -12,7 +12,7 @@ import { cva } from "../cva";
 
 /**
  * A grid of posters: three columns on a phone, one more at each width the port
- * reaches, up to eight. A container query, because the frame is narrower than the window it
+ * reaches, up to eight, and past that as many as fit at that size. A container query, because the frame is narrower than the window it
  * sits in, and the port is what the columns have room in.
  *
  * ITS TILES SIT AT THE TOP OF THEIR ROW. A tile is a `<button>`, and a stretched
@@ -27,8 +27,10 @@ export const posterGrid = cva(
     "@min-[820px]/port:grid-cols-[repeat(6,minmax(0,1fr))] " +
     // AND ON BY THE TILE'S WIDTH on a desktop (DECIDED 5 = B): 7 from ≈ 1 100 px of gallery, 8 from
     // ≈ 1 300, so a tile stays ≈ 160–180 px — the same tile, more of the library per screen.
+    // FROM 1 300 THE TILE'S WIDTH DECIDES: eight there, and one more for each further tile that fits,
+    // where a wider screen only made the posters grow (16 rows' worth at 1920 as at 2560).
     "@min-[1100px]/port:grid-cols-[repeat(7,minmax(0,1fr))] " +
-    "@min-[1300px]/port:grid-cols-[repeat(8,minmax(0,1fr))]",
+    "@min-[1300px]/port:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]",
 );
 
 /**

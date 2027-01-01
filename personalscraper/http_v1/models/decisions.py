@@ -14,6 +14,7 @@ Written from the contract's ``decisions`` operations, ``PendingDecision``, ``Set
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 
 from personalscraper.app.decisions.staged_medium import DecisionPlaces, HeldIdentity
@@ -147,7 +148,7 @@ class PendingDecisionModel(ContractModel):
 
     Attributes:
         id: The decision, as the verbs address it.
-        folder: The staging folder it settles.
+        folder: The staging folder it settles: its path for ``pipeline.control``, its name for anyone else.
         media_id: The staged medium its folder's card names; ``None`` where none does.
         journey_id: The latest tunnel opened on its folder; ``None`` where none was.
         kind: ``movie`` or ``show``.
@@ -219,7 +220,7 @@ class SettledDecisionModel(ContractModel):
 
     Attributes:
         id: The decision, as the verbs address it.
-        folder: The folder it settled.
+        folder: The folder it settled: its path for ``pipeline.control``, its name for anyone else.
         media_id: The staged medium its folder's card names; ``None`` where none does.
         journey_id: The latest tunnel opened on its folder; ``None`` where none was.
         kind: ``movie`` or ``show``.
@@ -304,24 +305,27 @@ class DecisionsModel(ContractModel):
     settled: list[SettledDecisionModel]
 
     @classmethod
-    def from_decisions(cls, decisions: Decisions, places: DecisionPlaces) -> DecisionsModel:
+    def from_decisions(cls, decisions: Decisions, places: DecisionPlaces, *, located: bool) -> DecisionsModel:
         """Map both lists.
 
         Args:
             decisions: The service's lists.
             places: By decision folder, the staged medium its card names and the journey on it.
+            located: Whether the reader is served each folder's path; else its name alone, no path of the machine.
 
         Returns:
             The body.
         """
         media, journeys = places.media_ids, places.journey_ids
-        return cls(
-            pending=[
-                PendingDecisionModel.from_pending(one, media.get(one.folder), journeys.get(one.folder))
-                for one in decisions.pending
-            ],
-            settled=[SettledDecisionModel.from_settled(one, places) for one in decisions.settled],
-        )
+        pending = [
+            PendingDecisionModel.from_pending(one, media.get(one.folder), journeys.get(one.folder))
+            for one in decisions.pending
+        ]
+        settled = [SettledDecisionModel.from_settled(one, places) for one in decisions.settled]
+        if not located:
+            pending = [one.model_copy(update={"folder": PurePosixPath(one.folder).name}) for one in pending]
+            settled = [one.model_copy(update={"folder": PurePosixPath(one.folder).name}) for one in settled]
+        return cls(pending=pending, settled=settled)
 
 
 class ResolveAsk(ContractModel):

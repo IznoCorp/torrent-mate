@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from personalscraper.app.system.service import SystemService
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.publication import UploadService
+    from personalscraper.app.trackers.ratio_control import RatioControlService
     from personalscraper.app.trackers.ratio_keeper import RatioKeeperService
     from personalscraper.app.trackers.ratio_measures import RatioMeasureService
     from personalscraper.app.trackers.service import DownloadService, TrackerService
@@ -156,6 +157,7 @@ class TrackerServices:
         uploads: The upload's gestures: the sheet, the publication or draft, its settlement and deletion.
         measures: What this environment's grabs cost in ratio, and what its torrents gave back.
         keeper: The room the ratio torrents take (RWK).
+        ratio: RWK's pass: read, « look now », « take ».
     """
 
     roster: TrackerService
@@ -164,6 +166,7 @@ class TrackerServices:
     uploads: UploadService
     measures: RatioMeasureService
     keeper: RatioKeeperService
+    ratio: RatioControlService
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,10 @@ const landed = (data: unknown) =>
 
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ provider: "tvdb", id: "350665" }) }));
 vi.mock("../../lib/store-access", () => ({ useStoreContent: () => 0 }));
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ known: true, id: "member", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
 // THE SURFACES AROUND THE « INFORMATIONS » ROW are not under test and each reads its own stores.
 vi.mock("./media-hero", () => ({ MediaHero: () => null }));
 vi.mock("./media-cast", () => ({ MediaCast: () => null }));

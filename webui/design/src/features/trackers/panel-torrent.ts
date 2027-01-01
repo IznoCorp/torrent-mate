@@ -25,6 +25,7 @@ import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, notAskedOf, sour
 import { isSeeding } from "./cross-seed-state";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { stateOf } from "./obligation-state";
+import { isRatioUnfinished, isUnfinished } from "./ratio-unfinished";
 import { messageOf } from "./obligation-outcome";
 import { ruleShownInWords } from "./rule-words";
 import { costInWords } from "../../lib/ratio-cost";
@@ -206,7 +207,9 @@ function owedLines(obligation: Obligation, ratioSaid: string): FactLine[] {
  */
 export function factsOf(entry: Download, obligation: Obligation | undefined): FactLine[] {
   const code = episodeCode(entry);
-  const deadline = deadlineOf(entry);
+  // NOTHING IS OWED YET on a ratio torrent still arriving: the line says it, and no floor nor date follows.
+  const notYet = isRatioUnfinished(entry);
+  const deadline = notYet ? null : deadlineOf(entry);
   const medium = entry.ids === null ? say("unknown") : code === "" ? entry.title : `${entry.title} · ${code}`;
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name, dotted: true },
@@ -225,7 +228,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     // FIXED AT THE TAKE, and no line for an entry no grab of the application took: it cost it nothing to say.
     ...(entry.ratioCost ? [{ c: i18next.t("ratioCost.title"), v: costInWords(entry.ratioCost) }] : []),
   ];
-  if (entry.state === "downloading") {
+  if (isUnfinished(entry)) {
     lines.push({ c: say("progress"), v: i18next.t("screens.torrents.progress", { percent: written(entry.progress * 100, 0) }) });
   }
   lines.push(
@@ -235,8 +238,8 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
     // THE TORRENT'S OWN RATIO, named so: « sur ce tracker » read as the account's (preprod reading, 2026-12-26).
     { c: say("ratio"), v: written(entry.ratio, 2) },
-    { c: say("obligation"), v: obligationOf(obligation, entry.deadlineState) },
-    ...(obligation === undefined ? [] : owedLines(obligation, written(entry.ratio, 2))),
+    { c: say("obligation"), v: notYet ? say("obligationNotYet") : obligationOf(obligation, entry.deadlineState) },
+    ...(obligation === undefined || notYet ? [] : owedLines(obligation, written(entry.ratio, 2))),
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
     ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),

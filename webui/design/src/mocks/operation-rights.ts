@@ -154,6 +154,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchForFollow: PILOT,
   grabForFollow: PILOT,
   grabSeasonForFollow: PILOT,
+  takeSeasonEpisodes: PILOT,
   setEpisodeAside: PILOT,
   resumeSeason: PILOT,
   requeueJourney: PILOT,
@@ -213,6 +214,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readRatioCosts: "trackers.view",
   readTorrentYields: "trackers.view",
   readRatioKeeper: "trackers.view",
+  readRatioPass: "trackers.view",
+  runRatioPass: "trackers.control",
+  takeRatioCandidate: "trackers.control",
   readDownloads: "trackers.view",
   readObligations: "trackers.view",
   // THE MEDIA SHEET'S BLOCK summarises the Trackers page: the same right (L18 § 1.2).
@@ -262,7 +266,7 @@ export function allowed(asked: Asked, holdsAny: (rights: readonly Right[]) => bo
 export const OWN_SCOPED: ReadonlySet<string> = new Set([
   "searchForFollow",
   "grabForFollow",
-  "grabSeasonForFollow",
+  "grabSeasonForFollow", "takeSeasonEpisodes",
   "setEpisodeAside",
   "resumeSeason",
   "requeueJourney",

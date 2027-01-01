@@ -34,7 +34,7 @@ import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
-import { queueSeasonSearch, recoverSeason } from "./season-recovery";
+import { queueSeasonSearch, recoverSeason, takeAloneEpisodes } from "./season-recovery";
 import { askReplacement } from "./replacement";
 
 type Schemas = components["schemas"];
@@ -325,6 +325,20 @@ export function acquisitionVerbRoutes(): MockRoute[] {
           // reason — and the register asks the backend for one.
           runUid: null,
         };
+      },
+    ),
+    route(
+      "takeSeasonEpisodes",
+      POST,
+      "/acquisition/follows/{followedId}/seasons/{season}/episodes",
+      (request) => {
+        const medium = mediumOfKey(request.parameters.followedId);
+        if (medium === null) return refused(404, "no medium answers to that key", "acquisition.not_found");
+        const season = Number(request.parameters.season);
+        const asked = takeAloneEpisodes(medium.title, season);
+        if (asked === null)
+          return refused(CONFLICT, "no episode of the season is left to take", "acquisition.nothing_to_take");
+        return { season, absorbedCount: asked, queued: false, reused: false, runUid: null };
       },
     ),
     route(

@@ -38,6 +38,10 @@ _CONNECTED_SINCE_KEY = "client_connected_since"
 #: The ``watch_state`` key of the gap the frequent reader declared with its last read (its cadence's).
 _CONNECTION_GAP_KEY = "client_connection_read_gap_s"
 
+#: The ``watch_state`` keys of the last bytes the frequent reader saw move, and of its last asked pass.
+_MOVED_KEY = "client_bytes_moved_at"
+_ASKED_KEY = "reswitch_asked_at"
+
 #: The shortest « longest time between two reads of the connection that still makes one streak »: a few of
 #: the supervisor's watch cycles at their default (60 s), so one slow cycle or a restart of the process does
 #: not break it. A slower cadence widens it (:func:`connection_read_gap`).
@@ -201,6 +205,52 @@ class _StallWatchSubStore:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (_READ_PASS_KEY, float(at)),
             )
+
+    def _stamp(self, key: str, at: int) -> None:
+        """Write the instant *at* under *key* of ``watch_state``."""
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, float(at)),
+            )
+
+    def _stamped(self, key: str) -> int | None:
+        """Read the instant under *key* of ``watch_state``, or ``None``."""
+        row = self._conn.execute("SELECT value FROM watch_state WHERE key = ?", (key,)).fetchone()
+        return int(row[0]) if row else None
+
+    def record_moved(self, at: int) -> None:
+        """Record that the frequent reader saw the client move bytes at *at*.
+
+        Args:
+            at: Unix epoch seconds of the read.
+        """
+        self._stamp(_MOVED_KEY, at)
+
+    def moved_at(self) -> int | None:
+        """Return when the frequent reader last saw the client move bytes, or ``None``.
+
+        Returns:
+            Unix epoch seconds, or ``None``.
+        """
+        return self._stamped(_MOVED_KEY)
+
+    def record_asked(self, at: int) -> None:
+        """Record that the frequent reader asked a pass at *at*.
+
+        Args:
+            at: Unix epoch seconds.
+        """
+        self._stamp(_ASKED_KEY, at)
+
+    def asked_at(self) -> int | None:
+        """Return when the frequent reader last asked a pass, or ``None``.
+
+        Returns:
+            Unix epoch seconds, or ``None``.
+        """
+        return self._stamped(_ASKED_KEY)
 
     def record_connection(self, at: int, up: bool, gap_s: int = CONNECTION_READ_GAP_S) -> None:
         """Record one read of the client's network connection by its frequent reader (row 732).

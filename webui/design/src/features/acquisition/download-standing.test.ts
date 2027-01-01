@@ -1,6 +1,7 @@
 // A download under way says where it stands on its card and on its journey sheet, under « téléchargement » alone.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { momentOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 import { downloadCardLine, downloadSentences, rungStanding } from "../../lib/download-standing";
 import type { PanelCache } from "../../ui/panel/contract";
@@ -82,6 +83,17 @@ describe("the card of a download under way", () => {
     const said = text(card({ state: "still", since: SINCE }));
     expect(said).toMatch(/À l'arrêt depuis .*personne ne partage ce torrent/);
     expect(said).toContain(next("still"));
+  });
+
+  it("says from when another may replace a download that received nothing, until that hour has passed", () => {
+    const download = { state: "still", progress: 0, since: SINCE } as Download;
+    const from = momentOf(SINCE + 7200, new Date((SINCE + 60) * 1000));
+    const before = downloadSentences(download, false, (SINCE + 60) * 1000);
+    expect(before).toContain(i18next.t("surfaces.download.next.stillEmpty", { moment: from }));
+    const after = downloadSentences(download, false, (SINCE + 7200) * 1000);
+    expect(after).toContain(i18next.t("surfaces.download.next.still"));
+    expect(downloadSentences({ ...download, progress: 0.4 }, false, (SINCE + 60) * 1000))
+      .toContain(i18next.t("surfaces.download.next.still"));
   });
 
   it("lets the held-back replacement say what will happen, never two answers", () => {

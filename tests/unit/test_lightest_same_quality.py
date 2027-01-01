@@ -100,14 +100,12 @@ def test_at_one_weight_the_ranking_decides() -> None:
     "lighter",
     [
         "MULTi.VFF.720p.WEB.EAC3.5.1.x265",
-        "MULTi.VFF.1080p.WEB.EAC3.5.1.x264",
-        "MULTi.VFF.1080p.HDTV.EAC3.5.1.x265",
         "MULTi.VFQ.1080p.WEB.EAC3.5.1.x265",
         "VOSTFR.1080p.WEB.EAC3.5.1.x265",
     ],
 )
 def test_another_quality_never_gains_by_its_weight(lighter: str) -> None:
-    """A resolution, a codec, a source or a language apart: the ranking alone decides, as before."""
+    """A resolution or a language apart: the ranking alone decides."""
     better = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 9)
 
     assert _order(_release(lighter, 1), better) == ["9GB/20", "1GB/20"]
@@ -137,7 +135,7 @@ def test_a_surround_sound_goes_before_a_lighter_stereo_whatever_its_codec() -> N
         _release("MULTi.VFF.1080p.WEB.DTS.5.1.x265", 6),
     )
 
-    assert order == ["4GB/20", "5GB/20", "6GB/20", "2GB/20", "1GB/900"]
+    assert order == ["4GB/20", "5GB/20", "6GB/20", "1GB/900", "2GB/20"]
 
 
 def test_two_codecs_the_ranking_marks_alike_are_told_apart_by_the_weight() -> None:
@@ -158,13 +156,13 @@ def test_the_lightest_goes_before_a_better_codec() -> None:
     assert order == ["3GB/1", "4GB/20", "9GB/100"]
 
 
-def test_the_lightest_is_taken_in_the_picture_its_best_codec_puts_first() -> None:
-    """Ranked by its own few seeders and its codec, the light one lost its picture to a heavier one."""
-    best = _release("MULTi.VF2.1080p.BluRay.DTS-HD.5.1.x265", 13, 184)
-    light = _release("MULTi.VF2.1080p.BluRay.EAC3.5.1.x265", 3, 1)
+def test_no_codec_of_one_release_places_its_quality() -> None:
+    """The VFF dubbing goes before the « VF2 » his ranking does not name, however rich the VF2's sound."""
+    rich = _release("VF2.1080p.BluRay.DTS-HD.5.1.x265", 13, 184)
+    light = _release("VF2.1080p.BluRay.EAC3.5.1.x265", 3, 1)
     other = _release("VFF.1080p.BluRay.DTS.5.1.x265", 15, 127)
 
-    assert _order(best, light, other) == ["3GB/1", "13GB/184", "15GB/127"]
+    assert _order(light, rich, other) == ["15GB/127", "3GB/1", "13GB/184"]
 
 
 def test_a_release_not_taken_does_not_change_the_one_that_is() -> None:
@@ -232,7 +230,7 @@ def test_the_order_of_two_releases_owes_nothing_to_the_others(releases: list[Tra
 
 
 def test_a_release_not_put_forward_never_lifts_its_picture() -> None:
-    """An x264 of 8 GB that a hundred and twenty share put a lighter one that one shares before a lighter x265."""
+    """An x264 of 8 GB that a hundred and twenty share does not lift the other x264 before a lighter x265."""
     shared = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 8, 120)
     alone = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 5, 1)
     better = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 3, 20)
@@ -240,8 +238,8 @@ def test_a_release_not_put_forward_never_lifts_its_picture() -> None:
     assert _order(shared, alone, better) == ["3GB/20", "5GB/1", "8GB/120"]
 
 
-def test_the_seeders_still_choose_between_two_pictures() -> None:
-    """A picture stands at the score of the release it puts forward, its seeders counted."""
+def test_the_seeders_choose_nothing_between_two_codecs() -> None:
+    """One quality: the lighter goes first, however many share the other."""
     shared = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x264", 4, 120)
     rare = _release("MULTi.VFF.1080p.WEB.EAC3.5.1.x265", 5, 1)
 
@@ -266,15 +264,13 @@ _ANY_PICTURE = st.builds(
 
 
 @given(st.lists(_ANY_PICTURE, min_size=3, max_size=8, unique_by=lambda one: one.tracker_id))
-def test_a_release_neither_taken_nor_of_the_best_codec_changes_nothing(releases: list[TrackerResult]) -> None:
-    """Taking away one that is neither first of its picture nor of its best codec leaves the others in order."""
+def test_a_release_not_first_of_its_quality_changes_nothing(releases: list[TrackerResult]) -> None:
+    """Taking away one that is not first of its resolution and freeleech state leaves the others in order."""
     whole = [one for one, _score in rank(releases, RANKING)]
-    pictures = [(one.resolution, one.codec, one.source, one.is_freeleech) for one in whole]
+    pictures = [(one.resolution, one.is_freeleech) for one in whole]
 
     for at, gone in enumerate(whole):
-        beside = [one.audio for one, picture in zip(whole, pictures, strict=True) if picture == pictures[at]]
-        best = next((codec for codec in ("TrueHD", "AC3") if codec in beside), None)
-        if pictures.index(pictures[at]) == at or gone.audio == best:
+        if pictures.index(pictures[at]) == at:
             continue
         assert [one for one, _score in rank([one for one in releases if one is not gone], RANKING)] == [
             one for one in whole if one is not gone
@@ -300,6 +296,8 @@ def test_the_lightest_wins_when_its_sound_is_an_opus() -> None:
         ("Film.2021.MULTi.1080p.WEB.DDP5.1.x265-G", 6),
         ("Film 2021 MULTi 1080p WEB EAC3 5 1 x265-G", 6),
         ("Film.2021.MULTi.1080p.WEB.DDP51.x265-G", 6),
+        ("Show.S01.2022.WEBRip.1080p.EAC35.1.MULTI.x265-G", 6),
+        ("Film.2021.MULTi.1080p.WEB.AC35.1.x265-G", 6),
         ("Film.2021.MULTi.1080p.WEB.DDP.x265.51-G", None),
         ("Film.2021.1080p.BluRay.TrueHD.7.1.Atmos.x265-G", 8),
         ("Film.2021.1080p.WEB.AAC2.0.H.264-G", 2),

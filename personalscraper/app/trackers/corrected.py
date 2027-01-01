@@ -17,6 +17,7 @@ from personalscraper.app.trackers.media import (
     held_instead,
     ids_of,
     ids_of_keys,
+    journey_medium,
     library_title,
     wanted_by_hash,
 )
@@ -25,7 +26,7 @@ from personalscraper.core.path_forms import path_key
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
-    from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.model import FiledRelease, LibraryCorrection, Tunnel, TunnelId
     from personalscraper.app.tunnels.read_model import SheetMedium
     from personalscraper.core.identity import MediaRef
 
@@ -41,6 +42,10 @@ class _Corrections(Protocol):
 
     def library_corrections(self) -> list[LibraryCorrection]:
         """Return the corrections of library folders, oldest first."""
+        ...
+
+    def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Return the records in place that carry a tunnel."""
         ...
 
 
@@ -212,14 +217,30 @@ class CorrectedMediaRead:
         medium = self.identified(store, wanted, self._tunnels.by_hash(info_hash))
         return None if medium is None else medium.title
 
-    def held(self, store: AcquireStore, wanted: Mapping[str, WantedItem]) -> dict[str, HeldMedium]:
+    def own(self, store: AcquireStore, info_hash: str) -> HeldMedium | None:
+        """Read the medium of a torrent no acquisition grabbed, as its own journey says it.
+
+        Args:
+            store: The open acquire store.
+            info_hash: The torrent, lower case.
+
+        Returns:
+            It (:func:`~personalscraper.app.trackers.media.journey_medium`).
+        """
+        return journey_medium(store, self._tunnels.by_hash(info_hash), self._tunnels.filed_by)
+
+    def held(
+        self, store: AcquireStore, wanted: Mapping[str, WantedItem], hashes: Iterable[str] = ()
+    ) -> dict[str, HeldMedium]:
         """Read the medium each torrent of a list holds, where its request does not say it.
 
-        A correction has the last word; before any, what its journey was identified as.
+        A correction has the last word; before any, what its journey was identified as. A torrent nothing grabbed has
+        no request: its own journey says it.
 
         Args:
             store: The open acquire store.
             wanted: The acquisitions, by the lower-case hash each grabbed.
+            hashes: Every torrent of the list, in any letter case.
 
         Returns:
             Lower-case hash → the medium; a torrent its request names rightly is absent.
@@ -229,11 +250,21 @@ class CorrectedMediaRead:
         for info_hash, item in wanted.items():
             if (key := since.get(info_hash)) is not None:
                 other = held_instead(store, item, key)
-                found[info_hash] = (
-                    HeldMedium(follow_title(store, item.followed_id), item.media_ref)
+                title, ids = (
+                    (follow_title(store, item.followed_id), item.media_ref)
                     if other is None
-                    else HeldMedium(library_title(other, "movie" if item.kind == "movie" else "show"), ids_of(other))
+                    else (library_title(other, "movie" if item.kind == "movie" else "show"), ids_of(other))
                 )
+                found[info_hash] = HeldMedium(title, ids, item.season, item.episode)
             elif (medium := self.identified(store, item, self._tunnels.by_hash(info_hash))) is not None:
-                found[info_hash] = HeldMedium(medium.title, ids_of_keys(medium.keys))
+                found[info_hash] = HeldMedium(medium.title, ids_of_keys(medium.keys), item.season, item.episode)
+        direct = {info_hash.lower() for info_hash in hashes} - set(wanted)
+        corrections = self.keys(store, direct) if direct else {}
+        for info_hash in direct:
+            own = self.own(store, info_hash)
+            if (key := corrections.get(info_hash)) is not None:
+                season, episode = (None, None) if own is None else (own.season, own.episode)
+                found[info_hash] = HeldMedium(library_title(key, None), ids_of(key), season, episode)
+            elif own is not None:
+                found[info_hash] = own
         return found

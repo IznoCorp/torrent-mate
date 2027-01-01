@@ -16,6 +16,7 @@
 //
 // A PER-SUBJECT READ, so its need is a FUNCTION of the subject: a journey is
 // read per medium and a boot cannot know which one will be asked for.
+import { seasonAloneNote, seasonEpisodesAction } from "../../lib/season-episodes";
 import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
@@ -567,6 +568,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       }]),
       // A SEASON THE ENGINE ASKED WHOLE: its card's own sentence, with its size.
       ...(wholeSeason === null ? [] : [{ type: "note" as const, text: wholeSeason }]),
+      // NO PACK, EPISODES FOUND ONE BY ONE: how many are missing and why, and until when the season waits.
+      ...(seasonAloneNote(own) === null ? [] : [{ type: "note" as const, text: seasonAloneNote(own) ?? "" }]),
       // THE MEDIUM NAMED ABOVE IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
       ...askAgainBlocks(own?.askedFor, own?.askedForIds),
@@ -755,6 +758,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           heldRights().holds("acquisition.reassign") && reassignKey !== null && reassignOffered(cache, title) ? reassignAction("card", reassignKey, own?.kind) : null,
           // « ABANDONNER LA DEMANDE », where the person stands (row 1016): a one-off its asker may drop, nothing grabbed.
           requestDropAction(own, title, heldRights().id),
+          // « PRENDRE LES ÉPISODES » of a season with no pack.
+          seasonEpisodesAction(own),
           // « NE PLUS ATTENDRE CET ÉPISODE », where the person stands: a followed show's episode never filed.
           episodeSetAsideAction(own, title),
           // « ABANDONNER » THE MEDIUM ITSELF, copying or waiting for its disk too (product-intent § 6).
