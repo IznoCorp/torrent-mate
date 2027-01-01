@@ -881,7 +881,7 @@ class TestCreateRole:
     def test_a_name_a_seeded_role_is_shown_under_is_taken(
         self, store: AppStore, roles: RoleService, admin: Actor, name: str
     ) -> None:
-        """A seeded role never renamed is shown by the interface's words, in each language: two « Invité » read as one."""
+        """A seeded role never renamed is shown by the interface's words: two « Invité » read as one."""
         before = len(store.roles.roles())
         refusal = _refusal(lambda: roles.create_role(admin, name=name, rights=[]))
         assert refusal.code is RefusalCode.ROLE_NAME_TAKEN
