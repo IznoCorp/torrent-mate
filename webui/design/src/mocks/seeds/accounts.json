@@ -18,7 +18,8 @@
         "acquisition.pilot.own",
         "acquisition.pause.own",
         "playback.view",
-        "playback.see.home"
+        "playback.see.home",
+        "playback.command"
       ],
       "defaultFor": [
         "plexHome"

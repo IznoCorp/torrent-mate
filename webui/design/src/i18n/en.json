@@ -124,6 +124,8 @@
       "circuit_breaker_cooldown": "Wait before retrying after a cut-off",
       "target_ratio": "Target sharing ratio",
       "min_ratio": "Per-torrent ratio that releases the obligation",
+      "playback.remote": "Remote control",
+      "playback.remote_devices": "Devices that may be commanded",
       "playback.record": "Keep the viewing history",
       "playback.keep_days": "How long the history is kept",
       "ingest.min_ratio": "Minimum sharing ratio",
@@ -501,6 +503,8 @@
       "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
       "web.port": "The port the web server listens on, from 1 to 65535. Changing it needs a restart, and the proxy pointed at the new port.",
       "pipeline.tunnels.max_parallel": "How many media are processed at once, from the finished download to the filing. At least 1; the others wait their turn.",
+      "playback.remote": "Command the Plex players. Turn on once the trial on a real device has passed.",
+      "playback.remote_devices": "Plex identifiers of the devices that may be commanded. Empty: all in production, none elsewhere.",
       "playback.record": "Record what plays on the Plex server, and take the history it holds.",
       "playback.keep_days": "Days kept. Empty: no limit.",
       "ingest.min_ratio": "The ratio a torrent must reach before it is ingested. 0: no wait.",
@@ -758,7 +762,11 @@
       "lastDate": "On {{date}}",
       "seenOf": "{{count}} of {{total}}",
       "seenFilm": "Watched",
-      "startedFilm": "Not finished"
+      "startedFilm": "Not finished",
+      "command": "The command",
+      "play": "Play on",
+      "queue": "The play queue",
+      "stop": "Stop the playback"
     },
     "ranking": {
       "title": "Release ranking",
@@ -6509,6 +6517,8 @@
   "access": {
     "rights": {
       "playback": {
+        "command": "command the televisions",
+        "stop": "stop anybody's playback",
         "view": "see playbacks and one's own history",
         "see": {
           "home": "see what the home is watching",
@@ -6619,6 +6629,19 @@
     }
   },
   "refusals": {
+    "playback": {
+      "ended": "This playback has ended.",
+      "plex_away": "The Plex server is not answering."
+    },
+    "remote": {
+      "off": "The remote is not in service yet.",
+      "device_gone": "This device is not there any more: nothing was sent.",
+      "not_listed": "This device is not commanded from here.",
+      "moved": "The playback changed meanwhile: nothing was sent.",
+      "not_accepted": "The device did not take the command.",
+      "no_answer": "The device did not answer in time.",
+      "episode_needed": "Who is watching is not known: choose an episode."
+    },
     "ratio": {
       "off": "RWK is off: nothing was queued.",
       "no_tracker": "No tracker is switched on for RWK: nothing was queued.",

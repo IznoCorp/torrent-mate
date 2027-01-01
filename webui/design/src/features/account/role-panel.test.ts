@@ -96,7 +96,7 @@ describe("what a role's panel says of its rights", () => {
       .filter((action) => action.target?.["role-right"] !== undefined)
       .map((action) => String(action.target!["role-right"]).split("|")[1]);
     expect(order.slice(0, 2)).toEqual(["library.read", "library.delete"]);
-    expect(order).toHaveLength(23);
+    expect(order).toHaveLength(25);
   });
 
   it("says a role that holds nothing holds nothing", () => {

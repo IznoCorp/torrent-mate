@@ -258,6 +258,13 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readViewingChoices: "playback.view",
   readViewingPoster: "playback.view",
   readMediumViewings: "playback.view",
+  // The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
+  readRemoteDevices: "playback.command",
+  readRemote: "playback.command",
+  commandRemote: "playback.command",
+  playOnDevice: "playback.command",
+  changeRemoteQueue: "playback.command",
+  stopPlayback: "playback.stop",
 };
 
 /**

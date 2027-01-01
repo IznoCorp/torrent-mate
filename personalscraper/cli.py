@@ -115,6 +115,7 @@ import personalscraper.commands.health_check  # noqa: E402
 import personalscraper.commands.library  # noqa: E402 — re-exports from library/{scan,query,maintenance,audit,analyze}
 import personalscraper.commands.pipeline  # noqa: E402
 import personalscraper.commands.plex_guard  # noqa: E402
+import personalscraper.commands.remote_devices  # noqa: E402
 import personalscraper.commands.reprise  # noqa: E402
 import personalscraper.commands.scrape_resolve  # noqa: E402
 import personalscraper.commands.search  # noqa: E402

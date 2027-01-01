@@ -70,6 +70,7 @@ personalscraper/            the Python package
 │   │                       the services the HTTP routes and the CLI call
 │   ├── tunnels/            a release carried from completion to its Plex match
 │   ├── playback/           PlexRemote: what plays on the Plex server, the viewings recorded, who sees which
+│   ├── remote/             PlexRemote: the players' commands, starting a medium, the queue
 │   ├── notifications/      which event reaches which account
 │   ├── configuration/      the settings, their files and secrets, restart status
 │   └── reprise/            the one-off reprise of v0's data (deleted with the way back to v0)
@@ -137,6 +138,7 @@ writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructi
   acquisitions, scheduled jobs, tunnels, cross-seed searches), under a lease in `app.db`. Its workers are detached
   children that outlive it, so the next supervisor adopts a run in flight. It also hears the Plex server on two threads
   of its own (`app/playback/listener.py`), unless `playback.record` is off ([`plex-playback-api.md`](plex-playback-api.md)).
+  A command to a player goes from the web process straight to Plex, never through the supervisor's queue.
 - one-shot commands typed by hand, which hold the lease themselves when no supervisor runs.
 
 **The event stream.** Producers publish EventBus events through `subscribers/redis_stream.py` onto a Redis stream

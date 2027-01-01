@@ -1,6 +1,7 @@
 # What TorrentMate reads of the Plex server for its playbacks
 
-PlexRemote's reads (`api/plex_playback.py`, `app/playback/`). Every request below is a GET.
+PlexRemote's reads (`api/plex_playback.py`, `app/playback/`) are GETs alone; what acts on a player is
+`api/plex_remote.py`'s and nothing else's (`app/remote/`).
 
 ## What is asked, and how often
 
@@ -16,8 +17,8 @@ The supervisor's listener, one per environment, and nothing when `playback.recor
 | `/library/sections`, section listings, `/allLeaves` | at the import, for the rows that carry no provider id |
 | `/:/prefs` | at start: the threshold of « watched » |
 
-The web process asks Plex for one thing: `/library/metadata/{key}/thumb`, when a screen shows a viewing of a medium
-the library holds no poster of.
+The web process asks `/library/metadata/{key}/thumb` when a screen shows a viewing of a medium the library holds
+no poster of, and what the remote asks (below).
 
 ## What is recorded
 
@@ -30,7 +31,26 @@ the library holds no poster of.
 
 Own viewings are those of the plex.tv identity the account is linked to (`playback.view`). `playback.see.home` adds
 what plays **now** for the owner and the members of the home; `playback.see.all` adds everybody, now and before.
+`playback.command` opens the remote on a device whose watcher the account may see; `playback.stop` ends a
+playback. By default every seeded role sees its own, the home role also what plays now and its televisions.
 Neither Plex's identifiers, session ids nor tokens are served.
+
+## The remote
+
+Nothing below was tried on a real device, and nothing was sent to the real server. It is built on python-plexapi's
+reading of Plex Companion and on the study's trial script, against a fake server.
+
+- Everything goes through the server, with `X-Plex-Target-Client-Identifier`, TorrentMate's own
+  `X-Plex-Client-Identifier` (`torrentmate-remote-<environment>`) and a growing `commandID`.
+- `/player/playback/play|pause|stop|skipNext|skipPrevious|seekTo|skipTo|setStreams|setParameters|refreshPlayQueue`
+  (`type=video`), `/player/timeline/poll?wait=0`, `/player/playback/playMedia` with a temporary token from
+  `/security/token` (never the owner's) and the server's address on the route to the device when `PLEX_URL` is a
+  loopback, `/playQueues`, `/status/sessions/terminate`.
+- `/clients` at most every 10 s, and only when the remote, its devices or a playback is read by one who commands.
+- `conf/remote_scope.may_command` is asked before each request: a sandbox commands only the listed devices.
+- A device Plex does not list in `/clients` is seen playing and not commanded: the case of the Apple TV of
+  2027-01-01.
+- Televisions take the same protocol, with no code per brand; none was tried.
 
 ## Not captured
 

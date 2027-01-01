@@ -49,7 +49,9 @@ describe("the rights of an account are its role's", () => {
     // Demandeur carries Membre du foyer's rights, Invité Invité Plex's: the library alone. Everyone sees their
     // own viewings, the home what plays now at home too (the operator, 2027-01-01).
     expect(rightsOfRole("household")).toContain("playback.see.home");
-    expect(rightsOfRole("requester")).toEqual(rightsOfRole("household").filter((right) => right !== "playback.see.home"));
+    expect(rightsOfRole("requester")).toEqual(
+      rightsOfRole("household").filter((right) => right !== "playback.see.home" && right !== "playback.command"),
+    );
     expect(rightsOfRole("plex-guest")).toEqual(["library.read", "playback.view"]);
     expect(rightsOfRole("local-guest")).toEqual(["library.read", "playback.view"]);
     expect(rightsOfRole("household")).not.toContain("acquisition.quality.own");

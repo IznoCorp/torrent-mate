@@ -76,6 +76,8 @@ export const PLAYBACK_NOW_KEY = ["/api/v1/playback/now"] as const;
 export const VIEWINGS_KEY = ["/api/v1/playback/viewings"] as const;
 /** Who saw a medium. */
 export const MEDIUM_VIEWINGS_KEY = ["/api/v1/media/viewings"] as const;
+/** The devices of the remote, and one's controls. */
+export const REMOTE_KEY = ["/api/v1/remote/devices"] as const;
 /** The notices. */
 export const NOTICES_KEY = ["/api/v1/notices"] as const;
 /** Which notifications the account takes. */

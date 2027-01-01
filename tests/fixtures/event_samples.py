@@ -19,7 +19,7 @@ from personalscraper.app.accounts.events import (
     RosterChanged,
 )
 from personalscraper.app.owed.events import OwedTried
-from personalscraper.app.playback.events import PlaybackChanged, ViewingRecorded
+from personalscraper.app.playback.events import PlaybackChanged, RemoteMoved, ViewingRecorded
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.events import RunAdmitted, RunProgressed, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -756,6 +756,12 @@ def make_playback_changed() -> PlaybackChanged:
 def make_viewing_recorded() -> ViewingRecorded:
     """Realistic ViewingRecorded factory — a viewing written."""
     return ViewingRecorded()
+
+
+@register_factory(RemoteMoved)
+def make_remote_moved() -> RemoteMoved:
+    """Realistic RemoteMoved factory — a command taken."""
+    return RemoteMoved()
 
 
 @register_factory(RatioMeasured)

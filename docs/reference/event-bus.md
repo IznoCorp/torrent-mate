@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 93 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 93`), together with a factory for each class in
+The catalogue defines exactly 94 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 94`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 92 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 93 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
@@ -96,7 +96,7 @@ Producers, by module:
 - `personalscraper.app.accounts.events`: the role and roster writes, a Plex sign-in, and what an account reads of itself in
   Profil, its sessions and its notices (`AccountRightsChanged`, `RosterChanged`, `PlexSessionOpened`, `OwnAccountMoved`).
 - `personalscraper.app.playback.events`: what plays on the Plex server moved, a viewing was written
-  (`PlaybackChanged`, `ViewingRecorded`, no payload).
+  (`PlaybackChanged`, `ViewingRecorded`), and the remote moved (`RemoteMoved`); no payload.
 - `personalscraper.app.owed.events`: the retry of what a filed medium misses, once per try, whatever it gave (`OwedTried`).
 
 The payload fields of every class, generated from the code:
@@ -158,6 +158,7 @@ The payload fields of every class, generated from the code:
 | `RatioPassChanged` | `personalscraper.acquire.events` | `run_uid: str` |
 | `PlaybackChanged` | `personalscraper.app.playback.events` | none |
 | `ViewingRecorded` | `personalscraper.app.playback.events` | none |
+| `RemoteMoved` | `personalscraper.app.playback.events` | none |
 | `RatioAlertRaised` | `personalscraper.acquire.events` | `tracker: str`, `ratio: float`, `threshold: float` |
 | `TrackerAuthFailed` | `personalscraper.acquire.events` | `tracker: str`, `http_status: int \| None`, `media_ref: MediaRef` |
 | `TrackerDisabled` | `personalscraper.acquire.events` | `tracker: str`, `reason: TrackerDisabledReason`, `since: int` |

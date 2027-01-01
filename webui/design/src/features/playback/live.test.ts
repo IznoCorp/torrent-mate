@@ -1,6 +1,6 @@
 // What an event of the stream refreshes of « Lecture ».
 import { describe, expect, it } from "vitest";
-import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, VIEWINGS_KEY } from "../../lib/query-keys";
+import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, REMOTE_KEY, VIEWINGS_KEY } from "../../lib/query-keys";
 import { choicesQuery, filtersOf, latestQuery, playbacksQuery, sameTitleQuery, viewersQuery, viewingsQuery } from "./queries";
 import { playbackLiveRules } from "./live";
 
@@ -10,7 +10,7 @@ const under = (key: readonly unknown[], keys: readonly (readonly unknown[])[]) =
 
 describe("the reads of « Lecture » follow the events", () => {
   it("has what plays read again on a playback that moved", () => {
-    expect(refreshedBy("PlaybackChanged")).toEqual([PLAYBACK_NOW_KEY]);
+    expect(refreshedBy("PlaybackChanged")).toEqual([PLAYBACK_NOW_KEY, REMOTE_KEY]);
     expect(under(playbacksQuery.queryKey, refreshedBy("PlaybackChanged"))).toBe(true);
   });
 

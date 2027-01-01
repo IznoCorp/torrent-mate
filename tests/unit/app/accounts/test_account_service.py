@@ -37,7 +37,7 @@ from tests.conftest import ConfiguredLanguage, LoggedEvents
 _NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 _PASSWORD = "A provisional one 1!"
 #: The manager's role: it manages accounts but is not Admin.
-_MANAGER_RIGHTS = frozenset({Right.ACCOUNTS_MANAGE, Right.LIBRARY_READ, Right.ACQUISITION_REQUEST})
+_MANAGER_RIGHTS = frozenset({Right.ACCOUNTS_MANAGE, Right.LIBRARY_READ, Right.ACQUISITION_REQUEST, Right.PLAYBACK_VIEW})
 
 
 def _account(account_id: str, role_id: str, created_at: float) -> Account:
@@ -977,9 +977,9 @@ class TestUpdateRole:
         self, roles: RoleService, admin: Actor, published: list[AccountRightsChanged]
     ) -> None:
         """Neither field, a blank name, or the same rights: unchanged, no E8."""
-        assert roles.update_role(admin, "local-guest").rights == (Right.LIBRARY_READ,)
+        assert roles.update_role(admin, "local-guest").rights == (Right.LIBRARY_READ, Right.PLAYBACK_VIEW)
         assert roles.update_role(admin, "local-guest", name="  ").name is None
-        roles.update_role(admin, "local-guest", rights=["library.read"])
+        roles.update_role(admin, "local-guest", rights=["library.read", "playback.view"])
         assert published == []
 
     def test_an_unknown_role_is_not_found(self, roles: RoleService, admin: Actor) -> None:
@@ -1024,7 +1024,7 @@ class TestUpdateRole:
         assert refusal.code is RefusalCode.ROLE_ESCALATION
         role = store.roles.role("local-guest")
         assert role is not None
-        assert role.rights == frozenset({Right.LIBRARY_READ})
+        assert role.rights == frozenset({Right.LIBRARY_READ, Right.PLAYBACK_VIEW})
         assert published == []
 
     def test_a_manager_never_renames_a_role_beyond_its_own(self, roles: RoleService, manager: Actor) -> None:

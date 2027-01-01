@@ -124,6 +124,8 @@
       "circuit_breaker_cooldown": "Attente avant de réessayer après une coupure",
       "target_ratio": "Ratio de partage visé",
       "min_ratio": "Ratio par torrent qui libère l'obligation",
+      "playback.remote": "Télécommande",
+      "playback.remote_devices": "Appareils commandables",
       "playback.record": "Garder l'historique des visionnages",
       "playback.keep_days": "Durée de conservation de l'historique",
       "ingest.min_ratio": "Ratio de partage minimal",
@@ -501,6 +503,8 @@
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
+      "playback.remote": "Commander les lecteurs Plex. À activer une fois l'essai sur un vrai appareil réussi.",
+      "playback.remote_devices": "Identifiants Plex des appareils commandables. Vide : tous en production, aucun ailleurs.",
       "playback.record": "Noter ce qui se lit sur le serveur Plex, et reprendre l'historique qu'il tient.",
       "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
       "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
@@ -758,7 +762,11 @@
       "lastDate": "Le {{date}}",
       "seenOf": "{{count}} sur {{total}}",
       "seenFilm": "Vu",
-      "startedFilm": "Pas fini"
+      "startedFilm": "Pas fini",
+      "command": "La commande",
+      "play": "Lire sur",
+      "queue": "La file de lecture",
+      "stop": "Arrêter la lecture"
     },
     "ranking": {
       "title": "Classement des releases",
@@ -6510,6 +6518,8 @@
   "access": {
     "rights": {
       "playback": {
+        "command": "commander les téléviseurs",
+        "stop": "arrêter la lecture d'un autre",
         "view": "voir les lectures et son historique",
         "see": {
           "home": "voir ce que la maison regarde",
@@ -6620,6 +6630,19 @@
     }
   },
   "refusals": {
+    "playback": {
+      "ended": "Cette lecture est terminée.",
+      "plex_away": "Le serveur Plex ne répond pas."
+    },
+    "remote": {
+      "off": "La télécommande n'est pas encore en service.",
+      "device_gone": "Cet appareil n'est plus là : rien n'a été envoyé.",
+      "not_listed": "Cet appareil ne se commande pas d'ici.",
+      "moved": "La lecture a changé entre-temps : rien n'a été envoyé.",
+      "not_accepted": "L'appareil n'a pas pris la commande.",
+      "no_answer": "L'appareil n'a pas répondu à temps.",
+      "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
+    },
     "ratio": {
       "off": "RWK est éteint : rien n'a été mis en file.",
       "no_tracker": "Aucun tracker n'est activé pour RWK : rien n'a été mis en file.",

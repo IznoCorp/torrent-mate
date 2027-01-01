@@ -1,4 +1,17 @@
 {
+  "playback": {
+    "ended": "This playback has ended.",
+    "plex_away": "The Plex server is not answering."
+  },
+  "remote": {
+    "off": "The remote is off.",
+    "device_gone": "The device is not there any more.",
+    "not_listed": "This device is not commanded here.",
+    "moved": "What was expected has changed.",
+    "not_accepted": "The device did not take the command.",
+    "no_answer": "The device did not answer in time.",
+    "episode_needed": "Who watches is not known: choose an episode."
+  },
   "request": {
     "invalid": "The request is invalid.",
     "cross_origin": "The request came from another origin and was refused.",
