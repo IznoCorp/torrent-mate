@@ -19,6 +19,7 @@ _READS = (
     "/media/tmdb/42/viewings?kind=movie",
     "/playback/viewings/1/poster",
 )
+_READER = frozenset({Right.PLAYBACK_VIEW, Right.PLAYBACK_HISTORY})
 
 
 def _seed(client: TestClient) -> None:
@@ -61,11 +62,22 @@ def test_each_read_needs_the_module_s_right(v1_client: Callable[..., TestClient]
     assert v1_client(role=None).get(path).status_code == 401
 
 
+@pytest.mark.parametrize("path", _READS[1:])
+def test_the_history_s_reads_need_the_history_s_right(v1_client: Callable[..., TestClient], path: str) -> None:
+    """The module's right alone shows what plays, never what was watched (the operator, 2027-01-01)."""
+    assert v1_client(rights=frozenset({Right.PLAYBACK_VIEW})).get(path).status_code == 403
+
+
+def test_what_plays_needs_the_module_s_right_alone(v1_client: Callable[..., TestClient]) -> None:
+    """The history's right adds nothing to « En cours »."""
+    assert v1_client(rights=frozenset({Right.PLAYBACK_VIEW})).get("/playback/now").status_code == 200
+
+
 def test_the_reads_answer_the_reader_s_own_without_any_plex_identifier(
     v1_client: Callable[..., TestClient],
 ) -> None:
     """The shapes the interface is built on."""
-    client = v1_client(rights=frozenset({Right.PLAYBACK_VIEW}), server_access="shared")
+    client = v1_client(rights=_READER, server_access="shared")
     _seed(client)
 
     now, history, choices, medium = (client.get(path).json() for path in _READS[:4])
@@ -91,7 +103,7 @@ def test_the_reads_answer_the_reader_s_own_without_any_plex_identifier(
 
 def test_the_history_is_filtered_and_paged(v1_client: Callable[..., TestClient]) -> None:
     """The filters of the address."""
-    client = v1_client(rights=frozenset({Right.PLAYBACK_VIEW}), server_access="shared")
+    client = v1_client(rights=_READER, server_access="shared")
     _seed(client)
 
     assert client.get("/playback/viewings?q=film&limit=1").json()["total"] == 2

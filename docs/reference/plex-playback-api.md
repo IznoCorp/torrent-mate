@@ -29,10 +29,12 @@ no poster of, and what the remote asks (below).
 
 ## Who sees what
 
-Own viewings are those of the plex.tv identity the account is linked to (`playback.view`). `playback.see.home` adds
-what plays **now** for the owner and the members of the home; `playback.see.all` adds everybody, now and before.
-`playback.command` opens the remote on a device whose watcher the account may see; `playback.stop` ends a
-playback. By default every seeded role sees its own, the home role also what plays now and its televisions.
+Own viewings are those of the plex.tv identity the account is linked to. `playback.view` opens what plays now,
+`playback.see.home` adding the owner's and the home's; `playback.history` opens what was watched (the history, its
+filters, its pictures and a sheet's « Vu par »); `playback.see.all` adds everybody, now and before. `playback.command`
+opens the remote on a device whose watcher the account may see; `playback.stop` ends a playback. By default every
+seeded role sees what plays, the home role also what plays at home and its televisions; the history is the Admin's
+alone. Everybody's history is recorded whoever may read it.
 Neither Plex's identifiers, session ids nor tokens are served.
 
 ## The remote

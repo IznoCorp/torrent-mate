@@ -39,6 +39,7 @@ class Right(StrEnum):
     ACCOUNTS_MANAGE = "accounts.manage"
     PLAYBACK_VIEW = "playback.view"
     PLAYBACK_SEE_HOME = "playback.see.home"
+    PLAYBACK_HISTORY = "playback.history"
     PLAYBACK_SEE_ALL = "playback.see.all"
     PLAYBACK_COMMAND = "playback.command"
     PLAYBACK_STOP = "playback.stop"

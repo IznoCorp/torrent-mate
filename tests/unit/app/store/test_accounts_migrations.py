@@ -130,7 +130,8 @@ class TestFreshFile:
             "acquisition.pilot.own",
             "acquisition.pause.own",
         }
-        # PlexRemote (the operator, 2027-01-01): own history for all; the home also what plays, and its televisions.
+        # PlexRemote (the operator, 2027-01-01): what plays for all, the home's also at home, and its televisions;
+        # the history's right is nobody's but the Admin's.
         assert rights == {
             "household": own | {"playback.view", "playback.see.home", "playback.command"},
             "plex-guest": {"library.read", "playback.view"},
@@ -310,3 +311,23 @@ def test_a_corrections_id_is_never_given_again(tmp_path: Path) -> None:
     conn.close()
     assert given is not None and again is not None
     assert (given > 2, again > given) == (True, True)
+
+
+def test_a_home_role_already_there_gets_the_televisions_and_not_the_history(tmp_path: Path) -> None:
+    """An ``app.db`` in service: the home role it holds is given the remote; no role is given the history."""
+    db_path = _file_at(tmp_path, 55)
+    with sqlite3.connect(db_path) as database:
+        database.execute("DELETE FROM role_right WHERE role_id = 'household' AND right_name = 'acquisition.follow'")
+
+    conn = open_db(db_path)
+    try:
+        apply_migrations(conn, _MIGRATIONS_DIR)
+        home = {name for (name,) in conn.execute("SELECT right_name FROM role_right WHERE role_id = 'household'")}
+        holders = {
+            role for (role,) in conn.execute("SELECT role_id FROM role_right WHERE right_name = 'playback.command'")
+        }
+        history = conn.execute("SELECT COUNT(*) FROM role_right WHERE right_name = 'playback.history'").fetchone()[0]
+    finally:
+        conn.close()
+    assert "playback.command" in home and "acquisition.follow" not in home
+    assert (holders, history) == ({"household"}, 0)
