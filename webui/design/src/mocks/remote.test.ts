@@ -1,6 +1,7 @@
 // The remote's mock plays the television: a command comes true on the next read, and every failure a screen draws can
 // be asked for.
 import { beforeEach, describe, expect, it } from "vitest";
+import { mediaRoutes } from "./handlers/media";
 import { remoteRoutes } from "./handlers/remote";
 import { remoteDials, resetRemoteMock } from "./remote-state";
 import { settled } from "./router";
@@ -80,5 +81,26 @@ describe("the mocked televisions", () => {
     expect(listed().playingState).toBe("playing");
     ask("commandRemote", pause);
     expect(listed().playingState).toBe("paused");
+  });
+});
+
+describe("the sheets of what the televisions play", () => {
+  const sheet = (operation: string, provider: string, providerId: string, kind: string) =>
+    mediaRoutes().find((one) => one.operationId === operation)!
+      .handle({ path: "", parameters: { provider, providerId }, query: new URLSearchParams({ kind }), body: undefined }) as Record<string, any>;
+
+  it("name the medium and hold it, a film as a show", () => {
+    expect(sheet("readMediaSheet", "tmdb", "990201", "movie")).toMatchObject({
+      title: "Minuit à Port-Clair", kind: "movie", year: 2024, owned: true,
+    });
+    expect(sheet("readMediaSheet", "tvdb", "990101", "show")).toMatchObject({
+      title: "Les Veilleurs de brume", owned: true, seasons: [{ number: 1, episodes: 8 }, { number: 2, episodes: 8 }],
+    });
+  });
+
+  it("hold every episode of the show, season by season", () => {
+    const read = sheet("readMediaSeasons", "tvdb", "990101", "show");
+    expect(read.owned["1"]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(read.aired).toEqual({ 1: 8, 2: 8 });
   });
 });

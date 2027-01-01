@@ -1,5 +1,5 @@
 // One title, and what we hold of it.
-import { remoteShow } from "./remote.ts";
+import { remoteSeasons, remoteSheet } from "./remote.ts";
 import HOMONYMS_BY_IDENTIFIER from "../seeds/by-identifier-homonyms.json" with { type: "json" };
 import CAST_PORTRAITS from "../seeds/cast-portraits.json" with { type: "json" };
 import HERO_IMAGES from "../seeds/hero-images.json" with { type: "json" };
@@ -255,9 +255,9 @@ function sheet(request: MockRequest): unknown {
     | undefined;
   if (found === undefined) {
     const composed = composedSheet(request.parameters.provider, request.parameters.providerId, kind);
-    // A SHOW THE TELEVISIONS PLAY has its episode list, so the remote's episodes have something to draw.
-    const played = remoteShow(request.parameters.provider, request.parameters.providerId);
-    return played ? { ...(composed as object), ...played } : composed;
+    // WHAT THE TELEVISIONS PLAY is held, and a show has its episode list: the remote's « Voir la fiche » reaches it.
+    const played = remoteSheet(request.parameters.provider, request.parameters.providerId);
+    return played ? { ...listedSheet(played as unknown as Listed), ...(composed as object), ...played } : composed;
   }
   // The posters and the wide visual live in families of their own, keyed by the
   // same titles. Composing them here is what the demand register asks the
@@ -584,7 +584,9 @@ export function mediaRoutes(): MockRoute[] {
         // series »: the sheet carries four seasons and `SEASONS` holds three,
         // so the matrix drew one short. Same class as B-088: two families
         // keyed the same way are not the same answer.
-        return seasonsAnswer(titles);
+        const played = titles.length ? undefined : remoteSeasons(request.parameters.provider, request.parameters.providerId);
+        return played ? withTally(played, remoteSheet(request.parameters.provider, request.parameters.providerId)?.episodes)
+          : seasonsAnswer(titles);
       },
     ),
     route(

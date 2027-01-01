@@ -12,9 +12,38 @@ const SECOND = 1000;
 
 type Show = { title: string; kind: string; episodes: Record<string, { number: number; title: string; duration: number }[]> };
 
-/** The sheet of a show the televisions play, or undefined. */
+/** The episodes of a show the televisions play, or undefined. */
 export const remoteShow = (provider: string, providerId: string): Show | undefined =>
   (SEED.shows as Record<string, Show>)[`${provider}:${providerId}`];
+
+/** What a sheet says of a film or a show the televisions play — held, since it plays — or undefined. */
+export function remoteSheet(provider: string, providerId: string): Record<string, unknown> | undefined {
+  const played = (SEED.televisions as { now?: { played?: Schemas["MediumPlayed"] } }[])
+    .flatMap((one) => one.now?.played ?? [])
+    .find((one) => one.medium?.provider === provider && one.medium.providerId === providerId);
+  if (!played) return undefined;
+  const show = remoteShow(provider, providerId);
+  return {
+    title: show?.title ?? played.title, kind: show ? "show" : "movie", year: played.year ?? null,
+    poster: played.poster ?? null, owned: true, ids: { [provider]: Number(providerId) },
+    ...(show ? {
+      episodes: show.episodes,
+      seasons: Object.entries(show.episodes).map(([number, episodes]) => ({ number: Number(number), episodes: episodes.length })),
+    } : {}),
+  };
+}
+
+/** The seasons read of such a show: every episode held and aired. */
+export function remoteSeasons(provider: string, providerId: string) {
+  const show = remoteShow(provider, providerId);
+  if (!show) return undefined;
+  const seasons = Object.entries(show.episodes);
+  return {
+    seasons: seasons.map(([number, episodes]) => ({ number: Number(number), episodes: episodes.length, offCatalogue: [] })),
+    owned: Object.fromEntries(seasons.map(([number, episodes]) => [number, episodes.map((one) => one.number)])),
+    aired: Object.fromEntries(seasons.map(([number, episodes]) => [number, episodes.length])),
+  };
+}
 
 const off = () => refused(409, "The remote is off.", "remote.off");
 
