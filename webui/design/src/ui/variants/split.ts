@@ -12,7 +12,8 @@ import { cva } from "../cva";
  */
 const PANEL_ROWS =
   // OVER EVERY LIST'S OWN FLOOR (`followRows`, the card's): a row is as tall as what it says.
-  "[&_.card]:min-h-0! [&_.sec]:grid-cols-1 [&_.sec]:gap-0 [&_.swipe]:rounded-none " +
+  // ONE UNDER WAY HOLDS TWO LINES OF TITLE: its state's words and its act change by themselves, and take the title's width.
+  "[&_.card]:min-h-0! [&_.card:has(.striprow)]:min-h-[76px]! [&_.sec]:grid-cols-1 [&_.sec]:gap-0 [&_.swipe]:rounded-none " +
   "[&_.card]:rounded-none [&_.card]:border-x-0 [&_.card]:border-t-0 [&_.card]:bg-background [&_.card:hover]:bg-muted " +
   // THE ONE CHOSEN: the menu's own ground, and a bar at its edge. An inset shadow, so that nothing moves.
   "[&_.card[data-chosen]]:bg-[color-mix(in_oklab,var(--color-primary)_14%,var(--color-background))] " +
@@ -32,7 +33,7 @@ const PANEL_ROWS =
   "[&_.cbody>*]:col-span-full [&_.cbody>*]:mt-1 [&_.cbody>.ctitle]:col-span-1 [&_.cbody>.ctitle]:mt-0 [&_.ctitle]:text-3 " +
   "[&_.cbody>[data-part='card/meta']]:col-span-1 [&_.cbody>[data-part='card/meta']]:col-start-2 " +
   "[&_.cbody>[data-part='card/meta']]:row-start-1 [&_.cbody>[data-part='card/meta']]:mt-0 " +
-  "[&_.creason]:min-h-0 [&_.creason:empty]:hidden [&_.cov]:hidden [&_.cbody:has(>.creason)_[data-part='card/caption']]:hidden " +
+  "[&_.cov]:hidden [&_.cbody:has(>.creason)_[data-part='card/caption']]:hidden " +
   // A TORRENT'S ROW: its tracker and what it owes; its figures, its date and its copies are the panel's.
   "[&_[data-part='torrents']_.cannotations]:hidden [&_[data-part='torrents/deadline']]:hidden " +
   "[&_:is([data-part='torrents/cross-seed-summary'],[data-part='torrents/obligation-origin'])]:hidden " +

@@ -290,7 +290,8 @@ def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, sign
     _answer(
         page,
         {
-            "/acquisition/followed": [follow],
+            # ANOTHER FIRST: on a desktop the first row's panel stands beside the list, its reads done.
+            "/acquisition/followed": [{**follow, "title": "Harrier", "ids": {"tvdb": 9002}}, follow],
             "/media/tvdb/9001": {
                 **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
                 **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
@@ -322,8 +323,9 @@ def test_the_sheet_opens_without_moving_what_it_drew(app_server: AppServer, sign
         """
     )
     page.goto(f"{app_server.origin}/acquisition?tab=follows")
-    poster = page.locator("[data-mediasheet]").first
+    poster = page.locator("[data-part=card]", has_text="Kestrel").locator("[data-mediasheet]").first
     expect(poster).to_be_visible()
+    page.wait_for_load_state("networkidle")
     page.evaluate("window.opening = true")
     poster.click()
     expect(page.locator("[data-part=season]").first).to_be_attached()

@@ -234,13 +234,17 @@ export function installDockedDetail(store: Store, queryClient: QueryClient): Doc
     if (next === null) {
       window.clearTimeout(walking);
       walking = 0;
-      const row = choice.leave();
+      const { chosen: row, waiting } = choice.leave();
       const address = row === null ? undefined : produced(row)?.address ?? row;
       asked += 1;
       drawn = null;
       if (now() !== null) put(null);
+      // ANOTHER TAB OR PAGE has its own address; the same one without its panel keeps what it was asked.
+      if (before?.isConnected !== true || !onPageEntry()) return;
       // THE WINDOW GREW NARROW: what the reader had chosen opens over the list, as it does there. By default, nothing.
-      if (address !== undefined && before?.isConnected === true && !panelFitsBeside() && onPageEntry()) openOver(address);
+      // AND AN ADDRESS THE LIST HAD NOT ANSWERED FOR, read empty, opens as it does over any page.
+      if (waiting !== undefined) openOver(waiting);
+      else if (address !== undefined && !panelFitsBeside()) openOver(address);
       return;
     }
     next.addEventListener("click", tapped);

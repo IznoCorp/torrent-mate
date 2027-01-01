@@ -149,12 +149,18 @@ describe("the detail beside its list", () => {
     expect([lastShown(), world.addressed]).toEqual(["x", undefined]);
   });
 
+  it("gives back an address still waiting for the list when the list turns out to hold nothing", () => {
+    Object.assign(world, { rows: [], loading: true, addressed: "ladder:41" });
+    choice.arrive();
+    expect(choice.leave()).toEqual({ chosen: null, waiting: "ladder:41" });
+  });
+
   it("says what was chosen by the reader when the two stand side by side no more", () => {
     choice.arrive();
-    expect(choice.leave()).toBeNull();
+    expect(choice.leave()).toEqual({ chosen: null, waiting: undefined });
     choice.arrive();
     choice.choose("b");
-    expect(choice.leave()).toBe("b");
+    expect(choice.leave()).toEqual({ chosen: "b", waiting: undefined });
     choice.settle();
     expect(lastShown()).toBe("b");
   });

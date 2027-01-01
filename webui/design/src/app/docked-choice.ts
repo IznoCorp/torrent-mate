@@ -37,8 +37,11 @@ export type DockedChoice = {
   readonly settle: () => void;
   /** The history moved to another entry. */
   readonly landed: () => void;
-  /** The two stand side by side no more: the row the reader had chosen, null for a default. */
-  readonly leave: () => string | null;
+  /**
+   * The two stand side by side no more: the row the reader had chosen, null for a default, and the address the list
+   * was given and had not answered for.
+   */
+  readonly leave: () => { readonly chosen: string | null; readonly waiting: string | undefined };
   /** The row shown. */
   readonly chosen: () => string | null;
 };
@@ -145,7 +148,7 @@ export function createDockedChoice(list: DockedList): DockedChoice {
       named = false;
     },
     leave() {
-      const left = named ? chosen : null;
+      const left = { chosen: named ? chosen : null, waiting: wanted };
       standing = false;
       reset();
       return left;
