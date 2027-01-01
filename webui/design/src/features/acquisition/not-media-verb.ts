@@ -19,6 +19,7 @@ import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { heldRights } from "../../lib/account";
 import { registerVerb } from "../../lib/verbs";
+import { alreadyDoneWords } from "../../lib/already-done";
 import { refusalWords } from "../../lib/refusal";
 import { folderTitle } from "../../lib/titles";
 import { undoable } from "../../lib/undo";
@@ -174,7 +175,11 @@ async function reclassify(folder: string, destination: string, mediaId: string, 
   const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, { destination, ...named });
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
-  if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
+  if (sent.kind === "refused") {
+    const done = alreadyDoneWords(sent.failure, "setAside");
+    if (done !== undefined) await readAgain();
+    return void toast?.show({ message: done ?? refusalWords(sent.failure, "verbs.acquisition.refused") });
+  }
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   // A RUN IS AT WORK (§ 6): the folder is filed once it is over, and its end is said then.
   const queued = queuedAct(sent.answer);
@@ -188,7 +193,11 @@ async function reclassify(folder: string, destination: string, mediaId: string, 
     undo: async () => {
       const undone = await undoAt(sent.answer?.mediaId);
       if (undone.kind === "held") return "held";
-      if (undone.kind === "refused") return { refused: refusalWords(undone.failure, "verbs.acquisition.refused") };
+      if (undone.kind === "refused") {
+        const done = alreadyDoneWords(undone.failure, "restored");
+        if (done !== undefined) await readAgain();
+        return { refused: done ?? refusalWords(undone.failure, "verbs.acquisition.refused") };
+      }
       if (undone.kind === "failed") return { refused: i18next.t("verbs.acquisition.failed") };
       const waits = queuedAct(undone.answer);
       if (waits !== null) {

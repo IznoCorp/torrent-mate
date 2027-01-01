@@ -257,6 +257,13 @@ describe("giving a corrected folder its files back", () => {
     expect(drawn([{ ...kept, origin: null }])).not.toContain("quarantine/return");
   });
 
+  it("says an entry someone else took out first is gone from the quarantine, never that a medium is unknown", async () => {
+    seen.answer = { status: 404, code: "media.not_found" };
+    askToReturn(kept);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect(seen.toasts.at(-1)).toBe(i18next.t("acts.alreadyDone.quarantine").replace(/\u00a0/g, " "));
+  });
+
   it("says a refusal, and that they are still kept", async () => {
     seen.answer = { status: 409, code: "quarantine.folder_gone" };
     askToReturn(kept);

@@ -239,7 +239,7 @@
     --color-card: oklch(0.196 0.005 286);
     --color-popover: oklch(0.186 0.005 286);
     --color-muted: oklch(0.246 0.006 286);
-    --color-muted-foreground: oklch(0.682 0.012 286);
+    --color-muted-foreground: oklch(0.7 0.012 286);
     --color-border: oklch(0.279 0.008 286);
     --color-primary: oklch(0.808 0.158 79);
     /* The brand tone has two jobs one colour cannot do (the same lesson the

@@ -29,7 +29,7 @@ describe("what each of these events refreshes", () => {
       ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/rules", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons"]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions", "/api/v1/acquisition/rules"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
-    ["StagingChanged", ["/api/v1/staging/media", "/api/v1/staging/quarantine", "/api/v1/maintenance/disks", JOURNAL]],
+    ["StagingChanged", ["/api/v1/staging/media", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/staging/quarantine", "/api/v1/maintenance/disks", JOURNAL]],
     ["TrailerDownloaded", ["/api/v1/media", "/api/v1/maintenance/owed"]],
     ["OwedTried", ["/api/v1/media", "/api/v1/maintenance/owed"]],
     ["OffCatalogueAnswered", ["/api/v1/library/off-catalogue"]],

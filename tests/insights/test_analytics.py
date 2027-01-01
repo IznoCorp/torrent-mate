@@ -739,6 +739,17 @@ class TestTopLargestCountsEpisodeFiles:
         )
         assert ranked["Silo"] == 8.0, f"expected the episode file's 8.0 GiB, got {ranked['Silo']}"
 
+    def test_a_small_show_keeps_its_exact_bytes(self) -> None:
+        """No rounding to a tenth of a gigabyte: the interface words the bytes, and 3 MB is not nothing."""
+        conn = _make_conn()
+        self._seed_show_with_episode_file(conn, title="Silo", size_bytes=3_000_000)
+
+        result = analyze(conn)
+
+        assert dict(result.top_largest)["Silo"] * 1024**3 == 3_000_000
+        assert result.total_size_gb * 1024**3 == 3_000_000
+        assert [size * 1024**3 for size in result.size_per_disk_gb.values()] == [3_000_000]
+
     def test_a_movie_is_still_ranked_by_its_item_level_release(self) -> None:
         """The movie path is untouched — item-level releases keep counting once."""
         import time

@@ -113,7 +113,9 @@ def library_keep_best_copy(
                 "copies_deleted" if apply else "copies_to_delete": payload[counted],
                 "copies_not_deleted": payload["failed"],
                 "kept_whole": payload["kept_whole"],
-                "copy_groups": [{"title": group.title, "notes": _group_lines(group)} for group in groups],
+                "copy_groups": [
+                    {"title": group.title, "notes": _group_lines(group, for_page=True)} for group in groups
+                ],
             }
         )
         if not groups:
@@ -245,15 +247,26 @@ def _gigabytes(size: int) -> str:
     return f"{format_decimal(size / 1024**3)} {t('units.gb')}"
 
 
-def _group_lines(group: GroupReport) -> list[str]:
-    """What becomes of each copy of one medium, and why, one sentence each."""
-    lines: list[str] = []
+def _group_lines(group: GroupReport, *, for_page: bool = False) -> list[str | dict[str, Any]]:
+    """What becomes of each copy of one medium, and why, one sentence each.
+
+    Args:
+        group: The medium's copies.
+        for_page: A copy's line is given with its exact bytes, ``%size%`` standing where the interface writes
+            the size: a rounded figure wrote a small copy « 0,0 Go ».
+
+    Returns:
+        One entry per copy, then why, then what Plex was told.
+    """
+    lines: list[str | dict[str, Any]] = []
     for copy in group.copies:
-        size = format_decimal(sum(one.size_bytes or 0 for one in copy.files) / 1024**3)
+        held = sum(one.size_bytes or 0 for one in copy.files)
+        size = "%size%" if for_page else f"{format_decimal(held / 1024**3)} {t('units.gb')}"
         seen = sorted({" ".join(filter(None, (one.resolution, one.codec))) for one in copy.files} - {""})
-        facts = ", ".join([*seen, f"{size} {t('units.gb')}"])
+        facts = ", ".join([*seen, size])
         label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)
-        lines.append(t("cli_library.keep_best_copy.copy_told", verdict=label, folder=copy.folder, facts=facts))
+        line = t("cli_library.keep_best_copy.copy_told", verdict=label, folder=copy.folder, facts=facts)
+        lines.append({"text": line, "size_bytes": held} if for_page else line)
     if group.reason is None:
         lines.append(t("cli_library.keep_best_copy.why_deleted"))
     else:

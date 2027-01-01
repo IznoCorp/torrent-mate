@@ -46,6 +46,14 @@ describe("the end of an act", () => {
     expect(endedSince([ended()], [ended()])).toEqual([]);
   });
 
+  it.each([
+    ["reclassify_staged", "setAside"], ["restore_reclassified", "restored"], ["enqueue_staged", "sorted"], ["return_quarantined", "quarantine"],
+  ] as const)("says %s refused for what is gone was already done", (verb, place) => {
+    const said = endWords(ended({ verb, outcome: "refused", reason: "media.not_found" }));
+    expect(said).toContain(say(`alreadyDone.${place}`));
+    expect(said).not.toContain(i18next.t("refusals.media.not_found"));
+  });
+
   it("is said for one just asked that ended before it was ever read waiting", () => {
     sayQueued("delete_library", "Voyage", "a2");
     expect(seen.toasts).toEqual([say("taken", { what: say("what.delete_library"), title: "Voyage" })]);

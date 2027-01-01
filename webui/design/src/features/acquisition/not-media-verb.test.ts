@@ -156,6 +156,20 @@ describe("« ce n'est pas un média »", () => {
     expect(invalidated).toEqual([]);
   });
 
+  // ANOTHER PERSON SET THE FOLDER ASIDE FIRST: « ce média est inconnu » spoke of a provider, and the card stayed.
+  it("says a folder already set aside is, and reads the lists again", async () => {
+    sends.push({ status: 404, title: "gone", code: "media.not_found" });
+    await reclassify();
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("acts.alreadyDone.setAside")]);
+    expect(invalidated).toHaveLength(4);
+  });
+
+  it("says an undo already done is, and reads the lists again", async () => {
+    await undo({ status: 404, title: "gone", code: "media.not_found" });
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("acts.alreadyDone.restored")]);
+    expect(invalidated).toHaveLength(4);
+  });
+
   it("words a network error on the filing as failed", async () => {
     sends.push(new TypeError("network down"));
     await reclassify();

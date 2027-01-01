@@ -145,10 +145,10 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["StagingChanged"],
-    keys: [STAGING_KEY],
+    keys: [STAGING_KEY, QUEUE_KEY, JOURNEYS_KEY],
     because:
       "a folder reclassified, put back, discarded or deleted by hand, which no "
-      + "tunnel carries and no run reports",
+      + "tunnel carries and no run reports: it leaves or joins the queue and the journeys too, on every open page",
   },
   {
     types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted"],

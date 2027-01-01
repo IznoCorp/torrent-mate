@@ -148,8 +148,8 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
     ).fetchall()
     bytes_to_gb = 1024**3
     size_per_disk: dict[str, int] = {row[0]: int(row[1]) for row in rows}
-    result.size_per_disk_gb = {k: round(v / bytes_to_gb, 1) for k, v in size_per_disk.items()}
-    result.total_size_gb = round(sum(size_per_disk.values()) / bytes_to_gb, 1)
+    result.size_per_disk_gb = {k: v / bytes_to_gb for k, v in size_per_disk.items()}
+    result.total_size_gb = sum(size_per_disk.values()) / bytes_to_gb
 
     # --- Top-20 largest items ------------------------------------------------
     # Per-item size requires linking media_file rows to a media_item.  When
@@ -205,7 +205,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
     for title, byte_count in rows:
         item_sizes[title] = item_sizes.get(title, 0) + int(byte_count or 0)
     sorted_sizes = sorted(item_sizes.items(), key=lambda kv: -kv[1])
-    result.top_largest = [(title, round(byte_count / bytes_to_gb, 1)) for title, byte_count in sorted_sizes[:20]]
+    result.top_largest = [(title, byte_count / bytes_to_gb) for title, byte_count in sorted_sizes[:20]]
 
     # --- Directory-hygiene issue counts (sourced from item_issue) ----------
     # The library scanner persists scan-detected issue tags into
@@ -512,7 +512,7 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
     bitrate_bps = video_row["bitrate"]
     bitrate_kbps = (bitrate_bps // 1000) if bitrate_bps else None
 
-    size_gb = round((file_row["size_bytes"] or 0) / (1024**3), 3)
+    size_gb = (file_row["size_bytes"] or 0) / (1024**3)
 
     hdr_format = video_row["hdr_format"]
     return MediaFileAnalysis(
