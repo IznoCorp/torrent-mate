@@ -1371,7 +1371,7 @@ def test_a_deletion_whose_end_is_not_known_is_told_as_such(config: Config, store
 def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """A « .DS_Store » cleaned away read as the loss of a library folder; an emptied folder inside the film's is a leftover."""
+    """A « .DS_Store » cleaned away read as the loss of a library folder; an emptied folder in it is a leftover."""
     film = config.disks[0].path / "films" / "Dune (2021)"
     (film / "Extras").mkdir(parents=True)
     names = (".DS_Store", "Thumbs.db", "._Dune.mkv")
