@@ -20,6 +20,7 @@ class Right(StrEnum):
     LIBRARY_READ = "library.read"
     LIBRARY_DELETE = "library.delete"
     LIBRARY_RESCRAPE = "library.rescrape"
+    LIBRARY_DETAILS = "library.details"
     ACQUISITION_REQUEST = "acquisition.request"
     ACQUISITION_FOLLOW = "acquisition.follow"
     ACQUISITION_PILOT_OWN = "acquisition.pilot.own"

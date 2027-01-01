@@ -31,10 +31,10 @@ import {
   cardOverview,
   cardProgress,
   cardRating,
-  cardFootRoom,
-  cardProgressOnRule,
+  cardProgressOnStrip,
   cardReason,
-  cardReasonRoom,
+  cardReasonLines,
+  cardOneLine,
   cardStrip,
   cardStripRow,
   cardSubtitle,
@@ -51,14 +51,13 @@ import {
 } from "./variants";
 
 /**
- * What stands at a card's left: a poster that leads somewhere, a folder, or a
- * picture that leads nowhere — `CardPoster`'s own `span`, for a card that is no
- * medium and opens no sheet (a decision's, a tracker's outage).
+ * What stands at a card's left: a poster that leads somewhere, a folder, or the picture of a card that is no medium
+ * (a tracker's outage) — it opens no sheet, and so what the rest of its card opens.
  */
 export type CardSide =
   | { poster: string; attributes: MarkupAttributes }
   | { folderIcon: string; folderLabel: string; attributes: MarkupAttributes }
-  | { picture: string };
+  | { picture: string; attributes: MarkupAttributes };
 
 /**
  * One mark a card says beside its state: a toned chip, a coloured dot whose word
@@ -96,25 +95,17 @@ export type CardMarkupContent = {
   /** Who asked for it — the card's last text line (§12). */
   requester?: string;
   strip?: StripCell[];
-  /**
-   * Where the strip leads, when it leads somewhere: its cells and its figure are then one control, named for a screen
-   * reader, and the chip above them leads there too.
-   */
-  stripAct?: { label: string; icon: string; attributes: MarkupAttributes };
   /** Whether the lines stand in the middle of a card taller than they are (a torrent's row). */
   centred?: boolean;
   /**
-   * Whether the card keeps the same height at every step of its journey: a room for its sentence and for its acts,
-   * empty or not, and its count drawn on the strip's rule. For a list read while its cards move.
+   * For a list read while its cards move: every card at its poster's height whatever its state, its facts on one line
+   * each, and the whole of it one control that opens its panel. How many lines its reason may take.
    */
-  steady?: boolean;
-  /** The option a section offers at the card's foot — or several, in order. */
-  foot?: CardFoot | CardFoot[];
-  /** The class several feet are laid on ONE line with, the caller's own; without
-   * it they stack. */
-  footRow?: string;
-  /** The row a card with ONE foot lays its requester line in, beside it. */
-  originRow?: string;
+  dense?: 1 | 2;
+  /** On such a card, whether its reason keeps its line with nothing to say: what comes and goes moves nothing else. */
+  reasonKept?: boolean;
+  /** The one act a section offers at the card's foot. */
+  foot?: CardFoot;
 };
 
 /**
@@ -148,15 +139,24 @@ function markMarkup(mark: CardMark): string {
 }
 
 /**
+ * The element a control is: a link where its caller gives it an address, a button otherwise.
+ *
+ * @param attributes The control's attributes.
+ * @returns The element's name.
+ */
+const openerTag = (attributes: MarkupAttributes): "a" | "button" => (attributes.href === undefined ? "button" : "a");
+
+/**
  * The card's left: its poster, or its folder.
  *
  * @param side The poster's picture and control, the folder's icon, word and control, or a picture alone.
  * @returns The side's markup.
  */
 function sideMarkup(side: CardSide): string {
-  if ("picture" in side) return `<span class="poster ${posterFrame()}" data-part="card/poster">${side.picture}</span>`;
+  if ("picture" in side) return `<button class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.picture}</button>`;
   if ("poster" in side) {
-    return `<button class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.poster}</button>`;
+    const tag = openerTag(side.attributes);
+    return `<${tag} class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.poster}</${tag}>`;
   }
   return `<button class="${cardFolder()}" data-part="card/folder"${attributesMarkup(side.attributes)}>${iconMarkup(side.folderIcon, 1.6)}<span class="${cardFolderLabel()}">${escapeMarkup(side.folderLabel)}</span></button>`;
 }
@@ -183,68 +183,63 @@ export function cardMarkup(content: CardMarkupContent): string {
       ? `<span class="sr-only" data-part="card/figure-said">${escapeMarkup(content.fraction ?? "")}</span>`
       : figure) +
     (content.chip
-      ? `<span class="${chip({ tone: content.chip.tone as ChipTone })}"${attributesMarkup(content.stripAct?.attributes ?? {})} data-part="chip" data-tone="${escapeMarkup(content.chip.tone)}">${escapeMarkup(content.chip.label)}</span>`
+      ? `<span class="${chip({ tone: content.chip.tone as ChipTone })}" data-part="chip" data-tone="${escapeMarkup(content.chip.tone)}">${escapeMarkup(content.chip.label)}</span>`
       : "") +
     (content.rating != null ? `<span class="${cardRating()}">${escapeMarkup(content.rating)}</span>` : "") +
     (content.details ?? []).map(markMarkup).join("");
-  const annotations =
-    (content.caption ? `<span class="${cardCaption()}" data-part="card/caption">${escapeMarkup(content.caption)}</span>` : "") +
-    (content.fresh ? `<span class="${cardFreshTag()}" data-part="card/fresh-tag">${escapeMarkup(content.fresh)}</span>` : "") +
-    (content.notes ?? []).map(markMarkup).join("");
-  const onRule = content.steady === true && ladderFigure;
+  const dense = content.dense !== undefined;
+  const fresh = content.fresh ? `<span class="${cardFreshTag()}" data-part="card/fresh-tag">${escapeMarkup(content.fresh)}</span>` : "";
+  const line = dense ? ` ${cardOneLine()}` : "";
+  const caption = content.caption
+    ? `<span class="${cardCaption()}${line}" data-part="card/caption">${escapeMarkup(content.caption)}</span>` : "";
+  const annotations = caption + (dense ? "" : fresh) + (content.notes ?? []).map(markMarkup).join("");
   const progress = content.progress
-    ? `<progress class="${onRule ? cardProgressOnRule() : cardProgress()}" data-part="card/progress" value="${content.progress.value}" max="1" aria-label="${escapeMarkup(content.progress.label)}"></progress>`
+    ? `<progress class="${dense && ladderFigure ? cardProgressOnStrip() : cardProgress()}" data-part="card/progress" value="${content.progress.value}" max="1" aria-label="${escapeMarkup(content.progress.label)}"></progress>`
     : "";
   const marks = content.marks?.length
     ? `<span class="${cardMeta()}" data-part="card/marks">${content.marks.map(markMarkup).join("")}</span>`
     : "";
+  // SPANS, NOT BLOCKS: a dense card's strip stands inside the one control the card is.
   const cells = content.strip
-    ? `<div class="${cardStrip({ cells: stripColumns(content.strip), inRow: ladderFigure })}" data-part="card/strip">${content.strip
+    ? `<span class="${cardStrip({ cells: stripColumns(content.strip), inRow: ladderFigure })}" data-part="card/strip">${content.strip
         .map(
           (step) =>
-            `<div class="${stripStep({ state: step.state })}" data-part="card/step" data-state="${step.state}"><span class="d ${stripDot({ state: step.state })}"></span>${step.label === undefined ? "" : `<span class="l ${stripLabel()}">${escapeMarkup(step.label)}</span>`}</div>`,
+            `<span class="${stripStep({ state: step.state })}" data-part="card/step" data-state="${step.state}"><span class="d ${stripDot({ state: step.state })}"></span>${step.label === undefined ? "" : `<span class="l ${stripLabel()}">${escapeMarkup(step.label)}</span>`}</span>`,
         )
-        .join("")}</div>`
+        .join("")}</span>`
     : "";
-  const act = content.stripAct;
-  const row = `${onRule ? progress : ""}${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span>`;
   const strip = !ladderFigure ? cells
-    : act === undefined ? `<div class="${cardStripRow()}" data-part="card/strip-row">${row}</div>`
-    : `<button class="${cardStripRow({ pressable: true })}" data-part="card/strip-row" aria-label="${escapeMarkup(act.label)}"${attributesMarkup(act.attributes)}>${row}${iconMarkup(act.icon, 2)}</button>`;
-  const options = content.foot === undefined ? [] : Array.isArray(content.foot) ? content.foot : [content.foot];
-  const foot = options
-    .map((one) => `<button class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</button>`)
-    .join("");
-  // ONE FOOT AND A REQUESTER: the line goes beside the foot, not under the reason.
-  const shared = Boolean(content.originRow && (content.steady || options.length === 1) && content.requester);
-  const requester = content.requester
-    ? `<span class="${cardCaption()}" data-part="card/requester" title="${escapeMarkup(content.requester)}">${escapeMarkup(content.requester)}</span>`
+    : `<span class="${cardStripRow({ dense })}" data-part="card/strip-row">${dense ? progress : ""}${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span></span>`;
+  const act = content.foot;
+  const foot = act === undefined ? ""
+    : `<${openerTag(act.attributes)} class="${actionButton({ kind: "cardFoot", tone: act.solid ? "solid" : "plain" })}" data-part="card/foot"${act.solid ? ' data-solid=""' : ""}${attributesMarkup(act.attributes)}>${escapeMarkup(act.label)}</${openerTag(act.attributes)}>`;
+  // ON A DENSE CARD WHO ASKED ENDS THE LINE UNDER THE TITLE: a line of its own made every card taller than its poster.
+  const inline = dense && content.requester && content.subtitle ? `<span data-part="card/requester"> · ${escapeMarkup(content.requester)}</span>` : "";
+  const requester = content.requester && inline === ""
+    ? `<span class="${cardCaption()}${line}" data-part="card/requester" title="${escapeMarkup(content.requester)}">${escapeMarkup(content.requester)}</span>`
     : "";
-  const reason = content.steady
-    ? `<span class="${cardReasonRoom()}" data-part="card/reason">${content.reason ?? ""}</span>`
-    : content.reason ? `<span class="${cardReason()}" data-part="card/reason">${content.reason}</span>` : "";
-  const footLine = content.steady && !shared ? `<div class="${content.footRow ?? ""} ${cardFootRoom()}">${foot}</div>` : shared
-    ? `<div class="${content.originRow}${content.steady ? ` ${cardFootRoom()}` : ""}">${requester}${foot}</div>`
-    : content.footRow && options.length > 1 ? `<div class="${content.footRow}">${foot}</div>` : foot;
+  const reason = content.reason || content.reasonKept
+    ? `<span class="${content.dense === undefined ? cardReason() : cardReasonLines({ lines: content.dense })}" data-part="card/reason">${content.reason ?? ""}</span>` : "";
+  const meta = state || (dense && fresh) ? `<span class="${cardMeta({ dense })}" data-part="card/meta">${state}${dense ? fresh : ""}</span>` : "";
   return `<div class="${card()}${content.fresh ? " fresh" : ""}" data-part="card"${attributesMarkup(content.attributes ?? {})}>
     ${sideMarkup(content.side)}
-    <div class="${cardContent({ centred: content.centred === true })}">
+    <div class="${cardContent({ centred: content.centred === true, dense })}">
     <div class="${cardTop()}" data-part="card/top">
-      <button class="${cardBody()}" data-part="card/body"${attributesMarkup(content.body)}>
+      <button class="${cardBody({ dense })}" data-part="card/body"${attributesMarkup(content.body)}>
         <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${breakableMarkup(content.title)}</span>
-        ${content.subtitle ? `<span class="${cardSubtitle()}" data-part="card/subtitle">${escapeMarkup(content.subtitle)}</span>` : ""}
-        ${content.steady ? "" : reason}
+        ${content.subtitle ? `<span class="${cardSubtitle()}${line}" data-part="card/subtitle">${escapeMarkup(content.subtitle)}${inline}</span>` : ""}
+        ${reason}
         ${content.overview ? `<span class="${cardOverview()}" data-part="card/overview">${escapeMarkup(content.overview)}</span>` : ""}
-        ${state ? `<span class="${cardMeta()}" data-part="card/meta">${state}</span>` : ""}
-        ${content.steady ? reason : ""}
-        ${onRule ? "" : progress}
-        ${annotations ? `<span class="${cardAnnotations()}">${annotations}</span>` : ""}
+        ${meta}
+        ${dense && ladderFigure ? "" : progress}
+        ${dense ? strip : ""}
+        ${annotations ? `<span class="${cardAnnotations({ dense })}">${annotations}</span>` : ""}
         ${marks}
-        ${shared ? "" : requester}
+        ${requester}
       </button>
     </div>
-    ${strip}
-    ${footLine}
+    ${dense ? "" : strip}
+    ${foot}
     </div>
   </div>`;
 }

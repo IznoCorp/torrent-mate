@@ -95,11 +95,11 @@ describe("the row of a follow the account paused for itself", () => {
     return renderToStaticMarkup(createElement(FollowsTab));
   }
 
-  it("says so, and offers to resume it", async () => {
+  it("says so, and offers to resume it on a swipe", async () => {
     const markup = await rowOf({ ...shared, ownPaused: true });
     expect(markup).toContain(FR.surfaces.card.pausedOwn);
-    expect(markup.match(new RegExp(FR.panels.follow.resumeOwn, "g"))).toHaveLength(2);
-    expect(markup.match(/data-pause-own="The Quiet Tin Orchard\|false"/g)).toHaveLength(2);
+    expect(markup.match(new RegExp(FR.panels.follow.resumeOwn, "g"))).toHaveLength(1);
+    expect(markup.match(/data-pause-own="The Quiet Tin Orchard\|false"/g)).toHaveLength(1);
   });
 
   it("says nothing of it on another's line", async () => {

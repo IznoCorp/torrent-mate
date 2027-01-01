@@ -9,6 +9,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { heldRights } from "../../lib/account";
+import { actsMarkup } from "./acts-markup.test-support";
 import {
   REFUSED_SHOW_SEARCHED_AT,
   refusedFollow,
@@ -56,7 +58,10 @@ async function markupOf(which: RefusedFollow | Follow): Promise<string> {
   held.follows = [
     typeof which === "string" ? refusedFollow(which) : which,
   ] satisfies Follow[];
-  return renderToStaticMarkup(createElement(FollowsTab));
+  // WHAT ITS ROW ASKS IS ITS PANEL'S, read after the row.
+  const { followActs } = await import("./follow-acts");
+  return renderToStaticMarkup(createElement(FollowsTab))
+    + actsMarkup(held.follows.flatMap((one) => followActs(one as Follow, heldRights())));
 }
 
 /** The tab's visible text with a sample follow, or the follow given, whitespace folded. */

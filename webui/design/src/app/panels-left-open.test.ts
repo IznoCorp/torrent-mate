@@ -38,7 +38,7 @@ const suggestion = (id: string) => ({
 
 const SHOW = { title: "An Invented Show", kind: "show", ids: { tvdb: 77 }, year: 2031, poster: null };
 const FOLLOW = { ...SHOW, status: "to_grab", owned: 0, aired: 46, nextAirDate: null, searches: 0, showStatus: null,
-  addedAt: "2031-01-01T00:00:00Z", requesters: [{ id: "b", name: "Somebody Else" }] };
+  addedAt: 1_925_000_000, requesters: [{ id: "b", name: "Somebody Else" }] };
 const ROSTER = { accounts: [{ id: "c", name: "A Third", email: "", signInKind: "local", role: { id: "r", name: "R", kind: "ordinary", rights: [] } }], roles: [] };
 
 const server = { rights: [] as string[], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };

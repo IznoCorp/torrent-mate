@@ -102,13 +102,21 @@ export type Choice = { text: string; hint?: string; checked: boolean; target: Re
 export interface PanelBlockMap {
   note: { text: RichTextValue; spacedAbove?: boolean };
   faits: { lignes: FactLine[]; spacedAbove?: boolean };
-  actions: { actions: (Action | null | undefined)[]; secondary?: boolean };
+  actions: {
+    actions: (Action | null | undefined)[];
+    secondary?: boolean;
+    /** Set by the panel that stands beside its list: what follows its first act lies two on a line. */
+    beside?: boolean;
+  };
   choices: { options: Choice[] };
 }
 
 // A BLOCK is `{ type, … }`, never HTML. Order matters and is the caller's.
 export type PanelBlock = {
-  [Kind in keyof PanelBlockMap]: { type: Kind } & PanelBlockMap[Kind];
+  [Kind in keyof PanelBlockMap]: { type: Kind } & PanelBlockMap[Kind] & {
+    /** Its size is known only once a read lands: beside its list the panel draws it last, and nothing else moves. */
+    grows?: boolean;
+  };
 }[keyof PanelBlockMap];
 
 // THE DESCRIPTOR — facts, never markup. `title` is read unconditionally by

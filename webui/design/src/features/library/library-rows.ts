@@ -24,12 +24,12 @@ import type { LibraryRow } from "./types";
 import { swipeAction } from "../../ui/variants";
 import { heldRights } from "../../lib/account";
 import { libraryLine } from "./card-markup";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
 /** A row of the listing: the title, the line under it and, where the medium has one, its synopsis. */
-type Row = LibraryRow & { k?: string };
+export type Row = LibraryRow & { k?: string };
 
 /**
  * The key a row's medium is ticked and removed under.
@@ -37,7 +37,7 @@ type Row = LibraryRow & { k?: string };
  * @param row The row.
  * @returns Its identity's key, or undefined for a row nothing identifies.
  */
-function keyOf(row: Row): string | undefined {
+export function keyOf(row: Row): string | undefined {
   const ref = mediaRefOf(row.ids as Record<string, string | number> | null, row.kind);
   return ref === null ? undefined : refKey(ref);
 }
@@ -68,7 +68,7 @@ export function libraryTileMarkup(reference: EngineDrawing, row: Row, index: num
       "data-tile": index,
       ...(selMode
         ? { "aria-pressed": key !== undefined && selected.has(key), "data-selected-title": row.title, "data-selected-ref": key }
-        : { "data-mediasheet": row.title, ...identityAttributes(row.ids, row.kind) }),
+        : { "data-mediasheet": row.title, ...sheetLinkAttributes(row.ids, row.kind) }),
       "data-panel": mediumAddress(row.title, row),
     },
   });

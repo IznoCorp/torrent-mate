@@ -6,14 +6,15 @@
 // is the panels' and the run page's): a reason with a short form in the catalogue takes it; any other reason, known to
 // the catalogue or not, leaves the step's own sentence alone (a whole sentence is the 300-character card R47 refused).
 // Mutant C2: the card puts a known reason's whole sentence back when it has no short form → « says the step alone for a
-// known reason with no short form » falls. Every card keeps two feet, « Relancer » and « Abandonner »: the rescrape of
-// a folder to file whose own NFO names no id is its panel's, under the whole sentence (a third foot made the card
+// known reason with no short form » falls. Every card keeps two acts, « Relancer » and « Abandonner »: the rescrape of
+// a folder to file whose own NFO names no id is its panel's, under the whole sentence (a third act made the card
 // taller than R47 allows its poster).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 import { failureInWords } from "../../lib/reasons";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
@@ -84,7 +85,7 @@ async function drawn(one: QueueCard): Promise<string> {
   held.blocked = [one];
   const { TodoTab } = await import("./todo-tab");
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(TodoTab));
+  return renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup([one]);
 }
 
 /** The text of a markup, tags and entities gone. */
@@ -92,7 +93,7 @@ const textOf = (markup: string): string =>
   markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/[ \n]+/g, " ");
 
 /**
- * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute.
+ * The opening tags of the « Re-scraper ce passage » acts in a markup: the elements that CARRY the attribute.
  */
 const rescrapeFeet = (markup: string): string[] => markup.match(/<[a-z][^>]*\sdata-journey-rescrape(?=[=\s/>])[^>]*>/g) ?? [];
 
@@ -176,7 +177,7 @@ describe("a card whose clean left archives", () => {
   });
 });
 
-describe("the feet of a card stopped on a dispatch that said why", () => {
+describe("the acts of a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
     "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
       const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));

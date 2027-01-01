@@ -75,6 +75,9 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   role: servedId("role"),
   /* A TRACKER by its configured name: that name is its id, the roster serves no other. */
   tracker: servedId("tracker"),
+  /* THE TWO CARDS OF « À TRAITER » THAT ARE NO MEDIUM: an outage by its tracker, the trigger's hold by why it is off. */
+  outage: servedId("outage"),
+  "trigger-hold": servedId("trigger-hold"),
   setting: {
     /* The feature produces the panel and answers whether it holds the subject. */
     open: (subject) => panel.produce("setting", subject),

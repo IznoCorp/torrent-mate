@@ -44,9 +44,13 @@ export const card = cva(
  * rule, not the top's: a resolution card draws its top straight in the card, a grid item beside its
  * poster, which an auto margin would shrink to its content.
  */
-export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4", {
-  variants: { centred: { true: "[&>.ctop:last-child]:my-auto", false: "" } },
-  defaultVariants: { centred: false },
+export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col", {
+  variants: {
+    centred: { true: "[&>.ctop:last-child]:my-auto", false: "" },
+    // What its body answers for (`cardBody`).
+    dense: { true: "relative px-4 py-3 [&>.ctop]:flex-1", false: "p-4" },
+  },
+  defaultVariants: { centred: false, dense: false },
 });
 
 /**
@@ -64,7 +68,14 @@ export const cardTop = cva("ctop flex min-w-0 col-[1/-1] items-center gap-5 [&:h
  * The card's body — the control that opens the panel, or a plain block where
  * the card is itself the control. A button inheriting nothing from the browser.
  */
-export const cardBody = cva("cbody min-w-0 flex-1 text-left [border:0] [background:transparent] p-0 block");
+export const cardBody = cva("cbody min-w-0 flex-1 text-left [border:0] [background:transparent] p-0", {
+  variants: {
+    // A DENSE CARD IS ONE CONTROL (the operator, 2027-01-01): its poster opens the sheet, all the rest its panel, so the
+    // body answers for the margins around its words too.
+    dense: { true: "flex flex-col self-stretch after:absolute after:inset-0 after:content-['']", false: "block" },
+  },
+  defaultVariants: { dense: false },
+});
 
 /**
  * The title: the identity everything else is addressed by. It is NEVER cut
@@ -84,12 +95,14 @@ export const cardReason = cva(
   "creason block mt-1 text-2 leading-[1.4] text-muted-foreground [&_b]:text-foreground [&_b]:font-semibold",
 );
 
-/**
- * The reason's room on a card whose journey moves while its list is read (`CardMarkupContent.steady`): one line,
- * whether or not a sentence stands in it: every sentence of a step that runs by itself is written to hold there. A sentence that comes or goes then moves
- * nothing under a finger. It is a floor, never a cut: a longer sentence is still said whole.
- */
-export const cardReasonRoom = cva("creason block mt-2 text-2 leading-[1.4] min-h-[1.4em] text-muted-foreground");
+/** The reason on a dense card: a line, or two, the whole of it being its panel's to say. */
+export const cardReasonLines = cva(
+  "creason mt-1 text-2 leading-[1.4] min-h-[1.4em] text-muted-foreground [display:-webkit-box] [-webkit-box-orient:vertical] overflow-hidden",
+  { variants: { lines: { 1: "[-webkit-line-clamp:1]", 2: "[-webkit-line-clamp:2]" } }, defaultVariants: { lines: 1 } },
+);
+
+/** A fact held on one line, cut by an ellipsis: its panel says it whole. */
+export const cardOneLine = cva("block min-w-0 max-w-full truncate");
 
 /**
  * A synopsis. It is background, not a reason, so it clamps — which keeps a
@@ -108,7 +121,10 @@ export const cardOverview = cva(
  * chip that fits still reads on one line, since a wrapping row breaks before an
  * item before it shrinks one.
  */
-export const cardMeta = cva("cmeta mt-3 flex flex-wrap items-center gap-2 [&>.chip]:whitespace-normal");
+export const cardMeta = cva("cmeta flex items-center gap-2", {
+  variants: { dense: { true: "mt-2", false: "mt-3 flex-wrap [&>.chip]:whitespace-normal" } },
+  defaultVariants: { dense: false },
+});
 
 /** A numeric aside. */
 export const cardCaption = cva("caption text-2 text-muted-foreground");
@@ -132,20 +148,17 @@ export const cardProgress = cva(
     "[&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-info [&::-moz-progress-bar]:bg-info",
 );
 
-/**
- * The same count on a steady card: it lies ON the rule above the strip, which is there at every step, so a copy that
- * begins or ends takes no height.
- */
-export const cardProgressOnRule = cva(
-  "cprogress absolute inset-x-0 -top-[2px] block w-full h-[4px] rounded-full overflow-hidden appearance-none [border:0] bg-muted " +
+/** The same count on a dense card: a line over its strip, in the strip's own room, so a copy that begins takes no height. */
+export const cardProgressOnStrip = cva(
+  "cprogress absolute inset-x-0 top-0 block w-full h-[3px] rounded-full overflow-hidden appearance-none [border:0] bg-muted " +
     "[&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-info [&::-moz-progress-bar]:bg-info",
 );
 
-/** The last line of a steady card: who asked, and the acts of the step it stands on, at the height an act takes. */
-export const cardFootRoom = cva("mt-2 min-h-[44px]");
-
 /** The state's second line: what is pending, what has just arrived. */
-export const cardAnnotations = cva("cannotations mt-2 flex flex-wrap items-center gap-2");
+export const cardAnnotations = cva("cannotations flex items-center gap-2", {
+  variants: { dense: { true: "mt-1", false: "mt-2 flex-wrap" } },
+  defaultVariants: { dense: false },
+});
 
 /** The mark a medium that has just arrived wears. */
 export const cardFreshTag = cva(
@@ -212,21 +225,11 @@ export const cardStrip = cva(
  * 44 % of its artwork (bound 40 %). The strip's row already exists, so the figure costs no height.
  * It stands at the column's bottom as the strip alone does, under the same rule.
  */
-export const cardStripRow = cva("striprow mt-auto pt-4 border-t border-border flex items-center gap-3 " +
+export const cardStripRow = cva("striprow relative flex items-center gap-3 " +
   // THE FIGURE NEVER WRAPS NOR SHRINKS: the dots give way, down to the narrowest phone (320 px).
   "[&>.frac]:flex-none [&>.frac]:whitespace-nowrap", {
-  variants: {
-    // A STRIP THAT LEADS SOMEWHERE IS A CONTROL. Its row keeps the height it had; what a thumb reaches is taken from
-    // the air above and below it, 44 px in all, so no card grows.
-    pressable: {
-      true: "w-full relative text-left text-foreground bg-transparent border-x-0 border-b-0 px-0 pb-0 cursor-pointer active:opacity-70 " +
-        "after:content-[''] after:absolute after:inset-x-0 after:top-1/2 after:h-[44px] after:-translate-y-1/2 " +
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
-        "[&>svg]:w-[12px] [&>svg]:h-[12px] [&>svg]:flex-none [&>svg]:text-muted-foreground",
-      false: "relative",
-    },
-  },
-  defaultVariants: { pressable: false },
+  variants: { dense: { true: "mt-1 pt-2", false: "mt-auto pt-4 border-t border-border" } },
+  defaultVariants: { dense: false },
 });
 
 /**

@@ -17,10 +17,9 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { offeredFeet } from "./act-rights";
-import { onFolder, onJourney, onRemoval, todoFeet } from "./todo-feet";
 import { useRights } from "../../lib/account";
-import { lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, triggerHoldCardMarkup } from "./card-markup";
+import { mediumCardMarkup, onSchedule } from "./card-markup";
+import { lostSeedCardMarkup, outageCardMarkup, triggerHoldCardMarkup } from "./no-medium-cards";
 import { setAsideCards } from "../../lib/arrival-slots";
 import { orderTodo, orderTodoItems, todoMarks, type TodoItem } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
@@ -28,6 +27,7 @@ import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { asksOf, todoList } from "./todo-list";
 import { IndexedRows } from "../../ui/indexed-rows";
+import { SplitView } from "../../ui/split-view";
 import { Disclosure } from "../../ui/disclosure";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
@@ -52,7 +52,7 @@ export function TodoTab(): ReactElement {
   // offered its journey instead of « Résoudre ». An unobserved answer is not
   // read at all on a cold load.
   useStaging(scenario);
-  // THE ACTS ARE THE ACCOUNT'S (§ 17): a card it may only read draws no foot.
+  // THE ACTS ARE THE ACCOUNT'S (§ 17): they tell the cards that wait for it from those it only reads.
   const rights = useRights();
   // A BLOCK THE ENGINE LIFTS while he looks at this tab is said (DECIDED 5).
   useResumedMessage(queue);
@@ -65,7 +65,7 @@ export function TodoTab(): ReactElement {
   // « Rien n'est bloqué. » and counted 0 until the queue landed — false whenever something was blocked.
   if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
-      <>
+      <SplitView use="panel" stands={state.phase !== "error" && !queueRefused} list={() => <>
         <TodoPills />
         <div
           className={body()}
@@ -79,7 +79,7 @@ export function TodoTab(): ReactElement {
             </div>
           )}
         </div>
-      </>
+      </>} />
     );
   }
   // WHAT THE TAB HOLDS, the one list its badge, its filter's counts and the bar's badge count (`todo-list.ts`).
@@ -97,7 +97,7 @@ export function TodoTab(): ReactElement {
   // THE FOLD UNDER THE LIST HOLDS WHAT IS ASKED FOR, as the list does: its figure is the filter's and the search's.
   const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), search);
   return (
-    <>
+    <SplitView use="panel" stands={total + setAside.length > 0} list={() => <>
       {/* THE ZONE IS THE TAB'S SIBLING, BEFORE ITS BODY — `NowTab`'s reason. */}
       <TodoPills shown={drawn.length} yours={drawn.filter(isYours).length} />
       <div
@@ -136,9 +136,9 @@ export function TodoTab(): ReactElement {
               className={`${sectionClass()} ${cardColumns()}`}
               data-part="section"
               html={drawn
-                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), todoFeet(item.card, rights))
-                  : item.outage ? outageCardMarkup(item.outage, rights)
-                  : item.lost ? lostSeedCardMarkup(item.lost, rights) : triggerHoldCardMarkup(item.hold, rights)))
+                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), { list: "stopped" })
+                  : item.outage ? outageCardMarkup(item.outage)
+                  : item.lost ? lostSeedCardMarkup(item.lost) : triggerHoldCardMarkup(item.hold)))
                 .join("")}
             />
           </IndexedRows>
@@ -159,32 +159,12 @@ export function TodoTab(): ReactElement {
             >
               <Markup
                 className={`${foldedCards()} ${cardColumns()}`}
-                html={setAside
-                  .map((card) =>
-                    mediumCardMarkup(
-                      card,
-                      offeredFeet(
-                        [
-                          {
-                            label: t("screens.acquisition.blockedFoot"),
-                            attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) },
-                          },
-                          {
-                            label: t("screens.acquisition.deleteFoot"),
-                            attributes: { "data-staging-delete": card.title, ...onRemoval(card), ...onJourney(card) },
-                          },
-                        ],
-                        card,
-                        rights,
-                      ),
-                    ),
-                  )
-                  .join("")}
+                html={setAside.map((card) => mediumCardMarkup(card, { list: "stopped" })).join("")}
               />
             </Disclosure>
           </section>
         )}
       </div>
-    </>
+    </>} />
   );
 }

@@ -156,6 +156,9 @@ export const LIBRARY_CATEGORIES: readonly string[] = [
   "all", "movies", "tv", "anim", "standup", "doc", "tvprog", "theater",
 ];
 
+/** The orders the Médiathèque's list may be read in — what its `sort` dial may say. */
+export const LIBRARY_SORTS = ["recent", "az", "year", "kind", "missing"] as const;
+
 /** The sections of Système, by id — what its `section` dial may say, in the order its index lists them. */
 export const SYSTEM_SECTIONS = [
   "services", "schedulers", "pipeline", "acts", "runs", "disks", "index", "dependencies", "errors",
@@ -187,6 +190,8 @@ const DIALS = [
   { parameter: "mode", field: "libMode", default: "grid", of: "lib", values: ["grid", "list"] },
   // The « anime » pill became part of « anim »: an address still naming it lands there, and says so.
   { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES, former: { anime: "anim" } },
+  { parameter: "sort", field: "sortKey", default: "recent", of: "lib", values: LIBRARY_SORTS },
+  { parameter: "reversed", field: "sortReversed", default: "", of: "lib", values: ["true"] },
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
   { parameter: "section", field: "sysSection", default: "", of: "sys", values: SYSTEM_SECTIONS },
   { parameter: "rubric", field: "cfgTopic", default: "", of: "cfg" },

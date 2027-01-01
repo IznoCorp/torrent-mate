@@ -29,12 +29,14 @@ const UNWRITTEN_RULES_TRACKER = "tracker-one";
 // own rather than seeding one.
 const PAGE_SIZE = 24;
 
-// The three orders, as the contract's `sort` parameter names them, and the
+// The orders, as the contract's `sort` parameter names them, and the
 // token its `reversed` parameter carries for « the other way round ». Named
 // rather than written inline: the handler guard reads a schema's enum and not a
 // parameter's, so a constant is what stops these being four bare strings that
 // nobody can tie back to the contract.
 const BY_TITLE = "az";
+const BY_YEAR = "year";
+const BY_KIND = "kind";
 const BY_WHAT_IS_MISSING = "missing";
 const REVERSED = "1";
 
@@ -78,12 +80,19 @@ function missing(row: { title: string }): number {
  * @param reversed Whether to read it the other way round.
  * @returns The rows, ordered.
  */
-function ordered<Row extends { title: string }>(
+function ordered<Row extends { title: string; year: number | null; kind: string }>(
   rows: Row[], key: string, reversed: boolean,
 ): Row[] {
   const held = rows.slice();
   if (key === BY_TITLE) {
     held.sort((left, right) => compareTitles(left.title, right.title));
+  }
+  else if (key === BY_YEAR) {
+    // THE NEWEST FIRST, A TITLE WITHOUT A YEAR LAST, and one year's titles from A to Z, as the server's.
+    held.sort((left, right) => (right.year ?? NOTHING_SAYS) - (left.year ?? NOTHING_SAYS) || compareTitles(left.title, right.title));
+  }
+  else if (key === BY_KIND) {
+    held.sort((left, right) => left.kind.localeCompare(right.kind) || compareTitles(left.title, right.title));
   }
   else if (key === BY_WHAT_IS_MISSING) {
     held.sort((left, right) => missing(right) - missing(left));

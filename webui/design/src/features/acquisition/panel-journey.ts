@@ -53,7 +53,7 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
+import { askAgainBlocks, removedSearchAction } from "./search-again-act";
 import { tracksSaid } from "../../lib/real-tracks";
 import { JOURNEYS_KEY } from "../../lib/query-keys";
 
@@ -596,7 +596,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // WHAT ITS SCRAPE LEFT FOR A PERSON, each in its whole sentence: the files are named here.
       ...(own?.remarks ?? []).map((one) => ({ type: "note" as const, text: reasonInWords(one) })),
       // WHAT THE TRACKER COUNTS FOR IT, in everyday words: « ratio cost, fixed at the take » was not understood.
-      ...(own?.releaseCost === undefined ? [] : [{
+      // FOR WHO HOLDS THE ADVANCED INFORMATION: the others have no use for it.
+      ...(own?.releaseCost === undefined || !heldRights().holds("library.details") ? [] : [{
         type: "note" as const, text: takenInWords(own.releaseCost),
       }]),
       // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.

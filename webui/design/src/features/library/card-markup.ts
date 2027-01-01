@@ -9,7 +9,7 @@ import { folderSubject } from "../../lib/medium-address";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { posterArtwork } from "../../lib/engine-drawing";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { cardMarkup } from "../../ui/card-markup";
 import { posterArtworkMarkup } from "../../ui/poster";
@@ -50,7 +50,7 @@ export function libraryCardMarkup(medium: LibraryCard): string {
     side: hasSheet
       ? {
           poster: posterArtworkMarkup(posterArtwork(icons, medium.poster, title)),
-          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title }), "data-mediasheet": title, ...identityAttributes(medium.ids, medium.kind) },
+          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title }), "data-mediasheet": title, ...sheetLinkAttributes(medium.ids, medium.kind) },
         }
       : {
           folderIcon: icons.folder,

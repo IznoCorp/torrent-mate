@@ -27,7 +27,7 @@ vi.mock("../../lib/account", async (original) => ({
 
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
-const { filingAbandonFoot } = await import("./filing-abandon");
+const { filingAbandonCardAct } = await import("./filing-abandon");
 
 const TITLE = "An Invented Title";
 const FILING = {
@@ -119,9 +119,9 @@ describe("a medium that copies, or waits for its disk", () => {
   });
 
   it("offers it on its card too, there alone", () => {
-    expect(filingAbandonFoot(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41", "data-journey-id": "journey-41" });
-    expect(filingAbandonFoot({ ...CARD, ladder: [LADDER[0]] } as unknown as QueueCard)).toBeUndefined();
-    expect(filingAbandonFoot({ ...CARD, mediaId: null })).toBeUndefined();
+    expect(filingAbandonCardAct(CARD)?.attributes).toEqual({ "data-journey-abandon": TITLE, "data-staged-medium": "medium-41", "data-journey-id": "journey-41" });
+    expect(filingAbandonCardAct({ ...CARD, ladder: [LADDER[0]] } as unknown as QueueCard)).toBeUndefined();
+    expect(filingAbandonCardAct({ ...CARD, mediaId: null })).toBeUndefined();
   });
 });
 

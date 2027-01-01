@@ -1,14 +1,15 @@
-// The Plex answers « À traiter » draws carry the card's own journey and are not offered without one (served-state P1).
+// A title-suspect Plex card offers « Confirmer » alone, and says why.
 //
-// WHAT MAKES THIS NON-VACUOUS. `todo-feet-journey-id.test.ts` renders the relaunch of a failed step only. The tab is
-// rendered here over Plex cards — one where Plex found nothing, one holding a match to confirm — each with a
-// journey of its own, and over the same cards with none: a foot carrying the title or another card's journey is
-// read in the markup, and a foot drawn for a card no tunnel carries yet is counted.
+// WHAT MAKES THIS NON-VACUOUS. Plex's item holds the identifier the library holds, under another title: the
+// block's cause was not served, so the card read « Plex l'a reconnu comme … pas comme ce titre » and offered
+// « Corriger », which re-matches Plex on the identifier it already has and changes nothing. The tab is drawn
+// over such a card beside a real mismatch: the first has one act and its own sentence, the second keeps both.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
 
@@ -56,12 +57,12 @@ vi.mock("./todo-pills", () => ({
 
 const TITLE = "Severance";
 
-/** A card whose Plex check ended as *found* says, with the journey the server served for it (or none). */
-function card(episode: number, journeyId: string | null, found: boolean): QueueCard {
+/** A card blocked on Plex's match: the right identifier under another title, or another identifier. */
+function card(episode: number, titleSuspect: boolean): QueueCard {
   return {
     title: TITLE, kind: "show", ids: { tvdb: 371980 }, poster: null, season: 2, episode,
-    journeyId, acquisitionId: `wanted-${episode}`, mediaId: `media-${episode}`,
-    plexMatch: found ? { title: "Other", year: 2022 } : { title: TITLE, found: false },
+    journeyId: `tunnel-${episode}`, acquisitionId: `wanted-${episode}`, mediaId: `media-${episode}`,
+    plexMatch: { title: "Severance (2022)", ids: { tvdb: 371980 }, ...(titleSuspect ? { titleSuspect: true } : {}) },
     ladder: [{ rung: "verified", state: "blocked", reason: "plex", at: null }],
   } as unknown as QueueCard;
 }
@@ -80,40 +81,33 @@ function carriedBy(markup: string, verb: string): string[] {
     .map((attributes) => /data-journey-id="([^"]*)"/.exec(attributes)?.[1] ?? "missing");
 }
 
+
 /** The tab drawn over these blocked cards. */
 async function drawn(cards: QueueCard[]): Promise<string> {
   held.blocked = cards;
   const { TodoTab } = await import("./todo-tab");
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(TodoTab));
+  return (renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup(cards)).replace(/&#x27;/g, "'");
 }
 
-describe("the Plex feet of a card where Plex found nothing", () => {
-  it("carry the card's own journey: « Corriger », « Revérifier » and « Abandonner »", async () => {
-    const markup = await drawn([card(1, "tunnel-1", false)]);
-    expect(carriedBy(markup, "plex-correct")).toEqual(["tunnel-1"]);
-    expect(carriedBy(markup, "journey-requeue")).toEqual(["tunnel-1"]);
-    expect(carriedBy(markup, "plex-abandon")).toEqual(["tunnel-1"]);
-  });
-
-  it("are not offered on a card no tunnel carries yet", async () => {
-    const markup = await drawn([card(1, null, false)]);
-    expect(carriedBy(markup, "plex-correct")).toEqual([]);
-    expect(carriedBy(markup, "journey-requeue")).toEqual([]);
-    expect(carriedBy(markup, "plex-abandon")).toEqual([]);
-  });
-});
-
-describe("the Plex feet of a card holding a match to confirm", () => {
-  it("carry the card's own journey: « Confirmer » and « Corriger »", async () => {
-    const markup = await drawn([card(1, "tunnel-1", true), card(2, "tunnel-2", true)]);
-    expect(carriedBy(markup, "plex-confirm").sort()).toEqual(["tunnel-1", "tunnel-2"]);
-    expect(carriedBy(markup, "plex-correct").sort()).toEqual(["tunnel-1", "tunnel-2"]);
-  });
-
-  it("are not offered on a card no tunnel carries yet", async () => {
-    const markup = await drawn([card(1, "tunnel-1", true), card(2, null, true)]);
+describe("a Plex card whose match holds the right identifier under another title", () => {
+  it("offers « Confirmer » alone: a correction would change nothing", async () => {
+    const markup = await drawn([card(1, true)]);
     expect(carriedBy(markup, "plex-confirm")).toEqual(["tunnel-1"]);
-    expect(carriedBy(markup, "plex-correct")).toEqual(["tunnel-1"]);
+    expect(carriedBy(markup, "plex-correct")).toEqual([]);
+  });
+
+  it("says Plex holds the right identifier under another title", async () => {
+    const markup = await drawn([card(1, true)]);
+    expect(markup).toContain(i18next.t("surfaces.card.plexTitleSuspect", { title: "Severance (2022)" }));
+    expect(markup).not.toContain(i18next.t("surfaces.card.plexMatch", { title: "Severance (2022)" }));
+  });
+
+  it("keeps « Corriger » on a match that names another identifier", async () => {
+    const markup = await drawn([card(2, false)]);
+    expect(carriedBy(markup, "plex-confirm")).toEqual(["tunnel-2"]);
+    expect(carriedBy(markup, "plex-correct")).toEqual(["tunnel-2"]);
+    // PLEX MAY HAVE READ THE FOLDER SINCE: the check is run again from the card itself.
+    expect(carriedBy(markup, "journey-requeue")).toEqual(["tunnel-2"]);
   });
 });

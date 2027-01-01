@@ -35,6 +35,9 @@ import "./panel-ratio-measures";
 import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
 import "./panel-obligation-outcome";
+import { lostSeedCards } from "../../lib/arrival-slots";
+import { lostSeedSaid } from "../../lib/lost-seed";
+import { currentQueueQuery, type AcquisitionQueue } from "../../lib/queue";
 import { trackerName } from "../../lib/tracker-name";
 import { DOWNLOADS_KEY, OBLIGATIONS_KEY } from "../../lib/query-keys";
 
@@ -320,6 +323,9 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     : { text: say("seeOrigin"), icone: icons.eye, target: { mediasheet: origin.title, ...identityTarget(origin.media, entry.kind) } };
   const message = messageOf(owed);
   const notAsked = notAskedOf(entry);
+  const queue = cache.held<AcquisitionQueue>(currentQueueQuery().queryKey);
+  const lost = queue === undefined ? undefined
+    : lostSeedCards(queue).find((one) => `${one.infoHash}:${one.tracker}` === subject);
   return {
     address: `torrent:${subject}`,
     title: entry.title,
@@ -327,6 +333,8 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },
+      // ITS FILES LEFT THE DISK: its card of « À traiter » opens here, and holds two lines of this alone.
+      lost === undefined ? null : { type: "note", text: lostSeedSaid(lost) },
       // ANOTHER FILM THAN THE ONE ASKED FOR, said as the request's own panel says it.
       notAsked === null ? null : { type: "note", text: notAsked },
       // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — the cause last read, with its date (row 954).

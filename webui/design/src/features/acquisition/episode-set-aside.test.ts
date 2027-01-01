@@ -41,8 +41,8 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
 }));
 
-const { episodeSetAsideAction, episodeSetAsideFoot, setAsideUnit, setEpisodeAside } = await import("./episode-set-aside");
-const { offeredFeet } = await import("./act-rights");
+const { episodeSetAsideAction, episodeSetAsideCardAct, setAsideUnit, setEpisodeAside } = await import("./episode-set-aside");
+const { offeredActs } = await import("./act-rights");
 
 /** The signed-in account. */
 const ME = "me";
@@ -106,7 +106,7 @@ describe("the card that offers the act", () => {
   });
 
   it("wears its words on the foot and in the panel, and carries what the server is asked with", () => {
-    const foot = episodeSetAsideFoot(LEFT_EPISODE, "Silo");
+    const foot = episodeSetAsideCardAct(LEFT_EPISODE, "Silo");
     expect(foot?.label).toBe("Ne plus attendre cet épisode"); // french-ok: the catalogue's own words, asserted
     expect(foot?.attributes).toEqual({
       "data-episode-set-aside": "Silo",
@@ -117,13 +117,13 @@ describe("the card that offers the act", () => {
     expect(episodeSetAsideAction(LEFT_EPISODE, "Silo")?.target).toEqual({
       "episode-set-aside": "Silo", "follow-key": "tvdb:123", "set-aside-season": "2", "set-aside-episode": "5",
     });
-    expect(episodeSetAsideFoot({ ...LEFT_EPISODE, kind: "movie" }, "Dune")).toBeUndefined();
+    expect(episodeSetAsideCardAct({ ...LEFT_EPISODE, kind: "movie" }, "Dune")).toBeUndefined();
   });
 
   it("is offered to a pilot of its own acquisition, never without the right", () => {
-    const foot = episodeSetAsideFoot(LEFT_EPISODE, "Silo");
-    expect(offeredFeet(foot, LEFT_EPISODE, account("acquisition.pilot.own"))).toEqual(foot);
-    expect(offeredFeet(foot, LEFT_EPISODE, account("acquisition.request"))).toBeUndefined();
+    const acts = [episodeSetAsideCardAct(LEFT_EPISODE, "Silo") ?? null];
+    expect(offeredActs(acts, LEFT_EPISODE, account("acquisition.pilot.own"))).toEqual(acts);
+    expect(offeredActs(acts, LEFT_EPISODE, account("acquisition.request"))).toEqual([]);
   });
 });
 

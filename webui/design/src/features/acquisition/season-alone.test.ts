@@ -29,7 +29,7 @@ vi.mock("../../lib/shell-doors", () => ({
 
 const { costDoor, filteredWord, refusalVerdict, refusedByProfile } = await import("../../lib/follow-outcome");
 const { seasonAloneNote, takeSeasonEpisodes } = await import("../../lib/season-episodes");
-const { todoFeet } = await import("./todo-feet");
+const { todoActs } = await import("./todo-acts");
 
 const ME = "me";
 const REFUSALS: Schemas["SearchRefusals"] = {
@@ -51,7 +51,7 @@ const account = (...rights: Right[]) => rightsOf({
   signInKind: "plex", language: "fr", forbiddenWrites: [],
 });
 const RIGHTS = account("acquisition.pilot.own", "acquisition.follow");
-const labels = (feet: ReturnType<typeof todoFeet>) => [feet].flat().map((foot) => foot?.label);
+const labels = (acts: ReturnType<typeof todoActs>) => acts.map((act) => act.label);
 
 beforeEach(async () => {
   sent.length = 0;
@@ -76,15 +76,15 @@ describe("the words", () => {
 
 describe("« À traiter »", () => {
   it("offers to take the episodes, and to give a one-off request up", () => {
-    expect(labels(todoFeet(card("request"), RIGHTS))).toEqual(["Prendre les épisodes", "Abandonner la demande"]);
+    expect(labels(todoActs(card("request"), RIGHTS))).toEqual(["Prendre les épisodes", "Abandonner la demande"]);
   });
 
   it("offers the same to a followed show, whose way out stops waiting for the season", () => {
-    expect(labels(todoFeet(card("follow"), RIGHTS))).toEqual(["Prendre les épisodes", "Ne plus attendre cette saison"]);
+    expect(labels(todoActs(card("follow"), RIGHTS))).toEqual(["Prendre les épisodes", "Ne plus attendre cette saison"]);
   });
 
   it("offers nothing to take to an account that may not", () => {
-    expect(labels(todoFeet(card("follow"), account()))).not.toContain("Prendre les épisodes");
+    expect(labels(todoActs(card("follow"), account()))).not.toContain("Prendre les épisodes");
   });
 });
 

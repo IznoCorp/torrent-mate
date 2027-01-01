@@ -10,26 +10,24 @@ import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows 
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction, cardColumns } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { IndexedRows } from "../../ui/indexed-rows";
+import { SplitView } from "../../ui/split-view";
 import { Disclosure } from "../../ui/disclosure";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
-import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
+import { mediumCardMarkup } from "./card-markup";
 import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
 import { badgeLegend, tileBadgeOf } from "./tile-badge";
 import { Legend } from "../../ui/legend";
-import { followRows } from "./variants";
 import { useDesktop } from "../../lib/desktop";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
-import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
-import { actOffered, offeredFeet } from "./act-rights";
-import { followedByOthers, followedWith, ownPauseWords } from "../../lib/co-followers";
+import { actOffered } from "./act-rights";
+import { ownPauseWords } from "../../lib/co-followers";
+import { followCaption, followReasons } from "./follow-caption";
 import { ownPauses } from "./follow-pause";
-import { joinAct } from "./join-follow";
-import type { Action } from "../../ui/panel/contract";
-import { FOLLOW_KEY, carriedId, idOffered } from "../../lib/act-ids";
+import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import {
   STATUS_TONE,
@@ -40,15 +38,7 @@ import {
   gridBadge,
   nextEpisodeDay,
   shownStatus,
-  nextSearchSentence,
-  askSentence,
 } from "./follow-vocabulary";
-import { searchAgainFoot } from "./search-again-foot";
-import { costDoor, grabFailedSentence, heldPickSentence, nothingBetter, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
-
-/** An act's target, as the attributes its button carries. */
-const attributesOf = (act: Action): Record<string, string> =>
-  Object.fromEntries(Object.entries(act.target ?? {}).map(([key, value]) => [`data-${key}`, String(value)]));
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -106,10 +96,7 @@ export function FollowsTab(): ReactElement {
     return day === null ? null : t("screens.acquisition.nextEpisodeOn", { date: day });
   };
 
-  const descriptorOf = (follow: Follow, showStatus: boolean) => {
-    const theirs = followedByOthers(follow, rights);
-    const together = followedWith(follow, rights);
-    return {
+  const descriptorOf = (follow: Follow, showStatus: boolean) => ({
     title: follow.title,
     ids: follow.ids,
     // The row draws the poster the follow carries; without it the card falls
@@ -125,27 +112,7 @@ export function FollowsTab(): ReactElement {
     ]
       .filter(Boolean)
       .join(" · "),
-    // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
-    // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
-    // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY, FIRST: the limit is said on the card, never in the log alone.
-    reason: follow.answeredBy !== undefined ? t("screens.acquisition.answeredBy", { other: follow.answeredBy }) : [
-      heldPickSentence(follow.pickHeld, t),
-      // FOUND AND NOT TAKEN, or taken and lost: a follow that stays « à récupérer » says what stopped it.
-      grabFailedSentence(follow.grabFailed, t),
-      askSentence(follow, nextSearchAt)
-      // A FILM AWAITED WHOSE ASKS THE SERVER DOES NOT COUNT still says it is not searched before its release.
-      ?? (follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled")
-        ? nextSearchSentence(follow, nextSearchAt) : null)
-      ?? (follow.status === "pending"
-        ? [
-            outcomeSentence(follow, t),
-            // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
-            nextSearchSentence(follow, nextSearchAt),
-          ]
-            .filter(Boolean)
-            .join(" ")
-        : undefined),
-    ].filter(Boolean).join(" ") || undefined,
+    reason: followReasons(follow, nextSearchAt).join(" ") || undefined,
     f: followFigures(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said
@@ -154,71 +121,8 @@ export function FollowsTab(): ReactElement {
     chip: showStatus
       ? { tone: STATUS_TONE[shownStatus(follow)], text: followStatusLabel(follow) }
       : undefined,
-    caption:
-      [
-        // ITS OWN PAUSE FIRST, the follow going on for the others: its line read like theirs.
-        ownPauseWords(follow, rights) === null ? null : t("surfaces.card.pausedOwn"),
-        // THE DATE IS READ OFF `addedAt`, an epoch the server serves, through the
-        // frame's own day formatting — never a string it pre-formatted (K3-G10).
-        follow.addedAt
-          // HELD WITH OTHERS, the date is the reader's own ask and says so: each reads its own.
-          ? t(together === null ? "screens.acquisition.followedSince" : "screens.acquisition.followedSinceYou")
-            + dayOf(follow.addedAt)
-          : null,
-        // A COUNT IS PRINTED ONLY WHERE A SEARCH RAN: a zero is not a fact — a follow with no wanted row has nothing
-        // to search (the reprise carries none), and « never searched » has its own chip (row 615, finding 6).
-        follow.searches != null && follow.searches > 0
-          ? t(
-              follow.searches > 1
-                ? "screens.acquisition.searchesMany"
-                : "screens.acquisition.searchesOne",
-              { count: follow.searches },
-            )
-          : null,
-        // THE EXCEPTION A PERSON ASKED FOR IT ALONE is said on its card: every other follow is French only.
-        follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
-        follow.profileOverride === undefined ? null : t("surfaces.card.profileOverridden"),
-        nextEpisodeOf(follow),
-        // WHO FOLLOWS IT, where it is not the account alone.
-        theirs !== null ? t("surfaces.card.followedBy", { names: theirs })
-          : together !== null ? t("surfaces.card.followedWith", { names: together }) : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || undefined,
-    };
-  };
-
-  // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
-  // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
-  const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
-    // ANOTHER FILM CAME FOR IT: searched again on a tap, never by itself.
-    if (follow.answeredBy !== undefined) return searchAgainFoot(follow.title, follow.ids);
-    // THE RELEASES KEPT FOR A PICK stay there while the searches that follow conclude nothing (« non vérifié »).
-    if ((follow.status === "pending" || follow.status === "unverified") && waitsForAPick(follow.searchRefusals))
-      return { label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } };
-    if (follow.status !== "pending") return undefined;
-    const cost = costDoor(follow.searchRefusals, t);
-    if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };
-    const profileDoor = (label: string) =>
-      ({ label, attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } });
-    // A REPLACEMENT THAT FOUND NOTHING BETTER: another quality is asked for on the profile, by a higher floor.
-    if (follow.replacing === true && nothingBetter(follow) && actOffered("profile", follow, rights))
-      return profileDoor(t("screens.acquisition.anotherQuality"));
-    return refusedByProfile(follow) ? profileDoor(t("screens.releases.openProfile")) : undefined;
-  };
-
-  // A FOLLOW OF SOMEBODY ELSE'S IS FOLLOWED TOO from its own row (operator, 2026-12-30), beside its way out.
-  const feetOf = (follow: Follow): MediumCardFoot[] => {
-    const act = followedByOthers(follow, rights) === null || !idOffered(followKeyOf(follow)) ? null : joinAct(follow);
-    const wayOut = wayOutOf(follow);
-    // PAUSED FOR ONESELF ALONE: resumed from the row, as it is said there.
-    const resume = ownPauseWords(follow, rights) === null || !idOffered(followKeyOf(follow)) ? [] : ownPauses(follow, rights);
-    return [
-      ...resume.map((one) => ({ label: one.text, attributes: attributesOf(one) })),
-      ...(act === null ? [] : [{ label: act.text, solid: true, attributes: attributesOf(act) }]),
-      ...(wayOut === undefined ? [] : [wayOut]),
-    ];
-  };
+    caption: followCaption(follow, rights, nextEpisodeOf(follow)),
+  });
 
   const rowOf = (follow: Follow, showStatus: boolean) => {
     const offered = (verb: string, markup: string) => (actOffered(verb, follow, rights) ? markup : "");
@@ -237,7 +141,7 @@ export function FollowsTab(): ReactElement {
     const [own] = ownPauses(follow, rights);
     const ownMarkup = own === undefined ? null : keyed("pause-own", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause-own" data-pause-own="${escapeHtml(String(own.target?.["pause-own"] ?? ""))}" data-${FOLLOW_KEY}="${key}">${svgIcon(follow.ownPaused === true ? icons.play : icons.pause)}${t(follow.ownPaused === true ? "screens.acquisition.swipeResumeOwn" : "screens.acquisition.swipePauseOwn")}</button>`);
     return swipeRowMarkup(
-      mediumCardMarkup(descriptorOf(follow, showStatus), offeredFeet(feetOf(follow), follow, rights)),
+      mediumCardMarkup(descriptorOf(follow, showStatus), { list: "follows" }),
       (ownMarkup ?? keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.pause)}${t(pauseLabel)}</button>`))
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
@@ -278,7 +182,7 @@ export function FollowsTab(): ReactElement {
       // PRESS is for. A tap opens the medium; the press opens its panel.
       attributes: {
         ...(providerAddress(follow.ids, follow.kind) === null ? {}
-          : { "data-mediasheet": follow.title, ...identityAttributes(follow.ids, follow.kind) }),
+          : { "data-mediasheet": follow.title, ...sheetLinkAttributes(follow.ids, follow.kind) }),
         "data-panel": mediumAddress(follow.title, follow),
       },
     });
@@ -369,7 +273,7 @@ export function FollowsTab(): ReactElement {
           return (
             <Markup tag="section"
               key={group.label}
-              className={`${sectionClass()} ${followRows()} ${cardColumns()}`} data-part="section"
+              className={`${sectionClass()} ${cardColumns()}`} data-part="section"
               html={sectionInnerMarkup(group.tone, group.label, String(items.length),
                 items.map((item) => rowOf(item, showStatus)).join(""))}
             />
@@ -381,15 +285,18 @@ export function FollowsTab(): ReactElement {
     content = (
       <IndexedRows index={marks} total={visible.length}>
         <Markup
-          className={`${sectionClass()} ${followRows()} ${cardColumns()}`} data-part="section"
+          className={`${sectionClass()} ${cardColumns()}`} data-part="section"
           html={visible.map((follow) => rowOf(follow, true)).join("")}
         />
       </IndexedRows>
     );
   }
 
+  // BESIDE ITS LIST, THE ROW'S PANEL (choice 2B): the posters keep the whole width, a tap on one opens its medium.
+  const stands = state.followMode !== "grid" && state.phase !== "error" && !followsRefused
+    && (state.phase === "loading" || followsRead === undefined || follows.length > 0);
   return (
-    <>
+    <SplitView use="panel" stands={stands} list={() => <>
       {/* NO COUNT BEFORE THE LIST IS READ: « Tout 0 » over the loading face says that nothing is followed. */}
       <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
       <div className={body()} data-part="surface/body">
@@ -406,6 +313,6 @@ export function FollowsTab(): ReactElement {
           </section>
         )}
       </div>
-    </>
+    </>} />
   );
 }

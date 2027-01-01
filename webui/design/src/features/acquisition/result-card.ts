@@ -90,5 +90,5 @@ export function resultCard(
     panel: `add:${position}`,
     poster: result.poster,
     ids: result.ids,
-  }, (withAct || joins) && !spent ? { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
+  }, (withAct || joins) && !spent ? { foot: { label: joins ? i18next.t("panels.follow.followToo") : addVerb(result), solid: true, attributes: { "data-add": position } } } : {});
 }

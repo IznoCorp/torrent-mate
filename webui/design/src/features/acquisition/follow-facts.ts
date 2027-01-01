@@ -66,6 +66,8 @@ export type { Follow };
 
 /** What is true about the medium a follow panel is about. */
 export type FollowFacts = {
+  /** The one card the panel stands for, and the list that draws it: its acts lead (`card-acts.ts`). */
+  drawn?: { card: QueueCard; list: "todo" | "now" | "aside" };
   follow: FollowSubject;
   /** Number, episodes aired (null when the answer gives no count), episodes held. */
   seasons: [number, number | null, number][];
@@ -670,7 +672,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A medium nobody follows prints the seasons read's own tally, the server's « Incomplets » figure (row 801).
   const { owned: held, aired } = seasonTally(seasons, isFollowed ? null : seasonsAnswer?.tally);
   const apart = apartOf(seasonsAnswer).total;
+  const moving = acquisition ?? (several ? undefined : arrival);
+  const drawn: FollowFacts["drawn"] = todo !== undefined ? { card: todo, list: "todo" }
+    : setAsideOwn.length === 1 ? { card: setAsideOwn[0], list: "aside" }
+    : moving !== undefined ? { card: moving, list: "now" } : undefined;
   return {
+    ...(drawn === undefined ? {} : { drawn }),
     follow,
     seasons,
     apart,

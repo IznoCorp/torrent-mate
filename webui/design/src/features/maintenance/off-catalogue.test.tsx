@@ -185,7 +185,7 @@ describe("the episodes the catalogue does not know", () => {
     expect(groups).toHaveLength(2);
     for (const [, look, acts] of groups) {
       expect(look).toMatch(/\bgap-\d/);
-      expect(acts.match(/<button/g)).toHaveLength(2);
+      expect(acts.match(/<(button|a) /g)).toHaveLength(2);
     }
   });
 

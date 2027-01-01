@@ -25,6 +25,7 @@ import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
+import { installDockedDetail } from "./docked-detail";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads, standAgain } from "./panel-stale-read";
 import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
@@ -113,6 +114,8 @@ export function installPanelHost(store: Store, queryClient: QueryClient): void {
   // it AT it. This is the nearest installer that boots once and owns no surface.
   installArtworkArrival();
   watchLandings(store);
+  // BESIDE ITS LIST, a row's detail is drawn by the same producers and is no layer (`docked-detail.ts`).
+  const beside = installDockedDetail(store, queryClient);
 function openPanel(
   descriptor: PanelDescriptor,
   produced?: { kind: string; subject: string },
@@ -176,7 +179,11 @@ function closePanel(pop?: boolean): void {
   interfaceMoved();
   // Guarded per LAYER, exactly as `closeSheet` was: closing an already-closed
   // sheet would consume a history entry that belongs to someone else.
-  if (!isPanelOpen()) return;
+  // BESIDE ITS LIST nothing closes: what the act moved is read again.
+  if (!isPanelOpen()) {
+    beside.redraw();
+    return;
+  }
   openKind = null;
   openSubject = "";
   shownSubject = null;
@@ -185,6 +192,7 @@ function closePanel(pop?: boolean): void {
   // `pop` means the entry is already being popped by the gesture that got us
   // here; otherwise the layer unwinds its own, through the ladder's latch.
   if (!pop) unwindLayer("sheet");
+  beside.redraw();
 }
 
 // The STORE answers, never the DOM: a legacy caller asks in the middle of its
@@ -387,6 +395,7 @@ function panelHolds(kind: string, subject: string): boolean {
    it was pressed inside a panel or on a screen, and making it ask would put
    that question in every caller. */
 function redrawPanel(): void {
+  beside.redraw();
   if (openKind === null || !isPanelOpen()) return;
   const kind = openKind;
   const subject = openSubject;
@@ -405,10 +414,13 @@ fillPanelDoor({
   openOnCurrentEntry: openPanelOnCurrentEntry,
   produce: producePanel,
   redraw: redrawPanel,
-  standAgain: () => void standAgain(queryClient, onScreen, () => {
-    closePanel();
-    toast?.show({ message: i18next.t("navigation.panelWithdrawn") });
-  }),
+  standAgain: () => {
+    beside.standAgain();
+    void standAgain(queryClient, onScreen, () => {
+      closePanel();
+      toast?.show({ message: i18next.t("navigation.panelWithdrawn") });
+    });
+  },
   holds: panelHolds,
   /* WHICH KINDS HAVE A PRODUCER, for the rule that reads the seam from
      outside. It is a reading rather than an assertion: the rule compares it

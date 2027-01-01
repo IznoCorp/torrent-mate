@@ -1,18 +1,11 @@
-import { seasonEpisodesFoot } from "../../lib/season-episodes";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
+import { SplitView } from "../../ui/split-view";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { offeredFeet } from "./act-rights";
-import { useRights } from "../../lib/account";
 import { mediumCardMarkup } from "./card-markup";
 import { awaitsRelease, inFlightCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
-import { followOffered } from "./follow-offer";
-import { removedSearchFoot, searchAgainFoot } from "./search-again-foot";
-import { requestDropFoot } from "./request-drop";
-import { episodeSetAsideFoot } from "./episode-set-aside";
-import { filingAbandonFoot } from "./filing-abandon";
-import { useFollows, useTriggerOff } from "./queries";
+import { useTriggerOff } from "./queries";
 import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
@@ -43,9 +36,6 @@ export function NowTab(): ReactElement {
   const { data: queue, error: queueError, isError } = useAcquisitionQueue(scenario);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data (`isError` stays true), and that data stays drawn.
   const queueRefused = isError && queue === undefined;
-  const { data: follows } = useFollows();
-  // THE ACTS ARE THE ACCOUNT'S (§ 17): a card it may only read draws no foot.
-  const rights = useRights();
   // WHY THE AUTOMATIC TRIGGER IS OFF, if it is (row 403): a complete download it alone would take waits.
   const off = useTriggerOff();
 
@@ -54,7 +44,7 @@ export function NowTab(): ReactElement {
   // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « nothing is on its way ».
   if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
-      <>
+      <SplitView use="panel" stands={state.phase !== "error" && !queueRefused} list={() => <>
         <NowFilters />
         <div
           className={body()}
@@ -68,7 +58,7 @@ export function NowTab(): ReactElement {
             </div>
           )}
         </div>
-      </>
+      </>} />
     );
   }
 
@@ -80,37 +70,13 @@ export function NowTab(): ReactElement {
   // A FILM NOT RELEASED YET IS NOT « EN VOL »: it stands in its own section, after what moves.
   const upcoming = inflight.filter(awaitsRelease);
   const { flying, waiting } = splitOnTrigger(inflight.filter((card) => !awaitsRelease(card)), off);
-  // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1). A card that waits says why.
-  // « Abandonner la demande » on a one-off its asker may still drop, nothing grabbed (row 1016).
+  // A CARD THAT WAITS SAYS WHY. Its acts lead its panel (`now-acts.ts`): none stands on it.
   const cardOf = (card: QueueCard, reason?: string) => {
-    const feet = [
-      // IT SAYS THAT NOBODY FOLLOWS THE SHOW: never before the follows are read.
-      follows !== undefined && followOffered(card, follows)
-        ? {
-            label: t("screens.acquisition.followFoot"),
-            attributes: {
-              "data-follow": card.title,
-              "data-follow-ids": JSON.stringify(card.ids),
-            },
-          }
-        : undefined,
-      searchAgainFoot(card.askedFor, card.askedForIds),
-      removedSearchFoot(card),
-      seasonEpisodesFoot(card),
-      requestDropFoot(card, card.title, rights.id),
-      episodeSetAsideFoot(card, card.title),
-      filingAbandonFoot(card),
-    ].filter((foot) => foot !== undefined);
-    return mediumCardMarkup(
-      reason === undefined ? card : { ...card, reason },
-      offeredFeet(feet.length === 0 ? undefined : feet.length === 1 ? feet[0] : feet, card, rights),
-      // READ WHILE IT MOVES: no step of a journey changes the height of its card, so no list jumps.
-      true,
-    );
+    return mediumCardMarkup(reason === undefined ? card : { ...card, reason }, { list: "moving" });
   };
 
   return (
-    <>
+    <SplitView use="panel" stands={onTheirWay.length > 0} list={() => <>
       <NowFilters shown={inflight.length} />
       <div
         className={body()}
@@ -154,6 +120,6 @@ export function NowTab(): ReactElement {
           />
         ) : null}
       </div>
-    </>
+    </>} />
   );
 }

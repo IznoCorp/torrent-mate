@@ -185,6 +185,11 @@ export const dialogScrim = cva(
   SCRIM_OPEN,
 );
 
+/** Where the sheet stands as a layer: over everything the page draws, its free corners rounded. */
+const SHEET_OVER = "bottom-0 rounded-t-4 desk:top-0 desk:rounded-l-4";
+/** Where it waits: past the edge it slides from. */
+const SHEET_AWAY = "[transform:translateY(100%)] desk:[transform:translateX(100%)] invisible";
+
 /**
  * The bottom sheet.
  *
@@ -207,11 +212,11 @@ export const dialogScrim = cva(
  * order. The bar was never tappable under a layer. It was VISIBLE.
  */
 export const bottomSheet = cva(
-  "sheet absolute left-0 right-0 bottom-0 z-[52] bg-popover border-t border-border " +
+  "sheet absolute left-0 right-0 bg-popover border-t border-border " +
     // NO RING OF ITS OWN: a panel with no control to focus is focused whole, and its ring is
     // cut by the screen's edges. Its controls keep theirs.
     "outline-none " +
-    "rounded-t-4 rounded-b-none max-h-[78%] flex flex-col " +
+    "rounded-b-none max-h-[78%] flex flex-col " +
     // The transition lives in the base because the state that CANCELS it is
     // not a prop: the drag handler writes `dragging` straight to the DOM
     // through a ref, exactly as the legacy one did, so the cancelling is a
@@ -233,25 +238,30 @@ export const bottomSheet = cva(
     // A SIDE SHEET ON A DESKTOP (DECIDED 3, his precision « latérale droit du coup le panneau sur
     // desktop (pas gauche côté menu) »): the same layer on the RIGHT edge, opposite the menu, full
     // height, the list readable beside it. It leaves to the right, and its drag follows that axis.
-    "desk:left-auto desk:top-0 desk:w-[440px] desk:max-h-none desk:border-t-0 desk:border-l " +
-    "desk:rounded-t-none desk:rounded-l-4",
+    "desk:left-auto desk:w-[var(--tm-sheet-w)] desk:max-h-none desk:border-t-0 desk:border-l desk:rounded-t-none",
   {
     variants: {
-      open: {
-        true: "open [transform:none] visible transition-[transform]",
+      at: {
+        open: `open z-[52] ${SHEET_OVER} [transform:none] visible transition-[transform]`,
         // B-249's idiom: `visibility` is delayed by the SLIDE'S OWN LENGTH, so
         // the layer stays hit-testable until it has finished leaving and the
         // screen behind it does not flash. The delay was 300ms while the step
         // three lines above moved to `--duration-4` — 450 — so the sheet went
         // `invisible` 150ms before it had finished sliding, which is the cut
         // the idiom exists to prevent, in the wave that lengthened the step.
-        false: "[transform:translateY(100%)] desk:[transform:translateX(100%)] invisible "
-          + "transition-[transform,visibility] [transition-delay:0s,450ms]",
+        closed: `z-[52] ${SHEET_OVER} ${SHEET_AWAY} transition-[transform,visibility] [transition-delay:0s,450ms]`,
+        // BESIDE ITS LIST (choice 2B of 2027-01-01): a part of the page, under the top bar. Its rank is `sheetBeside`'s.
+        docked: "desk:top-[var(--tm-head-h)] bottom-[var(--tm-save-bar-h,0px)] [transform:none] visible transition-none",
+        // THE LIST IT STOOD BESIDE IS GONE, and it with it: a part of the page does not slide away.
+        gone: `z-[52] ${SHEET_OVER} ${SHEET_AWAY} transition-none`,
       },
     },
-    defaultVariants: { open: false },
+    defaultVariants: { at: "closed" },
   },
 );
+
+/** The sheet's rank beside its list: over the page, under every layer and every screen. */
+export const sheetBeside = cva("z-[44]");
 
 /**
  * The grab handle.
@@ -316,11 +326,23 @@ export const sheetViewport = cva(
   // NO BAR HEIGHT RESERVED SINCE B-248: the sheet paints over the tab bar, so
   // there is nothing underneath for its last action to be stuck behind. The
   // bottom padding is the sheet's own, and the safe area is the frame's.
-  "sheetin overflow-y-auto pt-1 px-7 pb-8 " +
-    // The side sheet has no handle above its content (its grip is the leading edge, DECIDED 3):
-    // the content keeps the room the handle gave it on a phone.
-    "desk:pt-[calc(env(safe-area-inset-top)+var(--spacing-9))]",
+  "sheetin overflow-y-auto pt-1 px-7 pb-8",
+  {
+    variants: {
+      docked: {
+        // ITS READING OF BEFORE WHILE THE NEXT ROW'S IS OUT is dimmed, and takes no act.
+        true: "flex-auto min-h-0 desk:pt-7 [&[inert]]:opacity-60",
+        // The side sheet has no handle above its content (its grip is the leading edge, DECIDED 3):
+        // the content keeps the room the handle gave it on a phone.
+        false: "desk:pt-[calc(env(safe-area-inset-top)+var(--spacing-9))]",
+      },
+    },
+    defaultVariants: { docked: false },
+  },
 );
+
+/** What the panel beside its list says when it has no row to show. */
+export const sheetNothing = cva("m-0 pt-9 text-3 text-center text-muted-foreground");
 
 /**
  * The sheet's title. A release name holds no space: it breaks at its separators (`Breakable`) and, past
@@ -398,12 +420,25 @@ export const mentionedAction = cva("flex-1 min-w-0 text-left");
 /** What an action leads to, under its words: the quieter line of the two. */
 export const actionDetail = cva("block mt-1 text-2 font-normal leading-[1.4] text-muted-foreground");
 
+/** A panel's acts two on a line (`sheetActions`). */
+const PAIRED = "flex-row! flex-wrap [&>*]:flex-[1_1_40%] [&>*]:w-auto [&>*]:min-w-fit [&>[data-tone=danger]]:basis-full";
+
 /** The sheet's actions. `secondary` separates what is not the main path. */
 export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0", {
   variants: {
     secondary: { true: "secondary mt-8 pt-7 border-t border-border", false: "" },
     // FLUSH where a section with its own space above follows: the two margins would stack.
     flush: { true: "mb-0", false: "mb-7" },
+    /**
+     * TWO ON A LINE where both labels hold on one, beside a list: what the panel is opened for stands under its acts.
+     * Two of unequal lengths share it unequally: an even half turned away a label a few pixels longer than it.
+     * One that takes away keeps a line of its own, and so does the last one left alone.
+     */
+    paired: {
+      all: PAIRED,
+      // The one the panel leads with is whole.
+      afterFirst: `${PAIRED} [&>:first-child]:basis-full`,
+    },
   },
   defaultVariants: { secondary: false, flush: false },
 });

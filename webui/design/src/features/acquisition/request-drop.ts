@@ -21,7 +21,7 @@ import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
 import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
-import type { MediumCardFoot } from "./card-markup";
+import type { CardAct } from "./card-markup";
 import type { Action } from "../../ui/panel/contract";
 import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
@@ -158,7 +158,7 @@ export function requestDropLabel(): string {
  * @param accountId The signed-in account's id.
  * @returns The foot, or undefined where the card is no droppable one-off.
  */
-export function requestDropFoot(card: RequestCard, title: string, accountId: string | undefined): MediumCardFoot | undefined {
+export function requestDropCardAct(card: RequestCard, title: string, accountId: string | undefined): CardAct | undefined {
   const key = droppableRequestKey(card, accountId);
   return key === null ? undefined
     : {

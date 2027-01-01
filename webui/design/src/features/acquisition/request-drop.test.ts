@@ -61,9 +61,9 @@ vi.mock("../../lib/verbs", () => ({
   ) => void verbs.set(name, act),
 }));
 
-const { droppableRequestKey, requestDropAction, requestDropFoot } =
+const { droppableRequestKey, requestDropAction, requestDropCardAct } =
   await import("./request-drop");
-const { offeredFeet } = await import("./act-rights");
+const { offeredActs } = await import("./act-rights");
 
 /** The signed-in account. */
 const ME = "me";
@@ -173,7 +173,7 @@ describe("which card offers « Abandonner la demande »", () => {
   });
 
   it("the card's foot and the panel's act carry the verb and the key, the same on both", () => {
-    expect(requestDropFoot(ONE_OFF, "Show", ME)?.attributes).toEqual({
+    expect(requestDropCardAct(ONE_OFF, "Show", ME)?.attributes).toEqual({
       "data-request-drop": "Show",
       "data-follow-key": KEY,
       "data-one-request": "1",
@@ -187,17 +187,9 @@ describe("which card offers « Abandonner la demande »", () => {
   });
 
   it("is offered with `acquisition.follow`, and absent without it (mutant: the right dropped from `act-rights.ts`)", () => {
-    const foot = requestDropFoot(ONE_OFF, "Show", ME);
-    expect(offeredFeet(foot, ONE_OFF, holding(["acquisition.follow"]))).toEqual(
-      foot,
-    );
-    expect(
-      offeredFeet(
-        foot,
-        ONE_OFF,
-        holding(["acquisition.request", "acquisition.pilot.any"]),
-      ),
-    ).toBeUndefined();
+    const acts = [requestDropCardAct(ONE_OFF, "Show", ME) ?? null];
+    expect(offeredActs(acts, ONE_OFF, holding(["acquisition.follow"]))).toEqual(acts);
+    expect(offeredActs(acts, ONE_OFF, holding(["acquisition.request", "acquisition.pilot.any"]))).toEqual([]);
   });
 });
 

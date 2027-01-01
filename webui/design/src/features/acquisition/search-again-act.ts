@@ -11,7 +11,7 @@ import { FOLLOW_KEY } from "../../lib/act-ids";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followKeyOf } from "../../lib/follow-key";
 import { askRemoved } from "./request-drop";
-import type { MediumCardFoot } from "./card-markup";
+import type { CardAct } from "./card-markup";
 
 /**
  * The foot that searches the film asked for again.
@@ -20,7 +20,7 @@ import type { MediumCardFoot } from "./card-markup";
  * @param ids Its provider ids; absent while nothing is to be asked again.
  * @returns The foot, or undefined.
  */
-export function searchAgainFoot(title: string | undefined, ids: unknown): MediumCardFoot | undefined {
+export function searchAgainCardAct(title: string | undefined, ids: unknown): CardAct | undefined {
   if (title === undefined || ids == null) return undefined;
   return {
     label: i18next.t("screens.acquisition.askAgainFoot", { title }),
@@ -33,17 +33,28 @@ export function searchAgainFoot(title: string | undefined, ids: unknown): Medium
  *
  * @param title The film asked for.
  * @param ids Its provider ids; absent while nothing is to be asked again.
- * @returns The panel's block, or none where the account may not ask.
+ * @returns The act, or none where the account may not ask.
  */
-export function askAgainBlocks(title: string | undefined, ids: unknown): PanelBlock[] {
-  const foot = searchAgainFoot(title, ids);
+export function askAgainActs(title: string | undefined, ids: unknown): Action[] {
+  const foot = searchAgainCardAct(title, ids);
   if (foot === undefined) return [];
   const act: Action = {
     text: foot.label, icone: icons.refresh, ton: "primary",
-    target: { follow: title!, fkind: "movie", followIds: JSON.stringify(ids) },
+    target: { follow: title!, fkind: "movie", "follow-ids": JSON.stringify(ids) },
   };
-  const acts = offeredActs([act], {}, heldRights());
-  return acts.length === 0 ? [] : [{ type: "actions", actions: acts }];
+  return offeredActs([act], {}, heldRights());
+}
+
+/**
+ * The same act, as a block of the journey's panel.
+ *
+ * @param title The film asked for.
+ * @param ids Its provider ids; absent while nothing is to be asked again.
+ * @returns The block, or none where the account may not ask.
+ */
+export function askAgainBlocks(title: string | undefined, ids: unknown): PanelBlock[] {
+  const actions = askAgainActs(title, ids);
+  return actions.length === 0 ? [] : [{ type: "actions", actions }];
 }
 
 /**
@@ -63,7 +74,7 @@ function removedKey(card: QueueCard | undefined): string | null {
  * @param card The card.
  * @returns The foot, or undefined.
  */
-export function removedSearchFoot(card: QueueCard): MediumCardFoot | undefined {
+export function removedSearchCardAct(card: QueueCard): CardAct | undefined {
   const key = removedKey(card);
   return key === null ? undefined : {
     label: i18next.t("panels.follow.searchNow"),

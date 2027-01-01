@@ -195,10 +195,12 @@ def test_a_follow_left_open_closes_when_its_medium_is_hidden(
     page.route("**/api/v1/media/tvdb/77?*", lambda route: route.fulfill(json={**show, "seasons": []}))
     page.goto(f"{app_server.origin}/acquisition")
     page.locator("#view").get_by_text(_TITLE).first.click()
-    page.locator("#sheet[data-open]").get_by_text(_TITLE).first.wait_for()
+    # Beside its list on a desktop, over it on a phone.
+    shown = page.locator("#sheet:is([data-open], [data-docked])")
+    shown.get_by_text(_TITLE).first.wait_for()
     _keep(page, f"follow-before-{width}")
 
     member.move(*_MEMBER)
     page.get_by_text("Your rights have changed").wait_for(timeout=2_000)
-    page.locator("#sheet[data-open]").wait_for(state="detached")
+    shown.wait_for(state="detached")
     _keep(page, f"follow-closed-{width}")

@@ -69,6 +69,9 @@ shards' seconds (`docs/reference/testing.md` « The nightly run »).
   is a page still to draw; `/control` and `/pipeline` are owed. What the maquette already holds is
   VALIDATED; do not relitigate it. An interface change shows on tm-design before it goes to
   production.
+- **One behaviour, one part, on every page**: `docs/reference/interface-behaviours.md` (BINDING, the operator,
+  2027-01-01). Read it before drawing: a page reuses the existing lists, filters, sorts, cards, posters and panels; a
+  duplicate is refused by `features/one-behaviour.test.ts`. Every interface brief names it.
 - What the v1 frontend must become technically, and the lot order:
   `docs/reference/frontend-architecture.md` (BINDING). Developer reference of the prototype:
   `webui/README.md`.
@@ -211,5 +214,6 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | Constitution and its surface map | `docs/reference/product-intent.md`, `docs/reference/product-intent-map.md` |
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |
+| Interface behaviours, the charter of every page | `docs/reference/interface-behaviours.md` |
 | Frame model | `docs/reference/frame-model.md` |
 | Backend demands (computed register, stream, architecture) | `docs/reference/frontend-backend-demands-v1.md`, `docs/reference/frontend-backend-demands-stream.md`, `docs/reference/backend-demands-architecture.md` |

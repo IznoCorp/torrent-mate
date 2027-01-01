@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { followFacts, type FollowFacts } from "./follow-facts";
 import { mediumCardMarkup } from "./card-markup";
@@ -105,7 +106,9 @@ async function drawn(load: () => Promise<() => unknown>, shown: QueueCard = card
   const Component = (await load()) as () => null;
   held.cards = [shown];
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Component)));
+  const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Component)));
+  // A CARD'S ACTS ARE ITS PANEL'S, read after the tab that draws the card.
+  return load as unknown === todo ? markup + await todoActsMarkup([shown], [], (held.rights ?? undefined) as never) : markup;
 }
 
 /** The visible words of a markup. */
@@ -155,8 +158,8 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(words).not.toContain("reconnu");
   });
 
-  it("offers « Corriger » and « Revérifier » at its foot in « À traiter », never « Confirmer »", async () => {
-    const markup = await drawn(async () => (await import("./todo-tab")).TodoTab);
+  it("offers « Corriger » and « Revérifier » from its card in « À traiter », never « Confirmer »", async () => {
+    const markup = await drawn(todo);
     expect(markup).toContain(`data-plex-correct="${FOLDER}"`);
     expect(markup).toContain(`data-journey-requeue="${FOLDER}"`);
     expect(markup).not.toContain("data-plex-confirm");
@@ -301,7 +304,7 @@ describe("the two acts follow the account's rights (§17: an act it may not exer
   ];
 
   for (const { who, rights, by, correct, recheck } of cases) {
-    for (const [surface, load, row] of [["card", todo, "card/foot"], ["resolution screen", resolution, "sheet/actions"]] as const) {
+    for (const [surface, load, row] of [["card", todo, "act"], ["resolution screen", resolution, "sheet/actions"]] as const) {
       it(`on the ${surface}, with ${who}`, async () => {
         held.rights = holding(rights);
         const markup = await drawn(load, askedBy(by));

@@ -10,7 +10,7 @@
 import type { Right, Rights } from "../../lib/rights";
 import { isOwn } from "../../lib/rights";
 import { followsIt, type Named } from "../../lib/co-followers";
-import type { MediumCardFoot } from "./card-markup";
+import type { CardAct } from "./card-markup";
 import { sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
 import { icons } from "../../lib/shell-doors";
@@ -140,25 +140,6 @@ export function offeredActs<Act extends { target?: Record<string, unknown>; attr
     const verb = Object.keys(act.target ?? act.attributes ?? {}).find((name) => !name.startsWith("aria-"));
     return verb === undefined || actOffered(verb, subject, rights);
   });
-}
-
-/**
- * A card's foot, keeping only the acts the account is offered.
- *
- * @param feet One foot, several, or none — as `mediumCardMarkup` takes them.
- * @param subject The card.
- * @param rights What the account may do.
- * @returns The feet offered, in the same shape; none when nothing is left.
- */
-export function offeredFeet(
-  feet: MediumCardFoot | MediumCardFoot[] | undefined,
-  subject: { requesters?: readonly { id: string }[] },
-  rights: Rights,
-): MediumCardFoot | MediumCardFoot[] | undefined {
-  if (feet === undefined) return undefined;
-  const kept = offeredActs(Array.isArray(feet) ? feet : [feet], subject, rights);
-  if (kept.length === 0) return undefined;
-  return Array.isArray(feet) ? kept : kept[0];
 }
 
 /** What of a held row says its medium. */

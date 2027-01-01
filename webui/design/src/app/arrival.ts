@@ -7,8 +7,11 @@
 // panel the address names — in that order, and every step says why it cannot
 // move.
 import type { Store } from "./store";
-import { addressOf, addressSeam } from "../lib/addresses";
+import { addressOf, addressSeam, isScreenPath } from "../lib/addresses";
 import { entryIndex, navigationState, TRAIL_KEY, type TrailStop } from "../lib/navigation-entry";
+import { panelFitsBeside } from "../lib/beside";
+import { docked } from "../lib/docked-list";
+import { store } from "../lib/store-access";
 import { bridge, redraw, resetLandingDial } from "../lib/shell-doors";
 import { reopenAddressedPanel } from "./addressed-panels";
 import { entry, loadingDone } from "./entry";
@@ -88,7 +91,11 @@ export function installArrival(store: Store): void {
   /* The bridge announces a back the way `popstate` did. Registered HERE: the
      real bridge exists from the shell's boot on, and nothing upstream queues
      it. */
-  bridge.onBack(onEngineBack);
+  bridge.onBack((entryState, direction, left) => {
+    // FIRST: after the ladder, the row of the page left was written on the entry landed on.
+    docked?.landed();
+    onEngineBack(entryState, direction, left);
+  });
 
   /* The opening state comes from the ADDRESS, before the first paint: a reload
      that lands on the opening page rather than where one was is the defect
@@ -101,7 +108,9 @@ export function installArrival(store: Store): void {
   const arrivalSearch = location.search;
   const arrival = addressSeam.parse(location.pathname, arrivalSearch);
   const state = store.read().state;
-  Object.assign(state, { page: arrival.page }, arrival.dials);
+  // AN ADDRESS THAT NAMES A SORT NAMES THE WHOLE OF IT: the half it leaves out is its opening, never the device's.
+  const sortNamed = arrival.dials.sortKey !== undefined || arrival.dials.sortReversed !== undefined;
+  Object.assign(state, { page: arrival.page }, sortNamed ? { sortKey: "recent", sortReversed: false } : {}, arrival.dials);
   /* The address as asked, PANEL PARAMETER EXCEPTED — and it is taken off for
      exactly the reason the arrival address below takes it off: a panel the
      interface declined is not part of the address one is left on. This field
@@ -141,8 +150,12 @@ export function installArrival(store: Store): void {
   const typedSearch = addressSeam.withoutPanel(arrivalSearch);
   const settled = addressSeam.compose(store.read().state);
   const plain = !arrival.notFound && typedSearch === "" && settled.split("?")[0] === location.pathname;
+  // AND THE DEVICE'S SORT IS SAID where the address named another dial and not it: a Back onto the entry reads it there.
+  const settledQuery = new URLSearchParams(settled.split("?")[1] ?? "");
+  const sortUnsaid = !sortNamed && !arrival.screen && !arrival.notFound && !arrival.signIn
+    && (settledQuery.has("sort") || settledQuery.has("reversed"));
   const arrivalAddress =
-    location.pathname === "/" || plain || arrival.ignored
+    location.pathname === "/" || plain || arrival.ignored || sortUnsaid
       ? settled
       : location.pathname + typedSearch;
   /* TWO WAYS AN ADDRESSED PANEL IS DROPPED BEFORE ANYTHING CAN DECLINE IT: an
@@ -299,6 +312,8 @@ export function installArrival(store: Store): void {
 /**
  * Reopens the panel an address names, waiting over frames for its subject.
  *
+ * BESIDE ITS LIST (choice 2B) the address is the list's: it shows the row once it is read, or gives the address back.
+ *
  * Args:
  *     search: The query the document opened on.
  *     onCurrentEntry: Whether the panel goes on the entry one stands on (a
@@ -306,8 +321,30 @@ export function installArrival(store: Store): void {
  */
 export function reopenPanelWhenReady(search: string, onCurrentEntry: boolean): void {
   let framesLeft = 60;
+  const asked = addressSeam.parse(location.pathname, search).panel;
+  // THE LIST IS ASKED ONCE THE PAGE IS DRAWN, and only where it may stand beside the panel.
+  let listMayStand = Boolean(asked) && panelFitsBeside() && !isScreenPath(location.pathname);
   const reopenWhenTheSubjectIsThere = () => {
-    const answer = reopenAddressedPanel(search, onCurrentEntry, framesLeft > 1);
+    if (listMayStand && asked) {
+      if (docked?.claim(asked) === true) return;
+      // THE ACCOUNT IS READ FIRST (`page-host.tsx`), for as long as it takes: that is not the page yet.
+      const view = document.getElementById("view");
+      const opening = view?.querySelector('[data-part="page/opening"][aria-busy]') != null;
+      if (opening || (framesLeft > 1 && !view?.childElementCount)) {
+        if (!opening) framesLeft -= 1;
+        requestAnimationFrame(reopenWhenTheSubjectIsThere);
+        return;
+      }
+      listMayStand = false;
+    }
+    /* THE PAGE'S OWN ENTRY NAMING A DETAIL was left by one that stood beside its list, in a window wide enough: over
+       the page it is a layer, and gets a layer's entry. */
+    const own = onCurrentEntry && (history.state as { layer?: unknown } | null)?.layer === undefined && !isScreenPath(location.pathname);
+    if (own && addressSeam.parse(location.pathname, location.search).panel) {
+      const { state } = store.read();
+      bridge.replace(history.state, addressOf(String(state.page ?? ""), state));
+    }
+    const answer = reopenAddressedPanel(search, onCurrentEntry && !own, framesLeft > 1);
     if (answer !== "not yet") return;
     framesLeft -= 1;
     requestAnimationFrame(reopenWhenTheSubjectIsThere);

@@ -110,6 +110,8 @@
     /* An index beside its section (`ui/split-view.tsx`): the index's width, and what parts the two. */
     --tm-split-list-w: 320px;
     --tm-split-gap: 24px;
+    /* The side sheet's width on a desktop (`bottomSheet`, `ui/variants/layout.ts`). */
+    --tm-sheet-w: 440px;
     --tm-desk: 0;
     /*
      * The head's height, read by the pinned menu's head and by the top bar alike, so their bottom
@@ -124,6 +126,14 @@
     :root {
       --tm-desk: 1;
     }
+  }
+  /*
+   * THE PANEL BESIDE ITS LIST (choice 2B, `ui/split-view.tsx`): from 400 to 560 px as the window widens, and the page
+   * leaves it that room. A panel opened over the two takes the same place, so nothing moves sideways. The attribute
+   * stands from 80rem up alone (`PANEL_BESIDE_QUERY`, `lib/beside.ts`).
+   */
+  :root:has([data-split="panel"]) {
+    --tm-sheet-w: clamp(400px, calc(240px + 16vw), 560px);
   }
   /* The app inherits this from the Tailwind preflight; the prototype must
      declare it, otherwise the brand link renders as underlined blue. */

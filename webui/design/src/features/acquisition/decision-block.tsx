@@ -18,9 +18,10 @@ import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFac
 import { Icon } from "../../ui/icon";
 import { unreadOf } from "../../lib/unread";
 import { SkeletonLine, SurfaceUnread } from "../../ui/state-surfaces";
+import { Opener } from "../../ui/opener";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { DECISIONS_RIGHTS, useDecisions, useDecisionsAwaited, type Decisions } from "./decision-queries";
 import { standingOf, useFollowedCorrection, type FollowedCorrection } from "./followed-correction";
 import { decisionHeadingPlace } from "./variants";
@@ -169,21 +170,22 @@ const CAPTIONS = ["chosen", "among", "by", "when"] as const;
  * The place of a decision still being read: its heading, its rows and its act, each as high as what comes.
  *
  * @param props.act Whether the reader is offered « Corriger ».
+ * @param props.facts Whether the reader is told how the medium was identified.
  * @returns The place.
  */
-function DecisionAwaited({ act }: { act: boolean }) {
+function DecisionAwaited({ act, facts }: { act: boolean; facts: boolean }) {
   const { t } = useTranslation();
   return (
     <section data-part="decision/awaited" aria-busy="true">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+      {facts ? <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
         {CAPTIONS.map((caption) => (
           <div key={caption} className={keyValueRow()} data-part="key-value">
             <span>{t(`surfaces.decision.${caption}`)}</span>
             <span><SkeletonLine width="half" /></span>
           </div>
         ))}
-      </div>
+      </div> : null}
       {act ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
   );
@@ -226,15 +228,15 @@ function CorrectionApplied({ chosen }: { chosen: FollowedCorrection["chosen"] })
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
       <p className={ruleNote()}>{t("surfaces.decision.applied", { title: chosen.title })}</p>
       <div className={sheetActions()}>
-        <button
+        <Opener
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/new-sheet"
           data-mediasheet={chosen.title}
-          {...identityAttributes({ [chosen.provider]: chosen.id }, chosen.kind)}
+          {...sheetLinkAttributes({ [chosen.provider]: chosen.id }, chosen.kind)}
         >
           <Icon paths={icons.eye} />
           {t("surfaces.decision.newSheet")}
-        </button>
+        </Opener>
       </div>
     </section>
   );
@@ -262,12 +264,16 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
   const rights = useRights();
   const correctOffered = rights.holds("pipeline.control");
+  // HOW IT WAS IDENTIFIED IS ADVANCED INFORMATION, under its own right (operator, 2027-01-01): without it, the act alone
+  // for who may correct, and nothing for the others.
+  const told = rights.holds("library.details");
   const followed = useFollowedCorrection(subject.kind, namesOf(subject));
   const standing = followed === null || data === undefined ? null : standingOf(followed, data, read.dataUpdatedAt);
   const decision = standing?.decision ?? settledDecisionOf(data, subject);
   // NOT SERVED TO THIS ACCOUNT, whatever it may correct: nothing to read again, and nothing said to be missing.
   const served = !rights.known || rights.holdsAny(DECISIONS_RIGHTS);
-  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
+  if (!told && !correctOffered) return null;
+  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} facts={told} />;
   const medium = correctOffered ? sheetMedium(subject) : null;
   // NOT READ IS NOT « NONE »: there may be one. Said of what the library may hold, « Corriger » kept, which needs none of
   // them.
@@ -296,6 +302,8 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   // NEVER SHOWN THEN TAKEN AWAY: what is not in the staging is corrected where the library holds it, known once read.
   const awaited = correctOffered && subject.unread === true && subject.owned === undefined && decision.mediaId == null &&
     correctable(decision, subject);
+  // A HEADING OVER NOTHING is not drawn: neither the facts nor an act.
+  if (!told && !awaited && !(medium !== null && decision.mediaId == null) && !correctable(decision, subject)) return null;
   const state = decisionState(decision.state);
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
@@ -314,7 +322,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   return (
     <section data-part="decision" data-decision-id={decision.id} data-settled-by={decision.settledBy}>
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+      {told ? <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
         {rows.map(([part, caption, value]) => (
           <div key={part} className={keyValueRow()} data-part="key-value" data-decision-part={part}>
             <span>{caption}</span>
@@ -331,7 +339,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
             {decisionStateDetail(decision.state)}
           </p>
         )}
-      </div>
+      </div> : null}
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
       {awaited ? <div className={sheetActions()}><CorrectAwaited /></div>

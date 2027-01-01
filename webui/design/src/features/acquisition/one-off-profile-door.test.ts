@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 import type { FollowFacts } from "./follow-facts";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
@@ -63,12 +64,11 @@ function refused(via: string): QueueCard {
 
 describe("the profile's door on what no follow holds", () => {
   it("stands on a followed show's card and on a season asked once, which keeps its own way out beside it", async () => {
-    const { TodoTab } = await import("./todo-tab");
     held.blocked = [refused("follow")];
-    expect(renderToStaticMarkup(createElement(TodoTab))).toContain("data-profile=");
+    expect(await todoActsMarkup(held.blocked)).toContain("data-profile=");
 
     held.blocked = [refused("request")];
-    const once = renderToStaticMarkup(createElement(TodoTab));
+    const once = await todoActsMarkup(held.blocked);
     expect(once).toContain('data-profile="Severance"');
     expect(once).toContain('data-follow-key="tvdb:371980"');
     expect(once).not.toContain("data-resolution=");

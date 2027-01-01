@@ -1,4 +1,4 @@
-"""A journey archives stop: its card names them and says why, and « Rerun » extracts them again."""
+"""A journey archives stop: its card names them and says why, and « Rerun » in its panel extracts them again."""
 
 from __future__ import annotations
 
@@ -87,6 +87,10 @@ def test_an_archive_that_could_not_be_read_is_named_and_extracted_on_a_relaunch(
     ).click()
     page.get_by_text(re.compile("film\\.rar: archive not extracted.*could not be read whole")).first.wait_for()
     (folder / "film.rar").write_bytes(_WHOLE)
+    # « Rerun » leads the card's panel.
+    page.locator('[data-part="card/body"]').click()
+    page.get_by_role("button", name="Rerun").first.wait_for()
+    page.wait_for_timeout(700)
     with page.expect_response(lambda response: response.request.method == "POST") as answer:
         page.get_by_role("button", name="Rerun").first.click()
     assert answer.value.ok, answer.value.text()

@@ -20,7 +20,7 @@ import i18next from "i18next";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { ratingOf } from "../../lib/byte-size";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { mediumCardMarkup } from "./card-markup";
 import { richTextMarkup } from "./rich-text";
 import { factsLine, reasonPieces } from "./suggestion-words";
@@ -115,7 +115,7 @@ export function suggestionTile(suggestion: Suggestion, position: number): string
     attributes: {
       "data-dismissable": position,
       "data-mediasheet": suggestion.title,
-      ...identityAttributes(suggestion.ids, suggestion.kind),
+      ...sheetLinkAttributes(suggestion.ids, suggestion.kind),
       "data-panel": `sug:${suggestion.id}`,
     },
   });
@@ -155,11 +155,13 @@ export function deckCard(
       ? `<span class="${deckHint({ side: "left" })}">${say("skip")}</span>` +
         `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
       : "";
+  const link = sheetLinkAttributes(suggestion.ids, suggestion.kind);
+  const opener = link.href === undefined ? "button" : "a";
   return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${suggestion.id}">
       <div class="${deckScroll()}" data-part="deck/scroll">
-        <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
+        <${opener} class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(link)} aria-label="Fiche de ${escape(suggestion.title)}">
           ${poster}
-        </button>
+        </${opener}>
         <div class="${deckFactsPlace()}" data-part="deck/facts" data-deck-facts="${escape(suggestion.id)}" data-verb-fence></div>
       </div>
       ${hints}

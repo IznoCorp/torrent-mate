@@ -29,4 +29,5 @@ export * from "./variants/day-chart";
 export * from "./variants/card";
 export * from "./variants/tile";
 export * from "./variants/rows";
+export * from "./variants/table";
 export * from "./variants/scroll-index";

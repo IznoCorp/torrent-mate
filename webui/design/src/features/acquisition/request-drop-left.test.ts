@@ -28,7 +28,7 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
 }));
 
-const { droppableRequestKey, requestDropFoot } = await import("./request-drop");
+const { droppableRequestKey, requestDropCardAct } = await import("./request-drop");
 
 const ME = "me";
 
@@ -93,7 +93,7 @@ describe("« Abandonner la demande » on a download that will never be filed", (
   });
 
   it("says the torrent stays, never that nothing was downloaded", () => {
-    const foot = requestDropFoot(left("kept_for_seeding"), "Matrix", ME);
+    const foot = requestDropCardAct(left("kept_for_seeding"), "Matrix", ME);
     expect(foot?.attributes?.["data-left-download"]).toBe("1");
 
     verbs.get("request-drop")?.("Matrix", { dataset: { followKey: "tmdb:603", leftDownload: "1" } } as unknown as HTMLElement);

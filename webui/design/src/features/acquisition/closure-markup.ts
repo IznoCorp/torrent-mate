@@ -6,9 +6,9 @@
 // ITS OWN FILE on a SUBJECT — what a closure says — and because the card's
 // module stands at the 400-line ceiling the acquisition feature respects.
 import i18next from "i18next";
-import { providerAddress } from "../../lib/held-identity";
+import { providerAddress, sheetLinkAttributes } from "../../lib/held-identity";
 import { escapeMarkup } from "../../ui/markup";
-import type { MediumCard, MediumCardFoot } from "./card-markup";
+import type { MediumCard, CardAct } from "./card-markup";
 
 // The tone of a closed tunnel's chip: it has ended, and nothing in it is his to judge.
 export const CLOSED_TONE = "neutral";
@@ -73,18 +73,15 @@ export function closureWords(closure: NonNullable<MediumCard["closure"]>, winner
  * @param medium The card's row.
  * @returns The foot, or undefined for a closure with no sheet behind it.
  */
-export function closureFoot(medium: Pick<MediumCard, "title" | "ids"> & { kind?: string | null }): MediumCardFoot | undefined {
-  const address = providerAddress(medium.ids ?? null, medium.kind);
-  if (address === null) return undefined;
+export function closureCardAct(medium: Pick<MediumCard, "title" | "ids"> & { kind?: string | null }): CardAct | undefined {
+  if (providerAddress(medium.ids ?? null, medium.kind) === null) return undefined;
   return {
     label: i18next.t("panels.journey.seeSheet"),
     reads: true,
     attributes: {
       "data-mediasheet": medium.title,
-      "data-provider": address.provider,
-      "data-provider-id": address.id,
       // THE KIND THE CARD IS DRAWN WITH: a film and a show can share one number (row 533).
-      "data-kind": address.kind,
+      ...sheetLinkAttributes(medium.ids, medium.kind),
     },
   };
 }

@@ -21,6 +21,7 @@ import pytest
 from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
+    MARKED_ORDERS,
     IndexUnavailable,
     LibraryIndex,
     LibraryReader,
@@ -34,7 +35,8 @@ from tests.unit.app.library.world import FixtureIndex
 
 # The listing's query before it moved: every live row, the most recently added first.
 _ORACLE_SQL = (
-    "SELECT m.id, m.title, m.title_sort, m.original_title, m.category_id, m.external_ids_json FROM media_item m"
+    "SELECT m.id, m.title, m.title_sort, m.original_title, m.category_id, m.external_ids_json, m.kind, m.year"
+    " FROM media_item m"
     " WHERE (EXISTS (SELECT 1 FROM media_release r JOIN media_file f ON f.release_id = r.id"
     " WHERE r.item_id = m.id AND f.deleted_at IS NULL)"
     " OR EXISTS (SELECT 1 FROM season s JOIN episode e ON e.season_id = s.id"
@@ -43,21 +45,21 @@ _ORACLE_SQL = (
     " ORDER BY m.date_created DESC, m.id DESC"
 )
 
-_Row = tuple[int, str, str, str | None, str]
+_Row = tuple[int, str, str, str | None, str, str, int | None]
 
 
 def _oracle_rows(conn: sqlite3.Connection) -> list[_Row]:
-    """Every live, identified row as the Python listing read it: ``(id, title, sort title, original, category)``.
+    """Every live, identified row as the Python listing read it.
 
     Args:
         conn: The index.
 
     Returns:
-        The rows, most recently added first.
+        ``(id, title, sort title, original, category, kind, year)`` a row, most recently added first.
     """
     return [
-        (item_id, title, title_sort or title, original, category)
-        for item_id, title, title_sort, original, category, ids in conn.execute(_ORACLE_SQL)
+        (item_id, title, title_sort or title, original, category, kind, year)
+        for item_id, title, title_sort, original, category, ids, kind, year in conn.execute(_ORACLE_SQL)
         if parse_ids(ids)
     ]
 
@@ -87,8 +89,12 @@ def _oracle_page(
         for row in rows
         if (not categories or row[4] in categories) and (not searched or _oracle_rank(row, query or "") is not None)
     ]
-    if order is ListingOrder.AZ:
+    if order is not ListingOrder.RECENT:
         selected.sort(key=lambda row: french_key(row[2]))
+    if order is ListingOrder.YEAR:
+        selected.sort(key=lambda row: (row[6] is None, -(row[6] or 0)))
+    if order is ListingOrder.KIND:
+        selected.sort(key=lambda row: row[5] != "movie")
     if reversed_:
         selected.reverse()
     if searched:
@@ -130,7 +136,7 @@ def seeded(tmp_path_factory: pytest.TempPathFactory) -> FixtureIndex:
     movie("Same", "12", title_sort="Same")
     movie("Same", "13", year=2021, title_sort="Same", category="anime")
     movie("Le Bureau", "14", title_sort="Bureau", original_title="Le Bureau des légendes")
-    movie("Ångström", "15", category="movies_animation")
+    movie("Ångström", "15", category="movies_animation", year=None)
     empty_sort = movie("Zèbre", "16")
     index.conn.execute("UPDATE media_item SET title_sort = '' WHERE id = ?", (empty_sort,))
     for number in range(17, 37):
@@ -582,7 +588,7 @@ def test_the_az_order_files_a_title_under_the_word_its_article_opens(tmp_path: P
 
 @pytest.mark.parametrize("reversed_", [False, True])
 @pytest.mark.parametrize("categories", [frozenset(), frozenset({"anime", "movies_animation"}), frozenset({"theater"})])
-@pytest.mark.parametrize("order", list(ListingOrder))
+@pytest.mark.parametrize("order", sorted(MARKED_ORDERS))
 def test_a_mark_stands_at_the_rank_its_letter_or_month_starts_at_in_the_pages(
     seeded: FixtureIndex, order: ListingOrder, categories: frozenset[str], reversed_: bool
 ) -> None:
@@ -606,6 +612,34 @@ def test_a_mark_stands_at_the_rank_its_letter_or_month_starts_at_in_the_pages(
     starts = [(value, at) for at, value in enumerate(said) if at == 0 or said[at - 1] != value]
     assert index.matching == len(rows)
     assert [(mark.value, mark.position) for mark in index.marks] == starts
+
+
+def test_the_year_and_the_kind_keep_their_ties_alphabetical(tmp_path: Path) -> None:
+    """The newest year first and a title without one last; the films, then the shows; one year's titles A to Z."""
+    index = FixtureIndex(tmp_path / "library.db")
+    for number, (title, year) in enumerate((("Zulu", 2020), ("Alpha", 2020), ("Undated", None), ("New", 2024)), 1):
+        index.movie_file(index.item(title, tmdb=str(number), year=year), f"films/{number}")
+    index.episodes(index.item("Aside", kind="show", tvdb="9", year=2022), 1, [1])
+
+    def titles(order: ListingOrder, reversed_: bool = False) -> list[str]:
+        """The titles of the first page."""
+        with LibraryIndex(index.path).reader() as reader:
+            page = reader.page(categories=frozenset(), query=None, order=order, reversed_=reversed_, page=0)
+        return [item.title for item in page.items]
+
+    by_year = ["New", "Aside", "Alpha", "Zulu", "Undated"]
+    by_kind = ["Alpha", "New", "Undated", "Zulu", "Aside"]
+    assert titles(ListingOrder.YEAR) == by_year
+    assert titles(ListingOrder.YEAR, reversed_=True) == by_year[::-1]
+    assert titles(ListingOrder.KIND) == by_kind
+    assert titles(ListingOrder.KIND, reversed_=True) == by_kind[::-1]
+
+
+@pytest.mark.parametrize("order", [ListingOrder.YEAR, ListingOrder.KIND])
+def test_an_order_without_landmarks_gives_no_marks(seeded: FixtureIndex, order: ListingOrder) -> None:
+    """Nobody looks a title up by its year or its kind: asking for their marks is a mistake, said."""
+    with LibraryIndex(seeded.path).reader() as reader, pytest.raises(ValueError, match="no landmark"):
+        reader.index(categories=frozenset(), order=order, reversed_=False)
 
 
 def test_the_held_pairs_ignore_sidecars_and_empty_videos(tmp_path: Path) -> None:

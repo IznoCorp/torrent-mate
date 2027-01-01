@@ -20,7 +20,7 @@ await import("./todo-pill-verbs");
 const { producerFor } = await import("../../ui/panel/contract");
 const { asksOf, todoCount, todoList } = await import("./todo-list");
 const { orderTodoItems, todoCounts } = await import("./todo-order");
-const { todoFeet } = await import("./todo-feet");
+const { todoActs } = await import("./todo-acts");
 const { todoFilterInForce } = await import("./todo-pills");
 await i18next.changeLanguage("fr");
 
@@ -103,7 +103,7 @@ describe("the badge, the first view and the filter's figures, by account", () =>
   it("counts each card that offers an act, and no card that offers none", () => {
     const reader = account("reader", ...MEMBER, "acquisition.see.others");
     for (const card of todoList(everything, reader, null).cards) {
-      expect(asksOf({ card }, reader)).toBe(todoFeet(card, reader) !== undefined && [todoFeet(card, reader)].flat().length > 0);
+      expect(asksOf({ card }, reader)).toBe(todoActs(card, reader).length > 0);
     }
   });
 
@@ -137,8 +137,7 @@ describe("a file refused as too short", () => {
     ["the member, another failure", member, held("step.scrape.failed", "short"), ["data-journey-requeue"]],
     ["the Admin, another failure", admin, held("step.scrape.failed", "short"), ["data-journey-requeue", "data-journey-abandon"]],
   ])("offers %s the acts that change something, and counts it by them", (_, who, card, verbs) => {
-    const feet = [todoFeet(card, who) ?? []].flat();
-    expect(feet.map((foot) => Object.keys(foot.attributes ?? {})[0])).toEqual(verbs);
+    expect(todoActs(card, who).map((act) => Object.keys(act.attributes ?? {})[0])).toEqual(verbs);
     expect(todoCount({ ...queue, arrivals: [card] }, who, null)).toBe(verbs.length > 0 ? 1 : 0);
   });
 });

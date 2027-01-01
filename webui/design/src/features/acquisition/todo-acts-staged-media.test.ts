@@ -3,13 +3,14 @@
 // aside — each the `mediaId` the server served for its card, an empty value where it served none.
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab is rendered, not its helpers, over two cards of one title whose
-// ids differ from each other and from the title: a foot carrying the title, the other card's id, or
+// ids differ from each other and from the title: a act carrying the title, the other card's id, or
 // nothing at all is read in what is drawn.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 
 // What the queue's read serves: the blocked cards, the arrivals (where a card set aside stands).
 const held = vi.hoisted(() => ({ blocked: [] as unknown[], arrivals: [] as unknown[] }));
@@ -92,10 +93,10 @@ function carriedBy(markup: string, verb: string): string[] {
 async function drawnTab(): Promise<string> {
   const { TodoTab } = await import("./todo-tab");
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(TodoTab));
+  return renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup(held.blocked, held.arrivals);
 }
 
-describe("the feet « À traiter » draws on a card's folder", () => {
+describe("the acts « À traiter » draws on a card's folder", () => {
   let markup = "";
 
   beforeAll(async () => {

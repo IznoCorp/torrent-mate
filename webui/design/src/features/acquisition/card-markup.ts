@@ -11,16 +11,16 @@
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, } from "../../lib/medium-named";
 import { readsAlike } from "../../lib/same-medium";
-import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict, episodesAloneSaid, episodesAloneWaitSaid } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
-import { dateLabel, dayOf, isToday, momentOf, timeOfDay } from "../../lib/clock";
+import { dateLabel, dayOf, isToday, timeOfDay } from "../../lib/clock";
 import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
@@ -28,7 +28,6 @@ import { posterArtwork } from "../../lib/engine-drawing";
 import { trackerName } from "../../lib/tracker-name";
 import { awaitedUndatedSentence } from "./follow-vocabulary";
 import { richTextMarkup } from "./rich-text";
-import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import { downloadCardLine, downloadSentences, downloadShare, downloadStep } from "../../lib/download-standing";
@@ -43,7 +42,6 @@ import { requesterName } from "../../lib/co-followers";
 import type { Schemas } from "../../lib/contract-schemas";
 import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesArchives, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
-import type { TriggerHold } from "./trigger-wait";
 
 
 /** One rung of a card's ladder, as the card reads it. */
@@ -170,7 +168,7 @@ export type MediumCard = {
 };
 
 /** The foot a section offers for its own action. */
-export type MediumCardFoot = {
+export type CardAct = {
   label: string;
   solid?: boolean;
   attributes?: Record<string, string>;
@@ -179,7 +177,7 @@ export type MediumCardFoot = {
 };
 
 /** A foot that is a door: it always carries where it leads. */
-type DoorFoot = MediumCardFoot & { attributes: Record<string, string> };
+export type CardDoor = CardAct & { attributes: Record<string, string> };
 
 /**
  * Marks a door as one to read, for an account that settles nothing behind it.
@@ -197,7 +195,7 @@ export function readUnless(rights: Rights, settles: readonly Right[]): { reads?:
  * reads neutral: the waiting tone as a chip's words does not hold its contrast
  * on the light theme, and the rung's name says the wait itself.
  */
-const RUNG_TONE: Record<StripState, string> = {
+export const RUNG_TONE: Record<StripState, string> = {
   done: "success",
   now: "info",
   waiting: "neutral",
@@ -224,9 +222,9 @@ const TRIAGE_REASONS = TRIAGE_WAITS;
 const RATIO_DEFERRAL = "ratio_below_threshold";
 // Where a door lands: the Trackers page, its « Trackers » tab, the tracker named
 // after the separator; Système, the section named by the dial.
-const TRACKERS_PAGE = "trackers";
-const TRACKERS_TAB = "trackers";
-const DIAL_SEPARATOR = ":";
+export const TRACKERS_PAGE = "trackers";
+export const TRACKERS_TAB = "trackers";
+export const DIAL_SEPARATOR = ":";
 const SYSTEM_PAGE = "sys";
 
 /**
@@ -303,7 +301,7 @@ function trackersOf(rung: Rung): string[] {
 type Door = { label: string; right: Right; settles: readonly Right[]; attributes: (rung: Rung) => Record<string, string> | undefined };
 
 // To the tracker the block names, its panel up — none where the rung names none.
-const TRACKER_DOOR: Door = {
+export const TRACKER_DOOR: Door = {
   label: "screens.acquisition.ratioReasonTracker",
   right: "trackers.view",
   // ITS KEY, ITS THRESHOLDS AND ITS SEARCH are settings; its torrents are controlled.
@@ -317,7 +315,7 @@ const TRACKER_DOOR: Door = {
   },
 };
 // To Système, one of its sections in view.
-const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
+export const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
   label,
   right: "system.view",
   settles,
@@ -363,7 +361,7 @@ const DOORS: Readonly<Record<string, Door>> = {
  * @param rights What the account may do.
  * @returns The door, or undefined for a card no external cause stops.
  */
-export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, rights: Rights): MediumCardFoot | undefined {
+export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, rights: Rights): CardAct | undefined {
   if (!medium.ladder || medium.ladder.length === 0) return undefined;
   const rung = medium.ladder[currentRung(medium.ladder, { foundNothing: medium.foundNothing })];
   const door = rung.resumes === "auto" ? DOORS[rung.reason ?? ""] : undefined;
@@ -908,24 +906,23 @@ export function cardStanding(medium: MediumCard): CardStanding {
   };
 }
 
+/** The lists whose cards hold no act: the follows, what moves, what is stopped. */
+export type CardList = "follows" | "moving" | "stopped";
+
+/** How many lines each gives a card's reason: what waits for a person says a little more of why. */
+export const REASON_LINES: Record<CardList, 1 | 2> = { follows: 1, moving: 1, stopped: 2 };
+
 /**
- * What a card's strip leads to: the journey of the very acquisition it draws, never another season's.
+ * Everything a card says of where it stands, whole, where the card cuts it after a line or two.
  *
  * @param medium The medium.
- * @param item The season, the episode or the folder the card is named by.
- * @param step What its chip says.
- * @param figure Its step's figure.
- * @returns The act, or undefined for a card no journey is served for yet.
+ * @returns Its sentences: why it stands there, then what its medium lacks.
  */
-function stripAct(medium: MediumCard, item: string | undefined, step: string | undefined, figure: string | undefined) {
-  const journey = ladderIdOf({ journeyId: medium.journeyId ?? null, acquisitionId: medium.acquisitionId ?? null });
-  if (journey === null) return undefined;
-  const named = [medium.title, item].filter(Boolean).join(" ");
-  return {
-    label: i18next.t("surfaces.card.journeyOf", { named, where: [step, figure].filter(Boolean).join(", ") }),
-    icon: icons.right,
-    attributes: { "data-journey": journey },
-  };
+export function cardSentences(medium: MediumCard): string[] {
+  const why = sentenceOf(medium, ladderDrawn(medium));
+  const filed = medium.ladder?.some((rung) => rung.rung === "shelved" && rung.state === "done") === true;
+  const stands = medium.closure || medium.plexMatch || medium.failedReason != null || medium.failedStep;
+  return [...(why ? [why] : []), ...(stands ? [] : lacksSentences(medium.lacks, filed))];
 }
 
 /**
@@ -936,12 +933,15 @@ function stripAct(medium: MediumCard, item: string | undefined, step: string | u
  * exactly when a sheet stands behind its title. A card with no artwork still has a
  * sheet, and still leads to it.
  *
+ * NO ACT ON A CARD OF « SUIVIS », « EN COURS » NOR « À TRAITER » (the operator, 2027-01-01): they lead its panel
+ * (`card-acts.ts`), and the card stays at its poster's height.
+ *
  * @param medium The medium, as the list holds it.
- * @param foot The section's action, if it offers one.
- * @param steady Whether the card keeps one height at every step, for a list read while its cards move.
+ * @param drawn The list it is drawn in, one of those three; or the one act a search's result offers.
  * @returns The card's markup.
  */
-export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[], steady = false): string {
+export function mediumCardMarkup(medium: MediumCard, { list, foot }: { list?: CardList; foot?: CardAct } = {}): string {
+  const steady = list === "moving";
   const title = medium.title;
   // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
   const hasSheet = providerAddress(medium.ids, medium.k ?? medium.kind) !== null;
@@ -952,7 +952,6 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const chip = chipOf(medium, onLadder);
   const sentence = sentenceOf(medium, onLadder, steady);
   const awaited = awaitsRelease(medium);
-  const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
   // ITS OWN JOURNEY'S, NEVER ITS NEIGHBOUR'S: a season's card in a folder two seasons share named both (2026-12-30). All
@@ -974,7 +973,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
           attributes: {
             "aria-label": i18next.t("surfaces.card.sheetOf", { title }),
             "data-mediasheet": title,
-            ...identityAttributes(medium.ids, medium.k ?? medium.kind),
+            ...sheetLinkAttributes(medium.ids, medium.k ?? medium.kind),
           },
         }
       : {
@@ -1017,171 +1016,11 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     requester: originLine(medium),
     // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
     strip: medium.closure || awaited ? undefined : onLadder?.strip,
-    // THE STRIP OPENS ITS OWN CARD'S JOURNEY (operator, 2026-12-30): one card a season, one journey a card.
-    stripAct: medium.closure || awaited || !onLadder ? undefined : stripAct(medium, line, chip?.label, onLadder.fraction),
     // HOW MUCH OF THE COPY IS DONE, under the sentence that says it.
     progress: medium.closure || awaited ? undefined : onLadder?.progress,
-    foot: footOptions.length === 0
-      ? undefined
-      : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),
-     steady,
-     footRow: footRow(),
-     originRow: originRow({ steady }),
-  });
-}
-
-// What a tracker's card is marked by, among the cards that are no medium (R46).
-const NON_MEDIUM_TRACKER = "tracker";
-// The tone of an outage's chip: the engine lifts it on its own, so it WAITS (DECIDED 3).
-const OUTAGE_TONE = RUNG_TONE.waiting;
-
-/**
- * An outage's foot: the door to its tracker, drawn when the account may open the Trackers page (§ 17).
- *
- * @param outage The outage.
- * @param rights What the account may do.
- * @returns The door, or none.
- */
-export function outageFoot(outage: TrackerOutage, rights: Rights): DoorFoot | undefined {
-  if (!rights.holds(TRACKER_DOOR.right)) return undefined;
-  return {
-    label: i18next.t(TRACKER_DOOR.label),
-    attributes: { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` },
-    ...readUnless(rights, TRACKER_DOOR.settles),
-  };
-}
-
-/**
- * ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10: « Une seule
- * carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa
- * cause, où la régler, et la reprise automatique »). Its title names the
- * tracker, its subtitle the acquisitions it holds — searches and tunnels — its
- * reason line the cause and the lift; its foot ALONE leads where it is settled,
- * as every door of « À traiter » (R507) — drawn when the account may open the
- * Trackers page (§ 17).
- *
- * @param outage The outage, as the queue serves it.
- * @param rights What the account may do.
- * @returns The card's markup.
- */
-export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string {
-  const foot = outageFoot(outage, rights);
-  // THE TRACKER IS SAID AS THE INTERFACE NAMES IT (« C411 »), its key kept for where it leads.
-  const name = trackerName(outage.tracker);
-  const values = { tracker: name, count: outage.waiting };
-  const cause = outage.since == null
-    ? i18next.t("screens.acquisition.outage.cause", values)
-    : i18next.t("screens.acquisition.outage.causeSince", { tracker: name, time: momentOf(outage.since) });
-  return cardMarkup({
-    title: i18next.t("screens.acquisition.outage.title", values),
-    // NO MEDIUM, NO SHEET (R46): a tracker's card says it is not a medium, and its picture leads
-    // nowhere — the tracker's icon over its name, as a decision's card draws its kind.
-    attributes: { "data-outage": outage.tracker, "data-nonmedia": NON_MEDIUM_TRACKER },
-    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
-    body: {},
-    subtitle: i18next.t(outage.waiting === 0 ? "screens.acquisition.outage.none" : "screens.acquisition.outage.waiting",
-      values),
-    reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
-    chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
-    foot: foot === undefined ? undefined : [foot],
-  });
-}
-
-// What a lost seed's card is marked by, among the cards that are no medium (R46).
-const NON_MEDIUM_TORRENT = "torrent";
-
-/**
- * A lost seed's foot: its torrent's panel, where its removal stands.
- *
- * @param lost The torrent.
- * @param rights What the account may do.
- * @returns The door.
- */
-export function lostSeedFoot(lost: LostSeed, rights: Rights): DoorFoot {
-  return {
-    label: i18next.t("screens.acquisition.lostSeed.door"),
-    attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
-    ...readUnless(rights, ["trackers.control"]),
-  };
-}
-
-/**
- * ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: the client still holds it, sends
- * nothing, and its tracker counts the obligation broken. Its reason says the two ways out, his alone — put the
- * files back, or remove the torrent; its foot opens the torrent's panel, where both are read. FILES PUT BACK SEED
- * NOTHING until the client checks them: the card stays, and asks for that check. The server serves it only to an
- * account that sees the trackers.
- *
- * @param lost The torrent, as the queue serves it.
- * @param rights What the account may do.
- * @returns The card's markup.
- */
-export function lostSeedCardMarkup(lost: LostSeed, rights: Rights): string {
-  const name = trackerName(lost.tracker);
-  const values = { tracker: name, time: momentOf(lost.since) };
-  return cardMarkup({
-    title: lost.title,
-    attributes: { "data-lost-seed": lost.infoHash, "data-nonmedia": NON_MEDIUM_TORRENT },
-    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
-    body: {},
-    subtitle: i18next.t("screens.acquisition.lostSeed.subtitle", values),
-    reason: escapeMarkup(lost.filesBack
-      ? `${i18next.t("screens.acquisition.lostSeed.backCause", values)} ${i18next.t("screens.acquisition.lostSeed.backLift")}`
-      : `${i18next.t("screens.acquisition.lostSeed.cause", values)} ${i18next.t("screens.acquisition.lostSeed.lift")}`),
-    chip: lost.filesBack
-      ? { tone: "warning", label: i18next.t("screens.acquisition.lostSeed.backChip") }
-      : { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
-    foot: [lostSeedFoot(lost, rights)],
-  });
-}
-
-// What the trigger's hold is marked by, among the cards that are no medium (R46).
-const NON_MEDIUM_TRIGGER = "trigger";
-// Système's pipeline section, where a person turns the trigger back on.
-const PIPELINE_SECTION = "pipeline";
-
-/**
- * The trigger's hold's foot: Système's pipeline section, where a person turns it back on.
- *
- * @param hold The hold.
- * @param rights What the account may do.
- * @returns The door; none where the configuration turned it off, nor for an account that may not open Système.
- */
-export function triggerHoldFoot(hold: TriggerHold, rights: Rights): DoorFoot | undefined {
-  if (hold.reason !== "person") return undefined;
-  const door = systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION, ["pipeline.control"]);
-  if (!rights.holds(door.right)) return undefined;
-  return {
-    label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {},
-    ...readUnless(rights, door.settles),
-  };
-}
-
-/**
- * ONE CARD FOR THE AUTOMATIC TRIGGER'S HOLD (row 403; operator-method, « chaque carte dit sa
- * cause, ce qui la lève et où elle se règle »), as a tracker's outage is one (ruling A). Its title
- * names the trigger off, its subtitle the downloads it holds, its reason line the cause, where it
- * is turned back on and the auto-resume. Turned off by a person, its foot ALONE leads to Système's
- * pipeline section, drawn when the account may open Système (§ 17); off by the configuration, no
- * lever in the interface turns it on, so it offers no door.
- *
- * @param hold The hold.
- * @param rights What the account may do.
- * @returns The card's markup.
- */
-export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string {
-  const foot = triggerHoldFoot(hold, rights);
-  // THE PICTURE NAMES IT SHORT: the title's long words would be cut at a poster's width.
-  const picture = i18next.t("screens.acquisition.triggerHold.picture");
-  return cardMarkup({
-    title: i18next.t("screens.acquisition.triggerHold.title"),
-    attributes: { "data-trigger-hold": hold.reason, "data-nonmedia": NON_MEDIUM_TRIGGER },
-    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.pause, label: picture }) },
-    body: {},
-    subtitle: i18next.t("screens.acquisition.triggerHold.waiting", { count: hold.waiting }),
-    reason: escapeMarkup(`${i18next.t(`screens.acquisition.triggerHold.cause.${hold.reason}`)} ${
-      i18next.t(`screens.acquisition.triggerHold.lift.${hold.reason}`)}`),
-    chip: { tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") },
-    foot: foot === undefined ? undefined : [foot],
+    foot: foot === undefined ? undefined : { label: foot.label, solid: foot.solid, attributes: foot.attributes ?? {} },
+    dense: list === undefined ? undefined : REASON_LINES[list],
+    // ITS CARDS MOVE WHILE THEY ARE READ: the state and the steps stay put when a sentence comes or goes.
+    reasonKept: steady,
   });
 }

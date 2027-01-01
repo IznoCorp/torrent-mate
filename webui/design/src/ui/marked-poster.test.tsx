@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { MarkedPoster, plainClick, type PosterMark } from "./marked-poster";
+import { plainClick } from "../lib/plain-click";
+import { MarkedPoster, type PosterMark } from "./marked-poster";
 
 const drawn = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(MarkedPoster, {
   title: "L'Heure des marées", artwork: { source: undefined, icon: "", label: "HM" }, href: "/media/tmdb/7?kind=movie",
