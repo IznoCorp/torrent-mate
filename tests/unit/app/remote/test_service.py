@@ -380,7 +380,9 @@ def test_the_remote_alone_commands_and_says_nobody_s_name(server: FakePlex, stor
 
     [listed] = service.read_devices(actor)
     remote = service.read_remote(actor, device)
-    said = RemoteDevicesAnswer(devices=[RemoteDeviceModel.of(listed)], ever_ready=service.ever_ready()).model_dump_json(by_alias=True)
+    said = RemoteDevicesAnswer(devices=[RemoteDeviceModel.of(listed)], ever_ready=service.ever_ready()).model_dump_json(
+        by_alias=True
+    )
     said += RemoteAnswer.of(remote).model_dump_json(by_alias=True)
 
     assert listed.playing is not None and remote.played is not None and remote.now is not None
