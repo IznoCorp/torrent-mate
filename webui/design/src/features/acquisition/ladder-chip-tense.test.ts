@@ -72,7 +72,7 @@ describe("the ladder chip's tense", () => {
     const row = markup.slice(markup.indexOf('data-part="card/strip-row"'));
     expect(row.indexOf('data-part="card/strip"')).toBeLessThan(row.indexOf('class="frac'));
     const figure = "étape 5 sur 8"; // french-ok: the rendered words
-    expect(row).toMatch(new RegExp(`<span class="frac[^"]*" aria-hidden="true">${figure}</span></div>`));
+    expect(row).toMatch(new RegExp(`<span class="frac[^"]*" aria-hidden="true">${figure}</span></span>`));
     const said = markup.indexOf(`data-part="card/figure-said">${figure}<`);
     const chip = markup.indexOf('data-part="chip"');
     expect(said).toBeGreaterThan(-1);

@@ -29,8 +29,9 @@ import { onItsWaySaid } from "../../lib/season-standing";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
+import type { DockedPanel } from "../../lib/docked-list";
 import { store } from "../../lib/store-access";
-import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
+import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { followFacts, followOf, identityOf, membershipOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
 import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
@@ -44,19 +45,38 @@ import { followedByOthers } from "../../lib/co-followers";
 import { folderSubject, mediumAddress, mediumOfSubject } from "../../lib/medium-address";
 import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
-import { isOwn } from "../../lib/rights";
+import { isOwn, type Rights } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
 import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock, nextEpisodeDay, shownStatus } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
-import { AWAITING_ANSWER_TONE } from "./card-markup";
+import { AWAITING_ANSWER_TONE, cardSentences, onSchedule, type CardAct } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks } from "./search-again-foot";
+import { askAgainActs } from "./search-again-act";
+import { cardActsFirst } from "./card-acts";
+import { followActs } from "./follow-acts";
+import { followReasons, followedNote } from "./follow-caption";
+import { nowActs } from "./now-acts";
+import { setAsideActs, todoActs } from "./todo-acts";
+import { splitOnTrigger, triggerOff, type PipelineStatus } from "./trigger-wait";
+import { PIPELINE_KEY } from "../../lib/query-keys";
 import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
 import { overrideWords } from "../../lib/profile-override";
 import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence, unansweredOf, unansweredSentence } from "../../lib/follow-outcome";
+
+/**
+ * The panels a reader sees: the one opened over the page, and the one standing beside its list.
+ *
+ * @returns Their addresses; the one beside its list is seen again as soon as the other closes.
+ */
+function shownAddresses(): (string | undefined)[] {
+  const { state } = store.read();
+  const over = panel?.isOpen() === true ? state.panelDescriptor as PanelDescriptor | undefined : undefined;
+  const beside = (state.dockedPanel as DockedPanel | null | undefined)?.descriptor;
+  return [over, beside].filter((one) => one != null).map((one) => one.address);
+}
 
 /* The one wait for an identity in progress, stopped by the next one. */
 let cancelWaiting: (() => void) | null = null;
@@ -88,8 +108,7 @@ function redrawOnIdentityArrival(address: string, target: MediumTarget): void {
   const cancel = sharedQueryClient.getQueryCache().subscribe((event) => {
     // A READ THAT FAILED IS AN END TOO: the room kept for what it would have brought is given back.
     if (event.type !== "updated" || (event.query.state.data === undefined && event.query.state.status !== "error")) return;
-    const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
-    const shownNow = panel?.isOpen() === true && shown?.address === address;
+    const shownNow = shownAddresses().includes(address);
     if (shownNow && identityOf(target) == null) return;
     const pending = shownNow ? pendingSeasons(target) : null;
     if (pending !== null && sharedQueryClient !== undefined) {
@@ -129,14 +148,14 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
   const queue = queueKey("")[0];
   const cancel = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.query.queryKey[0] !== queue) return;
-    const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
+    const shown = shownAddresses();
     // ANOTHER PANEL ON SCREEN: this one is not the reader's any more, and owns no wait.
-    if (panel?.isOpen() === true && shown?.address !== address) {
+    if (shown.length > 0 && !shown.includes(address)) {
       cancel();
       if (cancelClosureWatch === cancel) cancelClosureWatch = null;
       return;
     }
-    if (panel?.isOpen() !== true) return;
+    if (shown.length === 0) return;
     const facts = followFacts(target, { held: (key) => client.getQueryData(key as unknown[]) as never });
     if (facts?.closure == null) return;
     cancel();
@@ -299,6 +318,47 @@ function askForSeasons(address: string, target: MediumTarget): void {
 }
 
 /**
+ * A line as a panel's note.
+ *
+ * @param text The line.
+ * @returns The note, or null for no line.
+ */
+const noteOf = (text: string | undefined) => (text === undefined ? null : { type: "note" as const, text });
+
+/**
+ * The acts the medium's own card asks, whichever list draws it, then those of its follow's row.
+ *
+ * @param facts What is true about the medium.
+ * @param rights What the account may do.
+ * @param cache What the query cache holds.
+ * @returns The acts offered, in order.
+ */
+function askedOf(facts: FollowFacts, rights: Rights, cache: PanelCache): CardAct[] {
+  const { drawn } = facts;
+  return [
+    ...(drawn === undefined ? [] : drawn.list === "todo" ? todoActs(drawn.card, rights)
+      : drawn.list === "aside" ? setAsideActs(drawn.card, rights)
+      : nowActs(drawn.card, cache.held<Follow[]>(followsQuery().queryKey), rights)),
+    ...(facts.isFollowed ? followActs(facts.follow as Follow, rights) : []),
+  ];
+}
+
+/**
+ * What the medium's card says of where it stands, whole: the card itself holds a line or two of it.
+ *
+ * @param facts What is true about the medium.
+ * @param cache What the query cache holds.
+ * @returns The sentences; none of a failed step, whose whole reason the panel already says.
+ */
+function standingNotes(facts: FollowFacts, cache: PanelCache): string[] {
+  const card = facts.drawn?.card;
+  if (card === undefined || facts.drawn?.list === "aside" || facts.failures.length > 0) return [];
+  const off = triggerOff(cache.held<PipelineStatus>(PIPELINE_KEY));
+  if (splitOnTrigger([card], off).waiting.length > 0) return [i18next.t(`screens.acquisition.triggerWaitingReason.${off}`)];
+  return cardSentences(onSchedule(card, cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch));
+}
+
+/**
  * Builds a medium's follow panel, about what its address names.
  *
  * Args:
@@ -367,11 +427,30 @@ function followPanel(
   const theirs = facts.isFollowed ? followedByOthers(follow, rights) : null;
   const join = theirs === null ? [] : offeredActs([joinAct(follow as Follow)], follow, rights)
     .map((act) => (act === null || primary.length > 0 ? act : { ...act, ton: "primary" as const }));
+  // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
+  // alone — « Re-scraper » by whatever identity that title names elsewhere, « Supprimer » by no identity
+  // at all — so none ships until the contract serves the folder an id (row 704).
+  const further = target.libraryFolder !== undefined ? [] : [
+    ...offeredActs(secondaryActions(facts), follow, rights),
+    // « ABANDONNER LA DEMANDE »: a one-off its asker may drop, nothing grabbed.
+    ...offeredActs([requestDropAction(facts.acquisitionCard, follow.title, rights.id)], follow, rights),
+    // « NE PLUS ATTENDRE CET ÉPISODE »: a followed show's episode never filed.
+    ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
+    // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
+    facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, facts.followKey, asMediaKind(facts.follow.kind)) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
+  ];
+  // ANOTHER FILM THAN THE ONE ASKED FOR, of this card or of this request: it is asked again from here.
+  const askedAgain = [...askAgainActs(facts.acquisitionCard?.askedFor, facts.acquisitionCard?.askedForIds),
+    ...(follow.answeredBy === undefined ? [] : askAgainActs(follow.title, follow.ids))];
+  // WHAT THE CARD ASKS COMES FIRST (the operator, 2027-01-01): no act stands on the card, and its panel leads with them.
+  const held = (acts: readonly (Action | null)[]) => acts.filter((act) => act !== null);
+  const { first: [lead, ...beside], others } = cardActsFirst(
+    target.libraryFolder !== undefined ? [] : askedOf(facts, rights, cache), held([...askedAgain, ...primary, ...join]), held(further));
   const pause = pauseOffer(follow, rights);
   const notAsked = notAskedSaid(facts.acquisitionCard?.kind, facts.acquisitionCard?.askedFor);
   const wholeSeason = wholeSeasonSaid(facts.acquisitionCard);
   const tracks = tracksSaid(facts.acquisitionCard?.tracksRead, asksAudio(facts.acquisitionCard?.failedReason));
-  return {
+  const descriptor: PanelDescriptor = {
     address,
     title: follow.title,
     // A FOLDER WITH NO SHEET wears the folder its card wears — « Dossier » — not initials over a
@@ -421,11 +500,9 @@ function followPanel(
         : [{ type: "note" as const, text: seasonAloneNote(facts.acquisitionCard) ?? "" }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
-      ...askAgainBlocks(facts.acquisitionCard?.askedFor, facts.acquisitionCard?.askedForIds),
-      // ANOTHER FILM CAME FOR THIS REQUEST: its card's own sentence and act.
+      // ANOTHER FILM CAME FOR THIS REQUEST: its card's own sentence.
       ...(follow.answeredBy === undefined ? [] : [
         { type: "note" as const, text: translate("screens.acquisition.answeredBy", { other: follow.answeredBy }) },
-        ...askAgainBlocks(follow.title, follow.ids),
       ]),
       // WHAT ITS FILES REALLY HOLD, in its card's own sentence.
       ...(tracks === null ? [] : [{ type: "note" as const, text: tracks }]),
@@ -436,13 +513,12 @@ function followPanel(
       // WHAT ITS SCRAPE LEFT FOR A PERSON, each in its whole sentence: the files are named here.
       ...(facts.acquisitionCard?.remarks ?? []).map((one) => ({ type: "note" as const, text: reasonInWords(one) })),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
-      primary.length ? { type: "actions", actions: primary } : null,
+      lead === undefined ? null : { type: "actions", actions: [lead, ...beside] },
       // WHAT « SUIVRE » BRINGS TO A SERIES, held in part or not at all, in the words of the search result's own panel.
       primary[0]?.target?.follow !== undefined && !isFilm
         ? { type: "note", text: translate(facts.inLibrary ? "panels.add.ownedShow" : "panels.add.unownedShow") } : null,
-      // OTHERS FOLLOW IT, AND THE ACCOUNT MAY TOO: who they are, what following it does, and the act.
+      // OTHERS FOLLOW IT, AND THE ACCOUNT MAY TOO: who they are, what following it does.
       theirs === null ? null : { type: "note", text: joinNote(follow, theirs) },
-      join.length === 0 ? null : { type: "actions", actions: join },
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,
       taken ? { type: "note", text: taken } : null,
@@ -467,22 +543,24 @@ function followPanel(
       },
       // WHAT IS HELD AND THE FRACTION DOES NOT COUNT, said apart (row 754, § 13): files past the catalogue or with no
       // air date. The sheet's « Hors catalogue ou sans date » line, in the panel's words.
-      !isFilm && facts.apart > 0 ? { type: "note", text: translate("panels.follow.apart", { count: facts.apart }) } : null,
+      !isFilm && facts.apart > 0 ? { type: "note", grows: true, text: translate("panels.follow.apart", { count: facts.apart }) } : null,
       // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
       facts.isFollowed && refused && asks?.includes(refused) !== true ? { type: "note", text: `${refused}.` } : null,
       facts.isFollowed && asks ? { type: "note", text: asks } : null,
       // WHEN THE NEXT EPISODE AIRS, in its card's own date.
       facts.isFollowed && nextEpisode !== null ? { type: "note", text: translate("panels.follow.nextEpisode", { date: nextEpisode }) } : null,
       facts.origin ? { type: "note", text: facts.origin } : null,
+      // WHO FOLLOWS IT SINCE WHEN, whole where its row cuts it.
+      facts.isFollowed ? noteOf(followedNote(facts.follow as Follow, rights)) : null,
       // A FILM'S VARIANT draws no seasons and no episodes, not even a note
       // saying it has none (operator, 09-29): it is acquired or it is not.
       isFilm
         ? null
         : seasons.length
-          ? { type: "saisons", follow, seasons }
+          ? { type: "saisons", follow, seasons, grows: true }
           // STILL BEING READ: their room, never « aucune donnée », which an answer alone may say. // french-ok: the UI's words
           : pendingSeasons(target) !== null
-            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache) }
+            ? { type: "saisonsAwaited", rows: expectedSeasons(target, facts, cache), grows: true }
           // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
@@ -492,27 +570,13 @@ function followPanel(
           : identified
             ? {
                 type: "note",
+                grows: true,
                 text: facts.catalogue !== null && !facts.seasonsPending
                   ? translate("panels.follow.catalogueAiredUnknown", { catalogue: catalogueWords(facts.catalogue) })
                   : translate("panels.follow.noSeasonData"),
               }
             : null,
-      // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
-      // alone — « Re-scraper » by whatever identity that title names elsewhere, « Supprimer » by no identity
-      // at all — so none ships until the contract serves the folder an id (row 704).
-      target.libraryFolder !== undefined ? null : {
-        type: "actions",
-        secondary: true,
-        actions: [
-          ...offeredActs(secondaryActions(facts), follow, rights),
-          // « ABANDONNER LA DEMANDE », the card's own foot (R43): a one-off its asker may drop, nothing grabbed.
-          ...offeredActs([requestDropAction(facts.acquisitionCard, follow.title, rights.id)], follow, rights),
-          // « NE PLUS ATTENDRE CET ÉPISODE », the card's own foot (R43): a followed show's episode never filed.
-          ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
-          // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, facts.followKey, asMediaKind(facts.follow.kind)) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
-        ],
-      },
+      others.length === 0 ? null : { type: "actions", secondary: true, actions: others },
       // Only a film someone FOLLOWS leaves the list once acquired; one the
       // library already holds is in no list to leave.
       isFilm && facts.isFollowed
@@ -520,6 +584,12 @@ function followPanel(
         : null,
     ],
   };
+  // EACH SENTENCE ONCE: what a note above already says in the same words is not said again.
+  const said = (descriptor.blocs ?? []).flatMap((one) => (one?.type === "note" && typeof one.text === "string" ? [one.text] : []));
+  // AND WHY ITS FOLLOW WAITS, whole: its row cuts it after a line.
+  const reasons = facts.isFollowed ? followReasons(facts.follow as Follow, nextSearchAt ?? undefined) : [];
+  const missing = [...new Set([...standingNotes(facts, cache), ...reasons])].filter((text) => !said.some((one) => one.includes(text)));
+  return { ...descriptor, blocs: [...missing.map((text) => ({ type: "note" as const, text })), ...(descriptor.blocs ?? [])] };
 }
 
 /**

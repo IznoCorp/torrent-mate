@@ -88,15 +88,15 @@ export async function takeSeasonEpisodes(title: string, season: number | null, k
  * @param card The card, as the queue serves it.
  * @returns The foot, or undefined where the card offers no episode.
  */
-export function seasonEpisodesFoot(card: {
+export function seasonEpisodesCardAct(card: {
   title: string; season?: number | null; ids?: Record<string, number | string> | null; kind?: string | null;
   searchRefusals?: { episodesAlone?: unknown };
-}): { label: string; solid: true; attributes: Record<string, string> } | undefined {
+}): { label: string; attributes: Record<string, string> } | undefined {
   if (card.searchRefusals?.episodesAlone === undefined || card.season == null) return undefined;
   const attributes = Object.fromEntries(Object.entries(episodesTarget(followKeyOf(card), card.season))
     .map(([name, value]) => [`data-${name}`, value]));
   return {
-    label: i18next.t("verbs.media.seasonEpisodes.act"), solid: true,
+    label: i18next.t("verbs.media.seasonEpisodes.act"),
     attributes: { [`data-${SEASON_EPISODES}`]: card.title, ...attributes },
   };
 }

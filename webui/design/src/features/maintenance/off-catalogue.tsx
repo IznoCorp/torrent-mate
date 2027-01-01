@@ -10,11 +10,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
 import { dayOf } from "../../lib/clock";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { correctionWords } from "../../lib/refusal";
 import { Disclosure } from "../../ui/disclosure";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import { Opener } from "../../ui/opener";
 import {
   actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
 } from "../../ui/variants";
@@ -42,9 +43,9 @@ const ANSWER = actionButton({ kind: "panelAction", tone: "plain" });
  */
 function SheetLink({ title, of }: { title: string; of: OffCatalogueShow["ref"] }): ReactElement {
   return (
-    <button type="button" className={ANSWER} data-mediasheet={title} {...identityAttributes({ [of.provider]: of.providerId }, "show")}>
+    <Opener className={ANSWER} data-mediasheet={title} {...sheetLinkAttributes({ [of.provider]: of.providerId }, "show")}>
       {say("sheet")}
-    </button>
+    </Opener>
   );
 }
 

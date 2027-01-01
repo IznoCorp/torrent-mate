@@ -3,7 +3,7 @@
 // with what the ranking is allowed to claim about them. Each keeps the reason
 // it is the shape it is; the screen keeps only the arbitration.
 import type { Schemas } from "../../lib/contract-schemas";
-import type { MediaKind } from "../../lib/held-identity";
+import { sheetLinkAttributes, type MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
 import { dayStampOf } from "../../lib/clock";
 import { type PendingDecision, type SettledDecision } from "./types";
@@ -94,20 +94,23 @@ export function ReleaseCard({
   const pickName = [year ? `${title} ${year}` : title, confidence, opts.provider?.toUpperCase()]
     .filter(Boolean)
     .join(" · ");
+  const { identity } = opts;
+  const link: { href?: string } = identity === undefined ? {} : sheetLinkAttributes({ [identity.provider]: identity.id }, identity.kind);
+  const opener = link.href === undefined ? { as: "button", type: "button" } as const : { as: "a" } as const;
   const sheet = {
     "data-mediasheet": title || undefined,
-    "data-provider": opts.identity?.provider,
-    "data-provider-id": opts.identity === undefined ? undefined : String(opts.identity.id),
+    "data-provider": identity?.provider,
+    "data-provider-id": identity === undefined ? undefined : String(identity.id),
     // THE KIND THE CANDIDATE IS OF: its number may also be a TV show's (row 533).
-    "data-kind": opts.identity?.kind,
+    "data-kind": identity?.kind,
+    ...link,
     "aria-label": t("surfaces.card.sheetOf", { title }),
   };
   return (
     <Card data-nonmedia={opts.genre || "release"} data-kept={opts.kept ? "" : undefined}>
       <CardTop>
         <CardPoster
-          as="button"
-          type="button"
+          {...opener}
           {...sheet}
           title={
             opts.noPoster ? t("screens.resolution.noPosterTitle") : undefined
@@ -115,7 +118,7 @@ export function ReleaseCard({
         >
           <PosterArtwork artwork={posterArtwork(icons, opts.poster, title, opts.k)} />
         </CardPoster>
-        <CardBody type="button" className={candidateCard()} {...sheet}>
+        <CardBody {...opener} className={candidateCard()} {...sheet}>
           <CardTitle>{title}</CardTitle>
           <CardSubtitle>{meta}</CardSubtitle>
           {/* The synopsis is what actually SEPARATES four series with nearly

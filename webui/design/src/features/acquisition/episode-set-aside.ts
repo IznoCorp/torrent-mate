@@ -23,7 +23,7 @@ import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
 import { askRemoved, somethingTaken } from "./request-drop";
 import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
-import type { MediumCardFoot } from "./card-markup";
+import type { CardAct } from "./card-markup";
 import type { Action } from "../../ui/panel/contract";
 import { FOLLOWS_KEY, QUEUE_KEY } from "../../lib/query-keys";
 
@@ -111,7 +111,7 @@ function carried(unit: SetAsideUnit): Record<string, string> {
  * @param title The card's title, the verb's value.
  * @returns The foot, or undefined where the card is no followed show's episode left by the triage.
  */
-export function episodeSetAsideFoot(card: EpisodeCard, title: string): MediumCardFoot | undefined {
+export function episodeSetAsideCardAct(card: EpisodeCard, title: string): CardAct | undefined {
   const unit = setAsideUnit(card);
   if (unit === null) return undefined;
   const attributes = Object.fromEntries(Object.entries(carried(unit)).map(([name, value]) => [`data-${name}`, value]));

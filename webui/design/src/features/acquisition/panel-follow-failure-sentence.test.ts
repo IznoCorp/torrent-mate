@@ -19,6 +19,11 @@ vi.mock("./follow-facts", async (importOriginal) => ({
   followFacts: () => facts.value,
 }));
 
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
+
 /** The facts of a staged folder stopped on a dispatch, with the sentence its card's failure says (or none). */
 function stopped(...failures: string[]): FollowFacts {
   return {

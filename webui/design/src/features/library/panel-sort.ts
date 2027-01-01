@@ -15,7 +15,7 @@
 import i18next from "i18next";
 import { CHOICES_STAND, registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
-import { SORT_DIRECTIONS, SORT_KEYS, sortWays } from "./sorting";
+import { offeredSorts, SORT_DIRECTIONS, sortWays } from "./sorting";
 import { store } from "../../lib/store-access";
 
 /**
@@ -23,7 +23,7 @@ import { store } from "../../lib/store-access";
  *
  * THE ONE PILL'S PANEL (maquette-blocked DECIDED 1, § 1.9): the count line's
  * control became the sort pill beside the filter pill, and its sheet of six
- * actions became the pill's list of choices — the six ways unchanged, in the
+ * actions became the pill's list of choices — its ways unchanged, in the
  * declared order, the one in force checked.
  *
  * Returns:
@@ -36,7 +36,7 @@ function sortPanel(): PanelDescriptor {
   return choicesDescriptor(
     i18next.t("panels.sort.title"),
     i18next.t("panels.sort.note"),
-    SORT_KEYS.flatMap((key) =>
+    offeredSorts(String(sortKey)).flatMap((key) =>
       SORT_DIRECTIONS.map((direction) => ({
         text: named[key][direction],
         // THE SORT IN FORCE IS THE PAIR: a key alone would check both of its

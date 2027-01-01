@@ -296,7 +296,7 @@ export interface paths {
         };
         /**
          * Where each letter, or month, starts in the library listing
-         * @description The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `missing` marks nothing (`by` null). 503 `library.unavailable` when the library index cannot be read.
+         * @description The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `year`, `kind` and `missing` mark nothing (`by` null). 503 `library.unavailable` when the library index cannot be read.
          */
         get: operations["readLibraryIndex"];
         put?: never;
@@ -7492,8 +7492,8 @@ export interface operations {
             query?: {
                 /** @description the engine LEAF category ids to keep, repeated (`category=movies_animation&category=tv_shows_animation`) — the interface sends its lens' leaves; absent, every category */
                 category?: string[];
-                /** @description the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first */
-                sort?: "az" | "missing";
+                /** @description the order: `az` alphabetical, `year` the newest year first and a title without one last, `kind` the films then the shows, `missing` the most incomplete first; the titles one year or one kind shares stand alphabetically; ABSENT, the most recently added first */
+                sort?: "az" | "year" | "kind" | "missing";
                 /** @description whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements. */
                 reversed?: "1";
                 /** @description the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first */
@@ -7586,8 +7586,8 @@ export interface operations {
             query?: {
                 /** @description the engine LEAF category ids to keep, repeated (`category=movies_animation&category=tv_shows_animation`) — the interface sends its lens' leaves; absent, every category */
                 category?: string[];
-                /** @description the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first */
-                sort?: "az" | "missing";
+                /** @description the order: `az` alphabetical, `year` the newest year first and a title without one last, `kind` the films then the shows, `missing` the most incomplete first; the titles one year or one kind shares stand alphabetically; ABSENT, the most recently added first */
+                sort?: "az" | "year" | "kind" | "missing";
                 /** @description whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements. */
                 reversed?: "1";
                 /** @description the search text: accents, case, punctuation and the order of the words do not count, and the best answers come first */

@@ -1,4 +1,4 @@
-// A closed tunnel's card in « À traiter » carries « Marquer comme vu » as a labelled foot (row 836, L8).
+// A closed tunnel's card in « À traiter » carries « Marquer comme vu » as a labelled act (row 836, L8).
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab counts every closed card while the act that takes one out of the count
 // stood in its panel alone. The tab is rendered over two closed cards, one with a sheet behind it and one with
@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
 
@@ -62,34 +63,27 @@ function closed(title: string, journeyId: string | null, ids: Record<string, num
   } as unknown as QueueCard;
 }
 
-/** The feet each card draws, by its title: their labels and the journey « Marquer comme vu » carries. */
-function feetOf(markup: string, title: string): { labels: string[]; seenJourney: string | null } {
-  const at = markup.indexOf(`>${title}<`);
-  const card = markup.slice(markup.lastIndexOf('data-part="card"', at), markup.indexOf('data-part="card"', at + 1) >>> 0);
-  const feet = [...card.matchAll(/<button([^>]*data-part="card\/foot"[^>]*)>([^<]*)</g)];
-  const seen = feet.find(([, attributes]) => attributes.includes("data-closure-seen="));
+/** The acts a card asks: their labels and the journey « Marquer comme vu » carries. */
+async function actsOf(card: QueueCard): Promise<{ labels: string[]; seenJourney: string | null }> {
+  const acts = [...(await todoActsMarkup([card])).matchAll(/<button([^>]*)>([^<]*)</g)];
+  const seen = acts.find(([, attributes]) => attributes.includes("data-closure-seen="));
   return {
-    labels: feet.map(([, , label]) => label.trim()),
+    labels: acts.map(([, , label]) => label.trim()),
     seenJourney: seen ? /data-journey-id="([^"]*)"/.exec(seen[1])?.[1] ?? null : null,
   };
 }
 
 describe("a closed tunnel's card in « À traiter »", () => {
-  let markup = "";
-
   beforeAll(async () => {
-    held.blocked = [closed("An Invented Film", "tunnel-1", { tmdb: 11 }), closed("Another Invented Film", "tunnel-2", null), closed("A Third Invented Film", null, { tmdb: 13 })];
-    const { TodoTab } = await import("./todo-tab");
     await i18next.changeLanguage("fr");
-    markup = renderToStaticMarkup(createElement(TodoTab));
   });
 
-  it("carries « Marquer comme vu » alone, by its own journey", () => {
-    expect(feetOf(markup, "An Invented Film")).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-1" });
-    expect(feetOf(markup, "Another Invented Film")).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-2" });
+  it("carries « Marquer comme vu » alone, by its own journey", async () => {
+    expect(await actsOf(closed("An Invented Film", "tunnel-1", { tmdb: 11 }))).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-1" });
+    expect(await actsOf(closed("Another Invented Film", "tunnel-2", null))).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-2" });
   });
 
-  it("keeps « Voir la fiche » on a closed card no journey serves", () => {
-    expect(feetOf(markup, "A Third Invented Film")).toEqual({ labels: [i18next.t("panels.journey.seeSheet")], seenJourney: null });
+  it("keeps « Voir la fiche » on a closed card no journey serves", async () => {
+    expect(await actsOf(closed("A Third Invented Film", null, { tmdb: 13 }))).toEqual({ labels: [i18next.t("panels.journey.seeSheet")], seenJourney: null });
   });
 });

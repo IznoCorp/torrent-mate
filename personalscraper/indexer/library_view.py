@@ -209,6 +209,12 @@ class ListingOrder(StrEnum):
 
     RECENT = "recent"
     AZ = "az"
+    YEAR = "year"
+    KIND = "kind"
+
+
+#: The orders a landmark runs through: a month for the last received, a letter for a title.
+MARKED_ORDERS: Final[frozenset[ListingOrder]] = frozenset({ListingOrder.RECENT, ListingOrder.AZ})
 
 
 @dataclass(frozen=True)
@@ -831,7 +837,15 @@ class LibraryReader:
         """
         down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
         recent = f"{_ARRIVED_SQL} {down}, m.id {down}"
-        keys = recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+        by_title = f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+        keys = {
+            ListingOrder.RECENT: recent,
+            ListingOrder.AZ: by_title,
+            # NULL is below every year in SQLite: a title without one closes the newest first.
+            ListingOrder.YEAR: f"m.year {down}, {by_title}",
+            # ``movie`` is before ``show``.
+            ListingOrder.KIND: f"m.kind {up}, {by_title}",
+        }[order]
         return f"tm_answers(m.id), {keys}" if searched else keys
 
     def index(self, *, categories: frozenset[str], order: ListingOrder, reversed_: bool) -> ListingIndex:
@@ -843,12 +857,17 @@ class LibraryReader:
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
-            order: The order.
+            order: The order, one of :data:`MARKED_ORDERS`.
             reversed_: Whether to read it the other way round.
 
         Returns:
             The marks and the count of rows.
+
+        Raises:
+            ValueError: On an order no landmark runs through.
         """
+        if order not in MARKED_ORDERS:
+            raise ValueError(f"no landmark runs through the order {order.value}")
         selected, params = self._selection(categories, None)
         mark = f"strftime('%Y-%m', {_ARRIVED_SQL}, 'unixepoch', 'localtime')"
         value = mark if order is ListingOrder.RECENT else _SORT_TITLE_SQL
@@ -878,7 +897,8 @@ class LibraryReader:
 
         ``RECENT`` is the last to have received a video first (the row's entry when nothing
         was filed since, then ``id``, descending); ``AZ`` is the French collation of the sort title, ties in the recent
-        order. Reversing flips every key's direction: the whole order read backwards.
+        order; ``YEAR`` is the newest year first, a title without one last, and ``KIND`` the films before the shows,
+        both with their ties in the ``AZ`` order. Reversing flips every key's direction: the whole order read backwards.
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.

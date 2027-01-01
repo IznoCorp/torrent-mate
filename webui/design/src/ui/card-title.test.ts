@@ -31,7 +31,7 @@ describe("the caption of a fact", () => {
 
 describe("a release-name card title", () => {
   it("breaks after each separator in the string card", () => {
-    const markup = cardMarkup({ title: RELEASE, side: { picture: "" }, body: {} });
+    const markup = cardMarkup({ title: RELEASE, side: { picture: "", attributes: {} }, body: {} });
 
     expect(markup).toContain(`data-part="card/title" title="${RELEASE}">${BROKEN}</span>`);
   });
@@ -59,7 +59,7 @@ describe("a release-name card title", () => {
     const title = "La Bataille : J'écris « ton nom » !"; // french-ok: a title's own punctuation
     const bound = "La Bataille\u00a0: J'écris «\u00a0ton nom\u00a0»\u00a0!"; // french-ok: the same title, bound
     expect(breakableMarkup(title)).toContain(bound);
-    expect(cardMarkup({ title, side: { picture: "" }, body: {} })).toContain(`title="${title}">${bound}`);
+    expect(cardMarkup({ title, side: { picture: "", attributes: {} }, body: {} })).toContain(`title="${title}">${bound}`);
     expect(renderToStaticMarkup(createElement(CardTitle, null, title)).replaceAll("&#x27;", "'")).toContain(bound);
     expect(tileMarkup({ title, subtitle: "", artwork: { source: undefined, icon: "", label: "?" } as never, attributes: {} })).toContain(bound);
   });

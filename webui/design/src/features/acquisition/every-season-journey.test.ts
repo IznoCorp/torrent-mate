@@ -100,24 +100,16 @@ beforeEach(async () => {
 });
 
 describe("a card's strip", () => {
-  it("opens the journey of its own season, by finger, keyboard and screen reader", () => {
+  it("is a fact on a card that opens the panel of its own season, where its journey is read", () => {
     for (const one of [...FOUR, STOPPED]) {
-      const markup = mediumCardMarkup(one as unknown as MediumCard);
-      const own = `data-journey="wanted-${one.season}-all"`;
-      const button = /<button(?:(?!<button)[^])*?data-part="card\/strip-row"[^>]*>/.exec(markup)?.[0] ?? "";
-      expect(button).toContain(own);
-      expect(button).toMatch(new RegExp(`aria-label="[^"]*S0${one.season}[^"]*étape \\d sur 8"`));
-      expect(/<span(?:(?!<span)[^])*?data-part="chip"[^>]*>/.exec(markup)?.[0]).toContain(own);
-      // The rest of the card opens what it opened.
+      const markup = mediumCardMarkup(one as unknown as MediumCard, { list: one === STOPPED ? "stopped" : "moving" });
+      expect(markup).toMatch(/<span class="striprow[^"]*" data-part="card\/strip-row">/);
+      expect(markup).not.toContain("data-journey");
       expect(/<button(?:(?!<button)[^])*?data-part="card\/body"[^>]*>/.exec(markup)?.[0])
         .toContain(`data-panel="journey:tunnel-${one.season}-all"`);
+      const acts = actsOf("journey", `tunnel-${one.season}-all`, cacheOf({ [one === STOPPED ? "blocked" : "inFlight"]: [one] }));
+      expect(acts.some((act) => act.target?.journey === `wanted-${one.season}-all`)).toBe(true);
     }
-  });
-
-  it("offers nothing on a card no journey is served for", () => {
-    const markup = mediumCardMarkup(card(1, null, { journeyId: null, acquisitionId: null }) as unknown as MediumCard);
-    expect(markup).toContain('<div class="striprow');
-    expect(markup).not.toContain("data-journey");
   });
 });
 

@@ -2598,7 +2598,16 @@
       },
       "farLoadError": "These titles could not be loaded.",
       "unidentifiedAct": "Identify",
-      "unidentifiedActOf": "Identify {{title}}"
+      "unidentifiedActOf": "Identify {{title}}",
+      "table": {
+        "label": "Titles",
+        "tick": "Select “{{title}}”",
+        "tickColumn": "Selection",
+        "title": "Title",
+        "year": "Year",
+        "kind": "Kind",
+        "overview": "Overview"
+      }
     },
     "acquisition": {
       "discoverFilterTitle": "Show in “Discover”",
@@ -3018,8 +3027,7 @@
         "chip": "files missing",
         "backCause": "The files are back on the disk, but qBittorrent does not share them yet: the seeding owed to {{tracker}} has been in breach since {{time}}.",
         "backLift": "Run a recheck of the torrent in qBittorrent. The breach is lifted as soon as it seeds again.",
-        "backChip": "to recheck",
-        "door": "See the torrent"
+        "backChip": "to recheck"
       },
       "triggerHold": {
         "title": "Automatic processing off",
@@ -4457,7 +4465,6 @@
         }
       },
       "sheetOf": "Sheet for {{title}}",
-      "journeyOf": "See the journey of {{named}}: {{where}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
       "freshTag": "New",
@@ -4964,6 +4971,8 @@
     "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
     "followEnded": "This medium is no longer followed.",
     "dialogWithdrawn": "Your rights have changed: this confirmation was closed, nothing was done.",
+    "detailNone": "Choose a row of the list: its details show here.",
+    "detailFailed": "These details could not be read.",
     "panelWithdrawn": "Your rights have changed: this panel is no longer available.",
     "panelSubjectGone": "This panel closed: what it showed is no longer in progress, or no longer exists.",
     "journeyOver": "This is no longer under way: it reached its end, or somebody settled it.",
@@ -5448,6 +5457,14 @@
           "normal": "A → Z",
           "inverse": "Z → A"
         },
+        "year": {
+          "normal": "Newest year",
+          "inverse": "Oldest year"
+        },
+        "kind": {
+          "normal": "Movies, then series",
+          "inverse": "Series, then movies"
+        },
         "missing": {
           "normal": "Most incomplete",
           "inverse": "Most complete"
@@ -5627,6 +5644,14 @@
           "normal": "A → Z",
           "inverse": "Z → A"
         },
+        "year": {
+          "normal": "newest year",
+          "inverse": "oldest year"
+        },
+        "kind": {
+          "normal": "movies, then series",
+          "inverse": "series, then movies"
+        },
         "missing": {
           "normal": "most incomplete",
           "inverse": "most complete"
@@ -5747,7 +5772,8 @@
       "deleteReading": "Reading what would be deleted…",
       "deleteGoing": "Deletion of “{{title}}” taken: it is in progress.",
       "deleteGoingMany": "Deletion of {{count}} media taken: it is in progress.",
-      "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here."
+      "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here.",
+      "rangeUnread": "Some titles of this range have not been read yet: scroll the list to the end of the range, then try again."
     },
     "acquisition": {
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",

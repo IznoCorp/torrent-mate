@@ -9,7 +9,7 @@ vi.mock("../../lib/shell-doors", () => ({
   panel: undefined, screens: undefined, toast: { show: () => undefined }, redraw: () => undefined,
 }));
 
-const { removedSearchAction, removedSearchFoot } = await import("./search-again-foot");
+const { removedSearchAction, removedSearchCardAct } = await import("./search-again-act");
 const { askedSeasons } = await import("../media/asked-seasons");
 
 const TITLE = "An Invented Show";
@@ -35,7 +35,7 @@ describe("a download removed from qBittorrent", () => {
   beforeEach(() => i18next.changeLanguage("fr"));
 
   it("is searched again from its card and its journey, on the follow's key", () => {
-    expect(removedSearchFoot(card("removed"))).toEqual({
+    expect(removedSearchCardAct(card("removed"))).toEqual({
       label: "Chercher maintenant",
       attributes: { "data-search-again": TITLE, "data-follow-key": "tvdb:41" },
     });
@@ -43,8 +43,8 @@ describe("a download removed from qBittorrent", () => {
   });
 
   it("offers nothing on a download paused, standing still or running, nor where the follow was removed", () => {
-    for (const state of ["running", "paused", "still", "broken"]) expect(removedSearchFoot(card(state))).toBeUndefined();
-    expect(removedSearchFoot(card("removed", "followRemoved"))).toBeUndefined();
+    for (const state of ["running", "paused", "still", "broken"]) expect(removedSearchCardAct(card(state))).toBeUndefined();
+    expect(removedSearchCardAct(card("removed", "followRemoved"))).toBeUndefined();
     expect(removedSearchAction(undefined)).toBeNull();
   });
 

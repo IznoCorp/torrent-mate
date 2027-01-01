@@ -86,6 +86,8 @@ export type VirtualRowsProperties = {
   /** The container's class and naming attribute — the surface's, unchanged. */
   readonly className: string;
   readonly part: string;
+  /** What the container is to a screen reader, when the rows are a table's. */
+  readonly role?: "rowgroup";
   /** Remounts the container when the surface says the draw is a new one. */
   readonly drawKey: number | string;
   /** The rows' own question, when the list wants the heights it measured kept for a return to it. */
@@ -463,6 +465,7 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
       id="libitems"
       className={properties.className}
       data-part={properties.part}
+      role={properties.role}
       data-virtualised={String(count)}
       data-lanes={String(activeLanes)}
     />

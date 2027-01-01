@@ -2,13 +2,14 @@
 // three Plex answers — each the `journeyId` the server served for its card, and not offered where it served none.
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab is rendered, not its helpers, over cards of one title whose
-// journeys differ from each other and from the title: a foot carrying the title, the other card's journey
-// or nothing is read in what is drawn, and a card with no tunnel yet draws no such foot.
+// journeys differ from each other and from the title: a act carrying the title, the other card's journey
+// or nothing is read in what is drawn, and a card with no tunnel yet draws no such act.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { todoActsMarkup } from "./acts-markup.test-support";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
 
@@ -79,14 +80,14 @@ function carriedBy(markup: string, verb: string): string[] {
     .map((attributes) => /data-journey-id="([^"]*)"/.exec(attributes)?.[1] ?? "missing");
 }
 
-describe("the « Relancer » foot « À traiter » draws on a failed step", () => {
+describe("the « Relancer » act « À traiter » draws on a failed step", () => {
   let markup = "";
 
   beforeAll(async () => {
     held.blocked = [card(6, "tunnel-6"), card(7, "tunnel-7"), card(8, null)];
     const { TodoTab } = await import("./todo-tab");
     await i18next.changeLanguage("fr");
-    markup = renderToStaticMarkup(createElement(TodoTab));
+    markup = renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup(held.blocked);
   });
 
   it("carries each card's own journey, in the order the cards are drawn", () => {
@@ -99,7 +100,7 @@ describe("the « Relancer » foot « À traiter » draws on a failed step", () =
   });
 });
 
-describe("the foot of a film no source dates", () => {
+describe("the act of a film no source dates", () => {
   it("opens the journey its year is typed in, in place of « Relancer »", async () => {
     held.blocked = [{
       ...card(6, "tunnel-6"), kind: "movie", failedStep: "verify",
@@ -107,7 +108,7 @@ describe("the foot of a film no source dates", () => {
     }];
     const { TodoTab } = await import("./todo-tab");
     await i18next.changeLanguage("fr");
-    const markup = renderToStaticMarkup(createElement(TodoTab));
+    const markup = renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup(held.blocked);
 
     expect(markup).toContain('data-journey="wanted-6"');
     expect(markup).toContain(i18next.t("screens.acquisition.todoYearFoot"));
@@ -115,7 +116,7 @@ describe("the foot of a film no source dates", () => {
   });
 });
 
-describe("the foot of a medium without the audio asked", () => {
+describe("the act of a medium without the audio asked", () => {
   it("opens the journey the choice is made in, in place of « Relancer »", async () => {
     held.blocked = [{
       ...card(6, "tunnel-6"), failedStep: "verify",
@@ -123,7 +124,7 @@ describe("the foot of a medium without the audio asked", () => {
     }];
     const { TodoTab } = await import("./todo-tab");
     await i18next.changeLanguage("fr");
-    const markup = renderToStaticMarkup(createElement(TodoTab));
+    const markup = renderToStaticMarkup(createElement(TodoTab)) + await todoActsMarkup(held.blocked);
 
     expect(markup).toContain('data-journey="wanted-6"');
     expect(markup).toContain(i18next.t("screens.acquisition.todoAudioFoot"));

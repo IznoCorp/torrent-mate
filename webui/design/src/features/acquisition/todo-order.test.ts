@@ -6,7 +6,7 @@
 // times disagree on purpose (the newest card is a closure, last by urgency).
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { lostSeedCardMarkup } from "./card-markup";
+import { lostSeedCardMarkup } from "./no-medium-cards";
 import { NO_RIGHTS } from "../../lib/rights";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { TrackerOutage } from "../../lib/arrival-slots";
@@ -126,7 +126,7 @@ describe("a lost seed among the cards", () => {
   });
   it("asks for a recheck once its files are back, and for the files until then", () => {
     const words = (key: string) => i18next.t(`screens.acquisition.lostSeed.${key}`);
-    const [gone, back] = [lostSeedCardMarkup(lost, NO_RIGHTS), lostSeedCardMarkup({ ...lost, filesBack: true }, NO_RIGHTS)];
+    const [gone, back] = [lostSeedCardMarkup(lost), lostSeedCardMarkup({ ...lost, filesBack: true })];
     expect(words("backChip")).not.toBe(words("chip"));
     expect(gone).toContain(words("chip"));
     expect(gone).not.toContain(words("backChip"));

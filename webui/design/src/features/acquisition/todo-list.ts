@@ -5,10 +5,11 @@ import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { isOwn, type Rights } from "../../lib/rights";
-import { offeredFeet } from "./act-rights";
-import { lostSeedFoot, outageFoot, triggerHoldFoot, type MediumCardFoot } from "./card-markup";
-import { filingAbandonFoot } from "./filing-abandon";
-import { todoFeet } from "./todo-feet";
+import { offeredActs } from "./act-rights";
+import type { CardAct } from "./card-markup";
+import { outageCardAct, triggerHoldCardAct } from "./no-medium-cards";
+import { filingAbandonCardAct } from "./filing-abandon";
+import { todoActs } from "./todo-acts";
 import { orderTodoItems, type TodoItem } from "./todo-order";
 import { triggerHolds, type TriggerHold, type TriggerOff } from "./trigger-wait";
 
@@ -44,35 +45,36 @@ export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOf
 }
 
 /**
- * Whether a foot, or one of several, does something: a door that only shows the account a page is no act of its.
+ * Whether an act among several does something: a door that only shows the account a page is no act of its.
  *
- * @param feet The feet offered.
+ * @param acts The acts offered.
  * @returns True when one of them settles something.
  */
-function acts(feet: MediumCardFoot | MediumCardFoot[] | undefined): boolean {
-  return [feet ?? []].flat().some((foot) => foot.reads !== true);
+function settles(acts: readonly (CardAct | undefined)[]): boolean {
+  return acts.some((act) => act !== undefined && act.reads !== true);
 }
 
 /**
  * Whether the account has something to do of an item: at least one act its card offers it, whoever asked for the
  * title (the operator, 2026-12-31: « la pastille devrait montrer les actions qu'elle peut faire »).
  *
- * READ OFF THE FEET THE TAB DRAWS, never a second reading of the rights. Two items say their act elsewhere than on
- * a foot: a block that lifts by itself keeps « Abandonner » in its journey, and the trigger the configuration turned
- * off is turned on there.
+ * READ OFF THE ACTS ITS PANEL LEADS WITH, never a second reading of the rights. Two items say their act elsewhere: a
+ * block that lifts by itself keeps « Abandonner » in its journey, and the trigger the configuration turned off is
+ * turned on there.
  *
  * @param item The item.
  * @param rights The account's rights.
  * @returns True when it may do something of it.
  */
 export function asksOf(item: TodoItem, rights: Rights): boolean {
-  if (item.outage) return acts(outageFoot(item.outage, rights));
-  if (item.lost) return acts(lostSeedFoot(item.lost, rights));
+  if (item.outage) return settles([outageCardAct(item.outage, rights)]);
+  // ITS PANEL IS ITS TORRENT'S, where it is removed.
+  if (item.lost) return rights.holds("trackers.control");
   if (item.hold) {
-    return item.hold.reason === "configuration" ? rights.holds("configuration.write") : acts(triggerHoldFoot(item.hold, rights));
+    return item.hold.reason === "configuration" ? rights.holds("configuration.write") : settles([triggerHoldCardAct(item.hold, rights)]);
   }
-  const abandon = item.card.closure == null ? filingAbandonFoot(item.card) : undefined;
-  return acts(todoFeet(item.card, rights)) || (abandon !== undefined && acts(offeredFeet(abandon, item.card, rights)));
+  const abandon = item.card.closure == null ? filingAbandonCardAct(item.card) : undefined;
+  return settles([...todoActs(item.card, rights), ...(abandon === undefined ? [] : offeredActs([abandon], item.card, rights))]);
 }
 
 /**

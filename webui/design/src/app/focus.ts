@@ -27,6 +27,7 @@ import { setLayerOpen } from "./layer-presence";
 import { closeLayers } from "./layers";
 import { arrivalFocusRings, installModality, lastModality, POINTER_ARRIVAL } from "./input-modality";
 import { isDesktop } from "./rail";
+import { docked } from "../lib/docked-list";
 import { bridge } from "../lib/shell-doors";
 
 // The layer roots, in the stacking order the engine already unwinds — drawer,
@@ -180,7 +181,9 @@ function setBackgroundInert(layer: Element | null): void {
         continue;
       }
       const contains = layer ? node === layer || node.contains(layer) : false;
-      if (!contains && node.matches(KEPT_WHEN_CLOSED) && !isOpen(node)) node.setAttribute("inert", "");
+      // BESIDE ITS LIST THE SHEET IS A PART OF THE PAGE (choice 2B): reachable with it, background with it.
+      const closed = node.matches(KEPT_WHEN_CLOSED) && !isOpen(node) && !node.hasAttribute("data-docked");
+      if (!contains && closed) node.setAttribute("inert", "");
       else if (layer && !contains) node.setAttribute("inert", "");
       else node.removeAttribute("inert");
     }
@@ -261,7 +264,8 @@ function reconcile(): void {
     // suppressed. `ui/virtual-rows.tsx` already answers this the same way.
     if (closed.trigger?.isConnected)
       closed.trigger.focus({ preventScroll: true });
-    else document.getElementById("port")?.focus({ preventScroll: true });
+    // BESIDE ITS LIST, the row shown: the page focused whole was ringed whole.
+    else (docked?.chosenControl() ?? document.getElementById("port"))?.focus({ preventScroll: true });
   }
 
   if (!top) {
@@ -304,7 +308,7 @@ export function installFocusManager(): void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["data-open"],
+    attributeFilter: ["data-open", "data-docked"],
   });
   // THE MENU CHANGES NATURE AT THE DESKTOP THRESHOLD — a layer below it, pinned chrome above —
   // so crossing it asks the marks again.

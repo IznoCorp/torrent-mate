@@ -11,7 +11,7 @@ import { providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { screens } from "../../lib/shell-doors";
 import { Icon } from "../../ui/icon";
-import { plainClick } from "../../ui/marked-poster";
+import { plainClick } from "../../lib/plain-click";
 import { PosterArtwork } from "../../ui/poster";
 import { PosterWindow } from "../../ui/poster-window";
 import { Skeletons } from "../../ui/state-surfaces";

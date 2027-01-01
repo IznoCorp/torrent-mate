@@ -13,7 +13,7 @@ import { libraryCardMarkup } from "./card-markup";
 import { tileMarkup } from "../../ui/tile";
 import { Markup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { identityAttributes } from "../../lib/held-identity";
+import { sheetLinkAttributes } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { heldAndComing, onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 
@@ -122,7 +122,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
                 // key in attribute order, and a tap opens the medium while the
                 // long press opens its panel.
                 attributes: {
-                  "data-mediasheet": show.title, ...identityAttributes(show.ids, show.kind),
+                  "data-mediasheet": show.title, ...sheetLinkAttributes(show.ids, show.kind),
                   "data-panel": mediumAddress(show.title, show),
                 },
               }),

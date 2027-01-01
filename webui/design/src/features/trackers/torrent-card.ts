@@ -19,7 +19,7 @@ import { cardMarkup, type CardMark } from "../../ui/card-markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { svgIcon } from "../../lib/markup-text";
 import { notAskedSaid } from "../../lib/not-asked";
 import { withheldChip } from "../../lib/replacement-withheld";
@@ -384,7 +384,7 @@ export function torrentItemMarkup(
     side: linked
       ? {
           poster: posterArtworkMarkup(posterArtwork(icons, entry.poster, entry.title, entry.kind)),
-          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title: entry.title }), "data-mediasheet": entry.title, ...identityAttributes(entry.ids, entry.kind) },
+          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title: entry.title }), "data-mediasheet": entry.title, ...sheetLinkAttributes(entry.ids, entry.kind) },
         }
       : {
           folderIcon: icons.folder,

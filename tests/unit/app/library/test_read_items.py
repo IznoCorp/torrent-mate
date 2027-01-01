@@ -357,7 +357,7 @@ def test_the_lists_give_the_synopsis_of_the_metadata_language(world: World, test
     services.close()
 
 
-def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(world: World) -> None:
+def test_the_index_marks_the_listing_asked_and_nothing_for_an_order_without_landmarks(world: World) -> None:
     """The letters of the listing; a search has none, and « missing » counts episodes, no landmark of a title."""
     for number, title in enumerate(("Le Kid", "Alien", "Zodiac"), start=1):
         _movie(world, title, str(number))
@@ -370,7 +370,8 @@ def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(wor
     assert read(LibrarySort.AZ) == [("A", 0), ("K", 1), ("Z", 2)]
     assert read(LibrarySort.AZ, " - ") == [("A", 0), ("K", 1), ("Z", 2)]
     assert read(LibrarySort.AZ, "zod") is None, "the best answers come first: no letter runs through them"
-    assert read(LibrarySort.MISSING) is None
+    for unmarked in (LibrarySort.MISSING, LibrarySort.YEAR, LibrarySort.KIND):
+        assert read(unmarked) is None, unmarked
 
 
 def test_an_account_that_cannot_identify_a_folder_is_served_no_path_of_the_machine(world: World) -> None:

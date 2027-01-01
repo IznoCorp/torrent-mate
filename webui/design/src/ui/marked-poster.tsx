@@ -9,6 +9,7 @@
 // from it: a title is followed on its sheet.
 import type { MouseEvent, ReactElement } from "react";
 
+import { plainClick } from "../lib/plain-click";
 import { Icon } from "./icon";
 import { PosterArtwork, type Artwork } from "./poster";
 import { tile, tilePoster, tileSubtitle, tileTitle } from "./variants";
@@ -22,16 +23,6 @@ const GLYPHS = {
   held: '<path d="M20 6 9 17l-5-5"/>',
   followed: '<path d="M6 4h12v17l-6-4.5L6 21z"/>',
 } as const;
-
-/**
- * Whether a click is the plain one, which the application answers itself; any other is the browser's (new tab).
- *
- * @param event The click.
- * @returns True for an unmodified click of the main button.
- */
-export function plainClick(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-}
 
 /**
  * One marked poster.

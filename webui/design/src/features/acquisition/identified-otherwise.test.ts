@@ -85,7 +85,7 @@ describe("a medium identified otherwise than asked", () => {
     const filed = { ...CARD, askedForIds: { tmdb: 7000001 } };
     expect(actsOf("ladder", "1", CARD)).toEqual([]);
     expect(actsOf("ladder", "1", filed)).toEqual([{
-      follow: "Autumn Quarry", fkind: "movie", followIds: JSON.stringify({ tmdb: 7000001 }),
+      follow: "Autumn Quarry", fkind: "movie", "follow-ids": JSON.stringify({ tmdb: 7000001 }),
     }]);
   });
 

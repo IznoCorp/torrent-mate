@@ -53,7 +53,7 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks, removedSearchAction } from "./search-again-foot";
+import { askAgainBlocks, removedSearchAction } from "./search-again-act";
 import { tracksSaid } from "../../lib/real-tracks";
 import { JOURNEYS_KEY } from "../../lib/query-keys";
 

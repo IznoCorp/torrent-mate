@@ -370,7 +370,7 @@ const SHOWS = new Set([
   "mediasheet", "more", "navgo", "nowFilter", "nowFilterPill", "nowSort", "nowSortPill", "openSetting", "page", "panel",
   "pill", "playbackChoose", "playbackFilter", "playbackOpen", "playbackSheet", "playbackTab", "playbackViewing",
   "profile", "qsettings", "rankingEditor", "releases", "resolution", "retry", "searchAgain", "selmode",
-  "setsort", "setting", "sort", "sugmode", "sugmore", "discoverFilterPill", "discoverKind", "discoverOthers",
+  "setsort", "setting", "sort", "sortColumn", "sugmode", "sugmore", "discoverFilterPill", "discoverKind", "discoverOthers",
   "to", "todoFilter", "todoFilterPill", "todoSort", "todoSortPill",
   "topic", "trackerOpen", "trackersChoose", "trackersSee", "trackersSelector", "trackersTab",
 ]);

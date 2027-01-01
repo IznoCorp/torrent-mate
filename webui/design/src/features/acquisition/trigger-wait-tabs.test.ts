@@ -9,7 +9,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { heldRights } from "../../lib/account";
+import { triggerHoldCardAct } from "./no-medium-cards";
 import type { TriggerOff } from "./trigger-wait";
+import type { Follow } from "./types";
 
 // What the queue's read serves, and why the trigger is off.
 const held = vi.hoisted(() => ({
@@ -154,8 +157,9 @@ describe("the tabs with the automatic trigger off", () => {
     expect(holds[0]?.text).toContain(i18next.t(`screens.acquisition.triggerHold.cause.${off}`));
     expect(holds[0]?.text).toContain(i18next.t(`screens.acquisition.triggerHold.lift.${off}`));
     expect(holds[0]?.text).toContain(i18next.t("screens.acquisition.triggerHold.waiting", { count: 1 }));
-    // THE DOOR TO SYSTÈME is a person's lever; the configuration offers none in the interface.
-    expect(markup.includes('data-dial="pipeline"')).toBe(off === "person");
+    // THE DOOR TO SYSTÈME is a person's lever, in the card's panel; the configuration offers none in the interface.
+    expect(markup).toContain(`data-panel="trigger-hold:${off}"`);
+    expect(triggerHoldCardAct({ reason: off, waiting: 1 }, heldRights())?.attributes["data-dial"]).toBe(off === "person" ? "pipeline" : undefined);
     expect(markup).not.toContain(i18next.t("screens.acquisition.todoEmptyTitle"));
   });
 
@@ -170,13 +174,12 @@ describe("the tabs with the automatic trigger off", () => {
 });
 
 // « SUIVRE » SAYS THAT NOBODY FOLLOWS THE SHOW: with the follows unread, it stood on the card of one that is followed.
-describe("« Suivre » on a card of « En cours »", () => {
+describe("« Suivre » in the panel of a card of « En cours »", () => {
   it("is offered only once the follows are read", async () => {
-    held.off = null;
-    held.inFlight = [{ ...card("Silo", "downloading", "now"), kind: "show", ids: { tvdb: 7 }, requester: "alice" }];
-    held.follows = undefined;
-    expect(await drawn("now")).not.toContain("data-follow=");
-    held.follows = [];
-    expect(await drawn("now")).toContain("data-follow=");
+    const { nowActs } = await import("./now-acts");
+    const arrived = { ...card("Silo", "downloading", "now"), kind: "show", ids: { tvdb: 7 }, requester: "alice" } as never;
+    const verbs = (follows: Follow[] | undefined) => nowActs(arrived, follows, heldRights()).flatMap((act) => Object.keys(act.attributes ?? {}));
+    expect(verbs(undefined)).not.toContain("data-follow");
+    expect(verbs([])).toContain("data-follow");
   });
 });

@@ -6,7 +6,7 @@ import i18next from "i18next";
 import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import type { QueueCard } from "../../lib/engine-queue";
-import type { MediumCardFoot } from "./card-markup";
+import type { CardAct } from "./card-markup";
 
 /**
  * The foot of a card whose medium is on its way to a disk.
@@ -14,7 +14,7 @@ import type { MediumCardFoot } from "./card-markup";
  * @param card The card.
  * @returns The foot, or undefined for a card no filing holds, or that serves no staged medium.
  */
-export function filingAbandonFoot(card: QueueCard): MediumCardFoot | undefined {
+export function filingAbandonCardAct(card: QueueCard): CardAct | undefined {
   if (card.mediaId == null || !(card.ladder ?? []).some((rung) => rung.filing != null)) return undefined;
   return {
     label: i18next.t("screens.acquisition.abandonFoot"),

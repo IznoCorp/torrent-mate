@@ -28,7 +28,8 @@ vi.mock("./entry", () => ({ entry: undefined, loadingDone: undefined }));
 vi.mock("./layers", () => ({ onEngineBack: () => undefined }));
 vi.mock("./page-switch", () => ({ walk: { driven: false, homeFloorExists: false, arrivalWithoutFloor: false } }));
 vi.mock("./navigation", () => ({ NAVIGATION: [] }));
-vi.mock("../features/library/sorting", () => ({ rememberedSort: () => ({}) }));
+const kept = vi.hoisted(() => ({ sort: {} as Record<string, unknown> }));
+vi.mock("../features/library/sorting", () => ({ rememberedSort: () => kept.sort }));
 
 const { installArrival } = await import("./arrival");
 
@@ -57,6 +58,7 @@ function startOn(search: string, state: unknown): void {
 beforeEach(() => {
   written.replaced = [];
   written.recorded = 0;
+  kept.sort = {};
 });
 
 describe("a reload on an address naming a dial's value the page does not offer", () => {
@@ -68,9 +70,10 @@ describe("a reload on an address naming a dial's value the page does not offer",
   });
 
   it("keeps the panel the address names", () => {
-    startOn("?cat=westerns&panel=follow:tvdb:7", HELD);
+    const own = { ...HELD, layer: "sheet" };
+    startOn("?cat=westerns&panel=follow:tvdb:7", own);
 
-    expect(written.replaced).toEqual([{ state: HELD, url: "/media?panel=follow%3Atvdb%3A7" }]);
+    expect(written.replaced).toEqual([{ state: own, url: "/media?panel=follow%3Atvdb%3A7" }]);
   });
 
   it("writes nothing when the address names only what the page offers", () => {
@@ -78,5 +81,27 @@ describe("a reload on an address naming a dial's value the page does not offer",
 
     expect(written.replaced).toEqual([]);
     expect(written.recorded).toBe(0);
+  });
+});
+
+describe("the library's sort, kept by the device and said by the address", () => {
+  const arrived = () => [ui.state.sortKey, Boolean(ui.state.sortReversed), written.replaced[0]?.url];
+
+  it("is the address's whole when it names one, whatever the device keeps", () => {
+    kept.sort = { sortKey: "missing", sortReversed: true };
+    startOn("?sort=az", null);
+    expect(arrived()).toEqual(["az", false, "/media?sort=az"]);
+  });
+
+  it("is the recent ones the other way round when the address names the direction alone", () => {
+    kept.sort = { sortKey: "az", sortReversed: false };
+    startOn("?reversed=true", null);
+    expect(arrived()).toEqual(["recent", true, "/media?reversed=true"]);
+  });
+
+  it("is the device's when the address names none, and the address then says it", () => {
+    kept.sort = { sortKey: "az", sortReversed: false };
+    startOn("?mode=list", null);
+    expect(arrived()).toEqual(["az", false, "/media?mode=list&sort=az"]);
   });
 });

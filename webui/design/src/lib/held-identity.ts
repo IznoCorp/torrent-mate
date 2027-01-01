@@ -163,6 +163,37 @@ export function identityAttributes(
 }
 
 /**
+ * The address of a medium's sheet, as a link carries it: what a new tab opens.
+ *
+ * @param ids The provider identifiers, when there are any.
+ * @param kind What the medium is.
+ * @returns The path and its kind, or null where the medium has no sheet.
+ */
+export function sheetHref(
+  ids: Record<string, number | string> | null | undefined, kind: string | null | undefined,
+): string | null {
+  const address = providerAddress(ids, kind);
+  return address === null ? null
+    : `/media/${encodeURIComponent(address.provider)}/${encodeURIComponent(address.id)}?kind=${address.kind}`;
+}
+
+/**
+ * What makes an element that opens a medium's sheet a link to it, beside its identity: a middle click or a modified
+ * one opens the sheet in a tab. Its picture is not dragged away as a link's would be: a list is swiped and a card
+ * thrown by that very gesture.
+ *
+ * @param ids The provider identifiers, when there are any.
+ * @param kind What the medium is.
+ * @returns The identity's attributes and the link's, or none where the medium has no address.
+ */
+export function sheetLinkAttributes(
+  ids: Record<string, number | string> | null | undefined, kind: string | null | undefined,
+): Record<string, string> & { href?: string; draggable?: "false" } {
+  const href = sheetHref(ids, kind);
+  return href === null ? {} : { ...identityAttributes(ids, kind), href, draggable: "false" };
+}
+
+/**
  * The identity an element carries, as `identityAttributes` wrote it.
  *
  * @param element The element tapped.
