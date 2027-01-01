@@ -82,14 +82,16 @@ shards' seconds (`docs/reference/testing.md` « The nightly run »).
 - NEVER start a server on 8710/8711 (Caddy routes `tm.`/`tm-staging.` there), nor on 8712 (design
   host). Test the frontend on the preprod (`tm-staging`) or `tm-design`.
 - A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget`
-  prints it); `make test` defaults to half the processors. Kill what you start,
+  prints it); a run waits and lasts an hour at most, and a check identical to one ahead takes its green
+  result; every run starts at a low priority; vitest holds two workers; `make test` defaults to half the processors. Kill what you start,
   delete what you build. The machine reboots every Monday at 05:00.
 - NEVER deliberate real load on this machine (the operator, 2026-10-05: « ça doit plus jamais se
   reproduire ! »): no parallel runs to « reproduce under load », no CPU burners. A slowness is
   reproduced with Playwright's emulated CPU throttling (CDP `Emulation.setCPUThrottlingRate`) in one
   run, or in CI. `.claude/hooks/block_load_generators.py` refuses the generators; `heavy.sh`'s watcher
   kills a run beyond its class (`~/Library/Logs/heavy.log`); the PM2 machine guard kills an agent's
-  trees after three minutes of saturation (`GUARD KILLED` in `~/Library/Logs/machine-guard.log`).
+  trees after three minutes of saturation (`GUARD KILLED` in `~/Library/Logs/machine-guard.log`;
+  `GUARD SEEN` for the trees it only names).
 - `personalscraper run` and any long pipeline command: foreground only, `timeout=600000` (hook-enforced);
   create TODO tasks before launching; show output step by step; kill on 2 identical consecutive
   errors, then check for orphans, lock files and temp dirs. Or run the steps one by one
