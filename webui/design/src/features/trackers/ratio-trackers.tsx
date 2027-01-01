@@ -12,6 +12,7 @@ import { factDetail, factList, factName, factRow, factRowBody, factValue } from 
 import type { Download, Setting } from "./queries";
 import type { TorrentYield } from "./ratio-measures";
 import type { RatioKeeper } from "./ratio-reads";
+import { owesNothing } from "./ratio-unfinished";
 
 /**
  * What some torrents amount to: how many and how large, what they sent lately, what still owes.
@@ -22,7 +23,7 @@ import type { RatioKeeper } from "./ratio-reads";
  */
 export function holdingOf(own: readonly Download[], yields: readonly TorrentYield[] | undefined) {
   const measured = own.flatMap((entry) => yields?.find((one) => one.infoHash === entry.infoHash)?.recent ?? []);
-  const over = own.filter((entry) => entry.deadlineState === "met" || entry.deadlineState === "released").length;
+  const over = own.filter(owesNothing).length;
   return {
     held: i18next.t("screens.rwk.held", {
       count: own.length, size: sizeOf(own.reduce((sum, entry) => sum + entry.sizeBytes, 0)),

@@ -24,6 +24,7 @@ import { RatioMode } from "./ratio-mode";
 import { RatioPassView } from "./ratio-pass";
 import { useRatioKeeper, useRatioPass, useYields, type RatioKeeper } from "./ratio-reads";
 import { RatioTrackers } from "./ratio-trackers";
+import { isUnfinished, owesNothing, unfinished } from "./ratio-unfinished";
 import { settledTake } from "./ratio-verbs";
 import { ClientAway, TorrentCards } from "./torrents-tab";
 import { ratioTorrents } from "./torrents-in-view";
@@ -106,7 +107,7 @@ export function roomRows(
 export function removable(entries: readonly Download[], yields: readonly TorrentYield[] | undefined): Download[] {
   const sent = (entry: Download) =>
     yields?.find((one) => one.infoHash === entry.infoHash)?.recent?.uploadedBytes ?? Number.POSITIVE_INFINITY;
-  return entries.filter((entry) => entry.deadlineState === "met" || entry.deadlineState === "released")
+  return entries.filter((entry) => !isUnfinished(entry) && owesNothing(entry))
     .sort((one, other) => sent(one) - sent(other) || 0);
 }
 
@@ -155,7 +156,8 @@ export function RatioTab(): ReactElement {
   const cards = (list: Download[]) => (
     <TorrentCards entries={list} obligations={obligations.items} trackers={trackers ?? []} alert={alert} />
   );
-  const rest = entries.filter((entry) => !done.includes(entry));
+  const arriving = unfinished(entries);
+  const rest = entries.filter((entry) => !done.includes(entry) && !arriving.includes(entry));
   return (
     <>
       <RatioMode keeper={keeper} pass={pass} settings={settings} pilot={pilot} writer={writer} />
@@ -187,10 +189,19 @@ export function RatioTab(): ReactElement {
               <section className={section()} data-part="rwk/full">
                 <h2 className={sectionHeading()}>{t("screens.rwk.fullTitle")}</h2>
                 <p className={qualityHint()}>
-                  {done.length === 0 ? t("screens.rwk.fullNone")
+                  {done.length === 0 ? t(arriving.length === 0 ? "screens.rwk.fullNone" : "screens.rwk.fullUnfinished")
                     : [t("screens.rwk.fullBody"), ...(pilot ? [t("screens.rwk.removeHint")] : [])].join(" ")}
                 </p>
                 {done.length === 0 ? null : cards(done)}
+              </section>
+            )}
+            {arriving.length === 0 ? null : (
+              <section className={section()} data-part="rwk/unfinished">
+                <h2 className={sectionHeading()}>{t("screens.rwk.unfinishedTitle")}</h2>
+                <p className={qualityHint()}>
+                  {[t("screens.rwk.unfinishedBody"), ...(pilot ? [t("screens.rwk.removeHint")] : [])].join(" ")}
+                </p>
+                {cards(arriving)}
               </section>
             )}
             {rest.length === 0 ? null : (

@@ -270,6 +270,50 @@ describe("the last search", () => {
   });
 });
 
+describe("a torrent that has not finished arriving", () => {
+  const between = (html: string, from: string, to: string): string =>
+    html.slice(html.indexOf(`data-part="${from}"`), html.includes(`data-part="${to}"`) ? html.indexOf(`data-part="${to}"`) : undefined);
+
+  it("is listed apart, the oldest first, and owes nothing", () => {
+    world.downloads = [
+      kept("Whole.Owing", { progress: 1 }),
+      kept("Just.Asked", { progress: 0.9, addedAt: 2_000, state: "downloading" }),
+      kept("Never.Ending", { progress: 0.3, addedAt: 1_000, state: "stalled" }),
+    ];
+    const html = drawn();
+    const part = between(html, "rwk/unfinished", "rwk/torrents");
+    expect(part.indexOf("Never.Ending")).toBeGreaterThan(-1);
+    expect(part.indexOf("Never.Ending")).toBeLessThan(part.indexOf("Just.Asked"));
+    expect(part).not.toContain("Whole.Owing");
+    expect(html).toContain(words("owed", { count: 1 }));
+  });
+
+  it("says its percent even while it stands still, and no debt", async () => {
+    const { factsOf } = await import("./panel-torrent");
+    const entry = kept("Never.Ending", { progress: 0.3, addedAt: 1_000, state: "stalled", deadline: 4_000_000_000 });
+    world.downloads = [entry];
+    expect(drawn()).toContain(String(i18next.t("screens.torrents.progress", { percent: "30" })).replaceAll("\u00a0", " "));
+    expect(drawn()).not.toContain('data-part="torrents/deadline"');
+    const facts = factsOf(entry, undefined).map((line) => line.v);
+    expect(facts).toContain(i18next.t("screens.torrents.panel.obligationNotYet"));
+    world.downloads = [{ ...entry, progress: 1 }];
+    expect(drawn()).toContain('data-part="torrents/deadline"');
+  });
+
+  it("is named as what can go when the room is full and nothing complete can", () => {
+    world.keeper = { ...KEEPER, usedBytes: 100 * GIB };
+    world.downloads = [kept("Whole.Owing", { progress: 1 }), kept("Never.Ending", { progress: 0.3, deadlineState: "met" })];
+    const full = between(drawn(), "rwk/full", "rwk/unfinished");
+    expect(full).toContain(words("fullUnfinished"));
+    expect(full).not.toContain("Never.Ending");
+  });
+
+  it("draws no such list when every torrent is complete", () => {
+    world.downloads = [kept("Whole.Owing", { progress: 1 })];
+    expect(drawn()).not.toContain('data-part="rwk/unfinished"');
+  });
+});
+
 describe("when the ceiling is reached", () => {
   it("lists apart the torrents whose obligation is met, those that sent least first", () => {
     world.keeper = { ...KEEPER, usedBytes: 100 * GIB };

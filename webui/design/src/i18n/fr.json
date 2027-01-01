@@ -838,7 +838,7 @@
         "in_client": "elle est déjà dans le client de torrents",
         "fetch_failed": "son fichier torrent n'a pas pu être lu",
         "obligation_unwritten": "son obligation de partage n'a pas pu être notée",
-        "add_failed": "le client de torrents l'a refusée",
+        "add_failed": "l'ajout au client de torrents a échoué ou n'a pas pu être confirmé",
         "no_free_release": "aucun tracker n'a proposé de version gratuite à prendre",
         "library_unreadable": "ce que la médiathèque contient ne peut pas être lu"
       },
@@ -877,6 +877,9 @@
       "fullBody": "Ces torrents ont fini leur partage obligatoire ; ceux qui ont le moins envoyé d'abord.",
       "fullNone": "Aucun torrent n'a encore fini son partage obligatoire : rien à retirer pour l'instant.",
       "fullOthers": "Les autres torrents gardés",
+      "fullUnfinished": "Aucun torrent complet n'a encore fini son partage obligatoire. Ceux qui ne sont pas complets, ci-dessous, peuvent être retirés.",
+      "unfinishedTitle": "Pas encore complets",
+      "unfinishedBody": "Ces torrents ne doivent rien tant qu'ils ne sont pas complets. Si plus personne ne les partage, ils n'arriveront jamais et gardent leur place.",
       "keptTitle": "Torrents gardés",
       "trackersTitle": "Par tracker",
       "roomTitle": "Place",
@@ -1132,6 +1135,7 @@
           "seedTime": "terminée le {{date}}, par le temps de partage",
           "ratio": "terminée le {{date}}, par le ratio"
         },
+        "obligationNotYet": "rien tant que le torrent n'est pas complet",
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
         "ratioFreesValue": "{{ratio}} = minimum de la règle appliquée {{floor}} + marge {{margin}}",

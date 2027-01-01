@@ -838,7 +838,7 @@
         "in_client": "it is already in the torrent client",
         "fetch_failed": "its torrent file could not be read",
         "obligation_unwritten": "its seeding obligation could not be recorded",
-        "add_failed": "the torrent client refused it",
+        "add_failed": "adding it to the torrent client failed or could not be confirmed",
         "no_free_release": "no tracker listed a free version to take",
         "library_unreadable": "what the library holds cannot be read"
       },
@@ -877,6 +877,9 @@
       "fullBody": "These torrents have finished the seeding they owed; those that sent the least first.",
       "fullNone": "No torrent has finished the seeding it owes yet: nothing to remove for now.",
       "fullOthers": "The other torrents kept",
+      "fullUnfinished": "No complete torrent has finished the seeding it owes yet. Those below that are not complete can be removed.",
+      "unfinishedTitle": "Not complete yet",
+      "unfinishedBody": "These torrents owe nothing until they are complete. If nobody shares them any more, they will never arrive and keep their place.",
       "keptTitle": "Torrents kept",
       "trackersTitle": "By tracker",
       "roomTitle": "Room",
@@ -1132,6 +1135,7 @@
           "seedTime": "fulfilled on {{date}}, by seed time",
           "ratio": "fulfilled on {{date}}, by ratio"
         },
+        "obligationNotYet": "nothing until the torrent is complete",
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
         "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
