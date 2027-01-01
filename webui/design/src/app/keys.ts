@@ -57,8 +57,12 @@ export function nextItem(boxes: readonly Box[], current: number, direction: 1 | 
     ? Math.min(...ahead.map(({ box }) => box.top))
     : Math.max(...ahead.map(({ box }) => box.bottom));
   const line = ahead.filter(({ box }) => Math.abs((direction === 1 ? box.top : box.bottom) - closestLine) <= 1);
+  // FROM AN ITEM ALONE ON ITS LINE — a door above a list in columns — there is no column to keep: the
+  // list is entered at its first card, or the arrows would walk the second column only.
+  const alone = boxes.filter((box) => box.top < from.bottom - 1 && box.bottom > from.top + 1).length === 1;
+  const aim = alone ? 0 : middle;
   line.sort((a, b) =>
-    Math.abs((a.box.left + a.box.right) / 2 - middle) - Math.abs((b.box.left + b.box.right) / 2 - middle));
+    Math.abs((a.box.left + a.box.right) / 2 - aim) - Math.abs((b.box.left + b.box.right) / 2 - aim));
   return line[0].index;
 }
 

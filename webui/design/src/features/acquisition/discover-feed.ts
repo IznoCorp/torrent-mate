@@ -19,7 +19,7 @@
 // day it goes this file loses an importer rather than a subject.
 import i18next from "i18next";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton, surfaceError } from "../../ui/variants";
+import { actionButton, cardColumns, emptyNote, endMark, loadFooterAction, posterGrid, skeleton, surfaceError } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
 import {
@@ -366,7 +366,7 @@ export function fillSug(): void {
     return;
   }
   const draw = state.sugMode === "poster" ? suggestionTile : suggestionRow;
-  box.className = state.sugMode === "poster" ? posterGrid() : "";
+  box.className = state.sugMode === "poster" ? posterGrid() : cardColumns();
   // THE ONE ORDER THE DECK READS TOO, what is dismissed already out of it: a
   // suggestion passed comes round again after every one not yet passed.
   const markup = deckOrder()

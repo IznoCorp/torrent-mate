@@ -139,12 +139,15 @@ export const addAction = cva(
   "fab absolute right-[var(--mq-fab-offset)] bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--mq-fab-offset))] "
     + "w-[var(--mq-fab-size)] h-[var(--mq-fab-size)] rounded-full [border:0] bg-primary text-primary-foreground "
     + "grid place-items-center [box-shadow:var(--mq-shadow-fab)] z-30 "
-    // AT THE COLUMN'S BOTTOM-RIGHT on a desktop (DECIDED 7 = B): the same button at the same corner
-    // of the content, never at the far corner of a wide window.
-    + "desk:right-[max(var(--mq-fab-offset),calc((100%-var(--tm-rail-w)-var(--tm-column-w))/2+var(--mq-fab-offset)))]",
+    // A LABELLED BUTTON IN THE TOP BAR on a desktop (choice 1A): it floats no more.
+    + "desk:static desk:flex desk:items-center desk:gap-3 desk:w-auto desk:h-[36px] desk:rounded-3 desk:px-6 "
+    + "desk:text-4 desk:font-semibold desk:whitespace-nowrap desk:[box-shadow:none]",
 );
 
-export const addActionDrawing = cva("w-[23px] h-[23px]");
+export const addActionDrawing = cva("w-[23px] h-[23px] desk:w-[16px] desk:h-[16px]");
+
+/** The button's word, which a phone's round « + » has no room for. */
+export const addActionWord = cva("hidden desk:inline");
 
 /* ── The bottom slot's first occupant: the library's selection bar ───
    Its five rules came from `styles/legacy.css`, where they lived because the

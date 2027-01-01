@@ -1036,6 +1036,8 @@ temps et en heure quand la maquette sera prête ». It follows every drawn lot, 
 
 **Contours decided by the operator on 2026-10-01** (DECIDED 1–7, `docs/features/maquette-desktop/DESIGN.md@b657c5957` § 3; dated in `operator-method.md` § 3). **Delivered** by the desktop milestone, `feat/maquette-desktop`, phases 1–10, rules R480–R488 and R413 re-aimed: the menu pinned beside a 760 px reading column and foldable to its icons, the confirmation 480 px, the panel a 440 px side sheet on the right, galleries by the tile's width and the deck a 2:3 poster, « + » and the bottom bars bounded to the column, the declared keys and the hover ground; the phone untouched below 64 rem.
 
+**Amended on 2027-01-01** (`docs/reference/rulings/desktop-design-2027-01-01.md`, choices 1A to 7B): the page takes the whole width, its title, tabs and « Ajouter » in the top bar, its cards in columns; text, forms and indexes keep the bounded width; a screen starts under the top bar. The 760 px reading column, « no two panes » and the « + » bounded to the column are replaced; the list beside its detail, the index beside its section, the sheet's two columns and the library's table are delivered in later steps.
+
 ---
 
 ## 5. (removed — the method is `docs/reference/method.md`)

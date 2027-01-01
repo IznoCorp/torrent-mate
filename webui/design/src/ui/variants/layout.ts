@@ -7,7 +7,14 @@
 import { cva } from "../cva";
 
 /** The page body: the column every surface's sections stack in. */
-export const body = cva("body flex flex-col gap-7 pt-5 px-7 pb-8");
+export const body = cva("body flex flex-col gap-7 pt-5 px-7 pb-8", {
+  // AN INDEX, A FORM OR A TEXT READS IN A COLUMN on a desktop, where the page takes the whole width.
+  variants: { bounded: { true: "desk:mx-auto desk:w-full desk:max-w-[var(--tm-column-w)]", false: "" } },
+  defaultVariants: { bounded: false },
+});
+
+/** The page's title, in the top bar of a desktop. */
+export const pageTitle = cva("m-0 mr-2 text-7 font-semibold tracking-[-0.015em] whitespace-nowrap");
 
 /** One section of a page. */
 export const section = cva("sec flex flex-col gap-4");
@@ -35,8 +42,9 @@ export const sectionCount = cva("k ml-auto text-2 font-bold text-muted-foregroun
 export const screen = cva(
   "screen absolute inset-0 bg-background z-[45] flex flex-col " +
     "transition-[transform] duration-300 ease-standard " +
-    // ON A DESKTOP A SCREEN COVERS THE PAGE, NEVER THE MENU pinned beside it (DECIDED 2, 4).
-    "desk:left-[var(--tm-rail-w)]",
+    // ON A DESKTOP A SCREEN COVERS THE PAGE, NEVER THE MENU pinned beside it nor the top bar, which keeps
+    // the connection and the account in sight (choice 1A).
+    "desk:left-[var(--tm-rail-w)] desk:top-[var(--tm-head-h)]",
   {
     variants: {
       // OPEN IS A STATE THE VARIANT SAYS. A screen waits off to the right and
@@ -474,6 +482,8 @@ export const connectionNotice = cva(
   "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] z-[29] "
     + "flex items-center gap-4 min-h-[44px] py-3 px-6 text-2 border-t border-border "
     + "[:root:has(#fab:not([hidden]))_&]:pr-[calc(var(--mq-fab-size)+2*var(--mq-fab-offset))] "
+    // A desktop's « Ajouter » is in the top bar: nothing floats over the notice's end.
+    + "desk:[:root:has(#fab:not([hidden]))_&]:pr-6 "
     + "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4",
   {
     variants: {

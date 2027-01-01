@@ -31,7 +31,7 @@ import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
-import { body, emptyNote, foldedCards, section as sectionClass } from "../../ui/variants";
+import { body, emptyNote, foldedCards, section as sectionClass, cardColumns } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 
 /**
@@ -74,7 +74,7 @@ export function TodoTab(): ReactElement {
           {state.phase === "error" || queueRefused ? (
             <SurfaceError subject={t("screens.acquisition.errorTodo")} failure={queueError ?? undefined} />
           ) : (
-            <div className={sectionClass()} data-part="section">
+            <div className={`${sectionClass()} ${cardColumns()}`} data-part="section">
               <Skeletons count={3} shape="card" />
             </div>
           )}
@@ -133,7 +133,7 @@ export function TodoTab(): ReactElement {
           <IndexedRows index={todoMarks(drawn, todoSortInForce(state), search)} total={drawn.length}>
             <Markup
               tag="section"
-              className={sectionClass()}
+              className={`${sectionClass()} ${cardColumns()}`}
               data-part="section"
               html={drawn
                 .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), todoFeet(item.card, rights))
@@ -158,7 +158,7 @@ export function TodoTab(): ReactElement {
               }
             >
               <Markup
-                className={foldedCards()}
+                className={`${foldedCards()} ${cardColumns()}`}
                 html={setAside
                   .map((card) =>
                     mediumCardMarkup(

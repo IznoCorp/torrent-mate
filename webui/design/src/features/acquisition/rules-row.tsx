@@ -22,7 +22,7 @@ export function RulesRow(): ReactElement | null {
   if (!mayRequest) return null;
   const proposed = rules?.reduce((sum, rule) => sum + rule.counts.proposed, 0) ?? 0;
   return (
-    <TopicRow title={t("screens.rules.entry")}
+    <TopicRow fit title={t("screens.rules.entry")}
       subtitle={rules === undefined && isError ? t("screens.rules.entryFailed")
         : rules === undefined || rules.length === 0 ? t("screens.rules.entryNone")
         : t("screens.rules.entryCount", { count: rules.length })}

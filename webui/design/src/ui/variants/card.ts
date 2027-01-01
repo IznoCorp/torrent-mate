@@ -10,6 +10,15 @@
 // own, term for term.
 import { cva } from "../cva";
 
+/**
+ * A list of cards on a desktop (choice 1A): as many columns as it holds, a section's header and its folds
+ * across them. The order read stays the document's, row by row, and a card takes its line's height.
+ */
+export const cardColumns = cva(
+  "desk:grid desk:grid-cols-[repeat(auto-fill,minmax(430px,1fr))] desk:gap-4 " +
+    "desk:[&>.sechead]:col-span-full desk:[&>*>.card]:h-full",
+);
+
 /** A card: its poster or its folder beside a column, in one frame. */
 export const card = cva(
   "card relative grid grid-cols-[auto_1fr] w-full items-stretch rounded-3 border border-border bg-card " +

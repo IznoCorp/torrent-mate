@@ -17,7 +17,7 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { Icon } from "../../ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { useStoreContent, useUiState } from "../../lib/store-access";
-import { body, filterZone, liveDot, liveStrip, loadFooter, pillBar, pillScroll, section as sectionClass, viewSwitch, viewSwitchButton, viewSwitchWrap } from "../../ui/variants";
+import { body, filterZone, liveDot, liveStrip, loadFooter, pillBar, pillScroll, section as sectionClass, viewSwitch, viewSwitchButton, viewSwitchWrap, cardColumns } from "../../ui/variants";
 import { Markup } from "../../ui/markup";
 // THE FEED IS THIS FEATURE'S — imported directly rather than read off
 // the engine's reference, which is what a surface does once its content has
@@ -211,7 +211,7 @@ export function DiscoverTab(): ReactElement {
         {state.phase === "error" || refused ? (
           <SurfaceError subject={t("screens.acquisition.errorSuggestions")} failure={read.error ?? undefined} />
         ) : loading ? (
-          <div className={sectionClass()} data-part="section"><Skeletons count={4} shape="card" /></div>
+          <div className={`${sectionClass()} ${cardColumns()}`} data-part="section"><Skeletons count={4} shape="card" /></div>
         ) : null}
         {/* FILLED BY THE FRAGMENT, never by React — see this file's header. */}
         <div id="sugitems" hidden={state.phase !== "ready" || loading}></div>

@@ -160,6 +160,8 @@ export const sheetPosterFolder = cva(
 /** An empty surface: it says WHY, and offers a way out. */
 export const emptyNote = cva(
   "empty border border-dashed border-border rounded-3 py-8 px-7 text-center " +
+    // ON A PAGE OF A DESKTOP, where the list starts and at a width one reads.
+    "desk:[#view_&]:max-w-[560px] " +
     "text-3 text-muted-foreground leading-[1.5] " +
     // ITS BOLD IS ITS LEAD, WHEREVER IT SITS: every `b` inside the note — the
     // title, and a figure a sentence emphasises — is a block of its own.
@@ -495,6 +497,8 @@ export const topicRow = cva(
     "[&_.rt]:block [&_.rt]:text-5 [&_.rt]:font-semibold " +
     "[&_.rs]:block [&_.rs]:mt-1 [&_.rs]:text-3 [&_.rs]:text-muted-foreground [&_.rs]:leading-[1.4] " +
     "[&_.rn]:flex-none [&_.rn]:text-3 [&_.rn]:font-semibold [&_.rn]:text-muted-foreground",
+  // NO WIDER THAN ITS WORDS on a desktop, at the end of its line: a door, never a card across the window.
+  { variants: { fit: { true: "desk:w-max desk:self-end desk:mb-0 desk:py-4 desk:[&_.rt]:inline desk:[&_.rs]:inline desk:[&_.rs]:ml-4", false: "" } }, defaultVariants: { fit: false } },
 );
 
 /**

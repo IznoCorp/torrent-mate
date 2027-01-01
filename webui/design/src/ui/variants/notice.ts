@@ -9,7 +9,7 @@ import { cva } from "../cva";
 
 /** A surface that names what happened, in the tone of what it means. */
 export const surfaceError = cva(
-  "surferr rounded-3 p-7 text-3 leading-[1.5] " +
+  "surferr rounded-3 p-7 text-3 leading-[1.5] desk:[#view_&]:max-w-[560px] " +
     // THE CAUSE LEADS AND THE RETRY SPANS, wherever the surface draws them.
     "[&_b]:block [&_b]:mb-2 " +
     "[&_button]:mt-5 [&_button]:w-full [&_button]:[border:1px_solid_var(--color-border)] " +

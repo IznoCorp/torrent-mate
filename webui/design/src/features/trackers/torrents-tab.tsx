@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useUiState } from "../../lib/store-access";
-import { emptyNote, section } from "../../ui/variants";
+import { emptyNote, section, cardColumns } from "../../ui/variants";
 import {
   alertOf, bindsEntry, useDownloads, useObligations, useTrackers, type Alert, type Download, type Obligation, type Tracker,
 } from "./queries";
@@ -57,7 +57,7 @@ export function TorrentCards({ entries, alert, obligations, trackers }: {
       <Legend entries={legendOf(codes)} />
       {/* ONE CARD PER ENTRY, each in its swipe row: the media card's anatomy and taps. */}
       <Markup
-        className={section()} data-part="torrents"
+        className={`${section()} ${cardColumns()}`} data-part="torrents"
         html={entries.map((entry) => torrentItemMarkup(
           entry, owedBy(entry, obligations), breachedOf(entry), trackerOf,
         )).join("")}

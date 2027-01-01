@@ -18,7 +18,7 @@ import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton } from "../../ui/variants";
+import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton, cardColumns } from "../../ui/variants";
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
 import { UnidentifiedFolders } from "./unidentified-folders";
 
@@ -186,10 +186,12 @@ export function LibraryList(): ReactElement {
     return () => observer.disconnect();
   });
 
+  // THE LIBRARY'S TWO SHAPES: posters, or cards in columns — the window measures the columns it is given.
+  const listClass = grid ? posterGrid() : `${section()} ${cardColumns()}`;
   let items: ReactElement;
   if (phase === "loading") {
     items = (
-      <div id="libitems" className={grid ? posterGrid() : section()} data-part={grid ? "grid" : "section"}>
+      <div id="libitems" className={listClass} data-part={grid ? "grid" : "section"}>
         <Skeletons count={grid ? 9 : 5} shape={grid ? "tile" : "card"} />
       </div>
     );
@@ -204,7 +206,7 @@ export function LibraryList(): ReactElement {
     items = (
       <div
         id="libitems"
-        className={grid ? posterGrid() : section()} data-part={grid ? "grid" : "section"}
+        className={listClass} data-part={grid ? "grid" : "section"}
       >
         {/* WHY, in the reader's words: an unreadable library (503
             `library.unavailable`) is said as such, not as a timeout. */}
@@ -213,7 +215,7 @@ export function LibraryList(): ReactElement {
     );
   } else if (rows.length === 0) {
     items = (
-      <div id="libitems" className={grid ? posterGrid() : section()} data-part={grid ? "grid" : "section"}>
+      <div id="libitems" className={listClass} data-part={grid ? "grid" : "section"}>
         <EmptyLibrary />
       </div>
     );
@@ -232,7 +234,7 @@ export function LibraryList(): ReactElement {
           count={count}
           {...(grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list)}
           scrollElement={() => document.querySelector("#port")}
-          className={grid ? posterGrid() : section()}
+          className={listClass}
           part={grid ? "grid" : "section"}
           renderRow={(rank) => {
             const row = rows[rank] ?? far.rowAt(rank);
@@ -296,7 +298,7 @@ export function LibraryList(): ReactElement {
           <Skeletons count={3} shape="tile" />
         </div>
       ) : (
-        <div className={section()} data-part="section">
+        <div className={`${section()} ${cardColumns()}`} data-part="section">
           {Array.from({ length: 2 }, (_, index) => (
             <div key={index} className={skeleton({ shape: "row" })} data-skeleton="" />
           ))}
