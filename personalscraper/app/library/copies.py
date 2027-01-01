@@ -41,7 +41,7 @@ from personalscraper.core.sidecar_subtitles import subtitles_of
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
-from personalscraper.i18n import t
+from personalscraper.i18n import t_code
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from personalscraper.indexer.library_view import audio_language, shown_language
 from personalscraper.indexer.release_linker import parse_episode_span
@@ -50,6 +50,7 @@ from personalscraper.scraper.episode_manager import is_untitled_special, may_be_
 __all__ = [
     "CopyReport",
     "CopyVerdict",
+    "FactWord",
     "FileFacts",
     "AudioTrack",
     "FolderContent",
@@ -257,16 +258,30 @@ _DURATION_TOLERANCE_PERCENT: Final[int] = 5
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
 _STALE: Final[str] = "streams read since the file changed"
 
-#: Each fact a file may lack, and the key of the words a person reads of it. A codec's is followed by its id.
-_FACT_WORDS: Final[dict[str, str]] = {
-    "video": "video",
-    "audio": "audio",
-    "duration": "duration",
-    "episode": "episode",
-    _UNNAMED_AUDIO: "audio_language",
-    _STALE: "outdated",
+
+class FactWord(StrEnum):
+    """The words a person reads of a fact a file lacks (``cli_library.keep_best_copy.fact``)."""
+
+    VIDEO = "video"
+    VIDEO_CODEC = "video_codec"
+    AUDIO = "audio"
+    AUDIO_CODEC = "audio_codec"
+    AUDIO_LANGUAGE = "audio_language"
+    DURATION = "duration"
+    EPISODE = "episode"
+    OUTDATED = "outdated"
+
+
+#: Each fact a file may lack, and its words. A codec's is followed by its id.
+_FACT_WORDS: Final[dict[str, FactWord]] = {
+    "video": FactWord.VIDEO,
+    "audio": FactWord.AUDIO,
+    "duration": FactWord.DURATION,
+    "episode": FactWord.EPISODE,
+    _UNNAMED_AUDIO: FactWord.AUDIO_LANGUAGE,
+    _STALE: FactWord.OUTDATED,
 }
-_CODEC_FACTS: Final[dict[str, str]] = {"video codec ": "video_codec", "audio codec ": "audio_codec"}
+_CODEC_FACTS: Final[dict[str, FactWord]] = {"video codec ": FactWord.VIDEO_CODEC, "audio codec ": FactWord.AUDIO_CODEC}
 
 #: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
 #: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
@@ -973,10 +988,10 @@ def _said(fact: str) -> str:
     Returns:
         Them, in the person's language.
     """
-    for start, key in _CODEC_FACTS.items():
+    for start, words in _CODEC_FACTS.items():
         if fact.startswith(start):
-            return t(f"cli_library.keep_best_copy.fact.{key}", codec=fact.removeprefix(start))
-    return t(f"cli_library.keep_best_copy.fact.{_FACT_WORDS[fact]}")
+            return t_code("cli_library.keep_best_copy.fact", words, codec=fact.removeprefix(start))
+    return t_code("cli_library.keep_best_copy.fact", _FACT_WORDS[fact])
 
 
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
