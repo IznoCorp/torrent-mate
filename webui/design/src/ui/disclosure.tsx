@@ -18,12 +18,13 @@ import { disclosure } from "./variants";
  * @param props.children What it folds away.
  * @param props.open Whether it is drawn open.
  * @param props.kind An action folded in place, or a season.
+ * @param props.room Whether a season's summary keeps the room of a second line.
  * @param props.data-part The fold's part, for the rules that read it — written at the
  *   call site under the attribute's own name, so the markup guard reads the value
  *   where it is chosen.
  * @returns The disclosure.
  */
-export function Disclosure({ summary, children, open, kind, "data-part": part }: {
+export function Disclosure({ summary, children, open, kind, room, "data-part": part }: {
   /** What the closed disclosure says. */
   summary: ReactNode;
   /** What it folds away. */
@@ -32,11 +33,13 @@ export function Disclosure({ summary, children, open, kind, "data-part": part }:
   open?: boolean;
   /** An action folded in place (the default), or a season of a series. */
   kind?: "plain" | "season";
+  /** Whether a season's summary keeps the room of a second line while it draws one. */
+  room?: boolean;
   /** The name a rule reads the fold by — the caller's, as every part is. */
   "data-part"?: string;
 }): ReactElement {
   return (
-    <details className={disclosure({ kind })} data-part={part} open={open}>
+    <details className={disclosure({ kind, room })} data-part={part} open={open}>
       <summary>{summary}</summary>
       {children}
     </details>

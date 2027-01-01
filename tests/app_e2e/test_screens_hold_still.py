@@ -514,9 +514,13 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
     button = page.locator("[data-part='sheet/actions'] button[data-del]")
     expect(button).to_be_visible()
     # WHERE A FINGER IS: the button in the lower half of the screen.
-    button.evaluate("(one) => { document.querySelector('#port').scrollTop += one.getBoundingClientRect().top - 600; }")
+    button.evaluate("(one) => one.scrollIntoView({ block: 'center' })")
+    parts = (
+        "() => [...document.querySelectorAll('[data-part='media/held'] > div > *, [data-part='media/held'] > *')]"
+        ".map((one) => `${one.dataset.part ?? one.tagName}:${Math.round(one.getBoundingClientRect().height)}`).join(' ')"
+    )
     lines = "() => [...document.querySelectorAll('[data-part=season] > summary')].map((one) => one.offsetHeight)"
-    tops, heights = {}, {}
+    tops, heights, drawn = {}, {}, {}
     for at, name in enumerate(SHEET_STEPS):
         if name is None:
             queue["inFlight"], held["onItsWay"] = [], {}
@@ -527,5 +531,6 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
         page.wait_for_timeout(2600)  # past the figures' spacing, and the read
         tops[f"{at} {name}"] = round(button.bounding_box()["y"])
         heights[f"{at} {name}"] = page.evaluate(lines)
+        drawn[f"{at} {name}"] = page.evaluate(parts)
     assert len({tuple(all_) for all_ in heights.values()}) == 1, heights
-    assert max(tops.values()) - min(tops.values()) <= 1, tops
+    assert max(tops.values()) - min(tops.values()) <= 1, (tops, drawn)
