@@ -101,8 +101,8 @@ class RatioPassModel(ContractModel):
     run_uid: str
     mode: RwkMode
     by_hand: bool
-    started_at: int
-    ended_at: int | None
+    started_at: float
+    ended_at: float | None
     stopped_reason: RwkNotTaken | None
     trackers: list[RwkPassTrackerModel]
     candidates: list[RwkCandidateModel]

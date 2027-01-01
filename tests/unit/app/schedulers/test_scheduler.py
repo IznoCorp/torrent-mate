@@ -128,6 +128,8 @@ class _World:
             schedules=LiveSchedules(self.config_dir, SchedulesConfig(), clock=lambda: self.now),
             environment=environment,
             first_fills=first_fills,
+            # RWK arrives off: its gate is tried on its own below.
+            gates={JobId.RWK: lambda: False},
         )
         return self.scheduler
 
@@ -258,7 +260,7 @@ def test_a_week_fires_each_job_at_its_boundaries_and_only_there(world: _World, m
             fired[job].append(now)
         now += 300
 
-    assert fired == _expected(monday)
+    assert fired == {**_expected(monday), JobId.RWK: []}
     assert len(fired[JobId.HEALTH_CHECK]) == hourly_fires
 
 
@@ -331,7 +333,7 @@ def test_a_first_start_fires_nothing_and_remembers_now(world: _World) -> None:
 
     assert world.jobs(now) == []
     assert {(state.job, state.last_boundary) for state in world.store.schedules.all()} == {
-        (job.value, now) for job in JobId
+        (job.value, now) for job in JobId if job is not JobId.RWK
     }
 
 

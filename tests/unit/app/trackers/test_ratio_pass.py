@@ -521,3 +521,31 @@ def test_a_ratio_torrent_is_added_outside_every_limit_of_the_client() -> None:
         "seeding_time_limit": -1,
         "inactive_seeding_time_limit": -1,
     }
+
+
+@pytest.mark.parametrize(
+    ("failure", "client_silent"),
+    [
+        # The connection broke and the client cannot be read back: it may hold the torrent.
+        (TorrentUnreachableError(provider="qbittorrent", http_status=0, message="broken"), True),
+        # The connection broke and the torrent is not listed yet: it may be listed later.
+        (TorrentUnreachableError(provider="qbittorrent", http_status=0, message="broken"), False),
+        # A refusal, and nothing can read back that the torrent is not there.
+        (ApiError(ProviderName.QBITTORRENT, 0, "Fails."), True),
+    ],
+)
+def test_an_add_of_unknown_outcome_keeps_the_obligation(world: World, failure: Exception, client_silent: bool) -> None:
+    """Only a true refusal AND a client read that does not list the torrent withdraw what it may owe."""
+
+    def broken(info_hash: str) -> None:
+        """Break the add, and the client with it."""
+        world.client.down = client_silent
+
+    world.client.on_add = broken
+    world.client.fails = failure
+    world.trackers["v3x"] = Listing([release(1)])
+
+    world.runner().run("r1", by_hand=False)
+
+    assert reasons(world) == ["add_failed"]
+    assert owed(world, 1) == 1 and list(grab_obligation.unconfirmed(world.store)) == [f"{1:040x}"]

@@ -120,7 +120,7 @@ from personalscraper.api.torrent._base import (
     whole_hashes,
 )
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
-from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS, add_refused
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._ranking import quality_of, rank
@@ -878,25 +878,6 @@ def _in_client(client: TorrentAdder, info_hash: str, scope: ClientScope | None) 
         return None
 
 
-def _answered(exc: Exception) -> bool:
-    """Say whether a failed add was refused by an answer, so that nothing of it can land later.
-
-    Args:
-        exc: What the add raised.
-
-    Returns:
-        ``True`` for a circuit already open (nothing was sent), an HTTP refusal (4xx), and a refusal the client
-        module read in an answer (raised with no cause); ``False`` for a call that broke on the way, a server's
-        error or a gateway's included (5xx): the client may have taken the torrent before it.
-    """
-    if isinstance(exc, CircuitOpenError):
-        return True
-    if isinstance(exc, TorrentUnreachableError):
-        return False
-    status = getattr(exc, "http_status", 0)
-    return 400 <= status < 500 or (status == 0 and exc.__cause__ is None)
-
-
 def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
     """Say why a downloaded torrent must not be added under the instance's scope.
 
@@ -995,7 +976,11 @@ def _ratio_held(client: object, source: TorrentSource) -> bool:
         info_hash = source.info_hash.lower()
     except ValueError:
         return False
-    return any(item.hash.lower() == info_hash and is_ratio(item) for item in client.get_by_hashes({info_hash}))
+    try:
+        held = client.get_by_hashes({info_hash})
+    except TORRENT_LISTING_ERRORS:
+        return False
+    return any(item.hash.lower() == info_hash and is_ratio(item) for item in held)
 
 
 def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
@@ -2640,7 +2625,7 @@ class GrabOrchestrator:
                 # client, seeding for a request that would take another one. The client itself says.
                 landed = None if intent_hash is None else _in_client(self._torrent_client, intent_hash, self._scope)
                 if landed is not True:
-                    not_added = landed is False and _answered(exc)
+                    not_added = landed is False and add_refused(exc)
                     raise
                 assert intent_hash is not None  # only a known hash is looked up
                 log.warning("acquire.grab.add_failed_but_held", info_hash=intent_hash, error=str(exc))

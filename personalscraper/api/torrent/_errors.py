@@ -41,6 +41,7 @@ import qbittorrentapi
 import requests
 
 from personalscraper.api._contracts import ApiError
+from personalscraper.core._contracts import CircuitOpenError
 
 
 class QBitAuthLockoutError(Exception):
@@ -120,3 +121,22 @@ __all__ = [
     "TorrentUnreachableError",
     "UnsupportedCapabilityError",
 ]
+
+
+def add_refused(exc: Exception) -> bool:
+    """Say whether a failed add was refused by an answer, so that nothing of it can land later.
+
+    Args:
+        exc: What the add raised.
+
+    Returns:
+        ``True`` for a circuit already open (nothing was sent), an HTTP refusal (4xx), and a refusal the client
+        module read in an answer (raised with no cause); ``False`` for a call that broke on the way, a server's
+        error or a gateway's included (5xx): the client may have taken the torrent before it.
+    """
+    if isinstance(exc, CircuitOpenError):
+        return True
+    if isinstance(exc, TorrentUnreachableError):
+        return False
+    status = getattr(exc, "http_status", 0)
+    return 400 <= status < 500 or (status == 0 and exc.__cause__ is None)

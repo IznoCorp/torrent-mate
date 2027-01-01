@@ -22,7 +22,7 @@ import socket
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -909,6 +909,7 @@ class SystemReads:
         clock: Callable[[], float] = time.time,
         schedules: Callable[[], SchedulesConfig] | None = None,
         plex_token_set: bool = False,
+        gates: Mapping[JobId, Callable[[], bool]] | None = None,
     ) -> None:
         """Hold what is read; nothing is opened and no thread runs yet.
 
@@ -922,9 +923,11 @@ class SystemReads:
                 without a restart; ``config``'s own when not given.
             plex_token_set: Whether a ``PLEX_TOKEN`` is set. With none the sign-in door has no server, so
                 ``web.plex_sign_in_only`` serves nothing and Plex is not said « sign-in only ».
+            gates: By job, what it needs beside its schedule: answering ``False``, it reads as switched off.
         """
         self._config = config
         self._plex_token_set = plex_token_set
+        self._gates = dict(gates or {})
         self._store = store
         self._library_db = library_db
         self._index = LibraryIndex(library_db)
@@ -1343,7 +1346,7 @@ class SystemReads:
                 # preprod's torrents offered production a switch its command refuses.
                 if not timing.enabled and self._environment not in JOBS[job].enabled_in:
                     continue
-                fired = timing.enabled and schedules.enabled
+                fired = timing.enabled and schedules.enabled and self._gates.get(job, lambda: True)()
                 state = states.get(job.value)
                 last_at, outcome, run_uid = _last_pass(runs, reader, job, state)
                 next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if fired else None

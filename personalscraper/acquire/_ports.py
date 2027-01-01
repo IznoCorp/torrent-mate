@@ -1282,7 +1282,6 @@ class TrackerHealthSubStore(Protocol):
         ...
 
 
-@runtime_checkable
 class RatioSubStore(Protocol):
     """Writer + reader for RWK's ``ratio_pass`` and ``ratio_take`` tables (migration 066)."""
 
@@ -1327,6 +1326,7 @@ class RatioSubStore(Protocol):
         ...
 
 
+@runtime_checkable
 class AcquireStore(Protocol):
     """Full store contract for the acquisition lobe (RP3).
 

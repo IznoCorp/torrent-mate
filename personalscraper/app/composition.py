@@ -828,6 +828,7 @@ def _build_system_services(
     Returns:
         The bundle.
     """
+    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.history.detected import with_what_became  # noqa: PLC0415 — the indexer loads on first use
     from personalscraper.app.history.passages import (  # noqa: PLC0415 — idem
         completed_steps,
@@ -838,6 +839,7 @@ def _build_system_services(
     )
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
+    from personalscraper.app.schedulers.jobs import rwk_gates  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
@@ -854,6 +856,7 @@ def _build_system_services(
         environment=current_environment(),
         schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
         plex_token_set=plex_token_set,
+        gates=rwk_gates(LiveSwitches(resolve_config_path(), config).read),
     )
 
     next_pass = _retry_passes(config)

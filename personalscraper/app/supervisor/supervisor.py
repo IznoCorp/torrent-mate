@@ -88,7 +88,7 @@ from personalscraper.app.configuration.switches import LiveSwitches
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.history.passages import record_left_passages, record_passage
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
-from personalscraper.app.schedulers.jobs import JOBS
+from personalscraper.app.schedulers.jobs import JOBS, rwk_gates
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
@@ -537,7 +537,7 @@ class Supervisor:
             # medium otherwise than its sheet: a deployment asks the job at its start.
             first_fills={JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config)},
             # RWK is not even asked while it is off: nothing is queued, nothing is recorded.
-            gates={JobId.RWK: lambda: bool(switches.read().rwk.active_trackers())},
+            gates=rwk_gates(switches.read),
         )
         return cls(
             store=services.app_store,

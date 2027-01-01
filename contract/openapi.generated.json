@@ -11085,7 +11085,7 @@
           "endedAt": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -11108,7 +11108,7 @@
           },
           "startedAt": {
             "title": "Startedat",
-            "type": "integer"
+            "type": "number"
           },
           "stoppedReason": {
             "anyOf": [

@@ -145,9 +145,19 @@ confirmation that the torrent is there; from then on the count sees it. A lock t
 torrent with no size, the library's index, no folder or one that is not there, no ratio tag, a sandbox folder
 outside its marked roots. Never « 0 used ».
 
-**An add that fails** leaves no obligation when the client refused it. An add whose answer never came, or a crash
-between the two, leaves the obligation marked unconfirmed: the obligation sweep reads the client and keeps or
+**An add that fails** leaves no obligation only when the client refused it **and** a read of the client does not
+list the torrent (the rule the grab uses, `add_refused`). A broken connection, a client that cannot be read back, or a
+crash between the two, leaves the obligation marked unconfirmed: the obligation sweep reads the client and keeps or
 withdraws it (`acquire/grab_obligation.py`).
+
+## A torrent that never ends
+
+A release with one source that leaves may never finish. It counts towards the ceiling, and towards draupnirr's ten,
+until a person removes it: nothing is removed by itself. **It owes nothing**, whatever it received: v3x and draupnirr
+count the seeding of a *completed* download only, c411 has no hit-and-run since 2026-02-12, and the application judges
+the same (`acquire/obligations.py` `owed_now`: a download never completed breaks nothing when removed). The tab lists
+it among what may be removed, with its age and percent, from `readDownloads` (`provenance` `ratio`, `progress` under
+1, `addedAt`, `downloadedBytes`).
 
 ## A follow that wants what RWK holds
 

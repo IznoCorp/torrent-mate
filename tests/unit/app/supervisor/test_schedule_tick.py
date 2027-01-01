@@ -169,6 +169,6 @@ def test_the_supervisor_built_over_the_services_schedules_the_configured_jobs(
     finally:
         services.close()
 
-    # The suite runs as prod, where every job but the preprod's purge is on by default.
-    assert remembered == {job.value for job in JobId} - {JobId.SEED_PURGE.value}
+    # The suite runs as prod, where every job but the preprod's purge is on by default; RWK's waits for RWK to be on.
+    assert remembered == {job.value for job in JobId} - {JobId.SEED_PURGE.value, JobId.RWK.value}
     assert JobId.SUGGESTIONS_REFRESH.value in {job.job for job in asked if isinstance(job, ScheduledJob)}

@@ -26,11 +26,8 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from personalscraper.acquire import grab_obligation
 from personalscraper.acquire.obligation_backfill import obligation_row
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
-from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent import is_ratio
-from personalscraper.api.torrent._base import TorrentLimits, TorrentSource, parse_torrent_layout
-from personalscraper.api.tracker._errors import TrackerError
-from personalscraper.api.tracker._fetch import resolve_source
+from personalscraper.api.torrent import TorrentLimits, TorrentSource, add_refused, is_ratio, parse_torrent_layout
+from personalscraper.api.tracker import TrackerError, resolve_source
 from personalscraper.app.trackers.ratio_rules import (
     TARGETS,
     Titles,
@@ -42,7 +39,7 @@ from personalscraper.app.trackers.ratio_rules import (
 )
 from personalscraper.conf.models.rwk import RwkTracker
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
-from personalscraper.core._contracts import CircuitOpenError
+from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -741,36 +738,40 @@ class RatioRunner:
                 limits=TorrentLimits(ratio=-1, seed_time_minutes=-1),
                 save_path=folder,
             )
-        except ApiError as exc:
+        except (ApiError, CircuitOpenError) as exc:
             log.warning("ratio_add_failed", info_hash=info_hash, error=type(exc).__name__)
-            # A refusal the client answered; anything else says nothing of whether it took the torrent.
-            refused = exc.http_status == 0 or 400 <= exc.http_status < 500
-        if not self._holds(info_hash):
-            if refused:
+            refused = add_refused(exc)
+        held = self._holds(info_hash)
+        if held is not True:
+            # Withdrawn only on a true refusal AND a client read that does not list it: otherwise the mark stays,
+            # and the obligation sweep reads the client and keeps or withdraws the row.
+            if refused and held is False:
                 grab_obligation.withdraw(store, info_hash)
-            # Otherwise the mark stays: the obligation sweep reads the client and withdraws or keeps the row.
             return "add_failed"
         grab_obligation.confirm(store, info_hash)
         store.ratio.record_take(info_hash, tracker.value, now)
         store.grab_costs.record(GrabCost(info_hash, now, tracker.value, RatioCost(size, 0.0)))
         return None
 
-    def _holds(self, info_hash: str) -> bool:
+    def _holds(self, info_hash: str) -> bool | None:
         """Read the client until it lists a torrent just added, a few times.
 
         Args:
             info_hash: Its info-hash.
 
         Returns:
-            Whether it holds it.
+            ``True`` it holds it; ``False`` the last reading does not list it; ``None`` the client could not be
+            read, which says nothing of whether it holds it.
         """
+        held: bool | None = None
         for reading in range(_CONFIRM_READINGS):
             whole = self._torrents()
-            if whole is not None and any(item.hash.lower() == info_hash for item in whole):
+            held = None if whole is None else any(item.hash.lower() == info_hash for item in whole)
+            if held:
                 return True
             if reading < _CONFIRM_READINGS - 1:
                 self._deps.sleep(1.0)
-        return False
+        return held
 
     def _keep(self, said: RatioPass) -> None:
         """Write the pass and say it moved.

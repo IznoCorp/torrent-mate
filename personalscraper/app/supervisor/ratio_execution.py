@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.events import RatioPassChanged
-from personalscraper.api.tracker._contracts import RecentListable
+from personalscraper.api.tracker import RecentListable
 from personalscraper.app.configuration.switches import LiveSwitches
 from personalscraper.app.trackers.ratio_pass import RatioDeps, RatioRunner
 from personalscraper.app.trackers.ratio_rules import Titles
@@ -20,9 +20,11 @@ from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
-    from personalscraper.core.app_context import AppContext
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("app.supervisor.ratio_execution")
 
@@ -51,22 +53,28 @@ def library_titles(config: Config) -> Titles:
     )
 
 
-def ratio_deps(config: Config, context: AppContext, switches: Callable[[], Config]) -> RatioDeps | None:
+def ratio_deps(
+    config: Config,
+    acquire: AcquireContext | None,
+    client: QBitClient | None,
+    event_bus: EventBus,
+    switches: Callable[[], Config],
+) -> RatioDeps | None:
     """Fill what a pass works with from one invocation's engine.
 
     Args:
         config: Loaded configuration.
-        context: The invocation's services.
+        acquire: The invocation's acquisition services.
+        client: Its download client.
+        event_bus: Its bus.
         switches: The settings as the files say them now.
 
     Returns:
         It, ``None`` when the acquisition store is not wired.
     """
-    acquire = context.acquire
     if acquire is None or acquire.store is None:
         return None
     registry = acquire.tracker_registry
-    client = context.torrent_client
     return RatioDeps(
         config=switches,
         store=acquire.store,
@@ -75,7 +83,7 @@ def ratio_deps(config: Config, context: AppContext, switches: Callable[[], Confi
         trackers={name: one for name, one in registry.clients().items() if isinstance(one, RecentListable)},
         transports=registry.transports(),
         library=lambda: library_titles(config),
-        publish=lambda run_uid: context.event_bus.emit(RatioPassChanged(run_uid=run_uid)),
+        publish=lambda run_uid: event_bus.emit(RatioPassChanged(run_uid=run_uid)),
     )
 
 
@@ -103,7 +111,7 @@ def run_ratio(config: Config, settings: Settings, *, run_uid: str, candidate: st
     with per_step_boundary(config, settings, build_torrent_client=True, torrent_client_awaited=True) as context:
         publisher = redis_stream.build_redis_publisher(context.event_bus, config.web, origin="worker")
         try:
-            deps = ratio_deps(config, context, switches)
+            deps = ratio_deps(config, context.acquire, context.torrent_client, context.event_bus, switches)
             if deps is None:
                 return 1
             runner = RatioRunner(deps)

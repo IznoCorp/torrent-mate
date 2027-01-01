@@ -41,6 +41,8 @@ ACQUIRE: Final[dict[str, tuple[str, str]]] = {
     "grab_cost": (CARRIED, "what a torrent cost the ratio"),
     "library_synopsis": (REBUILT, _PROVIDER),
     "loose_filing": (CARRIED, "what else a torrent owes: the folders its files went to"),
+    "ratio_pass": (LEFT, "RWK's passes on this environment's switches"),
+    "ratio_take": (LEFT, "this environment's ratio takes: its ratio torrents stay its own"),
     "reswitch_withheld": (LEFT, "of a download still running, which refuses the handover"),
     "schema_version": (LEFT, _ENVIRONMENT),
     "seed_obligation": (CARRIED, "what a torrent owes"),
