@@ -48,6 +48,7 @@ Design: `docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957`.
 | Answer shapes (`expiresIn` 1800 s on a fresh PIN, 10 s once claimed; the 401 envelope code 1001) | the operator's captures, 2026-10-04 |
 | **A check of an expired PIN answers 404 (410 handled the same)** | **INFERRED** — no capture; the probe's fake and python-plexapi point at a 404 with plex.tv's error envelope (code 1020). Approved by the orchestrator 2026-10-04 |
 | **`home: true` on a not-owned resource = a member of the owner's Plex Home** | **INFERRED, to confirm with a real Home member's capture** — the operator's account is in no Home; the test fixture `resources-home-derived.json` is derived from his own capture. Approved by the orchestrator 2026-10-04 |
+| `GET /api/v2/home/users` with the owner's token answers the Home's members (`users[].id`, `users[].admin`) | read on the real server, 2027-01-01, field names only (`PlexAccountClient.home_users`) |
 
 ---
 

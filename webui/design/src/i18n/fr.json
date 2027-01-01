@@ -502,7 +502,7 @@
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
       "playback.record": "Noter ce qui se lit sur le serveur Plex, et reprendre l'historique qu'il tient.",
-      "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
+      "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
       "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
       "ingest.force_copy": "Toujours copier à l'ingestion, en gardant le fichier du client intact.",
       "sort.verify_seed_pure": "Le tri vérifie qu'il ne touche à aucun torrent qu'il ne doit pas toucher.",
