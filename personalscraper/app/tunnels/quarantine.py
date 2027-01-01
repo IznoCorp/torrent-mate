@@ -153,8 +153,8 @@ class Quarantined:
     Attributes:
         id: Its name there: what a deletion names.
         title: The folder it was in the staging; its name there when the journal does not say.
-        origin: Where it was: relative to the staging, or for a library folder's files the name it had when they left it,
-            with its category and disk; ``None`` when nothing says.
+        origin: Where it was: relative to the staging, or for a library folder's files the name the folder had when
+            they left it, with its category and disk; ``None`` when nothing says.
         set_aside_at: When it was put aside; ``None`` when the journal does not say.
         size_bytes: What its files weigh.
         files: How many they are.
