@@ -89,6 +89,13 @@ export const trackersLiveRules: readonly LiveRule[] = [
       + "active entry",
   },
   {
+    types: ["DownloadsMoved"],
+    keys: [DOWNLOADS_KEY],
+    because:
+      "the client holds a torrent it did not, whoever added it: « Trackers » said « Rien en cours » for a minute over "
+      + "torrents added by hand. Said within ten seconds",
+  },
+  {
     types: ["GrabSucceeded"],
     keys: [RATIO_COSTS_KEY],
     because: "a release taken adds its cost to its tracker's counted downloads",

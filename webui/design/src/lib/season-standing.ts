@@ -43,7 +43,7 @@ export type SeasonFacts = {
   /** Of `lacking`, the numbers something brings. */
   coming?: readonly number[];
   /** Its whole recovery's card, while it lives; `filed` once its files are in the library and its Plex check owed. */
-  recovery?: { filed?: boolean; waits?: boolean; removed?: boolean };
+  recovery?: { filed?: boolean; waits?: boolean; removed?: boolean; foundNothing?: boolean };
 };
 
 /** Where one season stands. */
@@ -60,6 +60,8 @@ export type SeasonStanding = {
   missingNumbers: readonly number[];
   /** Whether its whole recovery is under way: the row says the step, and offers no second one. */
   underWay: boolean;
+  /** Whether that recovery takes something: one whose search kept nothing has nothing coming. */
+  taking: boolean;
   /** Whether the row says where its recovery stands: under way, at its Plex check, or asked and waiting for a search. */
   said: boolean;
   /** Whether a search or a take waits or runs now, for it or for one of its episodes. */
@@ -103,6 +105,7 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     uncovered: lacks - onItsWay,
     missingNumbers: asked ? [] : (season.lacking ?? []).filter((number) => !coming.has(number)),
     underWay,
+    taking: underWay && season.recovery?.foundNothing !== true,
     searching: season.searching === true,
     said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
     takeable,
@@ -116,14 +119,14 @@ const LACKING_STATES: ReadonlySet<string> = new Set(["to_grab", "pending", "unve
 
 /**
  * The state one episode wears, its season's standing read first: « à récupérer » never stands under a season being
- * searched, downloaded or filed.
+ * searched, downloaded or filed. A search that kept nothing takes nothing: its episodes keep their own state.
  *
  * @param state The state its own reads give it.
  * @param standing Where its season stands.
  * @returns The state to draw.
  */
 export function episodeInSeason<State extends string>(state: State, standing: SeasonStanding): State | "acquiring" {
-  return standing.underWay && LACKING_STATES.has(state) ? "acquiring" : state;
+  return standing.taking && LACKING_STATES.has(state) ? "acquiring" : state;
 }
 
 /**

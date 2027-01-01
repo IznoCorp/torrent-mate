@@ -446,6 +446,7 @@ def derive_follow_status(
     announced_count: int | None,
     series_status: str | None,
     new_season: bool = False,
+    checking: bool = False,
 ) -> FollowStatus:
     """Aggregate a followed SHOW's per-state episode counts into its card status.
 
@@ -462,7 +463,7 @@ def derive_follow_status(
        is the founding incident's direct fix, replacing the old fallthrough onto
        the raw ``wanted`` counters.
     3. any ``to_grab`` → ``to_grab`` (something is takeable now).
-    4. any ``acquiring`` → ``acquiring``.
+    4. any ``acquiring``, or a filed episode Plex has not answered for yet (*checking*) → ``acquiring``.
     5. any ``pending`` → ``pending``.
     6. any ``unverified`` → ``unverified`` (we still owe a verification).
     7. every aired episode is owned, and the series is FINISHED with nothing
@@ -503,6 +504,7 @@ def derive_follow_status(
             ``up_to_date``.
         new_season: Whether the provider lists a season to come without a date (:func:`season_ahead`): the show
             is then never ``ended``, whatever its status says.
+        checking: Whether a journey still checks in Plex what it filed of the show.
 
     Returns:
         The card's :data:`FollowStatus`.
@@ -513,7 +515,7 @@ def derive_follow_status(
         return "announced" if (announced_count or 0) > 0 else "unverified"
     if (to_grab_count or 0) > 0:
         return "to_grab"
-    if (acquiring_count or 0) > 0:
+    if (acquiring_count or 0) > 0 or checking:
         return "acquiring"
     if (pending_count or 0) > 0:
         return "pending"
@@ -532,6 +534,7 @@ def derive_movie_status(
     last_search_outcome: str | None,
     last_search_found: int | None,
     awaited: bool = False,
+    checking: bool = False,
 ) -> FollowStatus:
     """Derive a followed FILM's card status from its single unit's facts.
 
@@ -557,6 +560,7 @@ def derive_movie_status(
             reported, or ``None`` when the search did not conclude.
         awaited: The film is not released yet: its release date is ahead, or the
             provider announces it with no date.
+        checking: Whether a journey still checks in Plex the film it filed: owned, and not up to date yet.
 
     Returns:
         The card's :data:`FollowStatus`.
@@ -569,6 +573,8 @@ def derive_movie_status(
         last_search_outcome=last_search_outcome,
         last_search_found=last_search_found,
     )
+    if checking and state == "in_library":
+        return "acquiring"
     if awaited and state in ("pending", "unverified"):
         return "announced"
     return _EPISODE_TO_FOLLOW_STATUS[state]

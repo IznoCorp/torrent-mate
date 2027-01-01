@@ -20,6 +20,7 @@ const HISTORY = "/api/v1/pipeline/history";
 const NOTICES = "/api/v1/notices";
 const SESSIONS = "/api/v1/auth/sessions";
 const SEARCH_HOURS = "/api/v1/acquisition/status";
+const DOWNLOADS = "/api/v1/acquisition/downloads";
 
 const asked: string[] = [];
 const forgotten: string[] = [];
@@ -99,9 +100,9 @@ describe("a show's figures", () => {
 
   // A TORRENT REMOVED IN QBITTORRENT, or back in it: the panel left open went on saying « 18 en cours » (2026-12-31). // french-ok: the interface's words
   it("DownloadsMoved has them read again when what comes changed, and at no percent of a download", async () => {
-    expect(refreshedBy("DownloadsMoved", { coming: true })).toEqual([...FIGURES, JOURNEYS, QUEUE].sort());
+    expect(refreshedBy("DownloadsMoved", { coming: true })).toEqual([...FIGURES, DOWNLOADS, JOURNEYS, QUEUE].sort());
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(refreshedBy("DownloadsMoved", { coming: false })).toEqual([JOURNEYS, QUEUE].sort());
+    expect(refreshedBy("DownloadsMoved", { coming: false })).toEqual([DOWNLOADS, JOURNEYS, QUEUE].sort());
   });
 
   // THE OPEN SHEET, in a burst: its seasons once per 2 s, and never its files, whose read walks the folder on disk.

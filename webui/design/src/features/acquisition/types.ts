@@ -7,7 +7,11 @@ import type { Schemas } from "../../lib/contract-schemas";
 // A FOLLOW, as the world holds one: a title, its kind, its year, the status the
 // acquisition engine last put it in, and — for a series — whether the show is
 // still running (`showStatus`). `fresh` is what pushes a newly-added follow to the top.
-export type Follow = Schemas["Follow"];
+// `stop` is the interface's own, laid on a follow read against the queue (`follow-stop.ts`).
+export type Follow = Schemas["Follow"] & { stop?: FollowStop };
+
+// What stops everything a follow has under way: a person's answer, or what holds it up by itself.
+export type FollowStop = "to_handle" | "pipeline_paused" | "medium_held";
 
 // What a follow's words and facts are drawn from: a served follow, or the
 // subject a panel composes for a medium not followed yet (an incomplete show,

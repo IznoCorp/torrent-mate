@@ -22,6 +22,7 @@ from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.download_readings import DownloadReading
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, FollowWorld, actor
 
@@ -451,3 +452,69 @@ def test_a_film_whose_torrent_was_removed_is_no_longer_acquiring(world: FollowWo
     _torrent(world, film, "a" * 40, removed=True)
 
     assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["pending"]
+
+
+def test_a_season_only_asked_never_reads_acquiring_through_a_pointer_to_a_gone_row(world: FollowWorld) -> None:
+    """Nothing taken is nothing acquiring: an episode absorbed by a season row that went waits, as its season does."""
+    row = _followed(world)
+    asked = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="all_filtered")
+    episodes = [world.episode(row, 1, number, "pending") for number in (1, 2, 3)]
+    world.store.wanted.absorb_episodes(asked, tuple(episodes))
+    world.searched_row(row, 1, last_search_at=NOW - 30, outcome="all_filtered")
+    world.store.wanted._conn.execute("DELETE FROM wanted WHERE id = ?", (asked,))
+
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
+
+    assert {(one.state, one.only_asked) for one in first.episodes} == {("pending", True)}
+
+
+def _journey_at_plex(world: FollowWorld, media_key: str, state: TunnelState, *, season: int | None) -> None:
+    """A journey that filed its medium, on its Plex check or stopped there.
+
+    Args:
+        world: The world.
+        media_key: Its medium.
+        state: Where it stands.
+        season: Its season; ``None`` for a film.
+    """
+    blocked = state is TunnelState.BLOCKED
+    world.app_store.tunnels.save(
+        Tunnel(
+            id=TunnelId("t"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash="c" * 40,
+            media_key=media_key,
+            season=season,
+            carried=() if season is None else ((season, 1),),
+            rung=Rung.PLEX,
+            state=state,
+            filed_path="/library/filed",
+            block_reason=BlockReason.PLEX_MATCH if blocked else None,
+            resumes=Resumes.HAND if blocked else None,
+            blocked_since=NOW if blocked else None,
+        )
+    )
+
+
+def test_a_show_still_checked_in_plex_is_not_said_finished(world: FollowWorld) -> None:
+    """« Terminé » beside « vérification dans Plex » on « En cours »: one show, two answers."""
+    _followed(world)
+    world.settle_all()
+    world.ownership.pairs = {(1, 1), (1, 2), (1, 3), (2, 1), (2, 2)}
+    _journey_at_plex(world, SHOW.wire, TunnelState.RUNNING, season=2)
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]
+
+    # Past its bound the check stops for a person: « À traiter » says it, and the follow waits for nothing.
+    _journey_at_plex(world, SHOW.wire, TunnelState.BLOCKED, season=2)
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["up_to_date"]
+
+
+def test_a_film_still_checked_in_plex_is_not_said_up_to_date(world: FollowWorld) -> None:
+    """The same hole for a film, owned the moment it is filed."""
+    world.follows.create(actor(ALICE), FILM, title="Matrix", kind="movie", year=1999)
+    world.settle_all()
+    world.ownership.movies = True
+    _journey_at_plex(world, FILM.wire, TunnelState.RUNNING, season=None)
+
+    assert [one.status for one in world.follows.read_follows(actor(ALICE))] == ["acquiring"]

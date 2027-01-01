@@ -1073,7 +1073,7 @@
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
-        "stalled": "Bloqué",
+        "stalled": "À l'arrêt",
         "seeding": "En partage",
         "paused": "En pause",
         "queued": "En file d'attente",
@@ -5323,7 +5323,7 @@
       "readOnly": "Cette acquisition est celle d'un autre compte : elle se lit ici, elle ne se pilote pas.",
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
-      "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
+      "pausedForAll": "En pause pour tous.",
       "pausedOwn": "En pause pour vous.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",

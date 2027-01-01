@@ -321,7 +321,8 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
 
     Returns:
         The episodes, those aired and not held: one brought reads « acquiring » and on its way; one whose season is
-        asked and not taken yet is on its way too, and keeps the state its search gives it. ONE THAT NOTHING BRINGS IS
+        asked and not taken yet is on its way too, and keeps the state its search gives it, never a taken one: nothing
+        is taken for it. ONE THAT NOTHING BRINGS IS
         NEVER « ACQUIRING », whatever its ask still says: its torrent was removed from the client, and it waits for a
         search. A download kept for seeding only says so itself (``kept``).
     """
@@ -330,7 +331,7 @@ def _with_coming(episodes: list[EpisodeCompleteness], coming: Coming, ref: Media
     return [
         replace(one, state="acquiring", on_its_way=True, kept=False)
         if (one.season, one.episode) in taken
-        else replace(one, on_its_way=True, only_asked=True)
+        else replace(one, on_its_way=True, only_asked=True, state="pending" if one.state in _TAKEN else one.state)
         if (one.season, one.episode) in on_its_way
         else replace(one, state="pending")
         if one.state in _TAKEN and not one.kept and coming is not NOTHING_COMING

@@ -9,6 +9,7 @@
 // (the next release, `nextAirDate`, a follow with none last). The two dates are
 // BK8: the maquette carries them in its follows seed.
 import { URGENCY } from "./follow-vocabulary";
+import { TO_HANDLE } from "./follow-stop";
 import { letterMarks, monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { compareTitles } from "../../lib/title-order";
 import { saysSomething, searched } from "../../lib/title-search";
@@ -91,6 +92,11 @@ function byTitle(left: Follow, right: Follow): number {
   return compareTitles(left.title, right.title);
 }
 
+/** How urgent a follow is: one that waits for a person comes before every status. */
+function urgencyOf(follow: Follow): number {
+  return follow.stop === TO_HANDLE ? -1 : URGENCY[follow.status] ?? UNKNOWN_URGENCY;
+}
+
 /**
  * The urgency order, today's one fixed order: a follow just made first, then
  * the status's urgency, then the title.
@@ -101,7 +107,7 @@ function byTitle(left: Follow, right: Follow): number {
  */
 function byUrgency(left: Follow, right: Follow): number {
   return (left.fresh ? 0 : 1) - (right.fresh ? 0 : 1)
-    || (URGENCY[left.status] ?? UNKNOWN_URGENCY) - (URGENCY[right.status] ?? UNKNOWN_URGENCY)
+    || urgencyOf(left) - urgencyOf(right)
     || byTitle(left, right);
 }
 
