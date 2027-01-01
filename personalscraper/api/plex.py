@@ -277,12 +277,24 @@ class PlexClient:
 
     # -- HTTP ---------------------------------------------------------------
 
+    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        """Give the headers of a request: the token in one of them, never in the address.
+
+        Args:
+            extra: Further headers.
+
+        Returns:
+            Them.
+        """
+        return {**(extra or {}), "X-Plex-Token": self._token, "Accept": "application/json"}
+
     def _get(
         self,
         path: str,
         parameters: dict[str, str] | None = None,
         *,
         timeout: tuple[float, float] = _TIMEOUT,
+        headers: dict[str, str] | None = None,
     ) -> requests.Response:
         """Issue one GET with the token in the header.
 
@@ -293,6 +305,7 @@ class PlexClient:
                 tight pair; the coherence guard passes ``_GUARD_TIMEOUT``
                 because it reads multi-megabyte section listings off the
                 dispatch path.
+            headers: Further headers, beside the token's.
 
         Returns:
             The raw :class:`requests.Response` (status not checked here).
@@ -315,7 +328,7 @@ class PlexClient:
         return self._session.get(
             f"{self.base_url}{path}",
             params=parameters,
-            headers={"X-Plex-Token": self._token, "Accept": "application/json"},
+            headers=self._headers(headers),
             timeout=timeout,
             allow_redirects=False,
         )
@@ -342,7 +355,7 @@ class PlexClient:
         return self._session.put(
             f"{self.base_url}{path}",
             params=parameters,
-            headers={"X-Plex-Token": self._token, "Accept": "application/json"},
+            headers=self._headers(),
             timeout=_GUARD_TIMEOUT,
             allow_redirects=False,
         )
