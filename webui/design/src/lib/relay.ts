@@ -227,7 +227,7 @@ function receive(raw: string): void {
 function retry(): void {
   disarmLiveness();
   const attempts = countAttempt();
-  reportCondition({ condition: isLost(attempts) ? "lost" : "reconnecting" });
+  reportCondition({ condition: isLost(attempts) || offline() ? "lost" : "reconnecting" });
   const delay = backoffFor(attempts);
   retryTimer = globalThis.setTimeout(connect, delay);
 }
@@ -339,7 +339,27 @@ function connect(): void {
  *   returned one would be a promise this module does not keep.
  */
 export function installRelay(): void {
-  connect();
+  // THE BROWSER KNOWS BEFORE THE SILENCE DOES: the deadline left the light « connected » for the length of it.
+  globalThis.addEventListener?.("offline", cutOff);
+  // THE SAME WAY BACK AS « RÉESSAYER », never a second one.
+  globalThis.addEventListener?.("online", reconnectNow);
+  if (offline()) cutOff();
+  else connect();
+}
+
+/** Whether the browser says it has no network. Only a plain « no » counts: unsaid is not offline. */
+function offline(): boolean {
+  return globalThis.navigator?.onLine === false;
+}
+
+/** Lets the socket go and says the link is lost; nothing is dialled until the network is back or asked for. */
+function cutOff(): void {
+  if (retryTimer !== null) {
+    globalThis.clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  letGo("the browser is offline");
+  reportCondition({ condition: "lost" });
 }
 
 

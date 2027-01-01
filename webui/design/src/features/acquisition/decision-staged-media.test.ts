@@ -39,6 +39,8 @@ const held = vi.hoisted(() => ({
   answer: undefined as unknown,
   refusal: undefined as unknown,
   unread: null as "staging" | "queue" | null,
+  // The cards the screen reads: a folder no list names is said not to be there, and offers nothing.
+  cards: [] as { title: string; mediaId: string | null }[],
 }));
 
 vi.mock("../../lib/query-client", () => ({
@@ -102,7 +104,7 @@ vi.mock("../../lib/queue", async (original) => {
     stagedMediaAddress: real.stagedMediaAddress,
     heldMediaIdOf: real.heldMediaIdOf,
     useStaging: () => held.unread === "staging" ? { isError: true, isPending: false, data: undefined, error: null, refetch: () => undefined }
-      : { data: { stuck: [], moving: [], settled: [] } },
+      : { data: { stuck: held.cards, moving: [], settled: [] } },
     useAcquisitionQueue: () => held.unread === "queue" ? { isError: true, isPending: false, data: undefined, error: null, refetch: () => undefined }
       : { data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } },
   };
@@ -228,6 +230,7 @@ function notMediaButton(markup: string): string | null {
 }
 
 beforeEach(async () => {
+  held.cards = [];
   held.addressed.length = 0;
   held.asked.length = 0;
   held.identity = undefined;
@@ -453,6 +456,7 @@ describe("« Ce n'est pas un média » on a decision's candidates screen", () =>
 
   it("draws the button with no medium where no card opened the screen and no decision waits", async () => {
     // NEITHER SPEAKS: the button names nothing, and the tap asks the folder's own held cards.
+    held.cards = [{ title: FOLDER, mediaId: null }];
     const markup = drawnScreen();
     expect(notMediaButton(markup)).not.toBeNull();
     expect(notMediaButton(markup)).not.toContain("data-staged-medium");
@@ -466,6 +470,7 @@ describe("« Ce n'est pas un média » on a decision's candidates screen", () =>
   });
 
   it("refuses the unnamed button's tap where no held card of the folder names a medium", async () => {
+    held.cards = [{ title: FOLDER, mediaId: null }];
     tapRendered(drawnScreen(), "not-media");
     await settle();
     expect(held.produced).toEqual([]);
@@ -531,6 +536,7 @@ describe("the candidates screen when the folder's card could not be read", () =>
   });
 
   it("answers once both are read", () => {
+    held.cards = [{ title: FOLDER, mediaId: null }];
     const html = drawnScreen();
     expect(html).toContain("data-manual=");
     expect(html).not.toContain('data-part="surface-error"');

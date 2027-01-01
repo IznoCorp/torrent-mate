@@ -29,6 +29,38 @@ function buttonsOf(node: ReactNode): ReactElement<{ onClick: () => void; childre
   return node.type === "button" ? [node] : buttonsOf(node.props.children);
 }
 
+/** The text a tree draws. */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  return isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "";
+}
+
+describe("a library with nothing in it", () => {
+  beforeEach(() => {
+    Object.assign(ui, { q: "", libCat: "all", mayAsk: true, opened: [] });
+  });
+
+  it("says it is empty, and offers to add to who may", () => {
+    expect(textOf(EmptyLibrary())).toContain(i18next.t("screens.library.emptyWholeLead"));
+    const [add] = buttonsOf(EmptyLibrary());
+    add.props.onClick();
+    expect(ui.opened).toEqual([["", "follow"]]);
+  });
+
+  it("offers no act to an account that may not add, and never says « réservé »", () => {
+    ui.mayAsk = false;
+    expect(textOf(EmptyLibrary())).toContain(i18next.t("screens.library.emptyWholeLead"));
+    expect(textOf(EmptyLibrary())).not.toMatch(/réserv/i); // french-ok: the word that must not be said
+    expect(buttonsOf(EmptyLibrary())).toEqual([]);
+  });
+
+  it("keeps the category's own sentence under a category", () => {
+    ui.libCat = "anim";
+    expect(textOf(EmptyLibrary())).not.toContain(i18next.t("screens.library.emptyWholeLead"));
+  });
+});
+
 describe("the library's search that found nothing", () => {
   beforeEach(() => {
     Object.assign(ui, { q: " Paper Moon ", libCat: "all", mayAsk: true, opened: [] });

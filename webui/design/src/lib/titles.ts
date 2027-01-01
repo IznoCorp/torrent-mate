@@ -65,5 +65,6 @@ export function followedAs(followedTitles: readonly string[], title: string): st
  */
 export function initials(title: string): string {
   const words = baseTitle(title).split(/\s+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words.length > 1 ? (words[1]?.[0] ?? "") : "")).toUpperCase();
+  // BY CHARACTER, NOT BY HALF OF ONE: a word that opens on an emoji was cut in two.
+  return words.slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
 }

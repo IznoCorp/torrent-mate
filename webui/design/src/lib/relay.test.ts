@@ -59,6 +59,32 @@ describe("a reconnection before any event", () => {
     expect(latest().url).toBe("wss://tm-design.invalid/api/v1/events?last_id=7-0");
   });
 
+  it("says the link is lost as soon as the browser is offline, and dials again when it is back", async () => {
+    const network = new EventTarget();
+    vi.stubGlobal("addEventListener", network.addEventListener.bind(network));
+    const { installRelay } = await import("./relay");
+    const { readCondition } = await import("./relay-condition");
+    installRelay();
+    latest().say(hello("7-0"));
+    network.dispatchEvent(new Event("offline"));
+    expect(readCondition().condition).toBe("lost");
+    // NOTHING IS DIALLED meanwhile: the silence deadline of the socket let go is gone with it.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(DrivenSocket.dialled).toHaveLength(1);
+    network.dispatchEvent(new Event("online"));
+    expect(DrivenSocket.dialled).toHaveLength(2);
+    latest().say(hello("7-0"));
+    expect(readCondition().condition).toBe("connected");
+  });
+
+  it("says the link is lost from the first frame of a page opened with no network", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const { installRelay } = await import("./relay");
+    const { readCondition } = await import("./relay-condition");
+    installRelay();
+    expect(readCondition().condition).toBe("lost");
+  });
+
   it.each([true, false])("tells a sign-out asked for from a session that ended by itself (%s)", async (asked) => {
     const { installRelay, reconnectNow } = await import("./relay");
     const { readCondition } = await import("./relay-condition");
