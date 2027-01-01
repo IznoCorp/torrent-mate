@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 import { isLeftOut, leftOutModules } from "./app-bundle.mjs";
 import { buildIdentity } from "./build-identity.mjs";
 import { PAGE_PATHS, SCREEN_PATHS, SIGN_IN_PATH } from "./src/lib/addresses.ts";
+import { workerCap } from "./worker-cap.mjs";
 import { pushCatalogues, shellBundles, substituteWorker } from "./worker-source.mjs";
 // Tailwind v4 as a Vite plugin. WHAT CONFINES ITS SCAN IS `source(none)` on
 // the import in `src/styles/theme.css`, and NOT the `@source` rules beside it:
@@ -212,6 +213,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     injectPrototype(),
     buildWorker(),
+    workerCap(),
   ],
   // The unit suite's browser language, pinned whatever the host's locale.
   test: { setupFiles: ["./src/i18n/suite-language.ts", "./src/lib/suite-gestures.ts"] },

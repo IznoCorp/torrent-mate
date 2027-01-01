@@ -48,6 +48,17 @@
 # until that one has waited PASS_SECONDS; then nobody passes it (2026-12-31:
 # five test runs waited behind one build the machine could not start).
 #
+# NOTHING LASTS FOR EVER (2027-01-01; two waits had stood still for 37 hours).
+# A demand waits MAX_WAIT_SECONDS at most (the longest honest one in the log:
+# 2118 s), a run lasts MAX_RUN_SECONDS at most, its suspensions for Plex aside
+# (the longest: 2484 s); past either it ends with exit 75 and a line saying so.
+# A waiting demand whose launcher is dead leaves the queue.
+#
+# ONE DEMAND PLAYS ONCE. A demand identical to an older one still waiting or
+# running — same checkout, same working tree, same command — waits for it and
+# takes its result, when that result is a green one. Only a pure check is ever
+# compared (`tree_state.py`); a doubt, a red or a tree that moved runs.
+#
 # EVERY LINE IS TIMED, and the start says how long the run waited (B-495).
 # Every line also goes to a persistent log, `~/Library/Logs/heavy.log`
 # (`HEAVY_LOG`), dated and signed with the script's pid, so an audit reads what
@@ -78,6 +89,8 @@
 HOME_DIR=${HEAVY_HOME:-/private/tmp/tm-heavy}
 QUEUE="$HOME_DIR/queue"
 RUNNING="$HOME_DIR/running"
+DEMANDS="$HOME_DIR/demands"
+RESULTS="$HOME_DIR/results"
 SUSPENDED="$HOME_DIR/suspended"
 ADMIT="$HOME_DIR/admit"
 
@@ -416,6 +429,10 @@ COST=${HEAVY_COST:-$CLASS_COST}
 FREE_FLOOR_MB=${HEAVY_FREE_FLOOR_MB:-$CLASS_FLOOR_MB}
 LOAD_CEILING=${HEAVY_LOAD_CEILING:-$(add "$CAPACITY_CORES" -1)}
 PASS_SECONDS=${HEAVY_PASS_SECONDS:-300}
+MAX_WAIT_SECONDS=${HEAVY_MAX_WAIT_SECONDS:-3600}
+MAX_RUN_SECONDS=${HEAVY_MAX_RUN_SECONDS:-3600}
+LAUNCHER=$PPID
+case $0 in */*) SCRIPTS=${0%/*} ;; *) SCRIPTS=. ;; esac
 HARD_FLOOR_MB=${HEAVY_HARD_FLOOR_MB:-2048}
 HARD_STRIKES=3
 MAX_BROWSERS=${HEAVY_MAX_BROWSERS:-$CLASS_MAX_BROWSERS}
@@ -472,7 +489,8 @@ fi
 
 ticket="$QUEUE/$(printf '%012d.%08d' "$ASKED" "$$")"
 entry="$RUNNING/$$"
-echo "$WHO" > "$ticket"
+demand=""
+key=""
 
 marker="$SUSPENDED/$$"
 tree="$HOME_DIR/tree/$$"
@@ -654,6 +672,7 @@ watch_run() {
 release() {
     reap_run
     rm -f "$ticket" "$entry" "$marker"
+    [ -n "$demand" ] && rm -f "$demand"
     [ "$(cat "$ADMIT/pid" 2>/dev/null)" = "$$" ] && rm -rf "$ADMIT"
 }
 trap 'release; exit 130' INT TERM
@@ -686,6 +705,46 @@ my_turn() {
     return 0
 }
 
+# Ends a wait that nobody reads any more, or that has lasted too long.
+hopeless() {
+    if [ "$LAUNCHER" -gt 1 ] && [ -z "$(ps -o pid= -p "$LAUNCHER" 2>/dev/null)" ]; then
+        say "$WHO leaves the queue — its launcher is gone"
+        exit 75
+    fi
+    asked_for=$(( $(date +%s) - ASKED ))
+    [ "$asked_for" -lt "$MAX_WAIT_SECONDS" ] && return 0
+    say "GAVE UP: $WHO waited $asked_for s, the limit is $MAX_WAIT_SECONDS s (${refusal:-an older demand is ahead}) — ask again; sh scripts/heavy.sh --budget says what is held"
+    exit 75
+}
+
+# 0 when the process $1 is this script or one of its ancestors: waiting for it would never end.
+is_ancestor() {
+    up=$$
+    while [ -n "$up" ] && [ "$up" -gt 1 ]; do
+        [ "$up" = "$1" ] && return 0
+        up=$(ps -o ppid= -p "$up" 2>/dev/null | tr -d ' ')
+    done
+    return 1
+}
+
+# The oldest live demand older than this one and identical to it; removes those of runs gone.
+older_twin() {
+    for other in "$DEMANDS"/*; do
+        [ -f "$other" ] || continue
+        [ "$other" = "$demand" ] && return 1
+        asker=$(expr "${other##*.}" + 0 2>/dev/null) || asker=""
+        if [ -z "$asker" ] || ! kill -0 "$asker" 2>/dev/null; then
+            rm -f "$other"
+            continue
+        fi
+        [ "$(sed -n 1p "$other" 2>/dev/null)" = "$key" ] || continue
+        is_ancestor "$asker" && continue
+        echo "$other"
+        return 0
+    done
+    return 1
+}
+
 # The admission is decided under a short mutex, so two runs never both count
 # the same free cores.
 take_admit() {
@@ -695,14 +754,41 @@ take_admit() {
             rm -rf "$ADMIT"
             continue
         fi
+        hopeless
         sleep 1
     done
     echo "$$" > "$ADMIT/pid"
 }
 
+# An identical demand ahead plays for both: this one waits outside the queue,
+# and takes only a green result.
+key=$(python3 "$SCRIPTS/tree_state.py" key -- "$@" 2>/dev/null) || key=""
+if [ -n "$key" ] && mkdir -p "$DEMANDS" "$RESULTS" 2>/dev/null; then
+    demand="$DEMANDS/${ticket##*/}"
+    printf '%s\n%s\n' "$key" "$WHO" > "$demand"
+    while twin=$(older_twin); do
+        theirs=$(sed -n 2p "$twin" 2>/dev/null)
+        asker=$(expr "${twin##*.}" + 0)
+        say "the same demand, asked by $theirs, is ahead — waiting for its result"
+        while [ -f "$twin" ] && kill -0 "$asker" 2>/dev/null; do
+            hopeless
+            sleep 2
+        done
+        # Its result answers this demand only while this tree has not moved either.
+        if [ "$(cat "$RESULTS/${twin##*/}" 2>/dev/null)" = "$key" ] &&
+            [ "$(python3 "$SCRIPTS/tree_state.py" key -- "$@" 2>/dev/null)" = "$key" ]; then
+            say "the same demand, asked by $theirs, was green: not played again (exit 0; its output is its launcher's)"
+            exit 0
+        fi
+        say "no green result from $theirs — playing it"
+    done
+fi
+echo "$WHO" > "$ticket"
+
 turn_announced=0
 room_said=""
 while :; do
+    hopeless
     if ! my_turn; then
         [ "$turn_announced" -eq 0 ] && say "waiting behind an older demand in $QUEUE"
         turn_announced=1
@@ -763,9 +849,20 @@ follow_plex() {
 
 strikes=0
 ticks=0
+ran=0
+looked=$(date +%s)
 while kill -0 "$child" 2>/dev/null; do
     sleep 1
     ticks=$((ticks + 1))
+    now=$(date +%s)
+    # A run stopped for Plex is not running.
+    [ -f "$marker" ] || ran=$((ran + now - looked))
+    looked=$now
+    if [ "$ran" -ge "$MAX_RUN_SECONDS" ]; then
+        say "STOPPING $WHO's run — it has run $ran s, the limit is $MAX_RUN_SECONDS s"
+        reap_run
+        exit 75
+    fi
     [ "$((ticks % GUARD_SECONDS))" -eq 0 ] && watch_run
     [ "$((ticks % WATCH_SECONDS))" -eq 0 ] || continue
     follow_plex
@@ -786,5 +883,10 @@ done
 
 wait "$child"
 status=$?
+# The result an identical demand may take: green, on a tree that did not move.
+if [ "$status" -eq 0 ] && [ -n "$demand" ] &&
+    [ "$(python3 "$SCRIPTS/tree_state.py" key -- "$@" 2>/dev/null)" = "$key" ]; then
+    echo "$key" > "$RESULTS/${demand##*/}"
+fi
 say "$WHO done (exit $status)"
 exit $status
