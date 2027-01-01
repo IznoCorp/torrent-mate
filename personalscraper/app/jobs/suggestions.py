@@ -23,9 +23,11 @@ from personalscraper.acquire.suggestions_refresh import (
     awaits_card_titles,
     refresh_suggestions,
 )
+from personalscraper.acquire.viewed_suggestions import VIEWED_PER_RUN, refresh_viewed
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
 from personalscraper.app.acquisition.follow_rules import MIN_INTERVAL_S
 from personalscraper.app.acquisition.held_titles import held_titles
+from personalscraper.app.acquisition.viewed_titles import watched_by_accounts
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.app.store.store import build_app_store
 from personalscraper.core.event_bus import EventBus
@@ -33,6 +35,8 @@ from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.viewed_suggestions import ViewedSeed
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -72,6 +76,7 @@ def run(
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
         on_report: Told the run's summary (asked, failed, stored, remaining, fresh, withdrawn, details_remaining,
+            viewed_asked, viewed_failed, viewed_stored, viewed_remaining,
             synopses_stored, synopses_remaining; rules_matched, rules_failed, rules_requested and rules_unread
             when a follow rule was due).
 
@@ -105,13 +110,23 @@ def run(
                 popular=popular_titles(app_context.provider_registry),
                 rejected=_rejections(config),
             )
+            viewed = refresh_viewed(
+                store,
+                _watched(config, store, now),
+                providers,
+                now=now,
+                calls=report.calls_left,
+                cards=card_reader(app_context.provider_registry),
+                show_titles=show_titles(app_context.provider_registry),
+                max_seeds=min(max_seeds, VIEWED_PER_RUN),
+            )
             synopses_stored, synopses_remaining = complete_synopses(
                 store,
                 held_titles(index),
                 _synopsis_clients(app_context.provider_registry),
                 language=config.scraper.language,
                 now=now,
-                calls=report.calls_left,
+                calls=viewed.calls_left,
             )
         finally:
             store.close()
@@ -125,6 +140,10 @@ def run(
             "fresh": report.fresh,
             "withdrawn": report.withdrawn,
             "details_remaining": report.details_remaining,
+            "viewed_asked": viewed.asked,
+            "viewed_failed": viewed.failed,
+            "viewed_stored": viewed.stored,
+            "viewed_remaining": viewed.remaining,
             "synopses_stored": synopses_stored,
             "synopses_remaining": synopses_remaining,
             **rules,
@@ -135,7 +154,25 @@ def run(
         if row is not None:
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
-    return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
+    return JobResult(1 if report.asked + viewed.asked == 0 and report.failed + viewed.failed > 0 else 0, counts)
+
+
+def _watched(config: Config, store: AcquireStore, now: float) -> list[list[ViewedSeed]]:
+    """Read what each account watched, its seeds.
+
+    Args:
+        config: The typed configuration.
+        store: The acquire store (the aired catalogue).
+        now: Unix time.
+
+    Returns:
+        Each account's seeds.
+    """
+    app = build_app_store(config)
+    try:
+        return watched_by_accounts(app, store.catalogue, now=now)
+    finally:
+        app.close()
 
 
 def _match_rules(

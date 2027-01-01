@@ -37,7 +37,12 @@ _CASES = {
     "a film resumed the same evening": ("movie", _film(_OLD, _OLD + 3600), None, SeedWeight.WHOLE),
     "a film marked by hand": ("movie", _film(_OLD, marked=True), None, None),
     "a film given up while listened to": ("movie", _film(_OLD, finished=False), None, None),
-    "a film given up then finished": ("movie", _film(_OLD, finished=False) + _film(_OLD + _DAY), None, SeedWeight.WHOLE),
+    "a film given up then finished": (
+        "movie",
+        _film(_OLD, finished=False) + _film(_OLD + _DAY),
+        None,
+        SeedWeight.WHOLE,
+    ),
     # Shows merely tried.
     "one episode of many, long ago": ("show", _ep(1), _aired(10), None),
     "two episodes of many, three months ago": ("show", _ep(1, 2, at=_NOW - 90 * _DAY), _aired(10), None),

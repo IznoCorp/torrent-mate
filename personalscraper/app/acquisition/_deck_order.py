@@ -1,4 +1,6 @@
-"""The order the deck is read in: films and shows in turn, each kind's personal cards before its popular ones.
+"""The order the deck is read in: films and shows in turn, each kind's cards from most to least the reader's own.
+
+Those from what the reader watched come first, then those from what is held or followed, then the popular ones.
 
 What was never shown comes whole before what was, whatever its kind.
 
@@ -15,21 +17,24 @@ from typing import Final
 
 from personalscraper.acquire.domain import FollowKind, SuggestionRow
 
-#: A popular card's key stands above every personal one's.
-_POPULAR_TIER: Final[int] = 1 << 40
+#: The width of one tier: a card of what the reader watched stands in the first, by its rank; a held or followed
+#: title's in the second, by its key; a popular one's in the third.
+_TIER: Final[int] = 1 << 40
 
 #: A card shown in a later round stands behind every card of an earlier one, and of none.
-_ROUND: Final[int] = 1 << 41
+_ROUND: Final[int] = 1 << 42
 
 #: How a cursor names the deck's place: the films' key, the shows' key, the kind of the last card.
 _MARK: Final[str] = "d"
 
 
 def _place(row: SuggestionRow, seen: Mapping[tuple[str, str, str], int]) -> int:
-    """Return a card's place among its kind: by the round it was shown in, then personal before popular, then key."""
+    """Return a card's place among its kind: by the round it was shown in, then its tier, then rank or key."""
     assert row.id is not None  # read from the store
-    tier = _POPULAR_TIER if row.reason == "popular_now" else 0
-    return seen.get((row.provider, row.provider_id, row.kind), 0) * _ROUND + tier + row.id
+    shown = seen.get((row.provider, row.provider_id, row.kind), 0) * _ROUND
+    if row.rank is not None:
+        return shown + row.rank + 1
+    return shown + (2 if row.reason == "popular_now" else 1) * _TIER + row.id
 
 
 def in_turn(
@@ -48,8 +53,11 @@ def in_turn(
     movies, shows, last = 0, 0, ""
     if cursor is not None:
         first, second, last = cursor.removeprefix(_MARK).split("-")
-        oldest = min((row.id for row in rows if row.id is not None), default=0)
-        movies, shows = (one if one % _POPULAR_TIER >= oldest else 0 for one in (int(first), int(second)))
+        oldest = min((row.id for row in rows if row.id is not None and row.rank is None), default=0)
+        # A RANK OUTLIVES THE DECK'S REBUILD; a key of a deck since replaced does not.
+        movies, shows = (
+            one if one % _ROUND < _TIER or one % _TIER >= oldest else 0 for one in (int(first), int(second))
+        )
     places = {"movie": movies, "show": shows}
 
     def place(row: SuggestionRow) -> int:

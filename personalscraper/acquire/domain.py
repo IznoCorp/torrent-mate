@@ -51,10 +51,12 @@ FollowScope = Literal["follow", "request"]
 RequesterVia = Literal["follow", "request"]
 #: What put a ``wanted`` row in the queue: a person's ask, or the engine's own rule.
 WantedTrigger = Literal["manual", "automatic"]
-#: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
-#: an account follows (``suggestion.reason``); or the reader put it on its Plex watchlist, which no row of
-#: the deck says (``app.db``'s ``plex_watchlist``).
-SuggestionReason = Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now"]
+#: Why a title is suggested, as the CODE the interface words: it resembles one the reader watched
+#: (``viewed_suggestion``), one the library holds, or one an account follows (``suggestion.reason``); or the reader put
+#: it on its Plex watchlist, which no row of the deck says (``app.db``'s ``plex_watchlist``); or it is popular now.
+SuggestionReason = Literal[
+    "similar_to_viewed", "similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now"
+]
 #: How the last suggestions refresh's ask of one recommendation source ended (``suggestion_source.outcome``):
 #: a call answered; none answered and one was refused (401, 403); none answered and none was refused (an outage).
 SourceOutcome = Literal["answered", "refused", "unreachable"]
@@ -1102,6 +1104,8 @@ class SuggestionRow:
         details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
             language; a show's is TVDB's, migration 056) and poster (migration 045); ``None`` while not
             done, for the next refresh to take.
+        rank: For a card a title the reader watched brought, its place among such cards, set at the read; ``None``
+            on a card of the deck.
     """
 
     provider: str
@@ -1118,6 +1122,7 @@ class SuggestionRow:
     external_ids: dict[str, str] = field(default_factory=dict)
     details_at: int | None = None
     also_seeds: tuple[str, ...] = ()
+    rank: int | None = None
 
 
 @dataclass(frozen=True)

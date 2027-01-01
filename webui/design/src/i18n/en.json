@@ -6511,6 +6511,14 @@
       "on_plex_watchlist": {
         "unnamed": "You put it aside on Plex."
       },
+      "similar_to_viewed": {
+        "named": "Because you watched {{titles}}.",
+        "unnamed": "Close to what you watched.",
+        "counted_one": "Matched by {{figure}} title you watched.",
+        "counted_other": "Matched by {{figure}} titles you watched.",
+        "countedNamed_one": "Matched by {{figure}} title you watched, including {{titles}}.",
+        "countedNamed_other": "Matched by {{figure}} titles you watched, including {{titles}}."
+      },
       "similar_to_owned": {
         "named": "Like {{titles}}, in the library.",
         "unnamed": "Suggested from the library, when the suggestions were last updated.",

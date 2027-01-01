@@ -620,6 +620,27 @@ class CatalogueStore:
                 (provider, provider_id, attempted_at),
             )
 
+    def aired_numbers(self, provider: str, provider_id: str, today: date) -> frozenset[tuple[int, int]] | None:
+        """Name a show's aired episodes, its specials left out.
+
+        Args:
+            provider: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id at that provider.
+            today: The reference date.
+
+        Returns:
+            ``(season, episode)`` of each; ``None`` when the show was never fetched.
+        """
+        listed = self.episodes(provider, provider_id)
+        if listed is None:
+            return None
+        conn = self._reader() if self._read_only else self._ensure_open()
+        assert conn is not None  # the episodes were read from it
+        status = self._show(conn, (provider, provider_id))[0]
+        return frozenset(
+            (one.season, one.episode) for one in with_aired_by(status, listed) if one.season >= 1 and one.aired(today)
+        )
+
     def episodes(self, provider: str, provider_id: str) -> list[CatalogueEpisode] | None:
         """Read a show's catalogue.
 

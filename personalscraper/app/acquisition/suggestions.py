@@ -8,6 +8,7 @@ A refresh (``personalscraper acquisition-suggestions-refresh``,
   ownership read, as the search's ``owned``);
 * a standing FOLLOW holds its id: a ``followed_series`` row of scope ``follow`` that is not removed
   (a paused follow counts, a request row and a removed follow do not, as the search's ``followed``);
+* the reader WATCHED it and it brought the card (a title watched is not suggested to who watched it);
 * the reader REJECTED it: the rejection is the rejecting account's alone (O-9 A, K3-G7), held in
   ``app.db`` and reached through the :class:`RejectionStore` seam; :meth:`Suggestions.reject` and
   :meth:`Suggestions.undo_rejection` write it.
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import hmac
 import re
+import zlib
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass, replace
@@ -53,6 +55,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
+from personalscraper.acquire.suggestion_popular import row_tokens
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition._deck_order import in_turn
 from personalscraper.app.acquisition.completeness import is_held
@@ -67,6 +70,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries, FollowKind, SuggestionReason, SuggestionRow
+    from personalscraper.acquire.viewed_suggestions import ViewedSeed
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import HeldReader
@@ -444,6 +448,7 @@ class Suggestions:
         refresh_cron: Callable[[], str | None] | None = None,
         held: Callable[[], Collection[object]] | None = None,
         watchlist: Callable[[Actor], Sequence[SuggestionRow]] | None = None,
+        viewed: Callable[[Actor, AcquireStore], Sequence[ViewedSeed]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -465,8 +470,10 @@ class Suggestions:
             held: The titles of the library that can bring suggestions; raises ``IndexUnavailable`` when it cannot
                 be read. ``None`` says nothing of it.
             watchlist: Reads the actor's own account's Plex watchlist, as last read; ``None`` offers none.
+            viewed: Reads the titles the actor's own account watched; ``None`` draws nothing from them.
         """
         self._watchlist = watchlist
+        self._viewed = viewed
         self._held = held
         self._refresh_cron = refresh_cron
         self._titles = titles
@@ -519,7 +526,10 @@ class Suggestions:
             # THE DECK IS READ WHOLE on every page, the reader's rejections asked once for all of it: its two
             # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
             # serves (row 939).
-            left = [] if plex and after is not None else self._left(actor, store, ownership, _whole(store), watched)
+            own, viewed = ([], {}) if plex and after is not None else self._own_viewed(actor, store)
+            left = (
+                [] if plex and after is not None else self._left(actor, store, ownership, _whole(store), own, watched)
+            )
             if after is None:
                 totals = {"movie": 0, "show": 0}
                 for row in left:
@@ -533,8 +543,8 @@ class Suggestions:
                 place = cursor if cursor is not None and cursor.startswith("d") else None
                 served = [(row, at, None) for row, at in in_turn(left, place, store.suggestions.seen(actor.account_id))]
             served = served[:limit]
-            titles = self._seed_titles(actor, store, [row for row, _, _ in served])
-            source = store.suggestions.source()
+            titles = self._seed_titles(actor, store, [row for row, _, _ in served], viewed)
+            source = store.suggestions.source() or (own[0].provider if own else None)
             bare = not plex and cursor is None and source is None and self._nothing_to_resemble(store)
         book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
         items = tuple(
@@ -641,6 +651,7 @@ class Suggestions:
         store: AcquireStore,
         ownership: HeldReader,
         rows: Sequence[SuggestionRow],
+        own: Sequence[SuggestionRow] = (),
         watched: Sequence[SuggestionRow] = (),
     ) -> list[SuggestionRow]:
         """The rows the reader neither owns, follows nor rejected, in deck order: what a page may serve.
@@ -650,13 +661,18 @@ class Suggestions:
             store: The acquire store, open.
             ownership: The library's ownership, open.
             rows: Rows of the deck, in deck order.
+            own: The cards the reader's own viewing brought; each stands for the deck's card of its title.
             watched: The reader's watchlist, whose titles are no suggestion.
 
         Returns:
             The rows left.
         """
         on_watchlist = {one for row in watched for one in _every_key(row)}
-        rows = self._own_taste(actor, store, ownership, rows)
+        theirs = {token for row in own for token in row_tokens(row)}
+        rows = [
+            *own,
+            *(row for row in self._own_taste(actor, store, ownership, rows) if row_tokens(row).isdisjoint(theirs)),
+        ]
         # UNDER EVERY ID: a title refused from a follow rule is known by its TMDB id, its card by a slug.
         rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
         return [
@@ -667,6 +683,43 @@ class Suggestions:
             and not self._follows(actor, store, row)
             and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]
+
+    def _own_viewed(self, actor: Actor, store: AcquireStore) -> tuple[list[SuggestionRow], dict[str, ViewedSeed]]:
+        """Gather the cards the reader's own viewing brought, ranked; another account's viewing brings nothing here.
+
+        Each seed's first card comes before any seed's second; among them the heaviest and latest watched first.
+
+        Args:
+            actor: The reader.
+            store: The acquire store, open.
+
+        Returns:
+            The cards, one per title, and the reader's seeds by the key their cards name.
+        """
+        seeds = [] if self._viewed is None else list(self._viewed(actor, store))
+        if not seeds:
+            return [], {}
+        by_token = {token: seed for seed in reversed(seeds) for token in seed.tokens}
+        watched = set(by_token)
+        best: dict[str, ViewedSeed] = {}
+        places: dict[str, int] = {}
+        cards: list[SuggestionRow] = []
+        for row in store.viewed.rows():
+            kind, provider, number = row.seed_key.split(":", 2)
+            seed = by_token.get((provider, number) if provider == "imdb" else (kind, provider, number))
+            if seed is None or not row_tokens(row).isdisjoint(watched):
+                continue
+            place = places.get(row.seed_key, 0)
+            places[row.seed_key] = place + 1
+            best[row.seed_key] = seed
+            cards.append(replace(row, rank=_rank_of(place, seed, row)))
+        taken: set[tuple[str, ...]] = set()
+        own: list[SuggestionRow] = []
+        for row in sorted(cards, key=lambda one: one.rank or 0):
+            if row_tokens(row).isdisjoint(taken):
+                taken |= row_tokens(row)
+                own.append(row)
+        return own, best
 
     def _own_taste(
         self, actor: Actor, store: AcquireStore, ownership: HeldReader, rows: Sequence[SuggestionRow]
@@ -738,7 +791,8 @@ class Suggestions:
             store.suggestions.mark_seen(actor.account_id, keys)
             # THE SAME CARDS AS A PAGE SERVES.
             watched = [] if self._watchlist is None else list(self._watchlist(actor))
-            cards = self._left(actor, store, ownership, _whole(store), watched)
+            own, _ = self._own_viewed(actor, store)
+            cards = self._left(actor, store, ownership, _whole(store), own, watched)
             read = [_key_of(row) for row in cards if kind is None or row.kind == kind]
             marked = store.suggestions.seen(actor.account_id)
             restarted = bool(read) and all(key in marked for key in read)
@@ -763,6 +817,8 @@ class Suggestions:
         title = _keyed_by(suggestion_id)
         with closing(self._open_store()) as store:
             card = store.suggestions.card(*title)
+            if card is None:
+                card = next((row for row in self._own_viewed(actor, store)[0] if _key_of(row) == title), None)
         if card is None and self._watchlist is not None:
             card = next((row for row in self._watchlist(actor) if _key_of(row) == title), None)
         if card is None:
@@ -788,7 +844,13 @@ class Suggestions:
             raise AppNotFound("This account rejected no suggestion of this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
         self._bus.emit(SuggestionsChanged(account_ids=(actor.account_id,)))
 
-    def _seed_titles(self, actor: Actor, store: AcquireStore, rows: Sequence[SuggestionRow]) -> dict[_Seed, str]:
+    def _seed_titles(
+        self,
+        actor: Actor,
+        store: AcquireStore,
+        rows: Sequence[SuggestionRow],
+        viewed: Mapping[str, ViewedSeed],
+    ) -> dict[_Seed, str]:
         """Name the seeds of a page's cards by their titles, each seed read once.
 
         A followed seed's title is its standing follow's, told to a reader of that follow alone; an
@@ -799,6 +861,7 @@ class Suggestions:
             actor: Who reads: the follows named are those it may read.
             store: The acquire store (the follows).
             rows: The page's rows.
+            viewed: The reader's own watched titles by the key their cards name.
 
         Returns:
             ``(reason, seed_key, kind)`` → the title, for the seeds something still holds and the
@@ -807,6 +870,8 @@ class Suggestions:
         titles: dict[_Seed, str] = {}
         seeds = dict.fromkeys((r.reason, r.seed_key, r.kind) for r in rows)
         for reason, seed_key, kind in seeds:
+            if reason == "similar_to_viewed" and (title := self._watched_title(viewed.get(seed_key))):
+                titles[(reason, seed_key, kind)] = title
             if reason != "similar_to_followed":
                 continue
             ref = media_ref_of(*_split_seed(seed_key))
@@ -831,6 +896,21 @@ class Suggestions:
         except IndexUnavailable:
             log.warning("app.acquisition.suggestions.index_unavailable")
         return titles
+
+    def _watched_title(self, seed: ViewedSeed | None) -> str | None:
+        """Name a title the reader watched: the library's when it holds it, else Plex's (row 811).
+
+        Args:
+            seed: The watched title, ``None`` when the card's is no longer among the reader's.
+
+        Returns:
+            Its title, ``None`` when none is known.
+        """
+        if seed is None:
+            return None
+        if self._titles is None:
+            return seed.title or None
+        return self._titles.book().of(seed.ref, "movie" if seed.kind == "movie" else "show", seed.title) or None
 
     def _follows(self, actor: Actor, store: AcquireStore, row: SuggestionRow) -> bool:
         """Whether a standing follow of the reader's own holds the title's provider id.
@@ -897,6 +977,23 @@ def _whole(store: AcquireStore) -> list[SuggestionRow]:
         rows.extend(batch)
         cursor = batch[-1].id
     return rows
+
+
+def _rank_of(place: int, seed: ViewedSeed, row: SuggestionRow) -> int:
+    """Order the cards the reader's viewing brought: a number that stays while the seed is not watched again.
+
+    Args:
+        place: The card's place among its seed's.
+        seed: The watched title.
+        row: The card.
+
+    Returns:
+        Below ``2**40``: the place, then how heavy the seed is, then how lately it was watched, then the card.
+    """
+    later = (1 << 25) - 1 - int(seed.watched_at // 600)
+    return (
+        (min(place, 15) << 36) | (int(seed.weight) << 34) | (later << 9) | (zlib.crc32(row.provider_id.encode()) % 512)
+    )
 
 
 def _stands(row: FollowedSeries) -> bool:

@@ -6511,6 +6511,14 @@
       "on_plex_watchlist": {
         "unnamed": "Vous l'avez mis de côté sur Plex."
       },
+      "similar_to_viewed": {
+        "named": "Parce que vous avez vu {{titles}}.",
+        "unnamed": "Proche de ce que vous avez vu.",
+        "counted_one": "Recoupé par {{figure}} titre que vous avez vu.",
+        "counted_other": "Recoupé par {{figure}} titres que vous avez vus.",
+        "countedNamed_one": "Recoupé par {{figure}} titre que vous avez vu, dont {{titles}}.",
+        "countedNamed_other": "Recoupé par {{figure}} titres que vous avez vus, dont {{titles}}."
+      },
       "similar_to_owned": {
         "named": "Ressemble à {{titles}}, dans la médiathèque.",
         "unnamed": "Proposé d'après la médiathèque, à la dernière mise à jour des suggestions.",

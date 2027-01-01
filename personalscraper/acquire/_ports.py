@@ -1156,6 +1156,36 @@ class TorrentUploadSubStore(Protocol):
 
 
 @runtime_checkable
+class ViewedSubStore(Protocol):
+    """Writer + reader for the cards the titles watched bring (migration 070)."""
+
+    def asked_at(self) -> dict[str, int]:
+        """Return when each watched title was last asked."""
+        ...
+
+    def replace(self, seed_key: str, rows: Sequence[SuggestionRow], now: int) -> None:
+        """Write what one watched title brings, over what it brought before."""
+        ...
+
+    def forget(self, seed_keys: Collection[str]) -> None:
+        """Drop titles with what they brought."""
+        ...
+
+    def rows(self) -> list[SuggestionRow]:
+        """Return every card, in the order written."""
+        ...
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return one card per title TMDB has not answered for."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write what TMDB answered for one title."""
+        ...
+
+
 class SuggestionSubStore(Protocol):
     """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 045)."""
 
@@ -1479,6 +1509,11 @@ class AcquireStore(Protocol):
     @property
     def rules(self) -> _RuleSubStore:
         """``follow_rule`` sub-store: the follow rules (opens on access)."""
+        ...
+
+    @property
+    def viewed(self) -> ViewedSubStore:
+        """The cards the titles watched bring."""
         ...
 
     @property
