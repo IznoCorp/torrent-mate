@@ -90,6 +90,7 @@ from personalscraper.conf.staging import find_by_file_type, folder_name, staging
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.folder_renames import rename_folder
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
@@ -1977,7 +1978,7 @@ class StagedMedia:
                 one
                 for one in there
                 for video in taken.intersection(videos)
-                if one.parent == video.parent and one.name.startswith((f"{video.stem}.", f"{video.stem}-"))
+                if one.parent == video.parent and (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
             }
             try:
                 self._move_files([one for one in there if one not in kept], filed, origin)

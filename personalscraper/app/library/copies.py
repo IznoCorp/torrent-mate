@@ -244,6 +244,7 @@ class FolderContent:
         modified: Each video's modification time on disk, in whole seconds.
         others: Every other file a deletion would lose (NFC), sorted.
         files: Every file of the folder but macOS's own (NFC): its size, and its modification time in whole seconds.
+        hints: Those of *others* that only tell Plex who their folder is: nothing is lost with the folder.
     """
 
     videos: Mapping[str, int]
@@ -251,7 +252,13 @@ class FolderContent:
     modified: Mapping[str, int]
     others: tuple[str, ...]
     files: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    hints: frozenset[str] = frozenset()
 
+
+#: The file the application writes in each folder it scrapes, and the lines of it that only say who the folder is. A
+#: line of another kind (an episode placed by hand) is work a deletion would lose.
+_PLEX_HINT: Final[str] = ".plexmatch"
+_PLEX_IDENTITY: Final[frozenset[str]] = frozenset({"title", "show", "year", "tvdbid", "tmdbid", "imdbid", "guid"})
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
 _DURATION_TOLERANCE_PERCENT: Final[int] = 5
@@ -417,6 +424,27 @@ def listed(directory: Path) -> Iterator[tuple[str, Path]]:
             yield unicodedata.normalize("NFC", (base / name).relative_to(directory).as_posix()), base / name
 
 
+def _only_says_who_its_folder_is(path: Path) -> bool:
+    """Whether a « .plexmatch » holds nothing but the identity of the folder it is in.
+
+    Args:
+        path: The file.
+
+    Returns:
+        ``True`` when each of its lines is blank, a comment or an identity; ``False`` when one is not, or it cannot
+        be read.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        lines = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()]
+    except (OSError, UnicodeError):
+        return False
+    return all(
+        not line or line.startswith("#") or line.partition(":")[0].strip().casefold() in _PLEX_IDENTITY for line in lines
+    )
+
+
 def read_folder(directory: Path) -> FolderContent | None:
     """Read what a media folder holds on disk: its videos, its subtitles and what else would be lost.
 
@@ -431,6 +459,7 @@ def read_folder(directory: Path) -> FolderContent | None:
     subtitles: list[str] = []
     modified: dict[str, int] = {}
     others: list[str] = []
+    hints: set[str] = set()
     files: dict[str, tuple[int, int]] = {}
     try:
         for relative, path in listed(directory):
@@ -445,6 +474,8 @@ def read_folder(directory: Path) -> FolderContent | None:
                 subtitles.append(relative)
             elif not is_disposable(relative):
                 others.append(relative)
+                if path.name == _PLEX_HINT and _only_says_who_its_folder_is(path):
+                    hints.add(relative)
     except OSError:
         return None
     # A video named as a clip that may be the film is no copy's leftover: said, it keeps the copy whole.
@@ -464,6 +495,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         modified=modified,
         others=tuple(sorted(others)),
         files=files,
+        hints=frozenset(hints),
     )
 
 
@@ -510,9 +542,11 @@ def unaccounted(reports: Sequence[CopyReport], contents: Sequence[FolderContent 
     """
     return next(
         (
-            f"{report.folder}/{content.others[0]}"
+            f"{report.folder}/{name}"
             for index, (report, content) in enumerate(zip(reports, contents, strict=True))
-            if index != best and content is not None and content.others
+            if index != best and content is not None
+            for name in content.others
+            if name not in content.hints
         ),
         None,
     )

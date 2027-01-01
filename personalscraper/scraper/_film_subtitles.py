@@ -763,7 +763,9 @@ def name_film_subtitles(
     """
     folder = former.parent
     try:
-        others = [one for one in root_feature_videos(folder) if one.name not in (video.name, former.name)]
+        # In one spelling: a disk may list decomposed the name the scrape builds composed.
+        own = {unicodedata.normalize("NFC", one.name) for one in (video, former)}
+        others = [one for one in root_feature_videos(folder) if unicodedata.normalize("NFC", one.name) not in own]
         groups = _groups(folder)
         there = groups if folder == movie_dir else _groups(movie_dir)
     except OSError as exc:

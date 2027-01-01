@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -787,9 +788,13 @@ def own_files(folder: Path, mine: Tunnel, journeys: Sequence[Tunnel]) -> OwnFile
         near = [
             video for video in videos if one.parent == video.parent or (one.parent == Path() and video not in placed)
         ]
-        bearing = [video for video in near if one.name.startswith((f"{video.stem}.", f"{video.stem}-"))]
-        longest = max((len(video.stem) for video in bearing), default=0)
-        bearers = {video for video in bearing if len(video.stem) == longest}
+        bearing = {
+            video: len(unicodedata.normalize("NFC", video.stem))
+            for video in near
+            if (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
+        }
+        longest = max(bearing.values(), default=0)
+        bearers = {video for video, length in bearing.items() if length == longest}
         if bearers & own:
             (going if bearers <= own else staying).add(one)
     for home in _release_folders(folder, mine, journeys):

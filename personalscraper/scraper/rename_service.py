@@ -338,7 +338,12 @@ def name_back(folder: Path) -> bool:
     Raises:
         OSError: The parent cannot be listed, or the rename was refused.
     """
-    left = [one for one in folder.parent.iterdir() if before_case_rename(one.name) == folder.name and one.is_dir()]
+    wanted = unicodedata.normalize("NFC", folder.name)
+    left = [
+        one
+        for one in folder.parent.iterdir()
+        if unicodedata.normalize("NFC", before_case_rename(one.name) or "") == wanted and one.is_dir()
+    ]
     if len(left) != 1 or os.path.lexists(folder):
         return False
     rename_folder(left[0], folder)

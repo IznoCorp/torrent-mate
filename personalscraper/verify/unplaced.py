@@ -19,6 +19,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path, is_trailer_path
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.episode_names import episodes_said
 from personalscraper.naming_patterns import SEASON_DIR_RE, release_key
 from personalscraper.verify.episode_names import is_episode_file_name
@@ -184,7 +185,7 @@ def _companions(show: Path, lone: set[Path], placed: Iterable[Path]) -> set[Path
         # The unplaced first: of two videos of one name, the file stays with the one that stays.
         near = [video for video in (*lone, *placed) if folder in (Path(), video.parent)]
         for file in (show / folder).iterdir():
-            bearing = [video for video in near if file.name.startswith(video.stem)]
+            bearing = [video for video in near if after_prefix(file.name, video.stem) is not None]
             if bearing and file.is_file() and max(bearing, key=lambda video: len(video.stem)) in lone:
                 found.add(folder / file.name)
     return found

@@ -169,3 +169,21 @@ def test_what_goes_with_a_video_is_found_in_either_form(tmp_path: Path, video_fo
     kept = tmp_path / "Kept.mkv"
     # The copy kept has the same French subtitle beside it: nothing French would be lost.
     assert french_subtitle_among([subtitle], video.name, [tmp_path / "Kept.fr.srt"], kept.name) is None
+
+
+def test_a_staged_films_video_listed_decomposed_is_not_a_second_video(tmp_path: Path) -> None:
+    """An HFS+ disk lists decomposed the name the scrape built composed: nothing was renamed, and nothing said."""
+    (tmp_path / f"{_as('NFD', _ACCENT_LAST)}.mkv").write_bytes(b"video")
+    (tmp_path / "Release.French.srt").write_bytes(b"lines")
+
+    name_film_subtitles(
+        tmp_path,
+        tmp_path / f"{_as('NFC', _ACCENT_LAST)}.mkv",
+        ScrapeResult(media_path=tmp_path, media_type="movie"),
+        former=tmp_path / "Release.mkv",
+        titles=(_ACCENT_LAST,),
+        years=(2001,),
+        dry_run=False,
+    )
+
+    assert _names(tmp_path) == {f"{_ACCENT_LAST}.fr.srt": b"lines"}
