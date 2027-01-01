@@ -34,6 +34,10 @@ Neither Plex's identifiers, session ids nor tokens are served.
 
 ## Not captured
 
-No running session was captured: the fields of `/status/sessions` are read as python-plexapi names them, and an
-absent one is tolerated. The shapes of the history, `/accounts`, `/devices` and `/api/v2/home/users` were read on
+One running session was captured (an Apple TV, direct play, 2027-01-01, field names only): `Player` carries
+`machineIdentifier`, `product`, `version`, `platform`, `local`, `relayed`, `state`, `userID`,
+`playbackSessionId`; `Session` carries `id`, `bandwidth`, `location`; a direct play has no `TranscodeSession` and
+`Part.decision=directplay`; the codecs are on `Media`. A converted playback was not captured: it is read as
+python-plexapi names it. An absent field is tolerated. That Apple TV (Plex 2026.24.1) is listed by no
+`/clients`: playing and not commandable is the normal case. The shapes of the history, `/accounts`, `/devices` and `/api/v2/home/users` were read on
 the real server on 2027-01-01 (field names and types only).

@@ -9,7 +9,7 @@ import pytest
 
 from personalscraper.api.plex_account import PlexAccountClient
 from personalscraper.api.plex_playback import PlexPlayback
-from tests._doubles.plex_server import FakePlex, fake_plex
+from tests._doubles.plex_server import FakePlex, captured_session, fake_plex
 
 _TOKEN = "PLEX-T0KEN-DO-NOT-LOG"
 
@@ -125,8 +125,20 @@ def test_what_plays_is_read_with_who_where_and_how_it_is_delivered(server: FakeP
     assert (one.delivery, one.reason, one.resolution_to, one.kbps) == ("converted", "video_format", "720", 4000)
 
 
+def test_the_captured_running_session_is_read(server: FakePlex) -> None:
+    """A direct play on an Apple TV, as one was captured."""
+    server.json("/status/sessions", {"size": 1, "Metadata": [captured_session()]})
+
+    playing = _client(server).sessions()
+
+    assert playing is not None
+    [one] = playing
+    assert (one.session_key, one.session_id, one.player_id, one.version) == ("4", "session-1", "atv-1", "2026.24.1")
+    assert (one.delivery, one.reason, one.local, one.kbps, one.state) == ("direct", None, True, 2332, "playing")
+
+
 def test_a_field_plex_leaves_out_is_left_unknown(server: FakePlex) -> None:
-    """No running session was captured: nothing but the keys a playback is told by is required."""
+    """Nothing but the keys a playback is told by is required."""
     server.json("/status/sessions", {"Metadata": [{"sessionKey": "1", "ratingKey": "5"}, {"title": "no key"}]})
 
     playing = _client(server).sessions()

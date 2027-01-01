@@ -160,3 +160,76 @@ def fake_plex() -> Iterator[FakePlex]:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def captured_session(*, machine_id: str = "atv-1", state: str = "playing", rating_key: int = 901) -> dict[str, Any]:
+    """One running direct play, in the shape captured on an Apple TV on 2027-01-01 (GET only; values invented).
+
+    A direct play carries no ``TranscodeSession``; the codecs are on ``Media``, the decision on ``Part``.
+
+    Args:
+        machine_id: The player's identifier.
+        state: What the player does.
+        rating_key: The item.
+
+    Returns:
+        One entry of ``/status/sessions``' ``Metadata``.
+    """
+    return {
+        "type": "episode",
+        "ratingKey": str(rating_key),
+        "key": f"/library/metadata/{rating_key}",
+        "sessionKey": "4",
+        "title": "The second",
+        "grandparentTitle": "A show",
+        "grandparentRatingKey": "900",
+        "grandparentKey": "/library/metadata/900",
+        "parentRatingKey": "899",
+        "parentIndex": 1,
+        "index": 2,
+        "year": 2001,
+        "duration": 1800000,
+        "viewOffset": 61000,
+        "viewCount": 1,
+        "librarySectionID": "2",
+        "Media": [
+            {
+                "id": 11,
+                "audioCodec": "ac3",
+                "videoCodec": "hevc",
+                "bitrate": 2332,
+                "container": "mkv",
+                "videoResolution": "1080",
+                "height": 1080,
+                "width": 1920,
+                "selected": True,
+                "Part": [
+                    {
+                        "id": 12,
+                        "decision": "directplay",
+                        "selected": True,
+                        "Stream": [
+                            {"id": 7, "streamType": 1, "location": "direct", "height": 1080},
+                            {"id": 8, "streamType": 2, "location": "direct", "selected": True, "displayTitle": "VF"},
+                        ],
+                    }
+                ],
+            }
+        ],
+        "User": {"id": "7", "title": "someone"},
+        "Player": {
+            "machineIdentifier": machine_id,
+            "title": "Living room",
+            "product": "Plex for Apple TV",
+            "platform": "tvOS",
+            "platformVersion": "27.2.1",
+            "version": "2026.24.1",
+            "state": state,
+            "local": True,
+            "relayed": False,
+            "secure": True,
+            "userID": 7,
+            "playbackSessionId": "playback-1",
+        },
+        "Session": {"id": "session-1", "bandwidth": 2492, "location": "lan"},
+    }
