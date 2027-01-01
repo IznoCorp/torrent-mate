@@ -34,6 +34,7 @@ from personalscraper.indexer.release_linker import relink_after_rename
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_PATH,
     _ATTR_REIDENTIFIED_AT,
+    _provider_ids,
     dispatch_path_key,
     find_id_by_dispatch_path,
     find_id_by_second_folder,
@@ -45,11 +46,14 @@ from personalscraper.indexer.repos.unidentified_repo import forget
 from personalscraper.indexer.scanner._modes._item_stage import (
     REASON_NFO_UNREADABLE,
     _category_dirs_on_disk,
+    _nfo_metadata_for_dir,
+    build_item_row,
     scan_and_stage_dir,
 )
 from personalscraper.indexer.scanner._walker import videos_below
 from personalscraper.indexer.schema import ItemAttributeRow
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import parse_title_year
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -195,6 +199,56 @@ def _keep_entry_date(conn: sqlite3.Connection, staged: int, left: Sequence[int],
     upsert_attr(conn, ItemAttributeRow(item_id=staged, key=_ATTR_REIDENTIFIED_AT, value=str(int(time.time()))))
 
 
+def _ids_of(conn: sqlite3.Connection, item_id: int) -> dict[str, str]:
+    """The provider ids one row holds.
+
+    Args:
+        conn: The index.
+        item_id: The row.
+
+    Returns:
+        ``"family.key" → id``, as :func:`~personalscraper.indexer.repos.item_repo.upsert` compares them.
+    """
+    row = conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()
+    return {} if row is None else _provider_ids(row[0])
+
+
+def _drop_former_identity(
+    conn: sqlite3.Connection, item_id: int, former: dict[str, str], scraped: Path, kind: MediaItemKind
+) -> None:
+    """Give a row that was kept the new sheet's ids alone, when the sheet shares none with what the row held.
+
+    An upsert lays the incoming ids over the stored ones, family by family. A sheet naming a TMDB id only would leave a
+    former TVDB id on the row, and the former medium's catalogue would still be counted for it.
+
+    Args:
+        conn: The index.
+        item_id: The corrected folder's row, which holds no other folder.
+        former: The ids it held before the sheet was read.
+        scraped: The corrected folder.
+        kind: ``"movie"`` or ``"show"``.
+    """
+    title, year = parse_title_year(scraped.name)
+    meta, status = _nfo_metadata_for_dir(scraped, title, kind == "show")
+    sheet = build_item_row(
+        title=title,
+        kind=kind,
+        year=year,
+        category_id="",
+        tvdb_id=meta["tvdb_id"],
+        tmdb_id=meta["tmdb_id"],
+        imdb_id=meta["imdb_id"],
+        nfo_default=meta["canonical_provider"],
+        nfo_status=status,
+    )
+    said = _provider_ids(sheet["external_ids_json"])
+    if said and not said.items() & former.items():
+        conn.execute(
+            "UPDATE media_item SET external_ids_json = ?, canonical_provider = ? WHERE id = ?",
+            (sheet["external_ids_json"], sheet["canonical_provider"], item_id),
+        )
+
+
 def stage_corrected_folder(
     config: Config, disk: DiskConfig, folder: Path, scraped: Path, kind: MediaItemKind, *, left: Sequence[int] = ()
 ) -> int | None:
@@ -236,8 +290,11 @@ def stage_corrected_folder(
                 # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
                 forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)
                 stage_kept_folder(config, stays)
+        former = {owner: _ids_of(conn, owner) for owner in owners}
         staged = scan_and_stage_dir(conn, scraped, disk, category, kind, disks=config.disks)
         if staged is not None:
+            if staged in former and not _other_copies(conn, staged, own_keys):
+                _drop_former_identity(conn, staged, former[staged], scraped, kind)
             forget(conn, str(folder))  # the name it had: the scrape renames a folder nothing identified
             _keep_entry_date(conn, staged, list(dict.fromkeys((*left, *owners))), own_keys)
         # A folder that kept its name keeps its files' rows: the refresh sees nothing moved, so they follow here.
