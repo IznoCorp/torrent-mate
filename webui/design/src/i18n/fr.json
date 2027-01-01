@@ -2598,7 +2598,6 @@
       },
       "farLoadError": "Ces titres n'ont pas pu être chargés.",
       "unidentifiedAct": "Identifier",
-      "unidentifiedActOf": "Identifier {{title}}",
       "table": {
         "label": "Médias",
         "tick": "Sélectionner « {{title}} »",

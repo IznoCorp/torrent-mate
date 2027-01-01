@@ -22,7 +22,7 @@ vi.hoisted(() => {
 });
 
 const { deckCard } = await import("./discover-cards");
-const { DeckColumn, sheetReads } = await import("./deck-columns");
+const { DeckActs, DeckColumn, sheetReads } = await import("./deck-columns");
 const { deckColumnRead, deckPoster, deckScroll } = await import("./variants");
 
 /**
@@ -116,15 +116,19 @@ function column(over: Record<string, unknown> = {}): string {
 }
 
 describe("the card's column", () => {
-  it("says title, facts, genres, the sheet's parts, why, then the acts", () => {
+  it("says title, facts, genres, the sheet's parts, then why, and holds no act", () => {
     const markup = column().replace(/<span[^>]*>|<\/span>/g, "");
-    const order = ["Title 1", "2020 · Film · 77 min · 7,1 sur TMDB", "Animation", "ABOUT", "Recoupé par",
-      'data-follow="Title 1"', 'data-deck-pass="movie:tmdb:1"', 'data-deck-drop="movie:tmdb:1"'];
+    const order = ["Title 1", "2020 · Film · 77 min · 7,1 sur TMDB", "Animation", "ABOUT", "Recoupé par"];
     const places = order.map((words) => markup.indexOf(words));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((left, right) => left - right));
-    expect(markup).toContain('data-mediasheet="Title 1"');
-    expect(markup).toContain('data-provider="tmdb" data-provider-id="1" data-kind="movie"');
+    expect(markup).not.toMatch(/data-follow|data-deck-pass|data-deck-drop/);
+  });
+
+  // THE POSTER OPENS THE SHEET, THE REST THE PANEL (the operator, 2027-01-01), on this card as on every other.
+  it("opens the panel from its words, never the sheet", () => {
+    expect(column()).not.toContain("data-mediasheet");
+    expect(column()).toMatch(/<button[^>]*data-panel="sug:movie:tmdb:1"[^>]*>Title 1</);
   });
 
   it("puts what is known at once above what the sheet brings, on a phone", () => {
@@ -134,8 +138,10 @@ describe("the card's column", () => {
     expect(markup).toMatch(/class="[^"]*order-5[^"]*"[^>]*data-part="deck\/column-read"/);
   });
 
-  it("keeps the buttons to a desktop: a phone swipes", () => {
-    expect(column()).toMatch(/class="[^"]*\bhidden desk:flex\b[^"]*"><button[^>]*data-follow/);
+  it("leaves the two swipes a mouse cannot make under the pile, on a desktop alone", () => {
+    const acts = (top?: string) => renderToStaticMarkup(createElement(DeckActs, { top }));
+    expect(acts("movie:tmdb:1")).toMatch(/class="[^"]*\bhidden desk:flex\b.*data-deck-pass="movie:tmdb:1".*data-deck-drop="movie:tmdb:1"/);
+    expect(acts()).toBe("");
   });
 
   it("draws nothing of what is not known", () => {

@@ -2598,7 +2598,6 @@
       },
       "farLoadError": "These titles could not be loaded.",
       "unidentifiedAct": "Identify",
-      "unidentifiedActOf": "Identify {{title}}",
       "table": {
         "label": "Titles",
         "tick": "Select “{{title}}”",

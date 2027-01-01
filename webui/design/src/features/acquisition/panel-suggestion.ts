@@ -28,7 +28,7 @@ import { factsLine, reasonSegments } from "./suggestion-words";
 type Suggestion = Schemas["Suggestion"];
 
 /**
- * The act that takes a suggestion, said the same on its panel and on its deck card.
+ * The act that takes a suggestion, which leads its panel: no card holds it.
  *
  * A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
  * brings the episodes that are missing, as on the « + » screen. OTHERS FOLLOW IT: it is followed too.
