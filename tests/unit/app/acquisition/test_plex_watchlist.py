@@ -121,14 +121,14 @@ def _service(tmp_path: Path, app_store: AppStore, library: _Library | None = Non
 
 
 def _cards(service: Suggestions, account: str = _MINE, after: str | None = None, limit: int = 20) -> list[tuple]:
-    page = service.read(_actor(account), after, limit=limit)
+    page = service.read(_actor(account), after, limit=limit, plex=True)
     return [(card.provider_id, card.reason, card.standing) for card in page.items]
 
 
 def test_each_account_is_offered_its_own_watchlist_with_what_it_holds_and_follows_said_last(
     tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore, vault: TokenVault
 ) -> None:
-    """Its own list, ahead of the deck; what is held or followed is said, after it, and not counted."""
+    """Its own list, apart from the suggestions; what is held or followed is said, and read last."""
     mine = [_watched("movie", 1), _watched("movie", 2), _watched("show", 3), _watched("movie", 4)]
     _refresh(app_store, vault, _Plex({f"token-{_MINE}": mine, f"token-{_OTHER}": [_watched("movie", 9)]}))
     acquire.follow.add(
@@ -138,22 +138,26 @@ def test_each_account_is_offered_its_own_watchlist_with_what_it_holds_and_follow
             added_at=1,
         )
     )
-    # The deck holds a title of the watchlist too: it is one card, the watchlist's.
+    # The deck holds a title of the watchlist too: chosen already, it is no suggestion.
     acquire.suggestions.replace_deck([_row("tmdb", "4", "movie"), _row("tmdb", "7", "movie")])
     service = _service(tmp_path, app_store, _Library(movie_tmdb={2}))
 
     assert _cards(service) == [
         ("1", "on_plex_watchlist", None),
         ("4", "on_plex_watchlist", None),
-        ("7", "similar_to_owned", None),
         ("2", "on_plex_watchlist", "held"),
         ("3", "on_plex_watchlist", "followed"),
     ]
-    assert service.read(_actor(_MINE), None).totals == {"movie": 3, "show": 0}
-    assert [card[0] for card in _cards(service, _OTHER)] == ["9", "4", "7"]
+    assert [card[0] for card in _cards(service, _OTHER)] == ["9"]
+    suggested = {one: service.read(_actor(one), None) for one in (_MINE, _OTHER)}
+    assert {one: [card.provider_id for card in page.items] for one, page in suggested.items()} == {
+        _MINE: ["7"],
+        _OTHER: ["4", "7"],
+    }
+    assert (suggested[_MINE].totals, suggested[_MINE].plex_total) == ({"movie": 1, "show": 0}, 4)
 
 
-def test_the_pages_follow_one_another_across_the_watchlist_and_the_deck(
+def test_the_pages_of_the_list_follow_one_another(
     tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore, vault: TokenVault
 ) -> None:
     """Page by page, every card once."""
@@ -165,13 +169,13 @@ def test_the_pages_follow_one_another_across_the_watchlist_and_the_deck(
     seen: list[str] = []
     after: str | None = None
     while True:
-        page = service.read(_actor(_MINE), after, limit=1)
+        page = service.read(_actor(_MINE), after, limit=1, plex=True)
         seen.extend(card.provider_id for card in page.items)
         after = page.after
         if after is None:
             break
 
-    assert seen == ["1", "3", "7", "8", "2"]
+    assert seen == ["1", "3", "2"]
 
 
 def test_a_card_of_the_watchlist_is_rejected_for_that_account_alone(

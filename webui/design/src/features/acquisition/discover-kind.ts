@@ -1,4 +1,5 @@
-// « Découvrir » reads films and series together, or one kind alone: the filter's
+// « Découvrir » reads films and series together, one kind alone, or the titles the
+// reader put aside on Plex, which are no suggestion: the filter's
 // choices, the device's memory of it, and the one in force.
 //
 // APART FROM ITS PANEL (`./discover-kind-verbs`): the deck's read asks it too,
@@ -6,7 +7,7 @@
 import { tabMemory } from "../../lib/tab-memory";
 
 /** What the filter offers, the whole first. */
-export const DISCOVER_KINDS = ["all", "movie", "show"] as const;
+export const DISCOVER_KINDS = ["all", "movie", "show", "plex"] as const;
 
 /** One choice of the filter. */
 export type DiscoverKind = (typeof DISCOVER_KINDS)[number];
@@ -15,7 +16,7 @@ export type DiscoverKind = (typeof DISCOVER_KINDS)[number];
 export const DISCOVER_KIND_MEMORY = tabMemory("discover-filter", DISCOVER_KINDS[0], new Set(DISCOVER_KINDS));
 
 // The words each choice is said with, in the order of `DISCOVER_KINDS`: « Suivis »' own.
-const KIND_WORDS = ["pillAll", "pillMovies", "pillSeries"];
+const KIND_WORDS = ["pillAll", "pillMovies", "pillSeries", "pillPlexList"];
 
 /**
  * The key of the words a choice is said with.

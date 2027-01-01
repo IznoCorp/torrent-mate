@@ -89,7 +89,8 @@ function suggestionPage(cursor: string | null): Promise<Schemas["SuggestionPage"
   // THE SERVER FILTERS: the deck is paged, so a kind is asked for, never picked out of a page.
   // Before the store is installed, what the device remembers speaks.
   const kind = discoverKindInForce(store?.read().state ?? {});
-  if (kind !== "all") parameters.set("kind", kind);
+  if (kind === "plex") parameters.set("of", kind);
+  else if (kind !== "all") parameters.set("kind", kind);
   return read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
 }
 

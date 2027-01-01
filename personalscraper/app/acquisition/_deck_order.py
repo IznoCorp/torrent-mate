@@ -2,8 +2,7 @@
 
 What was never shown comes whole before what was, whatever its kind.
 
-What the account asked to see others than stands behind what it was not shown, the longest ago first. The
-watchlist's cards lead the deck's among the ones not shown, and again among the ones shown.
+What the account asked to see others than stands behind what it was not shown, the longest ago first.
 
 A reader's place is kept per kind, as the key of the last card of that kind it was served, and whose turn it is:
 a card left out or added between two pages moves no other.
@@ -31,23 +30,6 @@ def _place(row: SuggestionRow, seen: Mapping[tuple[str, str, str], int]) -> int:
     assert row.id is not None  # read from the store
     tier = _POPULAR_TIER if row.reason == "popular_now" else 0
     return seen.get((row.provider, row.provider_id, row.kind), 0) * _ROUND + tier + row.id
-
-
-def watched_place(row: SuggestionRow, seen: Mapping[tuple[str, str, str], int]) -> int:
-    """Return a watchlist card's place: by the round it was shown in, then the watchlist's own order."""
-    assert row.id is not None  # read from the store
-    return seen.get((row.provider, row.provider_id, row.kind), 0) * _ROUND + row.id
-
-
-def was_shown(place: int) -> bool:
-    """Whether a place, of the deck or of the watchlist, is a card's the account was shown."""
-    return place >= _ROUND
-
-
-def cursor_was_shown(cursor: str) -> bool:
-    """Whether the deck's cursor stands past a card the account was shown."""
-    movies, shows, last = cursor.removeprefix(_MARK).split("-")
-    return was_shown(int(movies if last == "m" else shows))
 
 
 def in_turn(

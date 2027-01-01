@@ -64,7 +64,7 @@ beforeEach(async () => {
 describe("a playback", () => {
   it("says who, on what, where it stands and how it is sent, in plain words", () => {
     const html = now({ playbacks: [PLAYBACK] });
-    for (const said of ["Minuit à Port-Clair", "2024 · film", "Théo · Télé de la chambre, hors de la maison",
+    for (const said of ["Minuit à Port-Clair", "2024 · film", "Théo · Télé de la chambre<",
       "1:18:40 / 1:50:55", "En pause", "Converti", "7,6\u00a0Mb/s"]) expect(html).toContain(said);
     expect(html).not.toContain('data-part="playback/empty"');
   });
@@ -79,6 +79,11 @@ describe("a playback", () => {
 
   it("says an unknown device", () => {
     expect(now({ playbacks: [{ ...PLAYBACK, device: undefined, atHome: true }] })).toContain("Théo · Appareil inconnu");
+  });
+
+  it("says what plays on the server's own network, and nothing of what plays elsewhere", () => {
+    expect(now({ playbacks: [{ ...PLAYBACK, atHome: true }] })).toContain("Télé de la chambre, en local"); // french-ok: the line, asserted
+    for (const atHome of [false, null]) expect(now({ playbacks: [{ ...PLAYBACK, atHome }] })).toContain("Télé de la chambre<");
   });
 });
 

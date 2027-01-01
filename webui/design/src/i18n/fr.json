@@ -539,7 +539,7 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé.",
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste « à regarder plus tard » de Plex est relue pour chaque compte : ses titres sont montrés dans « Découvrir », rien n'est téléchargé.",
       "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."
     },
     "invalidReasons": {
@@ -680,8 +680,7 @@
       "gone": "Ce titre n'est plus dans la médiathèque.",
       "film": "film",
       "filmYear": "{{year}} · film",
-      "onDevice": "{{device}}, hors de la maison",
-      "outside": "hors de la maison",
+      "onDevice": "{{device}}, en local",
       "direct": "Envoyé tel quel",
       "converted": "Converti",
       "paused": "En pause",
@@ -700,8 +699,8 @@
       "bitrate": "Débit",
       "meanBitrate": "Débit moyen",
       "network": "Réseau",
-      "home": "Maison",
-      "outsideHome": "Hors de la maison",
+      "home": "En local",
+      "outsideHome": "À distance",
       "started": "Commencé",
       "ended": "Terminé",
       "watched": "Regardé",
@@ -1478,7 +1477,7 @@
       "roleUnknown": "rôle inconnu",
       "castUnknown": "Distribution inconnue.",
       "library": "Médiathèque",
-      "inLibrary": "Dans votre médiathèque",
+      "inLibrary": "Dans la médiathèque",
       "no": "non",
       "yes": "oui",
       "follow": "Suivi",
@@ -2011,8 +2010,8 @@
       },
       "watchShowsUnread_one": "{{count}} série n'a pas pu être vérifiée : son catalogue n'a répondu qu'en partie, elle le sera à la prochaine vérification.",
       "watchShowsUnread_other": "{{count}} séries n'ont pas pu être vérifiées : leur catalogue n'a répondu qu'en partie, elles le seront à la prochaine vérification.",
-      "watchOwnershipUnknown_one": "{{count}} film ou épisode laissé de côté : la médiathèque n'a pas pu dire si vous l'avez déjà.",
-      "watchOwnershipUnknown_other": "{{count}} films ou épisodes laissés de côté : la médiathèque n'a pas pu dire si vous les avez déjà.",
+      "watchOwnershipUnknown_one": "{{count}} film ou épisode laissé de côté : la médiathèque n'a pas pu dire s'il y est déjà.",
+      "watchOwnershipUnknown_other": "{{count}} films ou épisodes laissés de côté : la médiathèque n'a pas pu dire s'ils y sont déjà.",
       "watchNothing": "Rien de nouveau.",
       "watchNothingOwned_one": "Rien de nouveau, {{count}} déjà possédé.",
       "watchNothingOwned_other": "Rien de nouveau, {{count}} déjà possédés.",
@@ -2478,7 +2477,7 @@
       "lensMedia": "Médias",
       "lensRecent": "Récents",
       "lensIncomplete": "Incomplets",
-      "searchPlaceholder": "Chercher dans ma médiathèque",
+      "searchPlaceholder": "Chercher dans la médiathèque",
       "searchLabel": "Chercher",
       "clearLabel": "Effacer",
       "listLabel": "Liste",
@@ -2515,17 +2514,17 @@
       "emptyCategoryLead": "Aucun média dans {{category}}.",
       "emptyCategoryFallback": "cette vue",
       "categoryNamed": "« {{label}} »",
-      "emptyCategoryMiddle": "Votre médiathèque en compte ",
+      "emptyCategoryMiddle": "La médiathèque en compte ",
       "emptyCategoryEnd": ", mais cette maquette n'embarque que les 260 titres les plus récents — cette catégorie n'y figure pas.",
       "emptyIncompleteLead": "Aucun média incomplet dans {{category}}.",
       "emptyIncompleteEvery": "Aucun média incomplet.",
       "emptyIncompleteBody": " « Incomplets » ne liste que les séries dont des épisodes manquent.",
-      "endMark": "Fin de l'échantillon — cette maquette charge {{count}} titres réels sur les 1 861 de votre médiathèque. En vrai, le défilement continuerait jusqu'au bout.",
+      "endMark": "Fin de l'échantillon — cette maquette charge {{count}} titres réels sur les 1 861 de la médiathèque. En vrai, le défilement continuerait jusqu'au bout.",
       "loadErrorLead": "Impossible de charger la suite.",
       "loadErrorRest": " La connexion a été perdue pendant la requête. Les {{count}} médias déjà affichés restent valides.",
       "retry": "Réessayer",
       "swipeRemove": "Supprimer",
-      "errorSubject": "votre médiathèque",
+      "errorSubject": "la médiathèque",
       "selection": {
         "barLabel": "Sélection en cours",
         "hint": "Touchez les affiches à supprimer",
@@ -2655,6 +2654,7 @@
       },
       "followFoot": "Suivre",
       "pillAll": "Tout",
+      "pillPlexList": "Ma liste Plex",
       "pillSeries": "Séries",
       "pillMovies": "Films",
       "followFilterTitle": "Afficher dans « Suivis »",
@@ -2912,7 +2912,7 @@
       "tmdbMiddle": " — donc on ne peut pas savoir ce que vous avez déjà vu sans le posséder — et les recommandations personnalisées que TMDB calcule pour vous.\n             ",
       "tmdbAfterBreaks": "La vue ne se vide pas pour autant : ci-dessous, les ",
       "tmdbSimilar": "similaires",
-      "tmdbEnd": " de ce que vous possédez, filtrés de votre médiathèque et de vos suivis. C'est moins fin, et c'est dit.\n             ",
+      "tmdbEnd": " des titres de la médiathèque, filtrés de la médiathèque et de vos suivis. C'est moins fin, et c'est dit.\n             ",
       "nextSearch": "Prochaine recherche à {{at}}.",
       "nextSearchOn": "Prochaine recherche le {{day}}.",
       "nextSearchNone": "Aucune recherche automatique programmée.",
@@ -2967,6 +2967,8 @@
       "headerFilms_one": "{{count}} film",
       "headerFilms_other": "{{count}} films",
       "headerCount": "{{series}} et {{films}} à découvrir",
+      "headerPlexList_one": "{{count}} titre mis de côté sur Plex",
+      "headerPlexList_other": "{{count}} titres mis de côté sur Plex",
       "headerLoading": "Suggestions en cours de lecture…",
       "headerUnavailable": "Suggestions indisponibles pour le moment.",
       "headerTitle": "À découvrir",
@@ -3767,7 +3769,7 @@
       "conflictLead": "Conflit de version.",
       "conflictReload": "Recharger les réglages",
       "restartConfirmHeading": "Redémarrer le service ?",
-      "restartConfirmBody": "Le service s'arrête et repart. Il est indisponible pendant quelques secondes — pour tous les comptes de la maison, pas seulement pour vous.",
+      "restartConfirmBody": "Le service s'arrête et repart. Il est indisponible pendant quelques secondes — pour tous les comptes, pas seulement pour le vôtre.",
       "restartConfirmGo": "Redémarrer",
       "restartConfirmCancel": "Annuler",
       "restartDone": "Service redémarré — les réglages sont pris en compte.",
@@ -3838,7 +3840,7 @@
     },
     "gate": {
       "title": "Connexion",
-      "subtitle": "Accès à votre médiathèque et à vos acquisitions.",
+      "subtitle": "Accès à la médiathèque et à vos acquisitions.",
       "password": "Mot de passe",
       "submit": "Se connecter",
       "signingIn": "Connexion…",
@@ -4316,8 +4318,8 @@
       "year": "Année",
       "undated": "sans date",
       "kept": "Liste du {{date}} : le catalogue ne répond pas.",
-      "possessionUnknown": "La médiathèque n’a pas pu être lue : ce que vous avez déjà n’est peut-être pas marqué.",
-      "incomplete": "La liste s’arrête avant la fin du catalogue : un titre que vous avez peut manquer.",
+      "possessionUnknown": "La médiathèque n’a pas pu être lue : ce qui s’y trouve déjà n’est peut-être pas marqué.",
+      "incomplete": "La liste s’arrête avant la fin du catalogue : un titre de la médiathèque peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
       "noneSaid": "Le catalogue n’en cite aucun ici.",
       "none": "Aucun titre connu.",
@@ -4996,7 +4998,7 @@
     "appearanceGroup": "Apparence",
     "appearanceLabel": "Thème",
     "followRemoved": "Ce média n’est plus suivi : son suivi a été retiré. Pour le suivre de nouveau, ajoutez-le depuis Acquisition.",
-    "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
+    "followEndedHeld": "Ce média n’est plus suivi : la médiathèque le contient.",
     "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
     "followEnded": "Ce média n’est plus suivi.",
     "dialogWithdrawn": "Vos droits ont changé : cette confirmation s'est fermée, rien n'a été fait.",
@@ -5012,7 +5014,7 @@
       "dark": "Sombre"
     },
     "accountSubject": "votre compte",
-    "followEndedIncomplete": "Ce média n’est plus suivi. Votre médiathèque en a une partie : il y manque des épisodes diffusés."
+    "followEndedIncomplete": "Ce média n’est plus suivi. La médiathèque en a une partie : il y manque des épisodes diffusés."
   },
   "message": {
     "underWay": "{{act}} : en cours…",
@@ -5443,7 +5445,7 @@
       "newKeyLabel": "Nouvelle valeur",
       "newKeyPlaceholder": "Saisir la nouvelle valeur",
       "removeConfirmHeading": "Retirer la clé {{provider}} ?",
-      "removeConfirmBody": "La clé sera retirée pour tous les comptes du foyer. Ce fournisseur ne répondra plus tant qu'une nouvelle clé n'est pas saisie.",
+      "removeConfirmBody": "La clé sera retirée pour tous les comptes. Ce fournisseur ne répondra plus tant qu'une nouvelle clé n'est pas saisie.",
       "removeConfirmGo": "Retirer la clé",
       "removeConfirmCancel": "Annuler"
     },
@@ -5531,7 +5533,7 @@
       "absorbedCovered": "{{episode}} — couvert par la saison",
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
-      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "replacing": "Cette acquisition remplace la version en place : elle reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée.",
       "takenFree": "Téléchargement gratuit : le tracker ne le compte pas.",
       "takenCounted": "Le tracker compte {{size}} pour ce téléchargement.",
       "takenUncounted": "Le tracker ne dit pas s'il compte ce téléchargement."
@@ -5563,10 +5565,10 @@
     "add": {
       "meta": "{{year}} · {{kind}} · {{provider}}",
       "metaNoYear": "{{kind}} · {{provider}}",
-      "ownedShow": "Cette série est déjà dans votre médiathèque. La suivre cherche les épisodes qui manquent et ceux à venir.",
-      "ownedShowFollowed": "Cette série est déjà dans votre médiathèque.",
+      "ownedShow": "Cette série est déjà dans la médiathèque. La suivre cherche les épisodes qui manquent et ceux à venir.",
+      "ownedShowFollowed": "Cette série est déjà dans la médiathèque.",
       "requested": "Ce film est déjà demandé. Acquisition : {{standing}}.",
-      "ownedFilm": "Ce film est déjà dans votre médiathèque.",
+      "ownedFilm": "Ce film est déjà dans la médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
       "replacementAsked": "Remplacement demandé",
@@ -5637,7 +5639,7 @@
       "pausedOwn": "En pause pour vous.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
-      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "replacing": "Remplacement demandé : la version en place reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée.",
       "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil par défaut."
     },
     "reassign": {
@@ -6280,11 +6282,11 @@
       "quality": "Qualité",
       "qualityUnread": "non lue",
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
-      "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
+      "staysUntilFiled": "La version en place reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
       "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
       "onlyAbove": "Seule une version d'une qualité supérieure à celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé. Choisissez laquelle demander.",
       "askIn": "Demander en {{quality}}",
-      "nothingAbove": "« {{title}} » est déjà dans votre médiathèque, en {{quality}} : aucune qualité supérieure n'est à demander.",
+      "nothingAbove": "« {{title}} » est déjà dans la médiathèque, en {{quality}} : aucune qualité supérieure n'est à demander.",
       "uncompared": {
         "heading": "Qualité en place inconnue.",
         "text": "La qualité de la version en place n'a pas pu être lue : la nouvelle version ne lui sera pas comparée. Elle sera choisie par votre profil et votre classement seuls, et peut être de qualité inférieure ou identique."
@@ -6455,7 +6457,8 @@
     "othersRefused": "Les autres suggestions n'ont pas pu être affichées.",
     "noneOf": {
       "movie": "Aucun film à découvrir pour le moment.",
-      "show": "Aucune série à découvrir pour le moment."
+      "show": "Aucune série à découvrir pour le moment.",
+      "plex": "Aucun titre mis de côté sur Plex."
     },
     "noneOfRest": "Vous n'affichez qu'une partie des titres.",
     "showAll": "Tout afficher",
@@ -6469,7 +6472,7 @@
     "more": "Lire la suite",
     "onTmdb": " sur TMDB",
     "emptyReserve": "Aucune suggestion pour le moment.",
-    "noSeedRest": "Une suggestion ressemble à un titre de votre médiathèque ou à un titre suivi : la médiathèque est vide et rien n'est suivi.",
+    "noSeedRest": "Une suggestion ressemble à un titre de la médiathèque ou à un titre suivi : la médiathèque est vide et rien n'est suivi.",
     "noSeedNext": "Rangez ou suivez un premier film ou une première série pour en recevoir.",
     "noSourceLead": "Aucune suggestion ne peut arriver.",
     "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
@@ -6479,9 +6482,9 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
-      "watchlist": "Les titres de votre liste de lecture Plex sont proposés en premier. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
-      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
-      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
+      "watchlist": "Ce sont les titres que vous avez ajoutés sur Plex à votre liste « à regarder plus tard ». Elle est relue régulièrement, et elle n'est montrée qu'à vous. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
+      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient la médiathèque.",
+      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient la médiathèque.",
       "rebuilt": "La liste est refaite {{schedule}}.",
       "notRebuilt": "La liste n'est pas refaite automatiquement : sa tâche est désactivée.",
       "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
@@ -6506,15 +6509,15 @@
         "unnamed": "Populaire en ce moment."
       },
       "on_plex_watchlist": {
-        "unnamed": "Dans votre liste de lecture Plex."
+        "unnamed": "Vous l'avez mis de côté sur Plex."
       },
       "similar_to_owned": {
-        "named": "Parce que vous avez {{titles}}.",
-        "unnamed": "Proposé d'après votre médiathèque, à la dernière mise à jour des suggestions.",
-        "counted_one": "Recoupé par {{figure}} titre de votre médiathèque.",
-        "counted_other": "Recoupé par {{figure}} titres de votre médiathèque.",
-        "countedNamed_one": "Recoupé par {{figure}} titre de votre médiathèque, dont {{titles}}.",
-        "countedNamed_other": "Recoupé par {{figure}} titres de votre médiathèque, dont {{titles}}."
+        "named": "Ressemble à {{titles}}, dans la médiathèque.",
+        "unnamed": "Proposé d'après la médiathèque, à la dernière mise à jour des suggestions.",
+        "counted_one": "Recoupé par {{figure}} titre de la médiathèque.",
+        "counted_other": "Recoupé par {{figure}} titres de la médiathèque.",
+        "countedNamed_one": "Recoupé par {{figure}} titre de la médiathèque, dont {{titles}}.",
+        "countedNamed_other": "Recoupé par {{figure}} titres de la médiathèque, dont {{titles}}."
       },
       "similar_to_followed": {
         "named": "Parce que vous suivez {{titles}}.",
@@ -6593,10 +6596,10 @@
         "details": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
-        "request": "Par défaut : Admin, Membre du foyer et Demandeur.",
-        "follow": "Par défaut : Admin, Membre du foyer et Demandeur.",
+        "request": "Par défaut : Admin, Membre et Demandeur.",
+        "follow": "Par défaut : Admin, Membre et Demandeur.",
         "pilot": {
-          "own": "Par défaut : Admin, Membre du foyer et Demandeur.",
+          "own": "Par défaut : Admin, Membre et Demandeur.",
           "any": "Par défaut, seul le rôle Admin le détient."
         },
         "see": {
@@ -6606,11 +6609,11 @@
           "own": "Par défaut, seul le rôle Admin le détient."
         },
         "pause": {
-          "own": "Par défaut : Admin, Membre du foyer et Demandeur."
+          "own": "Par défaut : Admin, Membre et Demandeur."
         },
         "reassign": "Par défaut, seul le rôle Admin le détient.",
         "todo": {
-          "view": "Par défaut : Admin, Membre du foyer et Demandeur."
+          "view": "Par défaut : Admin, Membre et Demandeur."
         }
       },
       "pipeline": {
@@ -6638,7 +6641,7 @@
   "roles": {
     "seed": {
       "admin": "Admin",
-      "household": "Membre du foyer",
+      "household": "Membre",
       "plex-guest": "Invité Plex",
       "requester": "Demandeur",
       "local-guest": "Invité"
@@ -6768,7 +6771,7 @@
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "release_chosen": "Une release vient d'être choisie pour « {{title}} » : sa récupération est en cours. La vôtre n'a pas été demandée.",
-      "held": "« {{title}} » est déjà dans votre médiathèque : rien n'a été téléchargé de nouveau.",
+      "held": "« {{title}} » est déjà dans la médiathèque : rien n'a été téléchargé de nouveau.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
       "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
@@ -6782,13 +6785,13 @@
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier.",
       "paused": "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher.",
       "not_released": "Ce film n'est pas encore sorti : aucune release ne peut exister, aucune recherche n'a été lancée. Il sera cherché dès sa sortie.",
-      "complete": "Cette série est terminée et votre médiathèque a déjà tous ses épisodes : il n'y a rien à suivre. Si une nouvelle saison est annoncée, vous pourrez l'ajouter."
+      "complete": "Cette série est terminée et la médiathèque a déjà tous ses épisodes : il n'y a rien à suivre. Si une nouvelle saison est annoncée, vous pourrez l'ajouter."
     },
     "replacement": {
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
       "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer.",
       "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'à ce que la nouvelle version soit rangée.",
-      "not_better": "Ce film est déjà dans votre médiathèque, en {{held}} : seule une qualité supérieure se redemande.",
+      "not_better": "Ce film est déjà dans la médiathèque, en {{held}} : seule une qualité supérieure se redemande.",
       "quality_unknown": "La qualité du film en place n'est pas connue : on ne peut pas dire laquelle serait supérieure. Rien n'a été demandé.",
       "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé. Réessayez dans un instant."
     },
@@ -7013,7 +7016,7 @@
         },
         "follows_ended": {
           "title": "Suivis terminés",
-          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}}."
+          "body": "Complets dans la médiathèque, retirés de vos suivis : {{titles}}."
         },
         "episode": {
           "title": "Rangé dans la médiathèque",
@@ -7029,7 +7032,7 @@
         },
         "follows_ended_more": {
           "title": "Suivis terminés",
-          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{titles}} et {{others}} autres."
+          "body": "Complets dans la médiathèque, retirés de vos suivis : {{titles}} et {{others}} autres."
         }
       },
       "to_handle": {
@@ -7266,7 +7269,7 @@
     "splash": {
       "region": "Démarrage",
       "progress": "Chargement de l'interface",
-      "message": "Chargement de votre médiathèque…"
+      "message": "Chargement de la médiathèque…"
     },
     "skipLink": "Aller au contenu",
     "menuOpen": "Ouvrir le menu de navigation",
@@ -7552,8 +7555,8 @@
         "stopped": "« {{name}} » : téléchargement arrêté ({{stopped}}), une autre release est cherchée."
       },
       "follow": {
-        "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
-        "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
+        "film_ended": "« {{name}} » est dans la médiathèque : ce film quitte vos suivis.",
+        "show_ended": "« {{name}} » est terminée et complète dans la médiathèque : cette série quitte vos suivis."
       },
       "trailers": {
         "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",

@@ -16,23 +16,30 @@ import { rebuiltWords, suggestionsQuery } from "./queries";
 // THE KIND A FILM IS SERVED AS; every other kind is a series.
 const FILM: Schemas["Suggestion"]["kind"] = "movie";
 
+// WHY A TITLE OF THE READER'S PLEX LIST IS SHOWN: what tells that list from the suggestions.
+const PLEX_LIST: Schemas["SuggestionReason"]["code"] = "on_plex_watchlist";
+
 /**
  * What there is to discover, by choice of the filter: the deck's totals less what this reading rejected.
  *
  * @param read The suggestions read, its first page's totals kept, or undefined while none has landed.
  * @param rejected The positions rejected in this reading, each taken off its own kind.
- * @returns The three figures, or undefined when no totals came.
+ * @returns The figures, or undefined when no totals came.
  */
 export function discoverCounts(
   read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>,
 ): Record<DiscoverKind, number> | undefined {
   if (!read?.totals) return undefined;
+  // THE PLEX LIST IS READ ALONE, and counts whole: the cards of one reading are all of it, or none.
+  const isPlexRead = read.suggestions.some((one) => one.why?.code === PLEX_LIST);
+  const plex = Math.max(0, read.totals.plex - (isPlexRead ? rejected.size : 0));
+  if (isPlexRead) return { all: read.totals.movies + read.totals.shows, movie: read.totals.movies, show: read.totals.shows, plex };
   // A CARD THAT ALREADY STANDS (held, followed) IS IN NO TOTAL: rejected, it takes nothing off them.
   const gone = read.suggestions.filter((one, position) => rejected.has(position) && !one.standing);
   const filmsGone = gone.filter((suggestion) => suggestion.kind === FILM).length;
   const movie = Math.max(0, read.totals.movies - filmsGone);
   const show = Math.max(0, read.totals.shows - (gone.length - filmsGone));
-  return { all: movie + show, movie, show };
+  return { all: movie + show, movie, show, plex };
 }
 
 /**
@@ -51,6 +58,7 @@ export function headerSentence(
   const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
   const counts = discoverCounts(read, rejected);
   if (counts === undefined) return say("headerTitle");
+  if (kind === "plex") return say("headerPlexList", { count: counts.plex });
   const films = say("headerFilms", { count: counts.movie });
   const series = say("headerSeries", { count: counts.show });
   if (kind !== "all") return say("headerOnly", { figure: kind === "movie" ? films : series });
@@ -74,13 +82,17 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
     ? i18next.t("discover.about.from")
     : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
   const rebuilt = rebuiltWords(read);
-  const watchlist = read?.suggestions.some((one) => one.why.code === "on_plex_watchlist") === true;
+  if (discoverKindInForce(state) === "plex") {
+    return {
+      title: i18next.t("screens.acquisition.pillPlexList"),
+      blocs: [{ type: "note", text: sentence }, { type: "note", text: i18next.t("discover.about.watchlist") }],
+    };
+  }
   return {
     title: i18next.t("screens.acquisition.headerTitle"),
     blocs: [
       { type: "note", text: sentence },
       { type: "note", text: rebuilt === undefined ? from : `${from} ${rebuilt}` },
-      ...(watchlist ? [{ type: "note" as const, text: i18next.t("discover.about.watchlist") }] : []),
       { type: "note", text: i18next.t("discover.about.leaves") },
     ],
   };

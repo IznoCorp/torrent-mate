@@ -3559,12 +3559,24 @@
               ]
             },
             "description": "read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "plex"
+              ]
+            },
+            "description": "read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it"
           }
         ],
         "x-seeded-from": [
           "SUGGESTIONS"
         ],
-        "description": "The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it."
+        "description": "The deck, minus what the library owns, what the signed-in account follows or put aside on Plex, and what it rejected (`rejectSuggestion`): another account's rejection hides nothing from it, and another account's follow suggests nothing to it."
       }
     },
     "/acquisition/recommendation-sources": {
@@ -23348,11 +23360,16 @@
           "shows": {
             "type": "integer",
             "description": "the shows"
+          },
+          "plex": {
+            "type": "integer",
+            "description": "the titles of the reader's own Plex watchlist, the list read apart; 0 when they have none"
           }
         },
         "required": [
           "movies",
-          "shows"
+          "shows",
+          "plex"
         ]
       },
       "SameIdFolder": {

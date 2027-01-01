@@ -207,7 +207,7 @@ function aSourceFailed(): boolean {
  * @param kind The kind shown alone.
  * @returns The mark.
  */
-function noneOfKindHTML(kind: "movie" | "show"): string {
+function noneOfKindHTML(kind: "movie" | "show" | "plex"): string {
   return `<div class="${emptyNote()}" data-part="empty-state"><b>${say(`noneOf.${kind}`)}</b>
         <p>${say("noneOfRest")}</p>
         <button class="${cx(actionButton({ size: "footer" }), loadFooterAction())}" data-discover-kind="all">${say("showAll")}</button></div>`;
@@ -220,6 +220,7 @@ export function nothingLeftHTML(): string {
   if (reserve().length === 0) {
     if (!isReserveRead()) return "";
     // NOTHING TO RESEMBLE comes before a source that failed: answering, it would have had nothing to be asked of.
+    if (kind === "plex") return noneOfKindHTML(kind);
     const bare = noSeedHTML();
     if (bare !== null) return bare;
     if (kind !== "all") return noneOfKindHTML(kind);

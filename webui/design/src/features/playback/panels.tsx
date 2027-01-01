@@ -41,7 +41,7 @@ function filterPanel(which: string, cache: PanelCache): PanelDescriptor | null {
     // THE HOME FIRST, THEN THOSE OUTSIDE IT, said beside each.
     const people = [...choices.people].sort((a, b) => Number(a.circle === "friend") - Number(b.circle === "friend") || Number(b.me) - Number(a.me));
     options = [choice("", say("allPeople"), filters.person),
-      ...people.map((one) => choice(String(one.id), nameOf(one), filters.person, one.circle === "friend" ? say("outsideHome") : undefined))];
+      ...people.map((one) => choice(String(one.id), nameOf(one), filters.person))];
   }
   return choicesDescriptor(say(`filter.${which}`), say("filter.meta"), options);
 }

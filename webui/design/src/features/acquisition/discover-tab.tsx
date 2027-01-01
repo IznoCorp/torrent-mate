@@ -53,7 +53,9 @@ export function DiscoverTab(): ReactElement {
   const loading = !refused && (state.phase === "loading" || read.data === undefined || state.sugTurning === true);
   // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
   // « D'AUTRES SUGGESTIONS » STANDS ON THAT LINE, in the three modes: a deck with a card has one.
-  const deckSource = (
+  // THE READER'S PLEX LIST COMES FROM THEM: no source proposed it, and there are no others to ask for.
+  const kind = discoverKindInForce(state);
+  const deckSource = kind === "plex" ? null : (
     <div className={deckSourceRow()}>
       <DeckSource source={refused ? null : read.data?.source} />
       {!refused && read.data?.source && read.data.suggestions.length > 0 ? (
@@ -128,7 +130,6 @@ export function DiscoverTab(): ReactElement {
       sugFoot();
     }
   });
-  const kind = discoverKindInForce(state);
   const modes = [
     ["list", icons.list, t("screens.acquisition.modeList")],
     ["poster", icons.grid, t("screens.acquisition.modePosters")],

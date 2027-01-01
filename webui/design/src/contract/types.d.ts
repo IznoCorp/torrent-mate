@@ -770,7 +770,7 @@ export interface paths {
         };
         /**
          * Titles worth following, and why
-         * @description The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it.
+         * @description The deck, minus what the library owns, what the signed-in account follows or put aside on Plex, and what it rejected (`rejectSuggestion`): another account's rejection hides nothing from it, and another account's follow suggests nothing to it.
          */
         get: operations["readSuggestions"];
         put?: never;
@@ -5956,6 +5956,8 @@ export interface components {
             movies: number;
             /** @description the shows */
             shows: number;
+            /** @description the titles of the reader's own Plex watchlist, the list read apart; 0 when they have none */
+            plex: number;
         };
         /** @description one folder of a medium several library folders hold, with what tells it from the others (§ 8) */
         SameIdFolder: {
@@ -8687,6 +8689,8 @@ export interface operations {
                 cursor?: string;
                 /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
                 kind?: "movie" | "show";
+                /** @description read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it */
+                of?: "plex";
             };
             header?: never;
             path?: never;

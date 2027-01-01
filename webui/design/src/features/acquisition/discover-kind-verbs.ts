@@ -24,7 +24,8 @@ registerProducer("discover-filter", {
     return choicesDescriptor(
       i18next.t("screens.acquisition.discoverFilterTitle"),
       i18next.t("screens.acquisition.discoverFilterMeta"),
-      DISCOVER_KINDS.map((kind) => ({
+      // THE PLEX LIST IS OFFERED TO WHO HAS ONE, and to who stands on it: the way back stays in sight.
+      DISCOVER_KINDS.filter((kind) => kind !== "plex" || current === kind || (counts?.plex ?? 0) > 0).map((kind) => ({
         text: i18next.t(discoverKindWord(kind)),
         ...(counts === undefined ? {} : { hint: i18next.t("screens.acquisition.discoverFilterCount", { count: counts[kind] }) }),
         checked: current === kind,

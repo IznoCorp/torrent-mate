@@ -196,8 +196,8 @@
       "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."
     },
     "follow": {
-      "film_ended": "“{{name}}” is in your library: this film leaves your follows.",
-      "show_ended": "“{{name}}” is over and complete in your library: this show leaves your follows."
+      "film_ended": "“{{name}}” is in the library: this film leaves your follows.",
+      "show_ended": "“{{name}}” is over and complete in the library: this show leaves your follows."
     },
     "trailers": {
       "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

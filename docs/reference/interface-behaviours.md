@@ -54,7 +54,13 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 
 ## What every sentence and colour does
 
-- Everyday words. A line somebody of the household does not understand is a defect of the interface.
+- Everyday words. A line somebody does not understand is a defect of the interface.
+- TorrentMate is read by people who live elsewhere, each at their own address (the operator, 2027-01-01). No text speaks
+  of the reader's or the operator's home or household; the library is never said to be the reader's (it is « la
+  médiathèque »); a title is « disponible », never « at yours »; what plays on the server's own network is « en
+  local », and nothing is said of the rest. `i18n/for-everyone.test.ts` refuses the other words.
+- A suggestion is drawn from the library or from the reader's own follows, never from another account's. What the reader
+  chose themselves (their Plex list) is a list of its own, not a suggestion.
 - Red is for what is broken. What waits for an answer is neutral, and says what is waited for.
 - Advanced information (how a medium was identified, what a tracker counted) is for the right `library.details`.
 - What an account has no right to is not drawn, rather than drawn as refused.

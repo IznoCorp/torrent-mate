@@ -196,8 +196,8 @@
       "stopped": "« {{name}} » : téléchargement arrêté ({{stopped}}), une autre release est cherchée."
     },
     "follow": {
-      "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
-      "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
+      "film_ended": "« {{name}} » est dans la médiathèque : ce film quitte vos suivis.",
+      "show_ended": "« {{name}} » est terminée et complète dans la médiathèque : cette série quitte vos suivis."
     },
     "trailers": {
       "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",

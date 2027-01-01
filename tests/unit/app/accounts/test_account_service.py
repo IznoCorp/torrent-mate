@@ -877,7 +877,7 @@ class TestCreateRole:
         refusal = _refusal(lambda: roles.create_role(admin, name="strasse", rights=[]))
         assert refusal.code is RefusalCode.ROLE_NAME_TAKEN
 
-    @pytest.mark.parametrize("name", ["Invité", "invité", "Guest", "Membre du foyer", "Household member", "admin"])
+    @pytest.mark.parametrize("name", ["Invité", "invité", "Guest", "Membre", "Member", "admin"])
     def test_a_name_a_seeded_role_is_shown_under_is_taken(
         self, store: AppStore, roles: RoleService, admin: Actor, name: str
     ) -> None:

@@ -496,10 +496,12 @@ class SuggestionTotalsModel(ContractModel):
     Attributes:
         movies: The films the reader neither owns, follows nor rejected, over the whole deck.
         shows: The shows, likewise.
+        plex: The titles of the reader's own Plex watchlist, the list read apart; 0 when they have none.
     """
 
     movies: int
     shows: int
+    plex: int
 
 
 class SuggestionsRefreshModel(ContractModel):
@@ -578,7 +580,9 @@ class SuggestionPageModel(ContractModel):
             totals=(
                 None
                 if page.totals is None
-                else SuggestionTotalsModel(movies=page.totals.get("movie", 0), shows=page.totals.get("show", 0))
+                else SuggestionTotalsModel(
+                    movies=page.totals.get("movie", 0), shows=page.totals.get("show", 0), plex=page.plex_total or 0
+                )
             ),
             refresh=SuggestionsRefreshModel(cron=page.refresh_cron) if page.refresh_told else None,
         )
