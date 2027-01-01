@@ -13,8 +13,7 @@
 // which is what keeps the browser from taking the gesture and cancelling it at
 // the first pixel — the reason the pull gesture, inside the scrollport, cannot
 // use the pointer path at all.
-import { advanceDeck, dismissSug, fillSug, forgetDrawnFeed, passerSug, redrawFeed, sugFoot } from "./discover-feed";
-import { rejectSuggestion } from "./rejection-verb";
+import { dismissSug, fillSug, forgetDrawnFeed, passerSug, redrawFeed, sugFoot, throwDeckCard } from "./discover-feed";
 import { installCommitSwipe } from "../../lib/commit-swipe";
 
 /** How far a finger travels before either gesture commits to an axis. */
@@ -154,17 +153,8 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
     if (released.axis !== "x") return;
     const position = Number(released.card.dataset.deck);
     if (Math.abs(released.offset) > DECK_TRAVEL_PIXELS) {
-      if (released.offset > 0) {
-        /* THE PILE IS ANIMATED, NOT REBUILT: `advanceDeck` moves the existing
-           nodes, which is the only way the card underneath can rise rather than
-           appear. The rejection spends the card first, so the pile is fed from
-           the order without it. */
-        void rejectSuggestion(position, redrawFeed);
-        advanceDeck(position, 1);
-      } else {
-        passerSug(position);
-        advanceDeck(position, -1);
-      }
+      // THE PILE IS ANIMATED, NOT REBUILT: the card underneath rises rather than appears.
+      throwDeckCard(position, released.offset > 0 ? 1 : -1);
       return;
     }
     released.card.style.transform = "";

@@ -547,86 +547,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/people/{personId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A person
-         * @description One call to TMDB, which also serves every list of the person. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
-         */
-        get: operations["readPerson"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/people/{personId}/titles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A person's titles
-         * @description One section of one kind and one job, paged; no further call to TMDB once the page is open. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
-         */
-        get: operations["readPersonTitles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/studios/{studioId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A studio or a network
-         * @description Three calls to TMDB for a studio (its record, its films' count, its shows'), two for a network. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
-         */
-        get: operations["readStudio"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/studios/{studioId}/titles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A studio's or a network's titles
-         * @description One call to TMDB a page. A network has shows only. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
-         */
-        get: operations["readStudioTitles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/media/{provider}/{providerId}/rescrape": {
         parameters: {
             query?: never;
@@ -679,26 +599,6 @@ export interface paths {
         put?: never;
         /** Follow a title */
         post: operations["createFollow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/acquisition/followed/estimate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * What following some titles would ask for
-         * @description For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.
-         */
-        get: operations["estimateFollows"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -804,6 +704,26 @@ export interface paths {
          * @description Asks for one season of a medium WITHOUT following it (round 10 Q2): a medium nobody follows gets a one-off request that ends with its season, and « Suivre » is what turns it into a follow. The path says `follows` where its neighbours say `followed`; the spelling is not functional and stays. A season the library holds more than half of is asked for the episodes it lacks, one by one, never whole. One that others follow and the account may not see is JOINED, with no second search, and answered as an ask it opened (`queued` true, `reused` false): it learns nothing of them. A season whose torrent was removed from the client (two answers of the watcher, checked again here) goes back in the queue and is searched at once (201). Refused 503 `acquisition.client_silent` when the client does not answer that check.
          */
         post: operations["grabSeasonForFollow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/follows/{followedId}/seasons/{season}/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take, one by one, the episodes of a season whose request found no pack
+         * @description « Prendre les épisodes », on a season's request whose search took no pack and read episodes one by one (`SearchRefusals.episodesAlone`). The season's request is closed and each episode it lacks is asked on its own row: those the search read are taken at the next grab pass, the others are searched one by one. No pack of the season is asked again by the engine, so nothing is downloaded twice. Asked of a follow or of a one-off request, under the rights of the season's ask. Without this act nothing moves: the request keeps waiting for a pack until `byEpisodesAt`.
+         */
+        post: operations["takeSeasonEpisodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2000,6 +1920,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/ratio-keeper/pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What RWK's last pass read and took
+         * @description The last pass's results, kept, and whether one is queued or running. A read: no tracker is asked by it.
+         */
+        get: operations["readRatioPass"];
+        put?: never;
+        /**
+         * RWK: look now
+         * @description Queue one pass by hand, in `trial` or `on`: it asks each tracker switched on for its recent releases. In `on` it takes; in `trial` it says. A second ask while one waits answers the same run. Refused 409 `ratio.off` while `rwk.mode` is `off`, `ratio.no_tracker` while no tracker is on.
+         */
+        post: operations["runRatioPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trackers/ratio-keeper/candidates/{candidateId}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * RWK: take this one
+         * @description Queue the take of ONE candidate of the last pass, in `trial` or `on`. Every check of a pass applies at the moment it runs: still stated free, room, floor, folder, tag, tracker on and not in breach, today's batch. What refuses it is read on the candidate (`notTaken`). Refused 409 `ratio.off` while `rwk.mode` is `off`.
+         */
+        post: operations["takeRatioCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/yields": {
         parameters: {
             query?: never;
@@ -2841,6 +2805,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A person
+         * @description One call to TMDB, which also serves every list of the person. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readPerson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{personId}/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A person's titles
+         * @description One section of one kind and one job, paged; no further call to TMDB once the page is open. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readPersonTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studios/{studioId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A studio or a network
+         * @description Three calls to TMDB for a studio (its record, its films' count, its shows'), two for a network. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readStudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studios/{studioId}/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A studio's or a network's titles
+         * @description One call to TMDB a page. A network has shows only. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.
+         */
+        get: operations["readStudioTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/followed/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What following some titles would ask for
+         * @description For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.
+         */
+        get: operations["estimateFollows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3001,7 +3065,7 @@ export interface components {
             title: string;
             /** @enum {string} */
             kind: "movie" | "show";
-            /** @description its media folder as the index holds it, or null when none is recorded */
+            /** @description its media folder as the index holds it; null when none is recorded, and for an account without `pipeline.control` (no path of the machine) */
             path: string | null;
             /** @description the disk it is on, as the settings name it, or null when none is recorded */
             disk: string | null;
@@ -3633,7 +3697,7 @@ export interface components {
         PendingDecision: {
             /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141) */
             id: string;
-            /** @description the staging folder awaiting arbitration */
+            /** @description the staging folder awaiting arbitration: its path for `pipeline.control`, its name alone for anyone else (no path of the machine) */
             folder: string;
             /** @description the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
             mediaId: string | null;
@@ -4397,10 +4461,10 @@ export interface components {
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
         ReplacementWithheld: {
             /**
-             * @description the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `connection_recent`, the client's connection not seen up for one whole stall delay; `marks_unreadable`, the stall records could not be read or written; `size_unknown`, `download_path_unknown`, this download alone judged dead and left in place by a pass that judged, because the client says neither its size nor the folder it writes to
+             * @description the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `connection_recent`, the client's connection not seen up for one whole stall delay; `marks_unreadable`, the stall records could not be read or written; `size_unknown`, `download_path_unknown`, this download alone judged dead and left in place by a pass that judged, because the client says neither its size nor the folder it writes to; `no_other_release`, `search_unanswered`, this download alone kept because no other release is offered, or the search for one did not conclude; `seeding_owed`, `rules_unknown`, this download alone kept in the client because it received data and its tracker is still owed its seeding, or what it owes is not known
              * @enum {string}
              */
-            reason: "all_broken" | "all_stalled" | "marks_unreadable" | "download_root_absent" | "download_root_unknown" | "download_root_unmounted" | "free_space_unreadable" | "disk_full" | "client_disconnected" | "connection_unreadable" | "connection_unknown" | "client_idle" | "transfer_unreadable" | "pass_gap" | "connection_recent" | "size_unknown" | "download_path_unknown";
+            reason: "all_broken" | "all_stalled" | "marks_unreadable" | "download_root_absent" | "download_root_unknown" | "download_root_unmounted" | "free_space_unreadable" | "disk_full" | "client_disconnected" | "connection_unreadable" | "connection_unknown" | "client_idle" | "transfer_unreadable" | "pass_gap" | "connection_recent" | "size_unknown" | "download_path_unknown" | "no_other_release" | "search_unanswered" | "seeding_owed" | "rules_unknown";
             /** @description when the unbroken run of passes that held this download back began, epoch seconds, whatever their cause */
             since: number;
             /** @description when the latest of them read `reason`, epoch seconds */
@@ -4576,6 +4640,11 @@ export interface components {
             freeSpaceBytes: number | null;
             /** @description whether `rwk.download_dir` is set */
             folderSet: boolean;
+            mode: components["schemas"]["RwkMode"];
+            /** @description each tracker RWK knows, in the order it is searched */
+            trackers: components["schemas"]["RwkTrackerSetting"][];
+            /** @description whether the engine that runs queued passes is up; null when that is not known. False, « look now » and « take » would only wait */
+            engineRunning: boolean | null;
         };
         /** @description a torrent's yield over its last days */
         RecentYield: {
@@ -4973,6 +5042,18 @@ export interface components {
             episode?: number;
             /** @description when the search ran, epoch seconds; left out when the row holds no date */
             searchedAt?: number;
+            episodesAlone?: components["schemas"]["EpisodesAlone"];
+        };
+        /** @description on a season's search that took no pack, the wanted episodes it read releases for, chosen by the same selection as an episode's own search: what « Prendre les épisodes » (`takeSeasonEpisodes`) offers; left out when there is none */
+        EpisodesAlone: {
+            /** @description the episodes a release was read for that would be taken */
+            found: number[];
+            /** @description the other episodes the season lacks: searched one by one once the episodes are taken */
+            missing: number[];
+            /** @description how many releases of the missing episodes each filter refused; empty when none of theirs was read */
+            causes: components["schemas"]["RefusalCount"][];
+            /** @description when the season's request goes on by episodes by itself, epoch seconds */
+            byEpisodesAt: number;
         };
         /** @description An account named by another answer — a requester, a chooser's row. */
         AccountRef: {
@@ -5320,7 +5401,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.season_pack_found" | "acquisition.nothing_to_take" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5627,7 +5708,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "rwk";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -6223,6 +6304,119 @@ export interface components {
             runUid: string | null;
             /** @description the `RefusalCode` it was refused with, null when it was asked: what `searchForFollow` refuses with, or `internal` when it could not be asked */
             refused: string | null;
+        };
+        /**
+         * @description `rwk.mode`: `off` searches and takes nothing; `trial` searches and says what it would take; `on` takes
+         * @enum {string}
+         */
+        RwkMode: "off" | "trial" | "on";
+        /**
+         * @description a tracker RWK may take from (digitalcore has no target yet)
+         * @enum {string}
+         */
+        RwkTrackerName: "c411" | "v3x" | "draupnirr";
+        /**
+         * @description why a listed release is no candidate: its tracker states no factor; it is counted (factor above 0); nobody seeds it; more seeders than this tracker is looked for; no size stated; too large to end quickly; the library holds it; a follow holds or awaits it; the client already holds it
+         * @enum {string}
+         */
+        RwkRefusal: "freeleech_unstated" | "not_free" | "no_seeder" | "too_many_seeders" | "size_unknown" | "too_large" | "in_library" | "followed" | "in_client";
+        /**
+         * @description why a candidate was not taken, or why nothing more is: `trial` only says; `off` was switched off meanwhile; `tracker_off`, its switch; `tracker_breached`, that tracker has a broken obligation not yet seen; `rules_unknown`, its seeding rules are not written in the settings; `held_off`, the engine switched it off for a failure; `batch_reached`, today's batch is taken; `held_limit`, as many as this tracker pays in full are held; `ceiling_reached`, `floor_reached`, no room; `size_unknown`, a torrent's size cannot be read; `client_unavailable`; `no_folder`, no arrival folder set; `folder_unavailable`, it cannot be read or made; `folder_outside_sandbox`; `no_tag`, this environment has no ratio tag; `lock_busy`, another environment is taking; `freeleech_gone`, its tracker states it counted now; `no_seeder`, `too_many_seeders`, `too_large`, `in_library`, `followed`, taken by hand and refused now as a pass would (`RwkRefusal`); `freeleech_unconfirmed`, it cannot be stated again; `in_client`; `fetch_failed`, its `.torrent` could not be read; `obligation_unwritten`; `add_failed`, the client refused it; `no_free_release`, no tracker listed a release to take; `library_unreadable`, what the library holds cannot be read
+         * @enum {string}
+         */
+        RwkNotTaken: "trial" | "off" | "tracker_off" | "tracker_breached" | "rules_unknown" | "held_off" | "batch_reached" | "held_limit" | "ceiling_reached" | "floor_reached" | "size_unknown" | "client_unavailable" | "no_folder" | "folder_unavailable" | "folder_outside_sandbox" | "no_tag" | "lock_busy" | "freeleech_gone" | "no_seeder" | "too_many_seeders" | "too_large" | "in_library" | "followed" | "freeleech_unconfirmed" | "in_client" | "fetch_failed" | "obligation_unwritten" | "add_failed" | "no_free_release" | "library_unreadable";
+        /** @description one tracker's RWK settings and what it took today */
+        RwkTrackerSetting: {
+            name: components["schemas"]["RwkTrackerName"];
+            /** @description `rwk.trackers.<name>.enabled`; off, it is neither searched nor taken from */
+            enabled: boolean;
+            /** @description `rwk.trackers.<name>.batch`: the most torrents taken from it in a day */
+            batch: number;
+            /** @description how many this environment took from it today; null when it is not known */
+            takenToday: number | null;
+        };
+        /** @description how many releases of one tracker one reason set aside */
+        RwkRefused: {
+            reason: components["schemas"]["RwkRefusal"];
+            /** @description how many */
+            count: number;
+        };
+        /** @description what one pass read of one tracker */
+        RwkPassTracker: {
+            name: components["schemas"]["RwkTrackerName"];
+            /**
+             * @description `searched`: its listing was read; `failed`: it did not answer; `skipped`: not asked, `reason` says why
+             * @enum {string}
+             */
+            outcome: "searched" | "failed" | "skipped";
+            /** @description why it was skipped; null otherwise */
+            reason: components["schemas"]["RwkNotTaken"] | null;
+            /** @description releases its listing gave */
+            seen: number;
+            /** @description those its tracker states free */
+            free: number;
+            /** @description the releases set aside, by reason; only the reasons that set one aside */
+            refused: components["schemas"]["RwkRefused"][];
+        };
+        /** @description one release a pass would take, or took */
+        RwkCandidate: {
+            /** @description names it for `takeRatioCandidate` */
+            id: string;
+            tracker: components["schemas"]["RwkTrackerName"];
+            /** @description its release name */
+            title: string;
+            /** @description its size */
+            sizeBytes: number;
+            /** @description its seeders when listed */
+            seeders: number;
+            /** @description the points it is expected to earn per GiB and per day, in its tracker's own unit (never compared between trackers); null when the tracker publishes no formula */
+            pointsPerGibDay: number | null;
+            /**
+             * @description `published`: the tracker's own formula; `estimate`: an unofficial one; `none`: no formula
+             * @enum {string}
+             */
+            pointsSource: "published" | "estimate" | "none";
+            /**
+             * @description why it stands where it does among its tracker's: the most points per GiB per day, or, with no formula, the fewest seeders
+             * @enum {string}
+             */
+            rankedBy: "points" | "seeders";
+            /** @description whether it was added to the client */
+            taken: boolean;
+            /** @description why not; null when taken */
+            notTaken: components["schemas"]["RwkNotTaken"] | null;
+        };
+        /** @description THE LAST PASS of RWK: what it read and what it took, or would take */
+        RatioPass: {
+            /** @description the run it was */
+            runUid: string;
+            mode: components["schemas"]["RwkMode"];
+            /** @description asked by a person, not by the schedule */
+            byHand: boolean;
+            /** @description epoch seconds */
+            startedAt: number;
+            /** @description epoch seconds; null while it runs */
+            endedAt: number | null;
+            /** @description why nothing, or nothing more, was taken, whatever the release; null when every candidate was judged on its own */
+            stoppedReason: components["schemas"]["RwkNotTaken"] | null;
+            /** @description each tracker, searched or not */
+            trackers: components["schemas"]["RwkPassTracker"][];
+            /** @description the releases to take, best first: each tracker's in its own order, the trackers taking turns */
+            candidates: components["schemas"]["RwkCandidate"][];
+        };
+        /** @description the pass waiting or running, and the last one read */
+        RatioPassState: {
+            /** @description the pass or the take queued or running; null when none is */
+            pendingRunUid: string | null;
+            /** @description null before the first pass */
+            last: components["schemas"]["RatioPass"] | null;
+            /** @description the candidate a queued or running take is for; null for a pass, or when nothing is pending */
+            pendingCandidateId: string | null;
+        };
+        /** @description the run that answers the ask */
+        RatioRunQueued: {
+            /** @description its uid, read by `readRun` */
+            runUid: string;
         };
         /** @description a person a page can be opened for */
         SheetPerson: {
@@ -7446,151 +7640,6 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    readPerson: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description the person's TMDB id */
-                personId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A person */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorePerson"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    readPersonTitles: {
-        parameters: {
-            query?: {
-                /** @description films or shows; the first that has titles when absent */
-                kind?: "movie" | "show";
-                /** @description the job; the one the person is known for when absent */
-                job?: "acting" | "directing" | "writing" | "producing";
-                /** @description the section; `released` when absent */
-                section?: "released" | "upcoming" | "undated" | "self" | "minor";
-                /** @description the page, from 1 */
-                page?: number;
-            };
-            header?: never;
-            path: {
-                /** @description the person's TMDB id */
-                personId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A person's titles */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PersonTitles"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    readStudio: {
-        parameters: {
-            query?: {
-                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
-                of?: "studio" | "network";
-            };
-            header?: never;
-            path: {
-                /** @description the TMDB id of the studio, or of the network */
-                studioId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A studio or a network */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExploreStudio"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    readStudioTitles: {
-        parameters: {
-            query?: {
-                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
-                of?: "studio" | "network";
-                /** @description films or shows; the first that has titles when absent */
-                kind?: "movie" | "show";
-                /** @description the section; `released` when absent */
-                section?: "released" | "upcoming" | "undated";
-                /** @description lift the released list's floors */
-                all?: boolean;
-                /** @description only that year's titles */
-                year?: number;
-                /** @description the page, from 1 */
-                page?: number;
-            };
-            header?: never;
-            path: {
-                /** @description the TMDB id of the studio, or of the network */
-                studioId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A studio's or a network's titles */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StudioTitles"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
     rescrapeMedia: {
         parameters: {
             query?: {
@@ -7782,35 +7831,6 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    estimateFollows: {
-        parameters: {
-            query: {
-                /** @description the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>` */
-                medium: string[];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description the estimate */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FollowEstimate"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -8170,6 +8190,80 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — the aired catalogue has never read it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; `acquisition.still_arriving` when the season's torrent was read as removed from the client and is there again; or `follow.ambiguous` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    takeSeasonEpisodes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title; a medium nobody follows is not followed by this act */
+                followedId: string;
+                /** @description the season, 1-based */
+                season: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the episodes are already asked one by one: nothing more is queued (`reused`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the season that was asked for, 1-based */
+                        season: number;
+                        /** @description how many episodes of the season are now asked one by one */
+                        absorbedCount: number;
+                        /** @description whether a search of the follow's episodes was queued */
+                        queued: boolean;
+                        /** @description the uid of that request; null when none was queued */
+                        runUid: string | null;
+                        /** @description true when the episodes were asked one by one already, answered with a 200 */
+                        reused: boolean;
+                    };
+                };
+            };
+            /** @description the season's request is turned into its episodes */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the season that was asked for, 1-based */
+                        season: number;
+                        /** @description how many episodes of the season are now asked one by one */
+                        absorbedCount: number;
+                        /** @description whether a search of the follow's episodes was queued */
+                        queued: boolean;
+                        /** @description the uid of that request; null when none was queued */
+                        runUid: string | null;
+                        /** @description true when the episodes were asked one by one already, answered with a 200 */
+                        reused: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description refused: `acquisition.season_pack_found` when a pack of the season was found since or is downloading, so its episodes are not taken beside it; `acquisition.nothing_to_take` when no request of the season stands, its last search read no episode to take, or nothing of it is left; `follow.paused`; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10679,6 +10773,94 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readRatioPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the pass */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioPassState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    runRatioPass: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioRunQueued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    takeRatioCandidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description `RwkCandidate.id` */
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioRunQueued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     readTorrentYields: {
         parameters: {
             query?: never;
@@ -12776,6 +12958,180 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the person's TMDB id */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorePerson"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPersonTitles: {
+        parameters: {
+            query?: {
+                /** @description films or shows; the first that has titles when absent */
+                kind?: "movie" | "show";
+                /** @description the job; the one the person is known for when absent */
+                job?: "acting" | "directing" | "writing" | "producing";
+                /** @description the section; `released` when absent */
+                section?: "released" | "upcoming" | "undated" | "self" | "minor";
+                /** @description the page, from 1 */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description the person's TMDB id */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A person's titles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonTitles"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readStudio: {
+        parameters: {
+            query?: {
+                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
+                of?: "studio" | "network";
+            };
+            header?: never;
+            path: {
+                /** @description the TMDB id of the studio, or of the network */
+                studioId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A studio or a network */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreStudio"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readStudioTitles: {
+        parameters: {
+            query?: {
+                /** @description a studio (default), or a show's broadcaster: TMDB numbers them apart */
+                of?: "studio" | "network";
+                /** @description films or shows; the first that has titles when absent */
+                kind?: "movie" | "show";
+                /** @description the section; `released` when absent */
+                section?: "released" | "upcoming" | "undated";
+                /** @description lift the released list's floors */
+                all?: boolean;
+                /** @description only that year's titles */
+                year?: number;
+                /** @description the page, from 1 */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description the TMDB id of the studio, or of the network */
+                studioId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A studio's or a network's titles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioTitles"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    estimateFollows: {
+        parameters: {
+            query: {
+                /** @description the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>` */
+                medium: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowEstimate"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
