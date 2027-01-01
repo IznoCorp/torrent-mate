@@ -130,12 +130,12 @@ class TestFreshFile:
             "acquisition.pilot.own",
             "acquisition.pause.own",
         }
-        # PlexRemote (the operator, 2027-01-01): own history for all; the home also what plays, and its televisions.
+        # PlexRemote (the operator, 2027-01-01): who watches what is the Admin's; the home commands its televisions.
         assert rights == {
-            "household": own | {"playback.view", "playback.see.home", "playback.command"},
-            "plex-guest": {"library.read", "playback.view"},
-            "requester": own | {"playback.view"},
-            "local-guest": {"library.read", "playback.view"},
+            "household": own | {"playback.command"},
+            "plex-guest": {"library.read"},
+            "requester": own,
+            "local-guest": {"library.read"},
         }
 
     def test_seeds_one_role_per_start_kind(self, fresh: sqlite3.Connection) -> None:

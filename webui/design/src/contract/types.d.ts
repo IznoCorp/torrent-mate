@@ -13959,12 +13959,16 @@ export interface operations {
                         device: components["schemas"]["PlaybackDevice"];
                         lastAct?: components["schemas"]["RemoteLastAct"];
                         now?: components["schemas"]["RemoteNow"];
-                        playback?: components["schemas"]["Playback"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };

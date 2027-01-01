@@ -38,6 +38,8 @@ _STREAM_SILENCE: Final = 60.0
 HISTORY_PAGE: Final = 1000
 #: The stream types of a part that a player may switch between.
 _TRACK_KINDS: Final = {2: "audio", 3: "subtitle"}
+#: The markers told apart; another Plex adds is left out.
+_MARKERS: Final = frozenset({"intro", "credits"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,6 +226,8 @@ class PlexMedium:
         guids: Provider ids, ``tmdb://…``.
         thumb: Plex's picture of it, a path on the server.
         tracks: Audio and subtitle tracks.
+        chapters: ``(title, start in ms)``, where Plex's analysis found them.
+        markers: ``(intro or credits, start in ms, end in ms)``, idem.
     """
 
     rating_key: str
@@ -241,6 +245,8 @@ class PlexMedium:
     guids: tuple[str, ...]
     thumb: str | None
     tracks: tuple[PlexTrack, ...]
+    chapters: tuple[tuple[str | None, int], ...] = ()
+    markers: tuple[tuple[str, int, int], ...] = ()
 
 
 class PlexPlayback(PlexClient):
@@ -339,7 +345,9 @@ class PlexPlayback(PlexClient):
         }
 
     def medium(self, rating_key: str) -> PlexMedium | None:
-        """Read one item with its provider ids and its tracks.
+        """Read one item with its provider ids, its tracks, its chapters and its markers.
+
+        The chapters and markers are as Plex's clients document them; none was read on a real server.
 
         Args:
             rating_key: The item.
@@ -347,7 +355,8 @@ class PlexPlayback(PlexClient):
         Returns:
             It; ``None`` when Plex did not answer or holds none.
         """
-        container = self._container(f"/library/metadata/{rating_key}", {"includeGuids": "1"})
+        asked = {"includeGuids": "1", "includeChapters": "1", "includeMarkers": "1"}
+        container = self._container(f"/library/metadata/{rating_key}", asked)
         if container is None:
             return None
         found = [_medium(one) for one in _entries(container, "Metadata") if one.get("ratingKey")]
@@ -678,4 +687,16 @@ def _medium(entry: dict[str, Any]) -> PlexMedium:
         guids=_guids(entry),
         thumb=_text(entry, "thumb") or None,
         tracks=tracks,
+        chapters=tuple(
+            (_text(one, "tag") or None, start)
+            for one in _entries(entry, "Chapter")
+            if (start := _number(one, "startTimeOffset")) is not None
+        ),
+        markers=tuple(
+            (kind, start, end)
+            for one in _entries(entry, "Marker")
+            if (kind := _text(one, "type")) in _MARKERS
+            and (start := _number(one, "startTimeOffset")) is not None
+            and (end := _number(one, "endTimeOffset")) is not None
+        ),
     )

@@ -1965,12 +1965,13 @@ def _build_playback(
         event_bus: Where a command taken is said.
 
     Returns:
-        The reads, which relay no picture without a Plex token; and the remote, off unless ``playback.remote``.
+        The reads, which relay no picture without a Plex token; and the remote, on unless ``playback.remote`` is false.
     """
     from personalscraper.api.plex_playback import PlexPlayback  # noqa: PLC0415 — loaded where Plex is read
     from personalscraper.api.plex_remote import PlexRemote  # noqa: PLC0415 — idem
     from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — the library tree loads here
     from personalscraper.app.playback.service import Link, PlaybackService, PlaybackView  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.shelf import PlexShelf  # noqa: PLC0415 — idem
     from personalscraper.app.remote.service import RemoteService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
 
@@ -2002,9 +2003,10 @@ def _build_playback(
     view = PlaybackView(
         app_store, book=titles_of(config).book, link_of=link_of, picture=None if plex is None else plex.picture
     )
-    remote = RemoteService(app_store, reads=view, plex=plex, remote=client, may_command=may, bus=event_bus)
+    shelf = None if plex is None else PlexShelf(plex)
+    remote = RemoteService(app_store, reads=view, plex=plex, remote=client, may_command=may, bus=event_bus, shelf=shelf)
     remote.join()
-    return PlaybackService(app_store, view), remote
+    return PlaybackService(app_store, view, shelf=shelf), remote
 
 
 def playback_listener(config: Config, settings: Settings, event_bus: EventBus) -> PlaybackListener | None:

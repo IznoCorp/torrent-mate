@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.library.identity import parse_media_ref
+from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.services import AppServices
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES, SQLITE_MAX_INTEGER
@@ -20,6 +20,7 @@ from personalscraper.http_v1.models.remote import (
     RemoteDevicesAnswer,
     RemotePlayRequest,
     RemoteQueueRequest,
+    RemoteResumeAnswer,
     RemoteTaken,
     StopPlaybackRequest,
 )
@@ -64,9 +65,8 @@ def read_remote_devices(signed_in: _Signed, app_services: _Services) -> RemoteDe
     Returns:
         The devices.
     """
-    return RemoteDevicesAnswer(
-        devices=[RemoteDeviceModel.of(one) for one in app_services.remote.read_devices(signed_in)]
-    )
+    devices = [RemoteDeviceModel.of(one) for one in app_services.remote.read_devices(signed_in)]
+    return RemoteDevicesAnswer(devices=devices, ever_ready=app_services.remote.ever_ready())
 
 
 @router.get(
@@ -88,6 +88,40 @@ def read_remote(device_id: _Device, signed_in: _Signed, app_services: _Services)
         What it plays and what may be done to it.
     """
     return RemoteAnswer.of(app_services.remote.read_remote(signed_in, device_id))
+
+
+@router.get(
+    "/remote/devices/{deviceId}/resume",
+    operation_id="readRemoteResume",
+    response_model=RemoteResumeAnswer,
+    response_model_exclude_none=True,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def read_remote_resume(
+    device_id: _Device,
+    provider: Provider,
+    provider_id: Annotated[str, Query(alias="providerId", max_length=32)],
+    kind: Literal["movie", "show"],
+    signed_in: _Signed,
+    app_services: _Services,
+) -> RemoteResumeAnswer:
+    """Where « continue » would start on a device, naming nobody.
+
+    Args:
+        device_id: The device.
+        provider: The provider of the id.
+        provider_id: The film's or the show's id there.
+        kind: Which of the two.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The episode and the time; empty when nothing is known.
+    """
+    ref = parse_media_ref(provider.value, provider_id)
+    found = app_services.remote.read_resume(signed_in, device_id, ref, kind=kind)
+    return RemoteResumeAnswer(season=found.season, episode=found.episode, position_ms=found.position_ms)
 
 
 @router.post(
@@ -153,6 +187,7 @@ def play_on_device(
         episode=body.episode,
         order=body.order,
         replaces=body.replaces,
+        position_ms=body.position_ms,
     )
     return RemoteTaken()
 
@@ -167,7 +202,7 @@ def play_on_device(
 def change_remote_queue(
     device_id: _Device, body: RemoteQueueRequest, signed_in: _Signed, app_services: _Services
 ) -> RemoteAnswer:
-    """Add to a device's queue, take from it, move in it or shuffle it.
+    """Add to a device's queue, take from it, move in it, shuffle it, stop it after its item or reorder it.
 
     Args:
         device_id: The device.
@@ -189,6 +224,8 @@ def change_remote_queue(
             ref=None if body.medium is None else _ref(body.medium),
             season=body.season,
             episode=body.episode,
+            items=body.items,
+            on=body.on is not False,
         )
     )
 

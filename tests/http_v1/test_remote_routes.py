@@ -26,10 +26,10 @@ def test_each_act_needs_its_right(v1_client: Callable[..., TestClient], path: st
 
 
 @pytest.mark.parametrize(("path", "body"), _ACTS)
-def test_with_the_remote_off_by_default_every_act_is_refused(
+def test_with_the_remote_off_every_act_is_refused(
     v1_client: Callable[..., TestClient], path: str, body: dict[str, object]
 ) -> None:
-    """``playback.remote`` is false until the trial has passed."""
+    """Without a Plex, as with ``playback.remote`` false."""
     answer = v1_client(rights=_COMMAND).post(path, json=body)
 
     assert (answer.status_code, answer.json()["code"]) == (409, "remote.off")
@@ -39,10 +39,27 @@ def test_with_the_remote_off_no_device_is_listed(v1_client: Callable[..., TestCl
     """The screens offer nothing."""
     client = v1_client(rights=_COMMAND)
 
-    assert client.get("/remote/devices").json() == {"devices": []}
+    assert client.get("/remote/devices").json() == {"devices": [], "everReady": False}
     assert client.get("/remote/devices/1").json()["code"] == "remote.off"
 
 
 def test_the_devices_need_the_command_right(v1_client: Callable[..., TestClient]) -> None:
     """The module's right alone shows no device."""
     assert v1_client(rights=frozenset({Right.PLAYBACK_VIEW})).get("/remote/devices").status_code == 403
+
+
+_RESUME = "/remote/devices/1/resume?provider=tvdb&providerId=77&kind=show"
+_STILL = "/media/tvdb/77/episodes/1/2/still"
+
+
+@pytest.mark.parametrize(
+    ("right", "resume", "still"),
+    [(Right.PLAYBACK_VIEW, 403, 404), (Right.PLAYBACK_COMMAND, 409, 404), (Right.LIBRARY_READ, 403, 403)],
+)
+def test_resume_and_a_still_need_their_rights(
+    v1_client: Callable[..., TestClient], right: Right, resume: int, still: int
+) -> None:
+    """The remote's button is the commander's; a picture is the reader's or the commander's."""
+    client = v1_client(rights=frozenset({right}))
+
+    assert (client.get(_RESUME).status_code, client.get(_STILL).status_code) == (resume, still)

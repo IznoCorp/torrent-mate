@@ -1,4 +1,4 @@
--- 058: the home commands the televisions of the home by default (the operator, 2027-01-01).
+-- 058: the home commands the televisions of the home by default, and not the guests (the operator, 2027-01-01).
 --
 -- Stopping anybody's playback stays the Admin's, who holds no row.
 

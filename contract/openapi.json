@@ -13956,18 +13956,16 @@
                     "now": {
                       "$ref": "#/components/schemas/RemoteNow"
                     },
-                    "playback": {
-                      "$ref": "#/components/schemas/Playback"
-                    },
                     "queue": {
                       "$ref": "#/components/schemas/RemoteQueue"
                     },
                     "state": {
+                      "type": "string",
                       "enum": [
                         "ready",
-                        "silent"
-                      ],
-                      "type": "string"
+                        "silent",
+                        "outdated"
+                      ]
                     },
                     "subtitles": {
                       "items": {
@@ -13980,6 +13978,31 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "version": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the application's version, for `outdated`"
+                    },
+                    "requiredVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "chapters": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteChapter"
+                      }
+                    },
+                    "markers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RemoteMarker"
+                      }
                     }
                   },
                   "required": [
@@ -13987,7 +14010,9 @@
                     "state",
                     "controls",
                     "audio",
-                    "subtitles"
+                    "subtitles",
+                    "chapters",
+                    "markers"
                   ],
                   "type": "object"
                 }
