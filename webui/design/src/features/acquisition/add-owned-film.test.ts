@@ -80,7 +80,7 @@ Object.defineProperty(held, "results", {
 
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
-fillDialogDoor({ open: (dialog: DialogDescriptor) => void opened.push(dialog), close: () => {}, isOpen: () => false });
+fillDialogDoor({ open: (dialog: DialogDescriptor) => void opened.push(dialog), replace: () => false, close: () => {}, isOpen: () => false });
 fillToastDoor({ show: ({ message }: { message: string }) => void said.push(message) } as never);
 
 const COPY = {

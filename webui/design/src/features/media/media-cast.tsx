@@ -9,6 +9,8 @@ import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { castCaption, castFigure, castList, castPortrait, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
 import { roleWords } from "./role-words";
+import { SheetCompanies } from "./sheet-companies";
+import { SheetNameLink } from "./sheet-link";
 
 export function MediaCast({
   sheet,
@@ -27,6 +29,8 @@ export function MediaCast({
   const { t } = useTranslation();
   // The served sheet's own portraits, keyed by the name each belongs to.
   const portraits = (sheet?.castPortraits ?? {}) as Record<string, string>;
+  // WHO MADE IT BY ID, where the sheet knows it: each name then leads to its page.
+  const people = isFilm === false ? sheet?.creatorPeople : isFilm || sheet?.directorPeople?.length ? sheet?.directorPeople : sheet?.creatorPeople;
   const credited = isFilm === false ? sheet?.creators : isFilm || sheet?.directors?.length ? sheet?.directors : sheet?.creators;
   // Nobody known is « Réalisateur : inconnu », in the singular whatever the language makes of a count of zero.
   const count = credited?.length || 1;
@@ -54,7 +58,7 @@ export function MediaCast({
         )}
       </h2>
       <div className={`${factsPanel()} ${sheetPanelPlace()}`} data-part="panel">
-        <div className={keyValueRow()} data-part="key-value">
+        <div className={people?.length ? `${keyValueRow()} items-center` : keyValueRow()} data-part="key-value">
           <span>
             {isFilm === null ? (
               inFlight
@@ -66,13 +70,16 @@ export function MediaCast({
               t("screens.media.creators", { count })
             )}
           </span>
-          <span>
-            {credited?.join(", ") ||
+          <span className={people?.length ? "flex flex-col items-end" : undefined}>
+            {people?.length ? people.map((person) => (
+              <SheetNameLink key={person.id} target={{ to: "/person/$personId", id: person.id }}>{person.name}</SheetNameLink>
+            )) : credited?.join(", ") ||
               (inFlight
               ? <SkeletonLine width="short" />
               : t(failed ? "screens.media.unread" : "screens.media.unknown"))}
           </span>
         </div>
+        {sheet ? <SheetCompanies sheet={sheet} /> : null}
       </div>
       {sheet?.cast?.length ? (
         <div
@@ -92,21 +99,30 @@ export function MediaCast({
                 : t("screens.media.castHeadingSeries")
           }
         >
-          {sheet.cast.map((cast) => (
-            <figure key={cast.name} className={castFigure()}>
-              <span className={castPortrait()} data-part="cast/avatar">
-                {portraits[cast.name] ? (
-                  <img src={portraits[cast.name]} alt="" loading="lazy" />
-                ) : (
-                  initials(cast.name)
-                )}
-              </span>
-              <figcaption className={castCaption()}>
-                <b>{cast.name}</b>
-                <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
-              </figcaption>
-            </figure>
-          ))}
+          {sheet.cast.map((cast) => {
+            const face = (
+              <>
+                <span className={castPortrait()} data-part="cast/avatar">
+                  {portraits[cast.name] ? (
+                    <img src={portraits[cast.name]} alt="" loading="lazy" />
+                  ) : (
+                    initials(cast.name)
+                  )}
+                </span>
+                <figcaption className={castCaption()}>
+                  <b className={cast.personId ? "text-primary-text" : undefined}>{cast.name}</b>
+                  <span>{cast.role ? roleWords(cast.role, t) : t("screens.media.roleUnknown")}</span>
+                </figcaption>
+              </>
+            );
+            return (
+              <figure key={cast.name} className={castFigure()}>
+                {cast.personId ? (
+                  <SheetNameLink target={{ to: "/person/$personId", id: cast.personId }} className="block">{face}</SheetNameLink>
+                ) : face}
+              </figure>
+            );
+          })}
         </div>
       ) : inFlight ? (
         <p className={noInfo()}><SkeletonLine width="half" /></p>

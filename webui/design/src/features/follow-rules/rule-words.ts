@@ -15,7 +15,7 @@ export const WEEKLY_BOUNDS = [1, 2, 3, 5, 10] as const;
 export const FIRST_WEEKLY_BOUND = 2;
 
 /** The criteria, in the order they are offered; the provider lists films alone for the ones marked. */
-export const CRITERIA = ["studio", "director", "collection", "title", "imdb"] as const;
+export const CRITERIA = ["studio", "director", "actor", "collection", "title", "imdb"] as const;
 const FILM_ONLY: ReadonlySet<string> = new Set(["director", "collection"]);
 
 /** The oldest year a rule may start from: the first film's. */

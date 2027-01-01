@@ -22,6 +22,7 @@ import { accountsRoute } from "../routes/accounts";
 import { discoverRoute } from "../routes/discover";
 import { trackersRoute } from "../routes/trackers";
 import { mediaRoute } from "../routes/media-sheet";
+import { personRoute, sagaRoute, studioRoute } from "../routes/explore";
 import { runRoute } from "../routes/run";
 import { qualityRoute } from "../routes/quality";
 import { rankingRoute } from "../routes/ranking";
@@ -94,6 +95,9 @@ export const router = createRouter({
     runRoute,
     addRoute,
     mediaRoute,
+    personRoute,
+    studioRoute,
+    sagaRoute,
     rulesRoute,
     ruleCreateRoute,
     ruleRoute,

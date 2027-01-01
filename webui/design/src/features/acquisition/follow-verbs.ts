@@ -43,7 +43,7 @@ import { heldRights } from "../../lib/account";
 import { settleSwipeRow } from "./settle-swipe-row";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
-import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
+import { addKept, addLeft, isAddKept, isAddOut, isSameMedium } from "../../lib/adds-out";
 import { onceHeldSent, onReplayed } from "../../lib/query-client";
 import { sayInTurn } from "../../lib/asked-outcomes";
 import { FOLLOWED, landKeptAdd, type AddBody } from "./kept-adds";
@@ -216,8 +216,8 @@ function isFilmKind(kind: string | undefined): boolean {
  * Returns:
  *     What became of the create, or « already » when nothing was asked.
  */
-async function follow(title: string, kind: string,
-                      ids?: Follow["ids"] | null, profile?: ChosenProfile): Promise<FollowOutcome | "already"> {
+async function follow(title: string, kind: string, ids?: Follow["ids"] | null, profile?: ChosenProfile,
+                      offerUndo = false, quiet = false): Promise<FollowOutcome | "already"> {
   const film = isFilmKind(kind);
   const medium = { title, ids, kind: kind === "" ? null : film ? "movie" : "show" };
   // THE SAME ADD IS STILL OUT, made here or elsewhere: nothing is sent twice, and nothing is followed yet.
@@ -302,9 +302,32 @@ async function follow(title: string, kind: string,
   store.touch();
   // THE ANSWER SAYS WHO FOLLOWS IT NOW: the others may have left since the tap.
   const shared = joined === null ? null : answeredFollow?.requesters ? answeredFollow as Follow : joined.follow;
-  toast?.show({ message: shared !== null && othersOf(shared, heldRights()).length > 0 ? joinedWords(title, shared)
-    : addedWords(title, film, profile, answeredFollow) });
+  // A BATCH SAYS ITS OWN SENTENCE, once, over all of it.
+  if (quiet) return "added";
+  const message = shared !== null && othersOf(shared, heldRights()).length > 0 ? joinedWords(title, shared)
+    : addedWords(title, film, profile, answeredFollow);
+  // « ANNULER » WHERE THE ACCOUNT MAY TAKE IT BACK: taking a follow off asks its own right.
+  toast?.show(offerUndo && heldRights().holds("acquisition.follow")
+    ? undoable({ said: message, ...undoOf(() => unfollow(medium), title, "verbs.follows.removed") })
+    : { message });
   return "added";
+}
+
+/**
+ * Takes a follow back, found by its medium: the undo of a one-tap follow.
+ *
+ * Args:
+ *     medium: The title, kind and ids the follow was made with.
+ *
+ * Returns:
+ *     What the removal came to; « gone » when no follow of it is held.
+ */
+function unfollow(medium: Parameters<typeof isSameMedium>[1]): Promise<ActOutcome> {
+  const found = (followActions?.all() ?? []).find((one) => isSameMedium(one, medium));
+  const key = found === undefined ? null : followKeyOf(found);
+  const answered = key === null ? undefined : followActions?.remove(key);
+  store.touch();
+  return answered ?? Promise.resolve("gone" as const);
 }
 
 /**
@@ -500,8 +523,10 @@ function removeFollow(key: string): Promise<void> | undefined {
  */
 type FollowVerbs = {
   /** Follows a medium, and answers what became of the create: « already » when nothing was asked. */
-  follow: (title: string, kind: string,
-           ids?: Follow["ids"] | null, profile?: ChosenProfile) => Promise<FollowOutcome | "already">;
+  follow: (title: string, kind: string, ids?: Follow["ids"] | null, profile?: ChosenProfile,
+           offerUndo?: boolean, quiet?: boolean) => Promise<FollowOutcome | "already">;
+  /** Takes back the follow of a medium. */
+  unfollow: (medium: Parameters<typeof isSameMedium>[1]) => Promise<ActOutcome>;
   pause: (key: string) => Promise<void> | undefined;
   removeFollow: (key: string) => Promise<void> | undefined;
 };
@@ -515,7 +540,7 @@ type FollowVerbs = {
 //
 // ONE VERB, TWO EMITTERS, and the element is what tells them apart — which is
 // why the registry hands the element to the act rather than the value alone.
-export const followVerbs: FollowVerbs = { follow, pause, removeFollow };
+export const followVerbs: FollowVerbs = { follow, unfollow, pause, removeFollow };
 
 registerVerb("follow", (title, element) => {
   const id = element.dataset.sugid;

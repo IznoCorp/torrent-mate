@@ -105,6 +105,12 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readLibraryRecent: "library.read",
   readLibraryIncomplete: "library.read",
   readLibraryMembership: "library.read",
+  // The exploration pages: a person's and a studio's titles. An account that may not ask for a title is served
+  // what the library holds alone, by the handler.
+  readPerson: "library.read",
+  readPersonTitles: "library.read",
+  readStudio: "library.read",
+  readStudioTitles: "library.read",
   readMediaSheet: "library.read",
   readMediaSeasons: "library.read",
   readMediaFiles: "library.read",
@@ -146,6 +152,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
   createFollow: "acquisition.request",
+  estimateFollows: "acquisition.request",
   // ANY COPY OF ONE'S CHOICE replaces what the library holds; a strictly better one is choosing one's own quality.
   askReplacement: ["library.delete", "acquisition.quality.own"],
   updateFollow: "acquisition.follow",

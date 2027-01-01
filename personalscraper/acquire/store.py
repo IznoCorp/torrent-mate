@@ -70,6 +70,7 @@ from personalscraper.acquire._candidate_store import _CandidateSubStore
 from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStore
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
+from personalscraper.acquire._explore_store import _ExploreSubStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._ratio_store import _GrabCostSubStore, _RatioSubStore, _TorrentUploadSubStore
@@ -2247,6 +2248,7 @@ class ConcreteAcquireStore:
         torrent_uploads: ``torrent_upload`` sub-store (what each torrent sent, day by day, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
         rules: ``follow_rule`` sub-store (the follow rules, their matches and requests, lazy).
+        explore: ``explore_kept`` sub-store (the exploration pages' last lists, lazy).
         synopses: ``library_synopsis`` sub-store (the library's synopses in the metadata language, lazy).
         tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
@@ -2286,6 +2288,7 @@ class ConcreteAcquireStore:
         self._ratio: _RatioSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
         self._rules: _RuleSubStore | None = None
+        self._explore: _ExploreSubStore | None = None
         self._synopses: _SynopsisSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
@@ -2486,6 +2489,13 @@ class ConcreteAcquireStore:
         if self._rules is None:
             self._rules = _RuleSubStore(self._ensure_open(), _write_tx)
         return self._rules
+
+    @property
+    def explore(self) -> _ExploreSubStore:
+        """``explore_kept`` sub-store: the lists the exploration pages last read (ensures open)."""
+        if self._explore is None:
+            self._explore = _ExploreSubStore(self._ensure_open(), _write_tx)
+        return self._explore
 
     @property
     def synopses(self) -> _SynopsisSubStore:

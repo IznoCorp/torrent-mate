@@ -1467,7 +1467,12 @@
       },
       "replace": "Replace…",
       "answeredBy": "not searched for: the file that came was “{{other}}”",
-      "askAgain": "Search again"
+      "askAgain": "Search again",
+      "saga": "Saga",
+      "studios_one": "Studio",
+      "studios_other": "Studios",
+      "networks_one": "Network",
+      "networks_other": "Networks"
     },
     "profile": {
       "joinedChoices": "This title is already asked for: you choose your own minimum resolution only, and the highest asked applies. The sources, codecs, tracks and VOSTFR above are those in force.",
@@ -4049,7 +4054,8 @@
         "director": "Director",
         "collection": "Collection",
         "title": "Title",
-        "imdb": "IMDb identifier"
+        "imdb": "IMDb identifier",
+        "actor": "Actor"
       },
       "kinds": {
         "both": "Films and series",
@@ -4130,14 +4136,16 @@
           "director": "The films directed by this person.",
           "collection": "The films of this collection, announced ones included.",
           "title": "The titles that hold all these words, in the interface's language or the original one.",
-          "imdb": "A single title, even one not announced yet: the rule waits for it."
+          "imdb": "A single title, even one not announced yet: the rule waits for it.",
+          "actor": "The films and shows this person plays in."
         },
         "typed": {
           "studio": "Studio's name",
           "director": "Director's name",
           "collection": "Collection's name",
           "title": "Words of the title",
-          "imdb": "IMDb identifier or link"
+          "imdb": "IMDb identifier or link",
+          "actor": "Actor’s name"
         },
         "find": "Search",
         "see": "See the titles",
@@ -4162,6 +4170,157 @@
       },
       "askedByRule": "Requested by the rule {{label}}",
       "askedByRuleItself": "Requested automatically by the rule {{label}}"
+    },
+    "explore": {
+      "back": "Back",
+      "personSubject": "this person",
+      "studioSubject": "this studio",
+      "networkSubject": "this network",
+      "listSubject": "this list",
+      "studio": "Studio",
+      "network": "Network",
+      "saga": "Saga",
+      "reading": "Reading the catalogue…",
+      "sorted": "Newest first",
+      "shown": "{{shown}} shown of {{total}}, newest first",
+      "more": "Show more",
+      "seeAll": "Show all",
+      "allYears": "All years",
+      "year": "Year",
+      "undated": "no date",
+      "add": "Follow “{{title}}”",
+      "pick": "Pick “{{title}}”",
+      "select": "Select",
+      "selectDone": "Done",
+      "barLabel": "Picked titles",
+      "full": "Ten at most at a time",
+      "weight": "about {{size}}",
+      "kept": "List of {{date}}: the catalogue is not answering.",
+      "possessionUnknown": "The library could not be read: what you already hold may not be marked.",
+      "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
+      "filtered": "No title in this filter.",
+      "noneSaid": "The catalogue names none here.",
+      "none": {
+        "movie": "No known film.",
+        "show": "No known show.",
+        "any": "No known title."
+      },
+      "tab": {
+        "movie": "Films",
+        "show": "Shows"
+      },
+      "only": {
+        "all": "All",
+        "missing": "Not held",
+        "held": "Held"
+      },
+      "job": {
+        "acting": "Acting",
+        "directing": "Directing",
+        "writing": "Writing",
+        "producing": "Producing"
+      },
+      "role": {
+        "acting": {
+          "female": "Actress",
+          "male": "Actor",
+          "unknown": "Acting"
+        },
+        "directing": {
+          "female": "Director",
+          "male": "Director",
+          "unknown": "Directing"
+        },
+        "writing": {
+          "female": "Writer",
+          "male": "Writer",
+          "unknown": "Writing"
+        },
+        "producing": {
+          "female": "Producer",
+          "male": "Producer",
+          "unknown": "Producing"
+        }
+      },
+      "born": {
+        "female": "{{role}} · born {{year}}",
+        "male": "{{role}} · born {{year}}",
+        "unknown": "{{role}} · born {{year}}"
+      },
+      "followPerson": {
+        "actor": {
+          "female": "Follow this actress",
+          "male": "Follow this actor",
+          "unknown": "Follow this person"
+        },
+        "director": {
+          "female": "Follow this director",
+          "male": "Follow this director",
+          "unknown": "Follow this person"
+        }
+      },
+      "followStudio": "Follow this studio",
+      "followSaga": "Follow this saga",
+      "rule": {
+        "stands": "New titles followed",
+        "hint": "New titles will be suggested to you. Nothing is downloaded without your consent.",
+        "set": "Set up",
+        "made": "New titles of “{{name}}” will be suggested to you.",
+        "undone": "“{{name}}” is no longer followed.",
+        "failed": "The rule could not be created."
+      },
+      "word": {
+        "held": "held",
+        "followed": "followed",
+        "partial": "partly",
+        "unknown": "not checked",
+        "refused": "refused",
+        "others": "followed by another account",
+        "seasons_one": "{{count}} season of {{total}}",
+        "seasons_other": "{{count}} seasons of {{total}}"
+      },
+      "tally": {
+        "held_one": "{{count}} held",
+        "held_other": "{{count}} held",
+        "followed_one": "{{count}} followed",
+        "followed_other": "{{count}} followed",
+        "missing": "{{count}} to discover"
+      },
+      "fold": {
+        "own": {
+          "label": "As themselves",
+          "hint": "Documentaries, ceremonies, interviews"
+        },
+        "small": {
+          "label": "Small roles and voices",
+          "hint": "Appearances, dubbing"
+        }
+      },
+      "confirm": {
+        "weight": "About {{size}} in all.",
+        "heading": "Follow “{{title}}”?",
+        "headingMany_one": "Follow {{count}} title?",
+        "headingMany_other": "Follow the {{count}} titles?",
+        "reading": "Reading the seasons already out…",
+        "seasons_one": "{{count}} season already out will be searched.",
+        "seasons_other": "{{count}} seasons already out will be searched.",
+        "unknown": "Every season already out will be searched.",
+        "failed": "The seasons could not be read. Nothing was asked.",
+        "cancel": "Cancel",
+        "go": "Follow"
+      },
+      "ahead_one": "Coming · {{count}}",
+      "ahead_other": "Coming · {{count}}",
+      "picked_one": "{{count}} picked",
+      "picked_other": "{{count}} picked",
+      "followPicked_one": "Follow",
+      "followPicked_other": "Follow the {{count}}",
+      "followedMany_one": "{{count}} title followed.",
+      "followedMany_other": "{{count}} titles followed.",
+      "followedSome": "Followed: {{done}}. Refused: {{failed}}.",
+      "undoneMany_one": "{{count}} title is no longer followed.",
+      "undoneMany_other": "{{count}} titles are no longer followed.",
+      "undoRefused": "The undo was refused for some of the titles."
     }
   },
   "surfaces": {

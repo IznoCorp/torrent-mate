@@ -29,6 +29,7 @@ import { dialog, panel } from "../lib/shell-doors";
 // own; nothing here knows an event name or a query key.
 import { accountLiveRules } from "../features/account/live";
 import { acquisitionLiveRules } from "../features/acquisition/live";
+import { exploreLiveRules } from "../features/explore/live";
 import { libraryLiveRules } from "../features/library/live";
 import { maintenanceLiveRules } from "../features/maintenance/live";
 import { mediaLiveRules } from "../features/media/live";
@@ -67,6 +68,7 @@ export function installLiveUpdates(queryClient: QueryClient): void {
   const rules: LiveRule[] = [
     ...accountLiveRules,
     ...acquisitionLiveRules,
+    ...exploreLiveRules,
     ...libraryLiveRules,
     ...maintenanceLiveRules,
     ...mediaLiveRules,

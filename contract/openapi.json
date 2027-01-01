@@ -11973,6 +11973,7 @@
                     "enum": [
                       "studio",
                       "director",
+                      "actor",
                       "collection",
                       "title",
                       "imdb"
@@ -12072,6 +12073,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection"
               ]
             },
@@ -12139,6 +12141,7 @@
               "enum": [
                 "studio",
                 "director",
+                "actor",
                 "collection",
                 "title",
                 "imdb"
@@ -12685,6 +12688,432 @@
           }
         ],
         "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/people/{personId}": {
+      "get": {
+        "operationId": "readPerson",
+        "x-rights": "library.read",
+        "summary": "A person",
+        "description": "One call to TMDB, which also serves every list of the person. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorePerson"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the person's TMDB id"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/people/{personId}/titles": {
+      "get": {
+        "operationId": "readPersonTitles",
+        "x-rights": "library.read",
+        "summary": "A person's titles",
+        "description": "One section of one kind and one job, paged; no further call to TMDB once the page is open. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A person's titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the person's TMDB id"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show"
+              ]
+            },
+            "description": "films or shows; the first that has titles when absent"
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "acting",
+                "directing",
+                "writing",
+                "producing"
+              ]
+            },
+            "description": "the job; the one the person is known for when absent"
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "released",
+                "upcoming",
+                "undated",
+                "self",
+                "minor"
+              ]
+            },
+            "description": "the section; `released` when absent"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "the page, from 1"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/studios/{studioId}": {
+      "get": {
+        "operationId": "readStudio",
+        "x-rights": "library.read",
+        "summary": "A studio or a network",
+        "description": "Three calls to TMDB for a studio (its record, its films' count, its shows'), two for a network. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A studio or a network",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreStudio"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "studioId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the TMDB id of the studio, or of the network"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "network"
+              ]
+            },
+            "description": "a studio (default), or a show's broadcaster: TMDB numbers them apart"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/studios/{studioId}/titles": {
+      "get": {
+        "operationId": "readStudioTitles",
+        "x-rights": "library.read",
+        "summary": "A studio's or a network's titles",
+        "description": "One call to TMDB a page. A network has shows only. When TMDB does not answer, the last list read is served with `keptFrom`, for thirty days; with none kept, 503 `provider.unavailable` or `provider.key_refused`. 404 `media.not_found` when TMDB knows nothing under the id. An account with `library.read` and not `acquisition.request` is served the held titles alone, and no count of what is missing.",
+        "tags": [
+          "media"
+        ],
+        "responses": {
+          "200": {
+            "description": "A studio's or a network's titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "studioId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the TMDB id of the studio, or of the network"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "network"
+              ]
+            },
+            "description": "a studio (default), or a show's broadcaster: TMDB numbers them apart"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show"
+              ]
+            },
+            "description": "films or shows; the first that has titles when absent"
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "released",
+                "upcoming",
+                "undated"
+              ]
+            },
+            "description": "the section; `released` when absent"
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "lift the released list's floors"
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1888,
+              "maximum": 2100
+            },
+            "description": "only that year's titles"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "the page, from 1"
+          }
+        ],
+        "x-unseeded": "invented people, studios and titles: the layer asks no provider."
+      }
+    },
+    "/acquisition/followed/estimate": {
+      "get": {
+        "operationId": "estimateFollows",
+        "x-rights": "acquisition.request",
+        "summary": "What following some titles would ask for",
+        "description": "For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the estimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowEstimate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "medium",
+            "in": "query",
+            "required": true,
+            "description": "the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(movie|show):tmdb:[0-9]{1,9}$"
+              },
+              "minItems": 1,
+              "maxItems": 10
+            }
+          }
+        ],
+        "x-unseeded": "invented sizes: the layer measures no library."
       }
     }
   },
@@ -15241,6 +15670,10 @@
           },
           "role": {
             "type": "string"
+          },
+          "personId": {
+            "type": "integer",
+            "description": "the person's TMDB id, their page's address; absent when nothing says it, and no link is drawn then"
           }
         },
         "required": [
@@ -15482,6 +15915,37 @@
           "title": {
             "type": "string",
             "description": "the title the sheet is filed under"
+          },
+          "directorPeople": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetPerson"
+            },
+            "description": "`directors` again, each with the id its page opens by; absent when TMDB numbers none (a held medium whose provider is silent, a show with no TMDB record)"
+          },
+          "creatorPeople": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetPerson"
+            },
+            "description": "`creators`, likewise; shows only"
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetCompany"
+            },
+            "description": "the production companies, in TMDB's order; absent when none is known. A network is never one"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetCompany"
+            },
+            "description": "a show's broadcasters; absent on a film and when none is known"
+          },
+          "saga": {
+            "$ref": "#/components/schemas/SagaRef"
           }
         },
         "required": [
@@ -22871,6 +23335,7 @@
             "enum": [
               "studio",
               "director",
+              "actor",
               "collection",
               "title",
               "imdb"
@@ -24060,6 +24525,645 @@
         },
         "required": [
           "runUid"
+        ]
+      },
+      "SheetPerson": {
+        "type": "object",
+        "description": "a person a page can be opened for",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the person's TMDB id"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "SheetCompany": {
+        "type": "object",
+        "description": "a studio or a network, as TMDB names it",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the TMDB id; a studio and a network are numbered apart"
+          },
+          "name": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its logo's address"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "logo"
+        ]
+      },
+      "SagaRef": {
+        "type": "object",
+        "description": "the saga a film belongs to; its films are read as a follow rule's (`previewFollowRule`, criterion `collection`)",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the saga's TMDB id"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ExploreTitle": {
+        "type": "object",
+        "description": "one title of an exploration list, and where it stands",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "tmdbId": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "of its release date; null when undated"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "release, or first air, ISO"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the characters played or the jobs done, joined from every credit; empty in a studio's list"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "main",
+              "self",
+              "minor"
+            ],
+            "description": "the part's weight; `main` in a studio's list"
+          },
+          "upcoming": {
+            "type": "boolean",
+            "description": "dated after today"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "held",
+              "partial",
+              "followed",
+              "none",
+              "unknown"
+            ],
+            "description": "`held`; `partial`: a show with aired episodes missing; `followed`: not held, followed by the account; `none`: neither; `unknown`: the library could not be read whole, or holds a title of that name with no TMDB id. A doubt is never said `none`. An account that may not ask for a title is served `held` and `partial` alone"
+          },
+          "followed": {
+            "type": "boolean",
+            "description": "the signed-in account follows it"
+          },
+          "followedByOthers": {
+            "type": "boolean",
+            "description": "another account follows it; present only for an account that may see others' asks (`acquisition.see.others`)"
+          },
+          "refused": {
+            "type": "boolean",
+            "description": "the account refused it, here, among the suggestions or in a rule; it stays listed and may still be followed"
+          },
+          "ids": {
+            "$ref": "#/components/schemas/ProviderIds",
+            "description": "`tmdb`, and the library's own ids for one it holds: what its sheet opens by"
+          },
+          "heldSeasons": {
+            "type": "integer",
+            "description": "a show held in part: the seasons held whole; absent otherwise"
+          },
+          "totalSeasons": {
+            "type": "integer",
+            "description": "the seasons it has out; absent likewise"
+          },
+          "estimatedBytes": {
+            "type": "integer",
+            "description": "a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s"
+          }
+        },
+        "required": [
+          "kind",
+          "tmdbId",
+          "title",
+          "year",
+          "releaseDate",
+          "poster",
+          "roles",
+          "group",
+          "upcoming",
+          "state",
+          "followed",
+          "refused",
+          "ids"
+        ]
+      },
+      "PersonJob": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ]
+          },
+          "movies": {
+            "type": "integer"
+          },
+          "shows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job",
+          "movies",
+          "shows"
+        ]
+      },
+      "ExplorePerson": {
+        "type": "object",
+        "description": "a person's page header",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male"
+            ],
+            "description": "absent when TMDB says neither"
+          },
+          "portrait": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO"
+          },
+          "deathDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO"
+          },
+          "defaultJob": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ],
+            "description": "the job the page opens on: the one TMDB knows them for"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonJob"
+            },
+            "description": "the jobs with at least one title the account is served; empty when it is served none"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "every title of the person, each once; absent for an account that may not ask for a title"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "portrait",
+          "birthDate",
+          "deathDate",
+          "defaultJob",
+          "jobs"
+        ]
+      },
+      "SectionCounts": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "integer"
+          },
+          "upcoming": {
+            "type": "integer"
+          },
+          "undated": {
+            "type": "integer"
+          },
+          "self": {
+            "type": "integer",
+            "description": "appearances as oneself; talk, news and reality shows"
+          },
+          "minor": {
+            "type": "integer",
+            "description": "voices outside animation, a film's part past the twentieth name, a show's part of one episode"
+          }
+        },
+        "required": [
+          "released",
+          "upcoming",
+          "undated",
+          "self",
+          "minor"
+        ]
+      },
+      "CatalogueKinds": {
+        "type": "object",
+        "properties": {
+          "movies": {
+            "type": "integer"
+          },
+          "shows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
+        ]
+      },
+      "PossessionTally": {
+        "type": "object",
+        "description": "how titles stand, in three groups that never overlap; a title in doubt (`unknown`) is in none",
+        "properties": {
+          "held": {
+            "type": "integer",
+            "description": "held, whole or in part, followed or not"
+          },
+          "followed": {
+            "type": "integer",
+            "description": "not held, followed by the account"
+          },
+          "missing": {
+            "type": "integer",
+            "description": "neither held nor followed"
+          }
+        },
+        "required": [
+          "held",
+          "followed",
+          "missing"
+        ]
+      },
+      "PersonTitles": {
+        "type": "object",
+        "description": "one page of one section of a person's titles",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "job": {
+            "type": "string",
+            "enum": [
+              "acting",
+              "directing",
+              "writing",
+              "producing"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "released",
+              "upcoming",
+              "undated",
+              "self",
+              "minor"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitle"
+            },
+            "description": "twenty at most: newest first; `upcoming` nearest first; `undated` by title"
+          },
+          "page": {
+            "type": "integer",
+            "description": "from 1"
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "titles of this section"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/SectionCounts"
+          },
+          "kinds": {
+            "$ref": "#/components/schemas/CatalogueKinds"
+          },
+          "tally": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "absent for an account that may not ask for a title: nothing says what is missing"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library could not be read whole"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "kind",
+          "job",
+          "section",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "sections",
+          "kinds",
+          "possessionUnknown"
+        ]
+      },
+      "CompanyRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ExploreStudio": {
+        "type": "object",
+        "description": "a studio's or a network's page header",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "of": {
+            "type": "string",
+            "enum": [
+              "studio",
+              "network"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "description": "two letters, possibly empty"
+          },
+          "headquarters": {
+            "type": "string",
+            "description": "possibly empty"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompanyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movies": {
+            "type": "integer",
+            "description": "every film TMDB counts for it, unfiltered; absent for an account that may not ask for a title"
+          },
+          "shows": {
+            "type": "integer",
+            "description": "every show, likewise"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PossessionTally",
+            "description": "how its released titles stand, for a studio of at most two hundred films and shows together; absent for a larger one (no bar is drawn) and for an account that may not ask for a title"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "id",
+          "of",
+          "name",
+          "logo",
+          "country",
+          "headquarters",
+          "parent"
+        ]
+      },
+      "StudioTitles": {
+        "type": "object",
+        "description": "one page of a studio's or a network's titles. An account that may not ask for a title is served the held ones alone, and `upcoming` and `undated` are empty for it",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "released",
+              "upcoming",
+              "undated"
+            ]
+          },
+          "all": {
+            "type": "boolean",
+            "description": "false: the released list holds the known titles only (at least ten votes, and for a film sixty minutes)"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the year asked"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExploreTitle"
+            },
+            "description": "twenty at most: newest first; `upcoming` nearest first; `undated` by title"
+          },
+          "page": {
+            "type": "integer",
+            "description": "from 1"
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "titles answering what was asked; the studio's whole count is `ExploreStudio.movies` or `shows`"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "false when the list stops short of what the studio has (a held title may be missing from it)"
+          },
+          "possessionUnknown": {
+            "type": "boolean"
+          },
+          "keptFrom": {
+            "type": "string",
+            "description": "present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days"
+          }
+        },
+        "required": [
+          "kind",
+          "section",
+          "all",
+          "year",
+          "items",
+          "page",
+          "pageCount",
+          "total",
+          "complete",
+          "possessionUnknown"
+        ]
+      },
+      "FollowEstimateItem": {
+        "type": "object",
+        "description": "what following one title would ask for, about",
+        "properties": {
+          "medium": {
+            "type": "string",
+            "description": "the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>`"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about"
+          },
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the episodes of those seasons; null likewise"
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "about what it would weigh, from what the library's own titles weigh; null when nothing tells"
+          }
+        },
+        "required": [
+          "medium",
+          "kind",
+          "seasons",
+          "episodes",
+          "bytes"
+        ]
+      },
+      "FollowEstimate": {
+        "type": "object",
+        "description": "what following a few titles would ask for; nothing is followed or stored",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FollowEstimateItem"
+            },
+            "description": "one for each title asked, in the order asked"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          }
+        },
+        "required": [
+          "items",
+          "estimate"
         ]
       }
     },
