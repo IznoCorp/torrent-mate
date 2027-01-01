@@ -198,7 +198,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // « Informations » row and the delete dialog all ask it.
   // BY IDENTITY FIRST, then by title (row 409, D10): a filed show is titled after its
   // folder, its follow after the provider, and the address names the id both carry.
-  const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) });
+  const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) }, sheet?.year);
   const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(follow);
   const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
