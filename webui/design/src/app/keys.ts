@@ -16,6 +16,8 @@
 // ↓ out of a SEARCH, which goes to the first row the search found: the way from the field to the
 // list it filters, the one move a keyboard otherwise has to Tab for.
 
+import { docked } from "../lib/docked-list";
+
 /** The openers a list holds: a card's body, a tile, a topic, a fact row, a setting, a tracker. */
 const ITEM =
   ':is(button, a):is([data-part="card/body"], [data-part="table/open"], [data-part="tile"], [data-part="topic"], [data-part="flux/row-body"], ' +
@@ -97,6 +99,21 @@ function typing(target: EventTarget | null): boolean {
 function reach(control: HTMLElement): void {
   control.focus({ preventScroll: true });
   control.scrollIntoView({ block: "nearest" });
+  // A ROW REACHED IS A ROW SHOWN, where the panel stands beside its list.
+  docked?.chooseRowOf(control);
+}
+
+/**
+ * Moves from an item to the one the arrow points at.
+ *
+ * Args:
+ *     items: The items drawn.
+ *     at: The one left.
+ *     key: The arrow.
+ */
+function walk(items: readonly HTMLElement[], at: number, key: string): void {
+  const boxes = items.map((item) => item.getBoundingClientRect());
+  reach(items[nextItem(boxes, at, key === "ArrowDown" ? 1 : -1)]);
 }
 
 /**
@@ -128,14 +145,20 @@ function answer(event: KeyboardEvent): void {
     // list. Anywhere else — a tab, a switch, a field — the arrow is that control's own.
     const fromSearch = active instanceof HTMLInputElement && active.matches(SEARCH) && root.contains(active);
     const fromNowhere = !active || active === document.body || active.id === "port" || active === root;
+    // FROM THE ROW SHOWN beside the list, either way, when nothing else holds the focus.
+    const shown = fromNowhere ? items.indexOf(docked?.chosenControl() as HTMLElement) : -1;
+    if (shown !== -1 && !typing(event.target)) {
+      event.preventDefault();
+      walk(items, shown, event.key);
+      return;
+    }
     if (event.key !== "ArrowDown" || !(fromSearch || (fromNowhere && !typing(event.target)))) return;
     event.preventDefault();
     reach(items[0]);
     return;
   }
   event.preventDefault();
-  const boxes = items.map((item) => item.getBoundingClientRect());
-  reach(items[nextItem(boxes, at, event.key === "ArrowDown" ? 1 : -1)]);
+  walk(items, at, event.key);
 }
 
 /**

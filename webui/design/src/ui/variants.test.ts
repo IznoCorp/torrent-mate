@@ -218,6 +218,6 @@ describe("the bottom panel's own focus", () => {
   // A PANEL WITH NO CONTROL TO TAKE FOCUS takes it itself (`app/focus.ts`), so the reader is not
   // left behind it; the ring it would draw runs to the screen's edges, which cut it in two.
   it("draws no ring around the panel itself", () => {
-    expect(bottomSheet({ open: true }).split(/\s+/)).toContain("outline-none");
+    expect(bottomSheet({ at: "open" }).split(/\s+/)).toContain("outline-none");
   });
 });

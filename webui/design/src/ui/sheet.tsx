@@ -16,15 +16,21 @@
 // not an absence — the CSS transition that carries the sheet in and out needs
 // both states on the same element, and the legacy `#sheetin` likewise kept its
 // content after closing.
+//
+// BESIDE A LIST IT IS NO LAYER (choice 2B of 2027-01-01): the same node and the same content, `data-docked` in place of
+// `data-open`, so nothing that asks whether a layer is open counts it. A panel opened meanwhile takes its place as the
+// layer it always was, and the row's detail is back once it closes.
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useTranslation } from "react-i18next";
 import { closeLayers } from "../app/layers";
 import { useUiState } from "../lib/store-access";
 import { feedback } from "../lib/feedback";
 import { panelOpening } from "../lib/panel-opening";
 import { isDesktop } from "../app/rail";
+import type { DockedPanel } from "../lib/docked-list";
 import { PanelContent } from "../ui/panel";
 import type { PanelDescriptor } from "../ui/panel/contract";
-import { bottomSheet, dialogScrim, drawerScrim, sheetDragBand, sheetGrab, sheetScrim, sheetViewport } from "./variants";
+import { bottomSheet, dialogScrim, drawerScrim, sheetDragBand, sheetGrab, sheetBeside, sheetNothing, sheetScrim, sheetViewport } from "./variants";
 
 // How far the sheet must travel before the lift closes it — the legacy
 // `SEUIL_FERMETURE`, unchanged.
@@ -56,7 +62,10 @@ export function Sheet({
   close: (pop?: boolean) => void;
 }) {
   const state = useUiState();
+  const { t } = useTranslation();
   const open = state.panelOpen === true;
+  const beside = (state.dockedPanel ?? null) as DockedPanel | null;
+  const docked = !open && beside !== null;
   // THE SCRIM IS SHARED GROUND, and since L15 its React owner derives it from
   // every scrim-backed layer it can see rather than from the sheet alone. The
   // drawer and the dialog are components now and neither raises an attribute
@@ -67,8 +76,15 @@ export function Sheet({
   // The last descriptor stays rendered while closed. The legacy layer kept
   // `#sheetin`'s markup after `closeSheet`, and the sheet slides out over
   // several frames — emptying it on close would blank the panel mid-exit.
-  const descriptor = (state.panelDescriptor ??
-    null) as PanelDescriptor | null;
+  const descriptor = docked
+    ? beside.descriptor
+    : ((state.panelDescriptor ?? null) as PanelDescriptor | null);
+  // HOW IT LAST STOOD says how it leaves: a layer slides away, a part of the page goes with its page.
+  const stoodDocked = useRef(false);
+  useLayoutEffect(() => {
+    if (open || docked) stoodDocked.current = docked;
+  }, [open, docked]);
+  const at = open ? "open" : docked ? "docked" : stoodDocked.current ? "gone" : "closed";
 
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
@@ -102,15 +118,16 @@ export function Sheet({
   const panelIdentity = descriptor
     ? (descriptor.address ?? descriptor.title)
     : null;
+  const waiting = docked && beside.state === "waiting";
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open && !docked) return;
     if (innerRef.current) innerRef.current.scrollTop = 0;
     // AND THE FLAG WITH IT. The offset is reset here, so a panel opened after
     // a scrolled one would otherwise start with `atTop` false and its first
     // gesture would scroll instead of dismissing — the sheet would open unable
     // to be closed by the gesture that just closed the previous one.
     setAtTop(true);
-  }, [open, panelIdentity]);
+  }, [open, docked, panelIdentity]);
 
   // The drag writes the DOM directly, through the ref, exactly as the legacy
   // handler did — and deliberately NOT through the store. `dragging` has to
@@ -163,10 +180,12 @@ export function Sheet({
         id="sheet"
         data-part="sheet"
         data-open={open || undefined}
-        role={open ? "dialog" : undefined}
+        data-docked={docked || undefined}
+        role={open ? "dialog" : docked ? "region" : undefined}
         aria-modal={open ? true : undefined}
-        aria-label={open ? descriptor?.title : undefined}
-        className={bottomSheet({ open })}
+        aria-label={open || docked ? descriptor?.title ?? t("navigation.detailNone") : undefined}
+        aria-busy={waiting || undefined}
+        className={docked ? `${bottomSheet({ at })} ${sheetBeside()}` : bottomSheet({ at })}
       >
         {/* The handle CAPTURES the pointer and claims its axis (`touch-action`
             comes from the stylesheet). Without the capture a real finger
@@ -176,7 +195,7 @@ export function Sheet({
             hangs off that lift — simply stayed open. Capture also keeps the
             events coming once the finger leaves a 22px strip, which happens
             within the first centimetre of a gesture that has to travel 70px. */}
-        <div
+        {docked ? null : <div
           id="sheetgrab"
           className={sheetGrab()}
           onPointerDown={(event) => {
@@ -199,7 +218,7 @@ export function Sheet({
           // A cancel is not a lift: it must put the sheet back where it was
           // rather than close it on a gesture the browser took away.
           onPointerCancel={() => endDrag(true)}
-        />
+        />}
         {/* THE DRAG BAND, four times the handle (E-003). It overlays the top of
             the content rather than pushing it: `#sheetin` is capped at 78% of
             the frame and 88px in flow would cost the poster and the title
@@ -207,7 +226,7 @@ export function Sheet({
             states — nothing interactive sits in the top 88px, so no tap is
             swallowed. It stops at the sheet's edge; the 12px of scrim above it
             keep their tap-to-close, arbitrated by the operator on 2026-08-29. */}
-        <div
+        {docked ? null : <div
           data-part="sheet/drag-band"
           data-at-top={atTop || undefined}
           className={sheetDragBand({ atTop })}
@@ -249,11 +268,12 @@ export function Sheet({
           }}
           onPointerUp={() => endDrag(false)}
           onPointerCancel={() => endDrag(true)}
-        />
+        />}
         <div
           ref={innerRef}
           id="sheetin"
-          className={sheetViewport()}
+          className={sheetViewport({ docked })}
+          inert={waiting || undefined}
           data-part="sheet/viewport"
           // The band is armed and disarmed from here rather than from a
           // measurement taken when the gesture starts: `touch-action` has to be
@@ -261,7 +281,12 @@ export function Sheet({
           // at that instant and not afterwards.
           onScroll={(event) => setAtTop(event.currentTarget.scrollTop === 0)}
         >
-          {descriptor ? openedContent(descriptor) : null}
+          {descriptor === null ? (docked && !waiting
+            ? <p className={sheetNothing()} data-part="sheet/nothing">
+                {t(beside.state === "failed" ? "navigation.detailFailed" : "navigation.detailNone")}
+              </p>
+            : null)
+            : docked ? <PanelContent key={`docked:${panelIdentity}`} descriptor={descriptor} /> : openedContent(descriptor)}
         </div>
       </div>
     </>

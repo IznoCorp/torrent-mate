@@ -37,3 +37,21 @@ describe("the split view", () => {
     expect(html).toContain('data-split="beside"');
   });
 });
+
+describe("the split view of a list and the panel", () => {
+  const panel = (stands: boolean): string => renderToStaticMarkup(createElement(SplitView, {
+    use: "panel", stands, list: () => createElement("p", null, "rows"),
+  }));
+
+  it("says the panel stands beside its list where there is room for both", () => {
+    held.beside = true;
+    expect(panel(true)).toContain('data-split="panel"');
+    expect(panel(true)).toContain("rows");
+  });
+
+  it("changes nothing under the threshold, nor beside a list with nothing to open", () => {
+    expect(panel(true)).toBe('<div class="contents"><p>rows</p></div>');
+    held.beside = true;
+    expect(panel(false)).toBe('<div class="contents"><p>rows</p></div>');
+  });
+});

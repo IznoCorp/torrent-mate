@@ -27,6 +27,7 @@ import { CURRENT_PLACE } from "./controls";
      29  the connection's notice over a page `connectionNotice` (ui/variants/layout.ts)
      30  the action button        `addAction` (ui/variants/frame.ts)
      40  the shell's top bar `.topbar` (index.html) · the settings save bar `saveBar` (features/settings/variants.ts) · the drawer pinned on a desktop `drawerPinned` (ui/variants/frame.ts)
+     44  the sheet beside its list `sheetBeside` (ui/variants/layout.ts)
      45  a screen                `screen` (ui/variants/layout.ts)
      46  the scrim `sheetScrim` (ui/variants/layout.ts) · the connection's notice over a screen `connectionNoticeOverScreen` (ui/variants/layout.ts)
      50  the tab bar             `tabBar` (ui/variants/frame.ts)
@@ -215,6 +216,8 @@ export const messageHost = cva(
     // OFF THE SCROLL INDEX'S BAND wherever one is drawn (`variants/scroll-index.ts`, 28 px at the column's end):
     // « Trié par A → Z » lay over its last letters. On a desktop the column's own ends move in, the message centred.
     + "[:root:has([data-part=scroll-index])_&]:right-[36px] "
+    // AND ON THE LIST where the panel stands beside it.
+    + "desk:[:root:has([data-split=panel])_&]:right-[calc(var(--tm-sheet-w)+14px)] "
     + "desk:[:root:has([data-part=scroll-index])_&]:max-w-[calc(var(--tm-column-w)-72px)]",
   {
     variants: {
@@ -237,7 +240,7 @@ export const messageHost = cva(
           // sheet is at the side (DECIDED 3), the confirmation centred and bounded — so the message
           // stays at the foot, beside the side sheet rather than over its head.
           + "desk:top-auto desk:bottom-[16px] "
-          + "desk:[:root:has(#sheet[data-open])_&]:right-[calc(440px+16px)]",
+          + "desk:[:root:has(#sheet[data-open])_&]:right-[calc(var(--tm-sheet-w)+16px)]",
       },
       shown: {
         true: "show opacity-100 visible transition-[opacity,transform]",

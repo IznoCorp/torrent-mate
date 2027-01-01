@@ -10,6 +10,7 @@ import { FOLLOW_FILTERS, followMarks, followsInView, pausedInView, orderFollows 
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction, cardColumns } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { IndexedRows } from "../../ui/indexed-rows";
+import { SplitView } from "../../ui/split-view";
 import { Disclosure } from "../../ui/disclosure";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
@@ -400,8 +401,11 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     );
   }
 
+  // BESIDE ITS LIST, THE ROW'S PANEL (choice 2B): the posters keep the whole width, a tap on one opens its medium.
+  const stands = state.followMode !== "grid" && state.phase !== "error" && !followsRefused
+    && (state.phase === "loading" || followsRead === undefined || follows.length > 0);
   return (
-    <>
+    <SplitView use="panel" stands={stands} list={() => <>
       {/* NO COUNT BEFORE THE LIST IS READ: « Tout 0 » over the loading face says that nothing is followed. */}
       <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
       <p className={cadence()} data-part="cadence">{cadenceLine}</p>
@@ -420,6 +424,6 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
           </section>
         )}
       </div>
-    </>
+    </>} />
   );
 }

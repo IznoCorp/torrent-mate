@@ -20,10 +20,11 @@ fillPanelDoor({ isOpen: () => screen.panelOpen } as never);
 const LABEL = "Search now";
 
 /** A button of the panel, or of a swipe row, as the registry reads it. */
-function button(place: "panel" | "swipe" | "page"): HTMLElement {
+function button(place: "panel" | "docked" | "swipe" | "page"): HTMLElement {
   return {
     textContent: `\n ${LABEL} `, getAttribute: () => null, setAttribute: () => undefined, removeAttribute: () => undefined,
-    closest: (selector: string) => (selector === "#sheet" ? place === "panel" : place === "swipe") ? {} : null,
+    closest: (selector: string) => (selector === "#sheet" ? place === "panel" || place === "docked"
+      : selector === "#sheet[data-docked]" ? place === "docked" : place === "swipe") ? {} : null,
   } as unknown as HTMLElement;
 }
 
@@ -51,6 +52,12 @@ describe("an act whose panel closes at the tap", () => {
   it("is said from a swipe row too, whose action slid out of sight", () => {
     runVerb(act().run, "", button("swipe"));
     expect(screen.shown?.message).toBe(i18next.t("message.underWay", { act: LABEL }));
+  });
+
+  it("is left to its button from a panel beside its list, which stays", () => {
+    screen.panelOpen = false;
+    runVerb(act().run, "", button("docked"));
+    expect(screen.shown).toBeNull();
   });
 
   it("leaves an outcome said meanwhile in its place", async () => {

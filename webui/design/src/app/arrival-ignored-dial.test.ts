@@ -70,9 +70,10 @@ describe("a reload on an address naming a dial's value the page does not offer",
   });
 
   it("keeps the panel the address names", () => {
-    startOn("?cat=westerns&panel=follow:tvdb:7", HELD);
+    const own = { ...HELD, layer: "sheet" };
+    startOn("?cat=westerns&panel=follow:tvdb:7", own);
 
-    expect(written.replaced).toEqual([{ state: HELD, url: "/media?panel=follow%3Atvdb%3A7" }]);
+    expect(written.replaced).toEqual([{ state: own, url: "/media?panel=follow%3Atvdb%3A7" }]);
   });
 
   it("writes nothing when the address names only what the page offers", () => {
