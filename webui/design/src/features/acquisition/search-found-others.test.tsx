@@ -54,15 +54,15 @@ describe("a search that met releases, none of what was asked", () => {
   it("says how many, and that none is the season, the episode or, with no cause kept, that none was kept", () => {
     const said = (count: number, cause: "not_the_season" | "not_the_episode") =>
       refusalVerdict({ rawCount: count, causes: [{ cause, count }], acceptedAudio: [] }, i18next.t);
-    expect(said(58, "not_the_season")).toBe("58 trouvées, aucune n'est la saison entière demandée"); // french-ok: the sentence, asserted
-    expect(said(1, "not_the_season")).toBe("1 trouvée, ce n'est pas la saison entière demandée"); // french-ok: the sentence, asserted
+    expect(said(58, "not_the_season")).toBe("58 trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre"); // french-ok: the sentence, asserted
+    expect(said(1, "not_the_season")).toBe("1 trouvée sous un nom proche, mais ni la saison entière ni un épisode à prendre"); // french-ok: the sentence, asserted
     expect(said(12, "not_the_episode")).toBe("12 trouvées, aucune n'est l'épisode demandé"); // french-ok: the sentence, asserted
     expect(said(1, "not_the_episode")).toBe("1 trouvée, ce n'est pas l'épisode demandé"); // french-ok: the sentence, asserted
     expect(refusalVerdict(uncounted, i18next.t)).toBe("58 trouvées, aucune retenue"); // french-ok: the sentence, asserted
   });
 
   it("says it on the queue's card, its chip included", () => {
-    expect(card(otherSeason)).toContain("Cherché : 58 trouvées, aucune n'est la saison entière demandée."); // french-ok: the sentence, asserted
+    expect(card(otherSeason)).toContain("Cherché : 58 trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre."); // french-ok: the sentence, asserted
     expect(card(otherSeason)).toContain("|rien qui corresponde|"); // french-ok: the chip, asserted
     expect(card(otherSeason)).not.toMatch(NOTHING);
     expect(card(uncounted)).toContain("Cherché : 58 trouvées, aucune retenue."); // french-ok: the sentence, asserted
@@ -95,7 +95,7 @@ describe("a search that met releases, none of what was asked", () => {
     };
     const said = (status: string) => askSentence({ ...follow, status } as never, undefined)?.replace(/\u00a0/g, " ");
     // french-ok: the sentence, asserted
-    expect(said("unverified")).toContain("Dernière recherche, S01 : 58 trouvées, aucune n'est la saison entière demandée.");
+    expect(said("unverified")).toContain("Dernière recherche, S01 : 58 trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre.");
     expect(said("pending")).not.toContain("58");
   });
 

@@ -214,7 +214,7 @@ describe("a season on its way", () => {
     const row = rowOf(html, 3);
 
     expect(row).toContain(i18next.t("screens.media.seasonRequested"));
-    expect(row).toContain(i18next.t("surfaces.ladder.searchAwaited").replaceAll("'", "&#x27;"));
+    expect(row).toContain(i18next.t("surfaces.ladder.torrentAwaited").replaceAll("'", "&#x27;"));
     expect(row).not.toContain('data-part="season/missing"');
     expect(row).toContain("data-grab-season");
     expect(rowOf(html, 2)).toContain('data-part="season/missing"');

@@ -2734,8 +2734,8 @@
           "only_other": "{{count}} trouvées, toutes bien trop petites pour la qualité annoncée"
         },
         "not_the_season": {
-          "none_one": "{{count}} trouvée, ce n'est pas la saison entière demandée",
-          "none_other": "{{count}} trouvées, aucune n'est la saison entière demandée"
+          "none_one": "{{count}} trouvée sous un nom proche, mais ni la saison entière ni un épisode à prendre",
+          "none_other": "{{count}} trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre"
         },
         "not_the_episode": {
           "none_one": "{{count}} trouvée, ce n'est pas l'épisode demandé",
@@ -4574,6 +4574,7 @@
       "downloadRemoved": "téléchargement retiré",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
+      "torrentAwaited": "en attente d'un torrent",
       "copyAwaited": "en attente de copie",
       "rungsInProgress": {
         "requested": "demande",
