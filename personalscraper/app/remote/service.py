@@ -256,6 +256,7 @@ class RemoteService:
                     seen_at=row.seen_at,
                     version=row.version if state == "outdated" else None,
                     required_version=needed,
+                    playing_state=None if now is None else _playing_state(now.state),
                 )
             )
         return sorted(
@@ -931,3 +932,15 @@ def _state(state: str) -> str:
         The state compared.
     """
     return "playing" if state == "buffering" else state
+
+
+def _playing_state(state: str) -> Literal["playing", "paused"]:
+    """Say whether a playback runs or stands still, as a list of devices says it.
+
+    Args:
+        state: The device's state.
+
+    Returns:
+        ``paused``, else ``playing``.
+    """
+    return "paused" if state == "paused" else "playing"

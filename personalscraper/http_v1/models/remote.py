@@ -25,6 +25,7 @@ class RemoteDeviceModel(ContractModel):
         seen_at: When it was last heard of, epoch seconds.
         version: The application's version, for ``outdated``.
         required_version: The first version that takes commands, for ``outdated``.
+        playing_state: Whether what it plays runs or is paused.
     """
 
     device: PlaybackDeviceModel
@@ -33,6 +34,7 @@ class RemoteDeviceModel(ContractModel):
     seen_at: float
     version: str | None = None
     required_version: str | None = None
+    playing_state: Literal["playing", "paused"] | None = None
 
     @classmethod
     def of(cls, one: RemoteDevice) -> RemoteDeviceModel:
@@ -51,6 +53,7 @@ class RemoteDeviceModel(ContractModel):
             seen_at=one.seen_at,
             version=one.version,
             required_version=one.required_version,
+            playing_state=one.playing_state,
         )
 
 

@@ -526,3 +526,31 @@ def test_answers_and_abilities_are_logged_without_a_title_or_a_name(server: Fake
     assert "controllable" in events["remote.device_abilities"]
     written = repr(logged)
     assert "Living room" not in written and "Alex" not in written and "owner-token" not in written
+
+
+@pytest.mark.parametrize(("heard", "said"), [("playing", "playing"), ("buffering", "playing"), ("paused", "paused")])
+def test_the_list_says_whether_a_television_plays_or_is_paused(
+    server: FakePlex, store: AppStore, heard: str, said: str
+) -> None:
+    """The card of « Lecture » wears it; a player waiting for data is playing."""
+    with store.immediate():
+        store.playback._conn.execute("UPDATE playback_now SET state = ?", (heard,))
+
+    [one] = _remote(server, store).read_devices(_actor(*_HOUSEHOLD))
+
+    assert one.playing_state == said
+
+
+def test_one_episode_played_is_followed_by_those_aired_after_it(server: FakePlex, store: AppStore) -> None:
+    """The triangle of an episode starts it, and the series goes on; « stop after this one » is what ends it."""
+    _Queue(server, "901", "902")
+    server.json("/playQueues", {"playQueueID": 5, "playQueueVersion": 2, "Metadata": []}, method="POST")
+    server.forget("/player/timeline/poll")
+    server.raw("/player/timeline/poll", b"<MediaContainer/>")
+
+    _remote(server, store).play(
+        _actor(*_ALL), _device(store), _SHOW, kind="show", scope="episode", season=1, episode=1
+    )
+
+    [made] = [one for one in server.asked("/playQueues") if one.method == "POST"]
+    assert unquote(made.query["uri"]).rsplit("/", 1)[1].split(",") == ["901", "902", "903"]

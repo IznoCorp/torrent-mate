@@ -36,6 +36,7 @@ class RemoteDevice:
         seen_at: When it was last heard of.
         version: Its application's version, for ``outdated``.
         required_version: The first version that takes commands, for ``outdated``.
+        playing_state: Whether what it plays runs or stands still; ``None`` when it plays nothing.
     """
 
     device: Device
@@ -44,6 +45,7 @@ class RemoteDevice:
     seen_at: float
     version: str | None = None
     required_version: str | None = None
+    playing_state: Literal["playing", "paused"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
