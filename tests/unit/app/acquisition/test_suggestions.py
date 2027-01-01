@@ -698,6 +698,17 @@ class TestOtherSuggestions:
         assert _walk(service, 2) == ["s1", "f1", "s2", "f2", "s0", "f0"]
         assert service.read(_actor(), None).totals == {"movie": 3, "show": 3}
 
+    def test_a_seen_card_never_stands_before_an_unseen_one_of_the_other_kind(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The shows all shown: the films not shown come first, then the turns go on."""
+        _six(store)
+        service, _ = _service(tmp_path)
+
+        service.show_others(_actor(), [f"show:tmdb:s{n}" for n in range(3)], None)
+
+        assert _walk(service, 2) == ["f0", "f1", "f2", "s0", "s1", "s2"]
+
     def test_the_longest_unseen_comes_back_first(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
         """Among the seen, the hand shown longest ago leads."""
         store.suggestions.replace_deck([_row("tmdb", f"s{n}") for n in range(4)])

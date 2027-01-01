@@ -56,7 +56,7 @@ export function DiscoverTab(): ReactElement {
   const deckSource = (
     <div className={deckSourceRow()}>
       <DeckSource source={refused ? null : read.data?.source} />
-      {!refused && read.data?.source ? (
+      {!refused && read.data?.source && read.data.suggestions.length > 0 ? (
         <button className={discoverOthers()} data-part="discover/others" data-discover-others=""
           disabled={state.sugTurning === true}>
           {t("discover.others")}

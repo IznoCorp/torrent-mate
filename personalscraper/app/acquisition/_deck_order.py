@@ -1,5 +1,7 @@
 """The order the deck is read in: films and shows in turn, each kind's personal cards before its popular ones.
 
+What was never shown comes whole before what was, whatever its kind.
+
 What the account asked to see others than stands behind what it was not shown, the longest ago first.
 
 A reader's place is kept per kind, as the key of the last card of that kind it was served, and whose turn it is:
@@ -62,8 +64,11 @@ def in_turn(
         last = "s" if heads and min(heads, key=place).kind == "movie" else "m"
     laid: list[tuple[SuggestionRow, str]] = []
     while queues["m"] or queues["s"]:
+        # ONLY THE EARLIEST ROUND TAKES TURNS: a kind whose unseen are spent waits for the other's.
+        heads = {letter: place(queue[0]) // _ROUND for letter, queue in queues.items() if queue}
+        due = [letter for letter, shown in heads.items() if shown == min(heads.values())]
         turn = "s" if last == "m" else "m"
-        last = turn if queues[turn] else last
+        last = turn if turn in due else due[0]
         row = queues[last].pop(0)
         kind: FollowKind = row.kind
         places[kind] = place(row)

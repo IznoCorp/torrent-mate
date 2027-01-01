@@ -82,14 +82,17 @@ const DECK_SCHEDULE = "0 6 * * *";
  * @returns The cards.
  */
 function inTurn(): typeof SUGGESTIONS {
-  // WHAT THE ACCOUNT ASKED TO SEE OTHERS THAN stands behind, the longest ago first.
+  // WHAT THE ACCOUNT ASKED TO SEE OTHERS THAN stands behind, the longest ago first: each round takes its own turns.
   const seen = ownSeen();
-  const ordered = [...SUGGESTIONS].sort((one, other) => (seen[one.id] ?? 0) - (seen[other.id] ?? 0));
-  const films = ordered.filter((one) => one.kind === "movie");
-  const shows = ordered.filter((one) => one.kind !== "movie");
-  const [first, second] = SUGGESTIONS[0]?.kind === "movie" ? [films, shows] : [shows, films];
-  const longest = Math.max(first.length, second.length);
-  return Array.from({ length: longest }, (_, turn) => [first[turn], second[turn]]).flat().filter(Boolean);
+  const rounds = [...new Set(SUGGESTIONS.map((one) => seen[one.id] ?? 0))].sort((one, other) => one - other);
+  return rounds.flatMap((round) => {
+    const cards = SUGGESTIONS.filter((one) => (seen[one.id] ?? 0) === round);
+    const films = cards.filter((one) => one.kind === "movie");
+    const shows = cards.filter((one) => one.kind !== "movie");
+    const [first, second] = SUGGESTIONS[0]?.kind === "movie" ? [films, shows] : [shows, films];
+    const longest = Math.max(first.length, second.length);
+    return Array.from({ length: longest }, (_, turn) => [first[turn], second[turn]]).flat().filter(Boolean);
+  });
 }
 
 /**

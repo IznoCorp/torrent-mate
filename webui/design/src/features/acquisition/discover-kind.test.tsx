@@ -113,12 +113,18 @@ describe("the filter pill", () => {
 
 describe("« D'autres suggestions »", () => {
   it("stands over a deck with cards, in the three modes", () => {
+    client.setQueryData(suggestionsQuery.queryKey, { ...page, suggestions: [{ id: "a" }] } as never);
     for (const mode of ["list", "poster", "deck"]) {
       state.sugMode = mode;
       const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DiscoverTab)));
       expect(html, mode).toContain("data-discover-others");
     }
     state.sugMode = "list";
+  });
+
+  it("stands nowhere over a deck with no card: there is nothing to put behind", () => {
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DiscoverTab)));
+    expect(html).not.toContain("data-discover-others");
   });
 
   it("sends the cards in front of the reader, the kind read alone with them, then reads from the head", async () => {

@@ -402,7 +402,7 @@ export const decisionHeadingPlace = cva("mb-3");
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
 
 /** The line over the deck: its source, and the control that asks for other titles. */
-export const deckSourceRow = cva("flex items-end");
+export const deckSourceRow = cva("flex items-baseline");
 
 /** « D'autres suggestions », at the end of that line: a word, taller than its line to be tapped. */
 export const discoverOthers = cva(
