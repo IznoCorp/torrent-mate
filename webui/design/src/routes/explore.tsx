@@ -21,8 +21,9 @@ function PersonRouteScreen() {
   const view = personRoute.useSearch();
   const follows = useFollows();
   return (
-    <PersonScreen key={personId} id={personId} view={view} follows={follows.data}
-      onView={(next) => go({ to: "/person/$personId", params: { personId }, search: next, replace: true })} />
+    <PersonScreen key={`${personId}:${view.part}`} id={personId} view={view} follows={follows.data}
+      onView={(next) => go({ to: "/person/$personId", params: { personId }, search: next, replace: true })}
+      onOpen={(next) => go({ to: "/person/$personId", params: { personId }, search: next })} />
   );
 }
 
@@ -41,10 +42,11 @@ function StudioRouteScreen() {
   const { of, ...view } = studioRoute.useSearch();
   const follows = useFollows();
   return (
-    <StudioScreen key={`${of}:${studioId}`} id={studioId} of={of ?? "studio"} view={view} follows={follows.data}
+    <StudioScreen key={`${of}:${studioId}:${view.part}`} id={studioId} of={of ?? "studio"} view={view} follows={follows.data}
       onView={(next) => go({
         to: "/studio/$studioId", params: { studioId }, search: of ? { ...next, of } : next, replace: true,
-      })} />
+      })}
+      onOpen={(next) => go({ to: "/studio/$studioId", params: { studioId }, search: of ? { ...next, of } : next })} />
   );
 }
 
@@ -64,10 +66,11 @@ function SagaRouteScreen() {
   const { name, ...view } = sagaRoute.useSearch();
   const follows = useFollows();
   return (
-    <SagaScreen key={sagaId} id={sagaId} name={name ?? ""} view={view} follows={follows.data}
+    <SagaScreen key={`${sagaId}:${view.part}`} id={sagaId} name={name ?? ""} view={view} follows={follows.data}
       onView={(next) => go({
         to: "/saga/$sagaId", params: { sagaId }, search: name ? { ...next, name } : next, replace: true,
-      })} />
+      })}
+      onOpen={(next) => go({ to: "/saga/$sagaId", params: { sagaId }, search: name ? { ...next, name } : next })} />
   );
 }
 

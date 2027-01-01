@@ -94,11 +94,13 @@ draupnirr and c411, 100 asked. Each take asks one more listing (the second check
 requests go through the trackers' own clients, so the same rate limits and breakers as every search. Trackers are
 read in the order v3x, draupnirr, c411.
 
-Among the free releases that pass the bounds, by the points expected per GiB per day, then the fewest seeders:
+Among the free releases that pass the bounds, by the points a take is expected to earn per day, then the fewest
+seeders, then the smallest. Per take and not per GiB (2027-01-01): a tracker is allowed few takes a day, and the
+smallest releases, the best per GiB, earn next to nothing each. One that does not fit the room left is passed over:
 
 | Tracker | Largest | Most seeders | Yield | Why |
 | --- | --- | --- | --- | --- |
-| v3x | 2 GiB | 3 | its published formula | the formula has a floor: tiny torrents earn the most per GiB |
+| v3x | 2 GiB | 3 | its published formula | the formula grows with the size, and has a floor under 0.4 GiB |
 | draupnirr | 8 GiB | 3 | none published: fewest seeders first | 10 torrents at the full rate: **no more than 10 held** |
 | c411 | 8 GiB | 10 | an estimate of its unofficial weight | the weight is nearly flat above 4 GB |
 | digitalcore | none | | | its bonus rests on old testimony; to be measured |

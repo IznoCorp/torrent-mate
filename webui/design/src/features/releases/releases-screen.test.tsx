@@ -32,6 +32,15 @@ const reads = vi.hoisted(() => ({
   key: undefined as string | undefined,
   requests: undefined as unknown[] | undefined,
 }));
+// What the account holds, and whether it asked for the medium.
+const may = vi.hoisted(() => ({ rights: [] as string[], own: true }));
+vi.mock("../../lib/account", async (original) => ({
+  ...(await original<typeof import("../../lib/account")>()),
+  heldRights: () => ({ forbidden: [], id: "me", holds: (right: string) => may.rights.includes(right), holdsAny: () => false }),
+}));
+vi.mock("../../lib/rights", async (original) => ({
+  ...(await original<typeof import("../../lib/rights")>()), isOwn: () => may.own,
+}));
 vi.mock("./no-tracker", () => ({ useNoTrackerOn: (asked: boolean) => asked && reads.noTracker }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ title: reads.title }),
@@ -81,6 +90,8 @@ const candidate = (name: string): Release =>
 const SOUGHT = { title: "Dune", ids: { tmdb: 438631 }, kind: "movie", status: "pending" };
 
 beforeEach(() => {
+  may.rights = ["acquisition.quality.own", "configuration.view"];
+  may.own = true;
   reads.noTracker = false;
   reads.title = "Dune";
   reads.key = undefined;
@@ -91,6 +102,22 @@ beforeEach(() => {
 });
 
 describe("the way out when nothing passes", () => {
+  // AN ACCOUNT WAS LED to a page where it could change nothing (preprod, 2027-01-01).
+  it("offers the profile, and the advice to widen it, to whom may settle it alone", async () => {
+    const { ReleasesScreen } = await import("./releases-screen");
+    const advice = i18next.t("screens.releases.emptyBody");
+    reads.releases = [];
+    reads.follows = [{ ...SOUGHT, searchCount: 1 }];
+    const drawn = () => renderToStaticMarkup(createElement(ReleasesScreen)).replaceAll("&#x27;", "'");
+    expect(drawn()).toContain(advice);
+    may.rights = [];
+    expect(drawn()).not.toContain("data-profile=");
+    expect(drawn()).not.toContain(advice);
+    may.rights = ["acquisition.quality.own"];
+    may.own = false;
+    expect(drawn()).not.toContain("data-profile=");
+  });
+
   it("opens the profile of a standing follow, and of a season asked once, never of a title nothing asks for", async () => {
     const { ReleasesScreen } = await import("./releases-screen");
     reads.releases = [];

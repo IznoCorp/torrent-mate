@@ -20,6 +20,8 @@ const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   media: "media",
   outage: "outage",
   "trigger-hold": "trigger-hold",
+  unidentified: "unidentified",
+  "same-id": "same-id",
 };
 
 /**

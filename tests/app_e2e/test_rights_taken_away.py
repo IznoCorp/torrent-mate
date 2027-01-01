@@ -12,6 +12,8 @@ import pytest
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from playwright.sync_api import Page, Route, WebSocketRoute
 
 pytestmark = pytest.mark.app_e2e
@@ -36,6 +38,23 @@ _CLOSED: Final = (
 )
 
 _TITLE: Final = "An Invented Show"
+
+
+@pytest.fixture(autouse=True)
+def _answers_ended(signed_in_page: Page) -> Iterator[None]:
+    """Let every answer under way end before the page closes.
+
+    The page asks who is signed in again as it is told its rights moved: an answer cut by the closing page raised
+    in the setup of the test that followed, which had nothing to do with it.
+
+    Args:
+        signed_in_page: The test's page.
+
+    Yields:
+        Nothing, for the test's time.
+    """
+    yield
+    signed_in_page.unroute_all(behavior="wait")
 
 
 class _Member:

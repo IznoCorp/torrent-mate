@@ -231,7 +231,7 @@
       "category": "Catégorie de ses torrents",
       "download_root": "Dossier de téléchargement",
       "instance_tags": "Étiquettes de l'instance",
-      "ratio_tag": "Étiquette des torrents gardés pour le ratio (RWK)",
+      "ratio_tag": "Marque des torrents gardés pour le ratio (RWK)",
       "disk_ceiling_gb": "Plafond d'espace disque",
       "free_space_floor_gb": "Espace à laisser libre",
       "download_dir": "Dossier d'arrivée",
@@ -831,7 +831,8 @@
       "tagWhy": "propre à cette installation",
       "tagUnsetWhy": "Elle se règle avec le client de torrents : « rwk- » suivi du nom de l'installation.",
       "edit": "Toucher pour changer",
-      "byHand": "se change à la main dans {{file}}",
+      "byHandMode": "RWK ne peut pas changer de mode depuis cette page.",
+      "byHand": "ne se change pas depuis cette page",
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "Sans tracker configuré",
@@ -980,10 +981,10 @@
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} personnes qui partagent",
       "points": {
         "none": "Gain inconnu : ce tracker ne dit pas comment il compte ses points.",
-        "published_one": "Devrait rapporter {{points}} point de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "published_other": "Devrait rapporter {{points}} points de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour pour chaque Gio partagé, selon une estimation non officielle.",
-        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour pour chaque Gio partagé, selon une estimation non officielle."
+        "published_one": "Devrait rapporter {{points}} point de bonus par jour, selon les règles publiées par le tracker.",
+        "published_other": "Devrait rapporter {{points}} points de bonus par jour, selon les règles publiées par le tracker.",
+        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour, selon une estimation non officielle.",
+        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour, selon une estimation non officielle."
       },
       "rank": {
         "points": "Placée selon ce gain : le plus de points d'abord.",
@@ -1381,6 +1382,8 @@
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
+      "emptyBodyRead": "Seuls les candidats conformes au profil de qualité sont listés.",
+      "emptyCostBodyRead": "Seules les releases que les limites de coût laissent passer sont listées.",
       "emptyCostBody": "Seules les releases que les limites de coût laissent passer sont listées. Relever la limite peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
       "noTrackerOn": "Aucun tracker n'est activé : la recherche n'a rien pu interroger.",
@@ -2599,7 +2602,6 @@
       },
       "farLoadError": "Ces titres n'ont pas pu être chargés.",
       "unidentifiedAct": "Identifier",
-      "unidentifiedActOf": "Identifier {{title}}",
       "table": {
         "label": "Médias",
         "tick": "Sélectionner « {{title}} »",
@@ -2734,8 +2736,8 @@
           "only_other": "{{count}} trouvées, toutes bien trop petites pour la qualité annoncée"
         },
         "not_the_season": {
-          "none_one": "{{count}} trouvée, ce n'est pas la saison entière demandée",
-          "none_other": "{{count}} trouvées, aucune n'est la saison entière demandée"
+          "none_one": "{{count}} trouvée sous un nom proche, mais ni la saison entière ni un épisode à prendre",
+          "none_other": "{{count}} trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre"
         },
         "not_the_episode": {
           "none_one": "{{count}} trouvée, ce n'est pas l'épisode demandé",
@@ -3806,6 +3808,7 @@
       "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu.",
       "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
       "restartBar": "Redémarrage nécessaire",
+      "restartBarSaved": "ce qui a été enregistré",
       "restartBarFiles": "Pour prendre en compte {{files}}.",
       "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici.",
       "restartRuns": {
@@ -4307,15 +4310,13 @@
       "personSubject": "cette personne",
       "studioSubject": "ce studio",
       "networkSubject": "cette chaîne",
+      "aheadSubject": "les titres à venir",
       "listSubject": "cette liste",
       "studio": "Studio",
       "network": "Chaîne",
       "saga": "Saga",
       "reading": "Lecture du catalogue…",
-      "sorted": "Du plus récent au plus ancien",
-      "shown": "{{shown}} affichés sur {{total}}, du plus récent au plus ancien",
       "more": "Afficher la suite",
-      "seeAll": "Tout voir",
       "allYears": "Toutes les années",
       "year": "Année",
       "undated": "sans date",
@@ -4324,15 +4325,7 @@
       "incomplete": "La liste s’arrête avant la fin du catalogue : un titre que vous avez peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
       "noneSaid": "Le catalogue n’en cite aucun ici.",
-      "none": {
-        "movie": "Aucun film connu.",
-        "show": "Aucune série connue.",
-        "any": "Aucun titre connu."
-      },
-      "tab": {
-        "movie": "Films",
-        "show": "Séries"
-      },
+      "none": "Aucun titre connu.",
       "only": {
         "all": "Tout",
         "missing": "Pas chez vous",
@@ -4386,9 +4379,48 @@
         "held_other": "{{count}} chez vous",
         "followed_one": "{{count}} suivi",
         "followed_other": "{{count}} suivis",
-        "missing": "{{count}} à découvrir"
+        "missing": "{{count}} à découvrir",
+        "unknown_one": "{{count}} non vérifié",
+        "unknown_other": "{{count}} non vérifiés"
       },
-      "fold": {
+      "ahead_one": "À venir · {{count}}",
+      "ahead_other": "À venir · {{count}}",
+      "notFound": "Aucun titre ne répond à cette recherche.",
+      "search": "Chercher un titre",
+      "clear": "Effacer",
+      "list": "Liste",
+      "grid": "Grille",
+      "filterTitle": "Afficher",
+      "filterMeta": "Ce que la liste garde.",
+      "yearsMeta": "Une année à la fois.",
+      "sortTitle": "Trier la liste",
+      "sortMeta": "Les films et les séries ensemble.",
+      "ask": {
+        "kind": "Films et séries",
+        "only": "Dans la médiathèque",
+        "job": "Métier",
+        "year": "Année",
+        "all": "Étendue"
+      },
+      "kind": {
+        "all": "Tout",
+        "movie": "Films",
+        "show": "Séries"
+      },
+      "width": {
+        "known": "Les titres connus",
+        "all": "Tout le catalogue"
+      },
+      "pickYear": "Choisir une année…",
+      "count_one": "{{count}} titre",
+      "count_other": "{{count}} titres",
+      "sort": {
+        "newest": "Plus récents",
+        "oldest": "Plus anciens",
+        "title": "A → Z",
+        "soonest": "Plus proches"
+      },
+      "aside": {
         "own": {
           "label": "Dans son propre rôle",
           "hint": "Documentaires, cérémonies, entretiens"
@@ -4396,10 +4428,11 @@
         "small": {
           "label": "Petits rôles et voix",
           "hint": "Apparitions, doublages"
+        },
+        "upcoming": {
+          "label": "À venir"
         }
-      },
-      "ahead_one": "À venir · {{count}}",
-      "ahead_other": "À venir · {{count}}"
+      }
     }
   },
   "surfaces": {
@@ -4574,6 +4607,7 @@
       "downloadRemoved": "téléchargement retiré",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
+      "torrentAwaited": "en attente d'un torrent",
       "copyAwaited": "en attente de copie",
       "rungsInProgress": {
         "requested": "demande",
@@ -5433,6 +5467,8 @@
       "emptyDropsDefault": "Laisser ce champ vide écarte la valeur par défaut ({{value}}) : ce réglage n'a alors plus aucune valeur.",
       "emptyRemoves": "Laisser ce champ vide retire la valeur enregistrée ({{value}}) : ce réglage n'en a alors plus aucune.",
       "commit": "Valider",
+      "saveNow": "Enregistrer",
+      "savedNow": "« Enregistrer » écrit cette valeur aussitôt.",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",

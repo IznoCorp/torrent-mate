@@ -65,6 +65,21 @@ export function choicesDescriptor(title: string, meta: string, choices: Choice[]
 }
 
 /**
+ * The panel of a pill that asks several questions, each with its own choices.
+ *
+ * @param title The panel's title.
+ * @param meta What the choices do.
+ * @param groups The questions, in the order asked; one with no more than one answer is left out.
+ * @returns The descriptor.
+ */
+export function choiceGroupsDescriptor(title: string, meta: string, groups: { label: string; choices: Choice[] }[]): PanelDescriptor {
+  return {
+    title, meta,
+    blocs: groups.filter(({ choices }) => choices.length > 1).map(({ label, choices }) => ({ type: "choices", label, options: choices })),
+  };
+}
+
+/**
  * Closes the panel, then applies the choice — ONCE THE PANEL'S ENTRY HAS LEFT,
  * so a choice that writes the address replaces the page's own entry, never the
  * panel's, and nothing is pushed.

@@ -19,6 +19,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
     return Promise.resolve({ restartRequired: true, conflict: path.endsWith("/tracker") });
   },
 }));
+const catalogue = vi.hoisted(() => [] as unknown[]);
+vi.mock("./queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./queries")>()), heldSettings: () => catalogue,
+}));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: vi.fn() }, redraw: vi.fn(), panel: { close: vi.fn(), produce: vi.fn() }, dialog: undefined,
   icons: {}, bridge: {}, screens: {},
@@ -28,7 +32,11 @@ vi.mock("../../lib/account", async (importOriginal) => ({
   useRights: () => ({ forbidden: [], holds: () => true }),
   heldRights: () => ({ forbidden: [], holds: () => true }),
 }));
-vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+const shown = vi.hoisted(() => ({ page: "cfg" }));
+vi.mock("../../lib/store-access", () => ({
+  store: { touch: vi.fn() },
+  useStoreContent: (read: (content: unknown) => unknown) => read({ version: 0, state: { page: shown.page } }),
+}));
 
 const FREE_SPACE = "thresholds:thresholds.min_free_space_staging_gb";
 const SWITCH = "tracker:tracker.providers.c411.enabled";
@@ -58,6 +66,32 @@ describe("the save bar", () => {
     ]);
     expect([...SETTINGS_STATE.modifs.keys()]).toEqual([SWITCH]);
     expect(SETTINGS_STATE.conflictFiles).toEqual(["tracker"]);
+  });
+});
+
+describe("one of RWK's bounds", () => {
+  const CEILING = "watch_seed:rwk.disk_ceiling_gb";
+
+  it("is written alone, and named by its label, never by its file", async () => {
+    await i18next.changeLanguage("fr");
+    const { toast } = await import("../../lib/shell-doors");
+    const { saveSetting } = await import("./save-edits");
+    catalogue.push({ file: "watch_seed", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 });
+    SETTINGS_STATE.modifs.set(CEILING, 120);
+    SETTINGS_STATE.modifs.set("watch_seed:seed.grace", "2h");
+    SETTINGS_STATE.modifs.set(FREE_SPACE, 41);
+    SETTINGS_STATE.digests.set("watch_seed", "read-seed");
+
+    await saveSetting(CEILING);
+    catalogue.length = 0;
+
+    expect(sent).toEqual([
+      { path: "/api/v1/config/files/watch_seed", body: { edits: { "rwk.disk_ceiling_gb": 120 }, digest: "read-seed" } },
+    ]);
+    expect([...SETTINGS_STATE.modifs.keys()]).toEqual(["watch_seed:seed.grace", FREE_SPACE]);
+    const said = vi.mocked(toast!.show).mock.calls.at(-1)![0].message;
+    expect(said).toMatch(/^Enregistré — /); // french-ok: the rendered words
+    expect(said).not.toMatch(/json5|rwk\.|watch_seed/);
   });
 });
 
@@ -107,6 +141,17 @@ describe("the page's notices", () => {
     }
     expect(renderToStaticMarkup(createElement(RestartBar, { status: { ...status, restartAvailable: true } })))
       .toContain('data-restart="1"');
+  });
+
+  it("names no file over another page than the settings", async () => {
+    await i18next.changeLanguage("fr");
+    const { RestartBar } = await import("./banners");
+    shown.page = "ratio";
+    const bar = renderToStaticMarkup(createElement(RestartBar, {
+      status: { restartRequired: true, processes: ["web" as const], files: ["watch_seed"], restartAvailable: true } }));
+    shown.page = "cfg";
+    expect(bar).toContain("Pour prendre en compte ce qui a été enregistré."); // french-ok: the rendered words
+    expect(bar).not.toContain("watch_seed");
   });
 
   it.each(["key_refused", "circuit_open", "api_error", "no_answer", "no_credential", "no_client", "unprobeable"])(

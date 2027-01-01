@@ -320,7 +320,7 @@ export function advanceDeck(position: number, direction: number): void {
 
 /**
  * Throws the top card off the pile: to the right it is rejected, to the left it goes to the back. The swipe and the
- * column's buttons make the same act.
+ * buttons under the pile make the same act.
  *
  * Args:
  *     position: The card's index into the reserve.
@@ -417,6 +417,9 @@ export function fillSug(): void {
  */
 export function redrawOnSourcesLanded(): void {
   if (uiState().phase !== "ready") return;
+  // A PILE THAT STANDS SAYS NOTHING OF THE SOURCES, its end mark alone does: rebuilt, it took the card out of the
+  // finger that held it.
+  if (uiState().sugMode === "deck" && document.querySelector("#deckpile .dcard")) return;
   redrawFeed();
 }
 
