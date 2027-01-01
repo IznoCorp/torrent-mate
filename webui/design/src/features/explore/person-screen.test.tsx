@@ -121,6 +121,8 @@ describe("an account that may ask for a title", () => {
   it.each([{}, { kind: "show" as const }, { part: "small" as const }, { part: "upcoming" as const }])("counts nowhere a title the list does not hold: %o", (view) => {
     const posters = drawn(view).match(/data-part="tile"/g)?.length;
     expect(drawn(view)).toMatch(new RegExp(`data-explore-filter-pill=""[^>]*>[^<]*<span[^>]*>${posters}<`));
+    const said = [...drawn(view).matchAll(/(\d+) (?:chez vous|suivis?|à découvrir|non vérifiés?)(?: · |<)/g)].map((one) => Number(one[1])); // french-ok: the figures' own words
+    expect(said.reduce((sum, one) => sum + one)).toBe(posters);
     for (const [only, words] of [["held", ["chez vous"]], ["missing", ["suivis?", "à découvrir"]]] as const) { // french-ok: the figures' own words
       const figures = words.map((word) => Number(new RegExp(`(\\d+) ${word}`).exec(drawn(view))?.[1] ?? 0));
       expect(figures.reduce((sum, one) => sum + one)).toBe(drawn({ ...view, only }).match(/data-part="tile"/g)?.length ?? 0);

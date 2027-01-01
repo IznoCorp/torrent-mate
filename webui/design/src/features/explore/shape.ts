@@ -55,21 +55,21 @@ export function kept(titles: readonly ExploreTitle[], only: Only, followed: Foll
 }
 
 /** The head's figures. */
-export type Tally = { held: number; followed: number; missing: number };
+export type Tally = { held: number; followed: number; missing: number; unknown: number };
 
 /**
  * How the titles of a list stand, counted from the titles themselves: a figure is what the reader can scroll to.
- * One in doubt is in none.
+ * One in doubt is counted as such, so that the figures add up to the list.
  *
  * @param titles The titles the list holds.
  * @param followed This account's follows.
  * @returns The figures.
  */
 export function tallied(titles: readonly ExploreTitle[], followed: FollowedKeys): Tally {
-  const tally = { held: 0, followed: 0, missing: 0 };
+  const tally = { held: 0, followed: 0, missing: 0, unknown: 0 };
   for (const title of titles) {
     const mark = markOf(title, followed);
-    if (mark !== "unknown") tally[mark === "partial" ? "held" : mark] += 1;
+    tally[mark === "partial" ? "held" : mark] += 1;
   }
   return tally;
 }

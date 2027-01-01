@@ -4378,7 +4378,9 @@
         "held_other": "{{count}} chez vous",
         "followed_one": "{{count}} suivi",
         "followed_other": "{{count}} suivis",
-        "missing": "{{count}} à découvrir"
+        "missing": "{{count}} à découvrir",
+        "unknown_one": "{{count}} non vérifié",
+        "unknown_other": "{{count}} non vérifiés"
       },
       "ahead_one": "À venir · {{count}}",
       "ahead_other": "À venir · {{count}}",

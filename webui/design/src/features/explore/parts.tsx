@@ -78,14 +78,14 @@ export function Head({ name, line, picture, shape, children }: {
 }
 
 /**
- * How much of it is held: a bar and its three figures. Drawn only where all three are known.
+ * How much of it is held: a bar and its figures, which add up to the list. Drawn only where all are known.
  *
  * @param props.tally The figures.
  * @returns The meter.
  */
 export function Meter({ tally }: { tally: Tally }): ReactElement | null {
   const { t } = useTranslation();
-  const total = tally.held + tally.followed + tally.missing;
+  const total = tally.held + tally.followed + tally.missing + tally.unknown;
   if (total <= 0) return null;
   return (
     <div className="flex flex-col-reverse gap-2 mt-1 @min-[900px]/port:mt-5 @min-[900px]/port:flex-col @min-[900px]/port:gap-3" data-part="explore/meter">
@@ -97,6 +97,7 @@ export function Meter({ tally }: { tally: Tally }): ReactElement | null {
         <b className="text-success-text">{t("screens.explore.tally.held", { count: tally.held })}</b>
         {tally.followed > 0 ? <> · <b className="text-info-text">{t("screens.explore.tally.followed", { count: tally.followed })}</b></> : null}
         {" · "}{t("screens.explore.tally.missing", { count: tally.missing })}
+        {tally.unknown > 0 ? <> · {t("screens.explore.tally.unknown", { count: tally.unknown })}</> : null}
       </p>
     </div>
   );

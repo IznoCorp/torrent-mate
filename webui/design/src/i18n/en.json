@@ -4378,7 +4378,9 @@
         "held_other": "{{count}} held",
         "followed_one": "{{count}} followed",
         "followed_other": "{{count}} followed",
-        "missing": "{{count}} to discover"
+        "missing": "{{count}} to discover",
+        "unknown_one": "{{count}} not checked",
+        "unknown_other": "{{count}} not checked"
       },
       "ahead_one": "Coming · {{count}}",
       "ahead_other": "Coming · {{count}}",
