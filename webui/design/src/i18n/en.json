@@ -4506,6 +4506,7 @@
       "next": {
         "paused": "It goes on once resumed there.",
         "still": "After at least 2 h with nothing received, another release may be searched for.",
+        "stillEmpty": "Nothing received: another release may be taken from {{moment}}, if there is one.",
         "broken": "After at least 2 h with nothing received, another release may be searched for.",
         "removed": "The request is searched for again by itself, once this removal is confirmed."
       },
@@ -4527,7 +4528,7 @@
       "cause": "Cause found on {{readAt}}: {{cause}}",
       "causes": {
         "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",
-        "all_stalled": "every download in progress is stalled: the cause is probably shared; it will be replaced as soon as another one moves",
+        "all_stalled": "every download in progress is stalled; it will be replaced as soon as another one moves, or, if it received nothing, as soon as the network has proved to work",
         "marks_unreadable": "the stall tracking could not be read or written",
         "download_root_absent": "the download folder is missing",
         "download_root_unknown": "the client does not report its download folder",
@@ -4537,12 +4538,14 @@
         "client_disconnected": "qBittorrent has lost its network connection",
         "connection_unreadable": "qBittorrent's connection could not be read",
         "connection_unknown": "qBittorrent's connection is in an unknown state",
-        "client_idle": "qBittorrent is transferring nothing",
+        "client_idle": "qBittorrent is transferring nothing; if it received nothing, it will be replaced as soon as the network has proved to work",
         "transfer_unreadable": "qBittorrent's transfer rate could not be read",
         "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
         "connection_recent": "qBittorrent's connection has been back for too short a time: the stall delay starts over from zero",
         "size_unknown": "qBittorrent does not say this download's size yet: the free space cannot be checked",
         "download_path_unknown": "qBittorrent does not say the folder this download is written to: its disk cannot be checked",
+        "no_other_release": "no other release is offered: this download is kept, it will be searched again",
+        "search_unanswered": "the search for another release did not conclude: this download is kept",
         "unknown": "unknown cause"
       }
     },

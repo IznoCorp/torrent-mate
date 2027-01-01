@@ -11957,7 +11957,9 @@
               "pass_gap",
               "connection_recent",
               "size_unknown",
-              "download_path_unknown"
+              "download_path_unknown",
+              "no_other_release",
+              "search_unanswered"
             ],
             "title": "Reason",
             "type": "string"
