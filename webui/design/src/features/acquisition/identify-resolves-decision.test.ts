@@ -452,7 +452,8 @@ describe("the correction of a filed medium, which no staged medium names", () =>
     ["the card's title", "Chernobyl", null],
   ])("sends the association found by hand to its decision, opened on %s", async (_from, target, medium) => {
     const client = arrangeFiled();
-    state.current = { resolveTarget: target, resolveMedium: medium, page: "add" };
+    // A card that names no staged medium still carries its journey, which is what its decision shares with it.
+    state.current = { resolveTarget: target, resolveMedium: medium, resolveJourney: medium === null ? FILED.journeyId : undefined, page: "add" };
 
     verbs.get("add")?.("0");
     // THE CARD LEAVES AT THE TAP, as a staged folder's does.

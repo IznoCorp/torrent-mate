@@ -17,6 +17,7 @@ import { EpisodeRow } from "./episode-row";
 import { askForSeason } from "./season-grab";
 import { SeasonAlone } from "./season-alone";
 import { SeasonGrabPlace } from "./season-grab-place";
+import { ofTheSameMedium } from "../../lib/same-medium";
 import { followKeyOf } from "../../lib/follow-key";
 import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,6 +29,12 @@ import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields"
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 import { notAiredState, type ServedEpisodeStates } from "./episode-states";
 import { FOLLOWS_KEY } from "../../lib/query-keys";
+
+/** What the take asks of the follow of the sheet's medium. */
+type FollowHeld = {
+  title: string; kind?: string; year?: number | null; ids?: Record<string, number | string>;
+  status?: string; requesters?: { id: string }[];
+};
 
 export function SeasonList({
   followed,
@@ -144,7 +151,8 @@ export function SeasonList({
   const grabKey = followKeyOf({ ids: sheet?.ids, kind: sheet?.kind });
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
-  const asked = useAskedSeasons(followTitle, sheet?.ids, grabKey, asks);
+  const medium = { title: followTitle, ids: sheet?.ids, kind: sheet?.kind ?? "show", year: sheet?.year };
+  const asked = useAskedSeasons(medium, grabKey, asks);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.
@@ -154,10 +162,10 @@ export function SeasonList({
   // Acquisition).
   const rights = useRights();
   const follow = followed
-    // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's
+    // EVERY WORLD'S FOLLOWS: they are cached per world, and a medium's
     // requesters are the same in each.
-    ? client.getQueriesData<{ title: string; status?: string; requesters?: { id: string }[] }[]>({ queryKey: FOLLOWS_KEY })
-      .flatMap(([, answer]) => answer ?? []).find((one) => one.title === followTitle) ?? { status: undefined, requesters: [] }
+    ? ofTheSameMedium(medium, client.getQueriesData<FollowHeld[]>({ queryKey: FOLLOWS_KEY })
+      .flatMap(([, answer]) => answer ?? []))[0] ?? { status: undefined, requesters: [] }
     : undefined;
   const takeOffered = seasonTakeOffered(follow, rights);
   const eps = sheet?.episodes ?? {};

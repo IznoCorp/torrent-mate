@@ -141,7 +141,7 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
     expect(received).toEqual([expected]);
   });
 
-  it("finds the decision by its card's staged medium when its folder is the staging path (v1)", () => {
+  it("answers on the medium the door carried when the decision's folder is the staging path (v1)", () => {
     stuckCards.push({ title: TITLE, mediaId: MEDIUM });
     const client = new QueryClient();
     client.setQueryData(["/api/v1/decisions/"], {
@@ -149,9 +149,17 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
       settled: [],
     });
     installDecisionLookup(client);
-    doors.screens?.resolution(TITLE);
+    doors.screens?.resolution(TITLE, false, MEDIUM);
     verbs.get("leave")?.("");
     expect(received).toEqual([["leave", TITLE, MEDIUM]]);
+  });
+
+  it("takes no staged medium from a card that merely bears the title", () => {
+    stuckCards.push({ title: TITLE, mediaId: MEDIUM });
+    installDecisionLookup(new QueryClient());
+    doors.screens?.resolution(TITLE);
+    verbs.get("leave")?.("");
+    expect(received).toEqual([["leave", TITLE, undefined]]);
   });
 
   it("answers a filed medium's decision by its own id, never by its folder", () => {

@@ -140,6 +140,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
                 poster: show.poster,
                 ids: show.ids,
                 kind: show.kind,
+                year: show.year,
               }),
             ).join("")}
         />

@@ -19,7 +19,7 @@ import { isBlock, liveCards, plexCheckOwed } from "../../lib/arrival-slots";
 import { useFlights } from "../../lib/acts-in-flight";
 import { seasonsInFlight } from "./season-ask-key";
 import { isSetAside } from "../../lib/set-aside";
-import { ofMedium } from "../../lib/film-request";
+import { ofTheSameMedium, type Medium } from "../../lib/same-medium";
 import { currentRung } from "../../lib/current-rung";
 import type { DownloadStanding } from "../../lib/download-standing";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -73,22 +73,21 @@ export type SeasonRecovery = {
  * The seasons of one medium a whole-season recovery is live for.
  *
  * @param queue The queue as the server answered it.
- * @param title The medium, as the queue names it.
- * @param ids The medium's provider identity, when known: a tunnel's card is matched by it.
+ * @param medium The show, as its sheet or its follow says it.
  * @returns Each season recovered: whether anyone asked for it, whether the engine launched
  *     it (Q19), and where its card stands once past the ask — the row says it, not
  *     « Demandée » alone (row 409, D2).
  */
 export function askedSeasons(
-  queue: AcquisitionQueue | undefined, title: string, ids?: Record<string, unknown>,
+  queue: AcquisitionQueue | undefined, medium: Medium,
 ): Map<number, SeasonRecovery> {
   const seasons = new Map<number, SeasonRecovery>();
   if (queue === undefined) return seasons;
   // AND THE SEASONS FOUND, WAITING FOR THEIR TURN TO BE TAKEN: they stand in the list of what may be taken, and said
   // nothing on their row for as long as the other seasons were searched (30 to 46 s, 2026-12-30).
   const found = (queue.takeable ?? []).filter((card) => !isSetAside(card));
-  for (const card of [...found, ...liveCards(queue)]) {
-    if (!ofMedium(card, title, ids) || card.season == null || card.episode != null) continue;
+  for (const card of ofTheSameMedium(medium, [...found, ...liveCards(queue)])) {
+    if (card.season == null || card.episode != null) continue;
     const ladder = card.ladder ?? [];
     const foundNothing = card.foundNothing === true;
     const at = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })] : { rung: REQUESTED, state: "done" };
@@ -116,20 +115,19 @@ export function askedSeasons(
  * A TAP COUNTS BEFORE ITS CARD: from « Récupérer la saison » to the queue read again, the season is « Demandée » on every
  * surface, a panel closed and opened again included, since the asks in flight are the application's.
  *
- * @param title The medium.
- * @param ids The medium's provider identity, when known.
+ * @param medium The show, as its sheet or its follow says it.
  * @param key The key its asks are addressed by, null where its act carries none.
  * @param asks What the seasons read says of them. The seasons whose request stands: the queue has no card for one
  *     searched in vain, which read « Demandée » and then missing from one minute to the next. Undefined until read.
  * @returns Each season's recovery, redrawn when the queue is read again or an ask is tapped.
  */
 export function useAskedSeasons(
-  title: string, ids: Record<string, unknown> | undefined, key: string | null, asks?: SeasonAsks,
+  medium: Medium, key: string | null, asks?: SeasonAsks,
 ): Map<number, SeasonRecovery> {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
   const flights = useFlights();
-  const seasons = askedSeasons(data, title, ids);
+  const seasons = askedSeasons(data, medium);
   for (const [season, one] of seasons) {
     // A FOLLOW LOOKS FOR IT AGAIN BY ITSELF, once searched in vain: missing, before, while and after that search. Its
     // release taken, the seasons read may say so before the queue does: its mark stays, and goes on to the next step.

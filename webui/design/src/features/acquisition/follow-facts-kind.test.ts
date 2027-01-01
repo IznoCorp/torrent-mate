@@ -27,10 +27,6 @@ vi.mock("../../lib/queue", async (importOriginal) => ({
   queueKey: (scenario: string) => ["queue", scenario],
   queueNow: () => ({ takeable: [], blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => undefined,
-}));
 
 const RELEASE = "Pluto.FRENCH.DVDRip.XviD-TMDEV";
 
@@ -60,19 +56,19 @@ beforeEach(async () => {
 
 describe("the facts of a release whose kind nothing says", () => {
   it("reads it as a film, with no fraction to draw", () => {
-    const facts = followFacts(RELEASE, cacheOf(dropped(null)));
+    const facts = followFacts({ title: RELEASE, own: () => true }, cacheOf(dropped(null)));
     expect(facts?.follow.kind).toBe("movie");
     expect(facts?.isFilm).toBe(true);
     expect(facts?.fraction).toBeNull();
   });
 
   it("still reads a card the server says is a show as a series", () => {
-    const facts = followFacts(RELEASE, cacheOf(dropped("show")));
+    const facts = followFacts({ title: RELEASE, own: () => true }, cacheOf(dropped("show")));
     expect(facts?.isFilm).toBe(false);
   });
 
   it("still reads a series the library holds as one when its card says nothing", () => {
-    const facts = followFacts(RELEASE, cacheOf(dropped(null), "show"));
+    const facts = followFacts({ title: RELEASE, own: () => true }, cacheOf(dropped(null), "show"));
     expect(facts?.isFilm).toBe(false);
   });
 });
@@ -118,7 +114,7 @@ describe("the stage of a one-off acquisition whose releases all failed the profi
   }
 
   it("names the profile, as its card does, never « rien trouvé »", () => {
-    const facts = followFacts("LOLA", cacheOf(filteredOneOff(true)));
+    const facts = followFacts({ title: "LOLA", own: () => true }, cacheOf(filteredOneOff(true)));
     expect(facts?.stage).toContain(i18next.t("surfaces.ladder.allFiltered"));
     expect(facts?.stage).not.toContain(i18next.t("surfaces.ladder.foundNothing"));
   });
@@ -127,13 +123,13 @@ describe("the stage of a one-off acquisition whose releases all failed the profi
     const searchRefusals = { rawCount: 2, causes: [{ cause: "year", count: 2 }], acceptedAudio: ["VF"] };
     for (const served of [{}, { foundNothing: undefined, allFiltered: undefined }]) {
       const card = { ...filteredOneOff(true), ...served, searchRefusals } as unknown as QueueCard;
-      expect(followFacts("LOLA", cacheOf(card))?.toPick).toBe(true);
+      expect(followFacts({ title: "LOLA", own: () => true }, cacheOf(card))?.toPick).toBe(true);
     }
-    expect(followFacts("LOLA", cacheOf(filteredOneOff(true)))?.toPick).toBe(false);
+    expect(followFacts({ title: "LOLA", own: () => true }, cacheOf(filteredOneOff(true)))?.toPick).toBe(false);
   });
 
   it("still says « rien trouvé » for a search that found nothing", () => {
-    const facts = followFacts("LOLA", cacheOf(filteredOneOff(false)));
+    const facts = followFacts({ title: "LOLA", own: () => true }, cacheOf(filteredOneOff(false)));
     expect(facts?.stage).toContain(i18next.t("surfaces.ladder.foundNothing"));
   });
 });

@@ -16,6 +16,7 @@
 //
 // A PER-SUBJECT READ, so its need is a FUNCTION of the subject: a journey is
 // read per medium and a boot cannot know which one will be asked for.
+import { asMediaKind } from "../../lib/held-identity";
 import { seasonAloneNote, seasonEpisodesAction } from "../../lib/season-episodes";
 import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
@@ -249,7 +250,7 @@ function decisionOfJourney(decisions: Decisions | undefined, ladderId: string): 
 function sheetTarget(
   subject: string, title: string, own: QueueCard | undefined, decisions: Decisions | undefined,
 ): Record<string, string> | null {
-  const settled = decisions?.settled.find((one) => one.journeyId === subject || one.folder === title);
+  const settled = decisions?.settled.find((one) => one.journeyId === subject);
   // A CHOICE NOT APPLIED IS NOT WHAT ITS FOLDER IS: the sheet is the one of the medium it is still held as.
   const held = settled?.heldAs === undefined ? settled?.choice : settled.heldAs;
   // THE KIND comes with the identity it was read beside — the card's, the decision's — because a film and a show
@@ -662,7 +663,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
-      identifiedDone(stages) ? { type: "decision", subject: title } : null,
+      identifiedDone(stages) ? {
+        type: "decision", subject: title, journeyId: named?.journeyId ?? null, mediaId: named?.mediaId ?? null,
+        ids: named?.ids ?? undefined, kind: named?.kind ?? null,
+      } : null,
       // A CLOSED JOURNEY HAS NOTHING « à venir »: the note that explains the word would speak of none.
       // THE COPY UNDER WAY TAKES ITS PLACE, in one line: it begins while the sheet is read, and neither a rung nor an act may
       // move under the finger. Its whole sentence and its folder are on its run's page.
@@ -755,7 +759,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: toSheet,
           }]),
           // « RÉAFFECTER… », to whoever holds the right (round 8 Q13 = A).
-          heldRights().holds("acquisition.reassign") && reassignKey !== null && reassignOffered(cache, title) ? reassignAction("card", reassignKey, own?.kind) : null,
+          heldRights().holds("acquisition.reassign") && reassignKey !== null && reassignOffered(cache, reassignKey, asMediaKind(own?.kind)) ? reassignAction("card", reassignKey, own?.kind) : null,
           // « ABANDONNER LA DEMANDE », where the person stands (row 1016): a one-off its asker may drop, nothing grabbed.
           requestDropAction(own, title, heldRights().id),
           // « PRENDRE LES ÉPISODES » of a season with no pack.
@@ -764,7 +768,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           episodeSetAsideAction(own, title),
           // « ABANDONNER » THE MEDIUM ITSELF, copying or waiting for its disk too (product-intent § 6).
           ...mediumActs(own, waiting),
-        ], heldAcquisition(title), heldRights()),
+        ], own === undefined ? heldAcquisition(null) : { ...own, ...heldAcquisition(followKeyOf(own), asMediaKind(own.kind)) },
+          heldRights()),
       },
     ],
   };

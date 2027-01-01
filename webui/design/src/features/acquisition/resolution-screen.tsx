@@ -41,13 +41,13 @@
 // folder and the attribute as the CHOICE — which is why the shell's
 // `window.__screens.resolution()` door writes that target before navigating.
 import { useEngineDrawing } from "../../lib/engine-drawing";
-import { useParams } from "@tanstack/react-router";
+import { useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { identityQuery, isNoLibraryFolder, isStaged } from "../../lib/library-identity";
 import { useDecisions } from "./decision-queries";
 import { canCorrect, CorrectionFiles } from "./correction-files";
-import { addressedFolder, correctedOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { addressedFolder, correctedOf, leftDecisionOf, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
@@ -105,6 +105,7 @@ function noneWords(identity: FolderIdentity | undefined): string {
 
 export function ResolutionScreen() {
   const { folder: raw } = useParams({ from: "/resolution/$folder" });
+  const address = useSearch({ from: "/resolution/$folder" });
   // Defensive: `__screens.resolution` already normalises on write, but an entry
   // reached by a typed/bookmarked URL did not necessarily go through it.
   const folder = raw.normalize("NFC");
@@ -126,17 +127,17 @@ export function ResolutionScreen() {
   const queueRead = useAcquisitionQueue(scenario);
   const { data: staging, isPending: stagingOut } = stagingRead;
   const { data: queue, isPending: queueOut } = queueRead;
-  // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
-  // pipeline and Plex agreed on — never on « no medium identified »: the pick is
-  // the correction, and « Chercher manuellement » names another.
-  const held = staging?.settled.find((card) => card.title === folder)?.plexMatch ?? null;
-  const heldCard = held ? staging?.settled.find((card) => card.title === folder) : undefined;
   const settledDecisions = decisions?.settled ?? [];
-  // WHAT THE DOOR CARRIED, for this folder alone: the card it was opened from names its staged medium,
-  // and a medium left by another screen is not this one's.
-  const carried = String(ui.resolveTarget ?? "").normalize("NFC") === folder
-    ? (ui.resolveMedium as string | null | undefined)
-    : undefined;
+  // WHAT THE SCREEN WAS OPENED ON, for this folder alone: the card it was opened from names its staged medium and
+  // its journey, else its address does; a medium left by another screen is not this one's.
+  const here = String(ui.resolveTarget ?? "").normalize("NFC") === folder;
+  const carried = (here ? (ui.resolveMedium as string | null | undefined) : undefined) ?? address.medium;
+  const carriedJourney = (here ? (ui.resolveJourney as string | null | undefined) : undefined) ?? address.journey ?? null;
+  // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the pipeline and Plex agreed on —
+  // never on « no medium identified »: the pick is the correction, and « Chercher manuellement » names another.
+  const heldCard = staging?.settled.find((card) => card.plexMatch != null && (typeof carried === "string"
+    ? card.mediaId === carried : carriedJourney !== null && card.journeyId === carriedJourney));
+  const held = heldCard?.plexMatch ?? null;
   // A folder either HAS a pending decision or it has none, and the screen must
   // not borrow one. Showing another folder's candidates would be the worst
   // possible lie on the one screen whose job is to name what is on disk. The
@@ -150,9 +151,9 @@ export function ResolutionScreen() {
     ...(queue?.blocked ?? []),
     ...(queue?.inFlight ?? []),
   ];
-  const medium = openedMedium(folder, carried, cards);
+  const medium = typeof carried === "string" ? carried : null;
   // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
-  const waiting = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
+  const waiting = pendingDecisionOf(decisions?.pending ?? [], folder, medium, medium === null ? carriedJourney : null) ??
     leftDecisionOf(decisions?.settled ?? [], medium);
   // A MEDIUM OF THE LIBRARY BEING CORRECTED: whatever was decided of it stays so until a candidate is chosen. One
   // whose decision waits is shown the same way: the choice moves the same files out of its folder.
@@ -195,7 +196,10 @@ export function ResolutionScreen() {
   // act is offered on it. A path keeps its ways out: a sorted folder no list names by it has its own.
   const gone = unknown && !unread && corrected === null && !folder.startsWith("/") &&
     carried === undefined && medium === null &&
-    !cards.some((card) => card.title === folder) &&
+    carriedJourney === null &&
+    // A FOLDER NOTHING IDENTIFIES IS NAMED BY ITS OWN NAME, which its card bears as a title: it says the folder is
+    // here, and no act is chosen by it.
+    !cards.some((card) => card.title === folder) && // title-ok: whether the screen's folder is here at all
     ![...(decisions?.pending ?? []), ...settledDecisions].some((one) => folderName(one.folder).normalize("NFC") === settledName);
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
   const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one !== former);

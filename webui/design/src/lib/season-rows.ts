@@ -7,7 +7,7 @@
 import i18next from "i18next";
 import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
-import { followKeyOfTitle, followSegment } from "./follow-key";
+import { followSegment } from "./follow-key";
 import type { components } from "../contract/types";
 import { FOLLOWS_KEY, SEASONS_KEY } from "./query-keys";
 
@@ -267,20 +267,17 @@ export function offCatalogueBySeason(held: SeasonsAnswer | undefined): Record<st
  * engine's own matrix. A series nobody follows has no follow to ask it of, and
  * keeps the figures `seasonsHeld` crosses from its seasons read.
  *
- * THE CACHE IS KEYED BY THE FOLLOW'S OWN KEY under the title a surface holds it by: two follows may share one.
- * Asked with no key, its queryKey is every follow's of that title — what an invalidation names.
+ * THE CACHE IS KEYED BY THE FOLLOW'S OWN KEY: two follows may share a title, never a key.
  *
- * @param title The follow, as the surface holds it.
- * @param followKey The follow's key (K3-G1), where the surface holds it; crossed from the title otherwise.
+ * @param followKey The follow's key (K3-G1), null where the follow serves no identity: nothing is then asked.
  * @returns The query's key and function.
  */
-export function completenessQuery(title: string, followKey: string | null = null) {
+export function completenessQuery(followKey: string | null) {
   return {
-    queryKey: [...FOLLOWS_KEY, title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
+    queryKey: [...FOLLOWS_KEY, followKey, "completeness"] as const,
     queryFn: async (): Promise<FollowCompleteness> => {
-      const key = followKey ?? await followKeyOfTitle(title);
-      if (key === null) throw new Error(`no provider identity names ${title}`);
-      return read<FollowCompleteness>(`/api/v1/acquisition/followed/${followSegment(key)}/completeness`);
+      if (followKey === null) throw new Error("no provider identity names this follow");
+      return read<FollowCompleteness>(`/api/v1/acquisition/followed/${followSegment(followKey)}/completeness`);
     },
   };
 }

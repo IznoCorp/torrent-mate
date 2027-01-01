@@ -35,11 +35,16 @@ const reads = vi.hoisted(() => ({
 vi.mock("./no-tracker", () => ({ useNoTrackerOn: (asked: boolean) => asked && reads.noTracker }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ title: reads.title }),
-  useSearch: () => (reads.key === undefined ? {} : { key: reads.key }),
+  // The key the door wrote: the one a test poses, else that of the follow it serves, else the default film's.
+  useSearch: () => {
+    const [id] = Object.entries((reads.follows[0] as { ids?: Record<string, number> } | undefined)?.ids ?? { tmdb: 438631 });
+    return { key: reads.key ?? `${id[0]}:${id[1]}` };
+  },
 }));
 vi.mock("../../lib/own-quality", () => ({
-  useFollowOf: (title: string) =>
-    (reads.follows as { title: string }[]).find((one) => one.title === title),
+  useFollowOf: (key: string) =>
+    (reads.follows as { ids?: Record<string, number> }[]).find((one) =>
+      Object.entries(one.ids ?? {}).some(([provider, id]) => `${provider}:${id}` === key)),
   useFollowsRead: () => reads.followsRead,
   useRequestOf: (key: string | null) => ({ data: key === null ? undefined : reads.requests }),
 }));
@@ -73,7 +78,7 @@ const candidate = (name: string): Release =>
   }) as Release;
 
 /** A film looked for under the screen's default title: a standing follow with an open ask. */
-const SOUGHT = { title: "Dune", kind: "movie", status: "pending" };
+const SOUGHT = { title: "Dune", ids: { tmdb: 438631 }, kind: "movie", status: "pending" };
 
 beforeEach(() => {
   reads.noTracker = false;
@@ -92,7 +97,7 @@ describe("the way out when nothing passes", () => {
     reads.follows = [{ ...SOUGHT, ids: { tmdb: 438631 }, searchCount: 1 }];
     expect(renderToStaticMarkup(createElement(ReleasesScreen))).toContain('data-profile="Dune"');
     reads.follows = [];
-    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", kind: "show", season: 1, acquisitionId: "a-1" }] };
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", ids: { tmdb: 438631 }, kind: "show", season: 1, acquisitionId: "a-1" }] };
     expect(renderToStaticMarkup(createElement(ReleasesScreen))).not.toContain("data-profile=");
     reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", kind: "show", ids: { tvdb: 4242 }, season: 1, acquisitionId: "a-1" }] };
     reads.key = "tvdb:4242";
@@ -226,7 +231,7 @@ describe("releases whose name does not state the year", () => {
   // A series lists the releases of several requests: those of one season alone may be too light.
   it("says it on the release of the request it is said of, beside another request's", async () => {
     const card = (season: number, cause: string) => ({
-      title: "Dune", kind: "show", season, episode: null, acquisitionId: `a-${season}`,
+      title: "Dune", ids: { tmdb: 438631 }, kind: "show", season, episode: null, acquisitionId: `a-${season}`,
       searchRefusals: { rawCount: 1, causes: [{ cause, count: 1 }], acceptedAudio: ["VF"] },
     });
     const pack = (season: number) => ({ ...candidate(`Dune.S0${season}.1080p.WEB-DL`), id: `r-${season}`, season, episode: null });
@@ -340,7 +345,7 @@ describe("the release list of a title nothing is sought under", () => {
   });
 
   it.each(["up_to_date", "ended"])("says it of a follow that is %s", async (status) => {
-    reads.follows = [{ title: "Dune", kind: "show", status }];
+    reads.follows = [{ title: "Dune", ids: { tmdb: 438631 }, kind: "show", status }];
     reads.releases = [];
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.nothingSought"));
@@ -351,7 +356,7 @@ describe("the release list of a title nothing is sought under", () => {
   // see the others': no follow carries the title while the queue holds its open items.
   it("does not say it while the queue holds an open item of the title no follow lists", async () => {
     reads.follows = [];
-    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", season: 2, acquisitionId: "a-1" }] };
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", ids: { tmdb: 438631 }, season: 2, acquisitionId: "a-1" }] };
     reads.releases = [];
     const text = await screenText();
     expect(text).not.toContain(i18next.t("screens.releases.nothingSought"));
@@ -362,7 +367,7 @@ describe("the release list of a title nothing is sought under", () => {
 
   it("says it when the queue answered and holds nothing of the title", async () => {
     reads.follows = [];
-    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Silo", season: 2, acquisitionId: "a-2" }] };
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Silo", ids: { tmdb: 125988 }, season: 2, acquisitionId: "a-2" }] };
     reads.releases = [];
     expect(await screenText()).toContain(i18next.t("screens.releases.nothingSought"));
   });
@@ -441,7 +446,7 @@ describe("the first release's line", () => {
 describe("the release list of a title whose release was already taken, its follow removed", () => {
   const RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived"];
   const cardAt = (done: number) => ({
-    title: "Dune",
+    title: "Dune", ids: { tmdb: 438631 },
     ladder: RUNGS.map((rung, index) => ({ rung, state: index < done ? "done" : index === done ? "now" : "pending" })),
   });
 
@@ -481,21 +486,21 @@ describe("the release list of a medium nothing was searched for yet", () => {
   });
 
   it("says the date of a film that is not out", async () => {
-    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0, releaseDate: "2027-12-17" }];
+    reads.follows = [{ title: "Secret", ids: { tmdb: 438631 }, kind: "movie", status: "pending", searches: 0, releaseDate: "2027-12-17" }];
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.notReleased", { date: dateLabel("2027-12-17") }));
     nothingOfTheProfile(text);
   });
 
   it("says a film announced with no date", async () => {
-    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0, releaseUndated: true }];
+    reads.follows = [{ title: "Secret", ids: { tmdb: 438631 }, kind: "movie", status: "pending", searches: 0, releaseUndated: true }];
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.notReleasedUndated"));
     nothingOfTheProfile(text);
   });
 
   it("says that no search has run", async () => {
-    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0 }];
+    reads.follows = [{ title: "Secret", ids: { tmdb: 438631 }, kind: "movie", status: "pending", searches: 0 }];
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.neverSearched"));
     nothingOfTheProfile(text);
@@ -508,7 +513,7 @@ describe("the release list of a medium nothing was searched for yet", () => {
     ["searchKeyRefused", { searchInconclusive: true, searchKeyRefused: true }],
   ])("says what the card says of a follow searched with no conclusion (%s)", async (key, served) => {
     for (const searches of [0, 2]) {
-      const follow = { title: "Secret", kind: "movie", status: "pending", searches, ...served };
+      const follow = { title: "Secret", ids: { tmdb: 438631 }, kind: "movie", status: "pending", searches, ...served };
       reads.follows = [follow];
       const text = await screenText();
       expect(text).toContain(i18next.t(`screens.acquisition.${key}`));
@@ -519,7 +524,7 @@ describe("the release list of a medium nothing was searched for yet", () => {
   });
 
   it("goes on counting the candidates of a search that ran", async () => {
-    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 2 }];
+    reads.follows = [{ title: "Secret", ids: { tmdb: 438631 }, kind: "movie", status: "pending", searches: 2 }];
     expect(await screenText()).toContain(i18next.t("screens.releases.rescount", { count: 0 }));
   });
 });

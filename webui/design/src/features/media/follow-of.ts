@@ -1,13 +1,12 @@
 // Which follow a media sheet is about, and where that follow stands — read from the
 // follows the stores hold, never from the sheet's title alone.
 //
-// BY IDENTITY FIRST. A filed show's title is its folder's, the colon stripped for the
+// BY IDENTITY. A filed show's title is its folder's, the colon stripped for the
 // filesystem (« The Rookie Le Flic de Los Angeles »), while its follow keeps the
 // provider's (« The Rookie : Le Flic de Los Angeles »): compared by title, the sheet
 // found no follow and said « inactif » for an active one (row 409, D10). The address
 // the sheet answers names a provider id, and the follow carries the same ids.
-import { differentMedia } from "../../lib/held-identity";
-import { followedAs } from "../../lib/titles";
+import { ofTheSameMedium, type Medium } from "../../lib/same-medium";
 import type { Follow } from "./sheet-fields";
 
 // The status a paused follow is served with: the token Suivis groups as « en pause ».
@@ -24,36 +23,14 @@ export const STANDING_CHIP: Record<FollowStanding, { word: string; tone: "succes
 };
 
 /**
- * Whether two id maps name one medium: one provider whose id they both carry, equal.
- *
- * @param left One medium's provider ids.
- * @param right The other's.
- * @returns True when a provider names both with the same id.
- */
-function sameIdentity(left: Follow["ids"], right: Follow["ids"]): boolean {
-  if (left == null || right == null) return false;
-  return Object.entries(left).some(
-    ([provider, id]) => right[provider] != null && String(right[provider]) === String(id),
-  );
-}
-
-/**
- * The follow a medium is followed by: the one carrying its provider identity, else
- * the one its title names (`followedAs`, B-676) — never one a provider numbers apart
- * from the medium: two media may share a title.
+ * The follow a medium is followed by, by the interface's one rule (`same-medium.ts`).
  *
  * @param follows The follows the stores hold.
- * @param title The sheet's title.
- * @param ids The sheet's provider ids.
- * @param year The sheet's year, once read.
- * @returns The follow, or undefined when nothing follows the medium.
+ * @param medium The sheet's medium: its provider ids and kind, its title and year once read.
+ * @returns The follow, or undefined where nothing is known to follow the medium.
  */
-export function followOf(follows: readonly Follow[], title: string, ids: Follow["ids"], year?: number | null): Follow | undefined {
-  const byIdentity = follows.find((follow) => sameIdentity(follow.ids, ids));
-  if (byIdentity !== undefined) return byIdentity;
-  const possible = follows.filter((follow) => !differentMedia({ ids: follow.ids, year: follow.year }, { ids, year }));
-  const named = followedAs(possible.map((follow) => follow.title), title);
-  return named === undefined ? undefined : possible.find((follow) => follow.title === named);
+export function followOf(follows: readonly Follow[], medium: Medium): Follow | undefined {
+  return ofTheSameMedium(medium, follows)[0];
 }
 
 /**

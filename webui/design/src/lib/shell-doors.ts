@@ -46,12 +46,16 @@ export let toast: Window["__toast"];
 export let panel: Window["__panel"];
 /** The confirmation's verbs. */
 export let dialog: Window["__dialog"];
-/** The titles followed right now — asked by a feature that may not import acquisition. */
-export let followedTitles: (() => string[] | undefined) | undefined;
+/** A follow as a feature that may not import acquisition reads it: what says its medium, and its key. */
+export type FollowedMedium = {
+  title: string; kind: string; year?: number | string | null; ids?: Record<string, number | string>;
+  /** A film filed since it was asked: deleted, it is not searched again. */
+  filedSinceAsked?: boolean;
+};
+/** The media followed right now — asked by a feature that may not import acquisition. */
+export let followedMedia: (() => readonly FollowedMedium[] | undefined) | undefined;
 /** Reads the follows where they were never read, and settles once they answered or refused. */
-export let readFollowedTitles: (() => Promise<void>) | undefined;
-/** Those of them that are films already filed since they were asked: deleted, they are not searched again. */
-export let broughtTitles: (() => string[]) | undefined;
+export let readFollows: (() => Promise<void>) | undefined;
 /**
  * Whether the environment schedules any automatic search — asked by a feature that may not import acquisition.
  * False once the scheduler has answered that none is; undefined while its answer is unread.
@@ -59,10 +63,10 @@ export let broughtTitles: (() => string[]) | undefined;
 export let searchScheduled: (() => boolean | undefined) | undefined;
 /** A follow several people may hold: who else holds it, in one phrase, and whether the account does. */
 export type SharedFollow = { others: string; mine: boolean };
-/** Who else follows a title, null where nobody does — asked by a feature that may not import acquisition. */
-export let othersFollowing: ((title: string) => SharedFollow | null) | undefined;
-/** Stops one follow, by the follow's own title — asked by a feature that may not import acquisition. */
-export let stopFollow: ((title: string) => void) | undefined;
+/** Who else follows a follow's medium, by its key, null where nobody does. */
+export let othersFollowing: ((key: string) => SharedFollow | null) | undefined;
+/** Stops one follow, by its key — asked by a feature that may not import acquisition. */
+export let stopFollow: ((key: string) => void) | undefined;
 /** Rewrites the current history entry's address for a page setting — a tab, a lens. */
 export let replaceAddress: (() => boolean) | undefined;
 /** Records an arrival inside a page as a new history entry — a panel's link to another tab of it. */
@@ -130,18 +134,16 @@ export function fillDialogDoor(verbs: Window["__dialog"]): void {
 }
 
 /**
- * Fills the followed-titles door, from the follows' install.
+ * Fills the followed-media door, from the follows' install.
  *
- * @param read What answers the titles followed right now.
- * @param brought What answers those of them that are films filed since they were asked.
+ * @param read What answers the follows held right now, undefined while unread.
  * @param ask What reads the follows where they were never read; it never refuses.
  */
-export function fillFollowedTitlesDoor(
-  read: () => string[] | undefined, brought: () => string[], ask: () => Promise<void>,
+export function fillFollowedMediaDoor(
+  read: () => readonly FollowedMedium[] | undefined, ask: () => Promise<void>,
 ): void {
-  followedTitles = read;
-  broughtTitles = brought;
-  readFollowedTitles = ask;
+  followedMedia = read;
+  readFollows = ask;
 }
 
 /**
@@ -154,11 +156,11 @@ export function fillSearchScheduledDoor(read: () => boolean | undefined): void {
 }
 
 /**
- * Fills the door that says who else follows a title, from the follows' install.
+ * Fills the door that says who else follows a medium, from the follows' install.
  *
  * @param read What answers them, null where nobody else follows it.
  */
-export function fillOthersFollowingDoor(read: (title: string) => SharedFollow | null): void {
+export function fillOthersFollowingDoor(read: (key: string) => SharedFollow | null): void {
   othersFollowing = read;
 }
 
@@ -167,7 +169,7 @@ export function fillOthersFollowingDoor(read: (title: string) => SharedFollow | 
  *
  * @param stop What stops the follow a title names, as the follows' own removal does.
  */
-export function fillStopFollowDoor(stop: (title: string) => void): void {
+export function fillStopFollowDoor(stop: (key: string) => void): void {
   stopFollow = stop;
 }
 

@@ -107,7 +107,7 @@ describe("a panel open while another read lands", () => {
   it.each([
     ["one that opens its sheet", { tmdb: "900001" }],
     ["an IMDb id alone", { imdb: "tt0000001" }],
-  ])("is drawn again once when the identity it waited for lands: %s", async (_what, ids) => {
+  ])("takes no identity from a library row that merely bears its title: %s", async (_what, ids) => {
     hold(null);
     await open("media", "Harbour Lights");
 
@@ -116,6 +116,6 @@ describe("a panel open while another read lands", () => {
     });
     client.setQueryData(["/api/v1/anything"], { at: 1 });
 
-    expect(redraws).toBe(1);
+    expect(JSON.stringify(world.shown)).not.toContain(Object.values(ids)[0]);
   });
 });

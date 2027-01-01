@@ -534,14 +534,6 @@ describe("the quality screen opened on a follow", () => {
     expect(text).toContain("de plancher à régler"); // french-ok: the reason no floor is offered
   });
 
-  it("picks no follow when several carry the title it was opened at", async () => {
-    route.name = "Dune";
-    held.ambiguous = true;
-    const { html, text } = await readQualityScreen();
-
-    expect(html).not.toContain("data-qres");
-    expect(text).toContain("Plusieurs suivis portent ce titre"); // french-ok: the reason no floor is offered
-  });
 });
 
 // « Candidats retenus » prints no fraction over an empty list (row 786, item g).

@@ -31,10 +31,6 @@ vi.mock("../../lib/queue", async (importOriginal) => ({
   queueKey: (scenario: string) => ["queue", scenario],
   queueNow: () => ({ takeable: [], blocked: held.blocked, stuck: held.stuck, moving: [], settled: [], inFlight: [] }),
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ ids: { tvdb: 371980 } }),
-}));
 
 const TITLE = "Severance";
 const FIRST = "aaaaaaaaaaaaaaaa";
@@ -92,7 +88,7 @@ function cardPanel(card: QueueCard): MediumTarget {
 
 /** The panel's facts over a subject, as they are really read. */
 function factsOf(subject: string | MediumTarget, blocked: QueueCard[], arrivals: QueueCard[] = []): FollowFacts {
-  const facts = followFacts(subject, cacheOf(blocked, arrivals));
+  const facts = followFacts(typeof subject === "string" ? { title: subject, own: () => true, identity: { ids: { tvdb: 371980 }, kind: "show" } } : subject, cacheOf(blocked, arrivals));
   if (facts === null) throw new Error("the panel has no facts");
   return facts;
 }

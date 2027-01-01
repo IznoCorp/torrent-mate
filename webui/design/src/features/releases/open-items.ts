@@ -20,33 +20,29 @@ export interface WantedItem {
  * The items of one title still being acquired, each once, season by season.
  *
  * @param queue The queue's answer, or undefined while it has not landed.
- * @param title The medium's title, as its cards serve it.
+ * @param followKey The medium's key.
  * @returns The items, a whole season before its episodes; empty for a film, whose cards serve no season; null
  *     while the queue has not landed, so nothing is asked before what to ask is known.
  */
 /**
- * Whether a card is the medium the screen is about: by the follow key its address carries, else by its title.
+ * Whether a card is the medium the screen is about: by the follow key its address carries.
  *
  * @param card A card of the queue.
- * @param title The screen's title.
- * @param followKey The key the screen's address carries; empty when it carries none.
+ * @param followKey The key the screen's address carries; empty when it carries none, and then no card is its.
  * @returns True when it is.
  */
-export function ofMedium(
-  card: Pick<QueueCard, "title" | "ids" | "kind">, title: string, followKey = "",
-): boolean {
-  return followKey === "" ? card.title === title : followKeyOf(card) === followKey;
+export function ofMedium(card: Pick<QueueCard, "ids" | "kind">, followKey: string): boolean {
+  return followKey !== "" && followKeyOf(card) === followKey;
 }
 
 export function openItemsOf(
   queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] } | undefined,
-  title: string,
-  followKey = "",
+  followKey: string,
 ): WantedItem[] | null {
   if (queue === undefined) return null;
   const seen = new Map<string, WantedItem>();
   for (const card of liveCards(queue)) {
-    if (!ofMedium(card, title, followKey) || card.season == null) continue;
+    if (!ofMedium(card, followKey) || card.season == null) continue;
     const item = { season: card.season, episode: card.episode ?? null };
     seen.set(`${item.season}:${item.episode ?? ""}`, item);
   }

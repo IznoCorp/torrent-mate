@@ -23,10 +23,6 @@ vi.mock("../../lib/queue", async (importOriginal) => ({
   queueKey: (scenario: string) => ["queue", scenario],
   queueNow: () => ({ takeable: [], blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => undefined,
-}));
 
 const TITLE = "Chernobyl";
 const IDS = { tvdb: "360893", tmdb: "87108" };
@@ -53,10 +49,10 @@ function cacheOf(card: QueueCard): PanelCache {
 
 describe("the follow offered on a season asked once", () => {
   it.each(["request", "requestRemoved"])("is offered under %s", (via) => {
-    expect(followFacts(TITLE, cacheOf(asked(via)))?.followOffer).toEqual(IDS);
+    expect(followFacts({ title: TITLE, own: () => true }, cacheOf(asked(via)))?.followOffer).toEqual(IDS);
   });
 
   it("is not offered on a follow", () => {
-    expect(followFacts(TITLE, cacheOf(asked("follow")))?.followOffer).toBeNull();
+    expect(followFacts({ title: TITLE, own: () => true }, cacheOf(asked("follow")))?.followOffer).toBeNull();
   });
 });

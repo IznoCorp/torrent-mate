@@ -87,9 +87,9 @@ describe("a film already asked for, in the « + » screen", () => {
   it("is never another film of the same title", () => {
     const twin = card({ title: "Avatar", ids: { tmdb: 19995 } });
     const queue = { takeable: [], inFlight: [twin], blocked: [], arrivals: [] } as unknown as AcquisitionQueue;
-    expect(liveCardOf(queue, "Avatar", { tmdb: 1 })).toBeNull();
-    expect(liveCardOf(queue, "Avatar", { tmdb: 19995 })).toBe(twin);
-    expect(liveCardOf(queue, "Avatar")).toBe(twin);
+    expect(liveCardOf(queue, { title: "Avatar", kind: "movie", ids: { tmdb: 1 } })).toBeNull();
+    expect(liveCardOf(queue, { title: "Avatar", kind: "movie", ids: { tmdb: 19995 } })).toBe(twin);
+    expect(liveCardOf(queue, { title: "Avatar", kind: "movie" })).toBeNull();
   });
 });
 

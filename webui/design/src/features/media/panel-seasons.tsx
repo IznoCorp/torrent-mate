@@ -181,7 +181,7 @@ function SeasonDetails({
   const ids = follow.ids ?? undefined;
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
-  const recovery = useAskedSeasons(follow.title, ids, followKey, served.asks).get(season[0]);
+  const recovery = useAskedSeasons(follow, followKey, served.asks).get(season[0]);
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
@@ -370,7 +370,7 @@ function SeasonsAt({
   // THE FOLLOW'S COMPLETENESS, which the panel waits for before it draws a followed show's seasons
   // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
   const client = useQueryClient();
-  const completenessKey = completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey;
+  const completenessKey = completenessQuery(followKeyOf(block.follow)).queryKey;
   const followLists = client.getQueryCache().findAll({ queryKey: FOLLOWS_KEY })
     .filter((query) => query.queryKey.length === FOLLOWS_KEY.length + 1);
   // A FINISHED SHOW LEAVES THE FOLLOWS, and nothing reads its completeness again: what the cache keeps is of before its
@@ -423,7 +423,7 @@ function SeasonsDrawn({
   const notAired = seasons.flatMap((season) => (catalogFor(served, season[0]) ?? [])
     .filter((episode) => !episode.airDate || episode.airDate > today())
     .map((episode) => cellState(served, follow, season[0], episode.number, season[2])));
-  const asked = useAskedSeasons(follow.title, follow.ids ?? undefined, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks);
+  const asked = useAskedSeasons(follow, followKeyOf({ ids: follow.ids ?? undefined, kind: follow.kind }), served.asks);
   const statesPresent = new Set<string>([
     ...notAired,
     ...seasons.flatMap((season) => [

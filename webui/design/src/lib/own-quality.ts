@@ -40,15 +40,13 @@ function useFollowsQuery() {
 }
 
 /**
- * The follow a screen is about, as the follows' read answers it: by its key where the screen holds one, else by
- * the title.
+ * The follow a screen is about, as the follows' read answers it: by the key the screen's address carries.
  *
- * @param title The acquisition.
- * @param followKey The follow's key (`provider:id`), when the screen's address carries it.
+ * @param followKey The follow's key (`provider:id`); empty where the address carries none.
  * @returns The follow, or undefined when none answers.
  */
-export function useFollowOf(title: string, followKey = ""): Schemas["Follow"] | undefined {
-  return useFollows()?.find((one) => (followKey === "" ? one.title === title : followKeyOf(one) === followKey));
+export function useFollowOf(followKey: string): Schemas["Follow"] | undefined {
+  return useFollows()?.find((one) => followKeyOf(one) === followKey);
 }
 
 /**
@@ -60,12 +58,10 @@ export function useFollowsRead(): boolean {
   return useFollows() !== undefined;
 }
 
-/** The follow a quality screen is about, and whether its address names more than one. */
+/** The follow a quality screen is about. */
 export type FollowAt = {
-  /** The follow, or undefined when none answers or several do. */
+  /** The follow, or undefined when none answers. */
   follow: Schemas["Follow"] | undefined;
-  /** True when the address is a title several follows carry: none is picked. */
-  ambiguous: boolean;
   /** True when what stands there is a season asked once, not a follow: its quality is set on the same page. */
   request?: boolean;
   /** True once the follows were read. */
@@ -115,12 +111,11 @@ export function useJoinedProfile(key: string, kind: "movie" | "show") {
  * The follow, or the one-off request, a quality screen's address names.
  *
  * THE ADDRESS IS THE MEDIUM'S KEY (`<provider>:<providerId>`), as every operation on a follow takes it. An
- * address that is a title — a card no identity names, a link written before — finds its follow only when ONE
- * follow carries that title: two media may share one, and the first of them is not the one asked for.
+ * address that is no key — the default profile, a card no identity names — finds no follow: a title names none.
  *
- * @param subject The address: a follow's key, or a title.
+ * @param subject The address: a follow's key.
  * @param kind The medium's kind, where the address says it: no season of a film is asked once.
- * @returns The follow or the request, and whether the address was ambiguous.
+ * @returns The follow or the request.
  */
 export function useFollowAt(subject: string, kind?: "movie" | "show"): FollowAt {
   const { data: follows, error, isError } = useFollowsQuery();
@@ -129,15 +124,12 @@ export function useFollowAt(subject: string, kind?: "movie" | "show"): FollowAt 
   const asked = useRequestOf(
     follows !== undefined && keyed === undefined && kind !== "movie" && FOLLOW_KEY_ADDRESS.test(subject) ? subject : null,
   );
-  if (follows === undefined) return { follow: undefined, ambiguous: false, read: false, ...(isError ? { failure: error } : {}) };
-  if (keyed !== undefined) return { follow: keyed, ambiguous: false, read: true };
-  const titled = follows.filter((one) => one.title === subject);
-  if (titled.length === 0 && asked.fetchStatus !== "idle" && asked.data === undefined)
-    return { follow: undefined, ambiguous: false, read: false };
-  if (titled.length === 0 && asked.data?.[0] !== undefined)
-    return { follow: asked.data[0], ambiguous: false, request: true, read: true };
-  if (titled.length === 0 && asked.isError) return { follow: undefined, ambiguous: false, read: false, failure: asked.error };
-  return { follow: titled.length === 1 ? titled[0] : undefined, ambiguous: titled.length > 1, read: true };
+  if (follows === undefined) return { follow: undefined, read: false, ...(isError ? { failure: error } : {}) };
+  if (keyed !== undefined) return { follow: keyed, read: true };
+  if (asked.fetchStatus !== "idle" && asked.data === undefined) return { follow: undefined, read: false };
+  if (asked.data?.[0] !== undefined) return { follow: asked.data[0], request: true, read: true };
+  if (asked.isError) return { follow: undefined, read: false, failure: asked.error };
+  return { follow: undefined, read: true };
 }
 
 /** What a write of the caller's floor came to. */

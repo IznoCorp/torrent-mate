@@ -25,16 +25,12 @@ vi.mock("../../lib/query-client", () => ({
   },
 }));
 
-// THE KEY CROSSING is the module `lib/follow-key.test.ts` proves; here it answers a key, so the verb's own words are what is read.
-vi.mock("../../lib/follow-key", () => ({
-  followKeyOfTitle: async () => "tvdb:1",
-  followSegment: encodeURIComponent,
-}));
 vi.mock("../../lib/shell-doors", () => ({
   panel: undefined,
   toast: { show: ({ message }: { message: string }) => shown.push(message) },
-  get followedTitles() {
-    return () => followed;
+  // Each follow of the list stands for the one medium the asks below are addressed to.
+  get followedMedia() {
+    return () => followed.map((title) => ({ title, kind: "show", ids: { tvdb: 1 } }));
   },
 }));
 

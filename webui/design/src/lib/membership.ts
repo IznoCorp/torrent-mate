@@ -7,15 +7,9 @@
 // once, because the follow panel and the removal dialog ask it from two features
 // that never import each other.
 //
-// THE WIRE KNOWS ONE IDENTITY, THE PROVIDER'S (operator ruling Q5 A). A surface
-// that holds only the title it drew — a panel's subject — first finds the
-// identity that title was drawn with: in the cache, which holds the read the
-// title came from, and otherwise in the library's own search. That resolution
-// answers a QUESTION (is it held?) and never reaches a removal: two media may
-// share a title, so a removal is handed the identity its row was drawn with.
-import { read, sharedQueryClient } from "./query-client";
-import { differentMedia, heldIdentity } from "./held-identity";
-import { baseTitle } from "./titles";
+// THE WIRE KNOWS ONE IDENTITY, THE PROVIDER'S (operator ruling Q5 A). A medium no identifier names is not asked of
+// the library: its title would answer another medium's.
+import { read } from "./query-client";
 import type { components } from "../contract/types";
 import { MEMBERSHIP_KEY } from "./query-keys";
 
@@ -105,47 +99,10 @@ export function membershipByRefQuery(ref: MediaRef) {
 }
 
 /**
- * The identity a title was drawn with: the cache's first, the library's search
- * otherwise — exact on the title once the year a folder appends is set aside.
+ * The membership read of a medium no identifier names: answered without asking, since nothing says which it is.
  *
- * @param title The title a surface drew.
- * @returns The identity, or null when nothing identifies that title.
- */
-export async function identityOfTitle(title: string): Promise<MediaRef | null> {
-  const held = heldIdentity(title);
-  const cached = mediaRefOf(held?.ids, held?.kind);
-  if (cached !== null) return cached;
-  const base = baseTitle(title);
-  const page = await read<{
-    items: {
-      title: string;
-      kind: string;
-      ids: Record<string, string | number> | null;
-    }[];
-  }>("/api/v1/library/items", new URLSearchParams({ query: base }));
-  const rows = page.items.filter(
-    (one) => baseTitle(one.title) === base && one.ids !== null,
-  );
-  // TWO MEDIA OF ONE TITLE: it cannot say which.
-  if (rows.length === 0 || rows.some((one) => differentMedia(rows[0], one))) return null;
-  return mediaRefOf(rows[0].ids, rows[0].kind);
-}
-
-/**
- * The membership read for the medium one title names, as a query the cache and
- * a producer share — the identity found first, then asked by it.
- *
- * @param title The title a surface drew the medium under.
  * @returns The query's key and function.
  */
-export function membershipQuery(title: string) {
-  return {
-    queryKey: [...MEMBERSHIP_KEY, title] as const,
-    queryFn: async (): Promise<Membership> => {
-      const ref = await identityOfTitle(title);
-      if (ref === null) return NOT_HELD;
-      const byRef = membershipByRefQuery(ref);
-      return sharedQueryClient?.fetchQuery(byRef) ?? byRef.queryFn();
-    },
-  };
+export function unidentifiedMembershipQuery() {
+  return { queryKey: [...MEMBERSHIP_KEY, "unidentified"] as const, queryFn: async (): Promise<Membership> => NOT_HELD };
 }

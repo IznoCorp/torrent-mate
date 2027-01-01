@@ -55,7 +55,7 @@ function cardOf(reason: Reason): QueueCard {
 /** What the folder panel says of the reason: the sentences of its facts. */
 function folderPanelSays(reason: Reason): string[] {
   const queue = { takeable: [], inFlight: [], blocked: [cardOf(reason)], arrivals: [] };
-  const facts = followFacts(TITLE, {
+  const facts = followFacts({ title: TITLE, own: () => true }, {
     held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue
       : JSON.stringify(key).includes("membership") ? { inLibrary: false }
       : /status|season/i.test(JSON.stringify(key)) ? undefined : []) as Result,

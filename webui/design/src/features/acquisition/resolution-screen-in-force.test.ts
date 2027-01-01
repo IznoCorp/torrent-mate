@@ -28,7 +28,7 @@ vi.mock("../../lib/queue", () => ({
   useAcquisitionQueue: () => ({ data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } }),
 }));
 vi.mock("./decision-queries", () => ({ useDecisions: () => ({ data: { pending: [], settled: [] } }) }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: FOLDER }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: FOLDER }), useSearch: () => ({}) }));
 
 const { ResolutionScreen } = await import("./resolution-screen");
 

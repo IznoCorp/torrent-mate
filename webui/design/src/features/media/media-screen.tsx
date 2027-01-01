@@ -193,9 +193,10 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // its seasons read crosses.
   // THE ONE READING of « is it followed » (`followOf`, B-676): the header, the
   // « Informations » row and the delete dialog all ask it.
-  // BY IDENTITY FIRST, then by title (row 409, D10): a filed show is titled after its
+  // BY IDENTITY (row 409, D10): a filed show is titled after its
   // folder, its follow after the provider, and the address names the id both carry.
-  const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) }, sheet?.year);
+  const medium = { title, ids: { [provider]: id, ...(sheet?.ids ?? {}) }, kind: sheet?.kind ?? kind ?? null, year: sheet?.year };
+  const follow = followOf(follows, medium);
   const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(follow);
   const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
@@ -268,9 +269,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const prov = sheet?.ids ?? {};
   // A FILM NOT HELD WHOSE ACQUISITION IS LIVE says so and leads to its card: found by the
   // medium's key, as the season rows find theirs — a removed follow leaves the download running.
-  const liveCard = useLiveCard(title, { [provider]: id, ...prov });
+  const liveCard = useLiveCard(medium);
   const requestsUnread = useRequestsUnread();
-  const showJourneys = useShowJourneys(title, { ...prov, [provider]: id });
+  const showJourneys = useShowJourneys(medium);
   // WHAT THE RELEASE TAKEN COST: freeleech or counted, as the tracker stated it at the grab.
   const release = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
@@ -316,7 +317,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
       className={screen({ open: true })}
       data-part="screen"
       data-open=""
-      data-key={`mediaSheet:${title}`}
+      data-key={`mediaSheet:${provider}:${id}`}
       // NEVER AN EMPTY NAME: a typed address whose read failed names its title unread (B-508).
       aria-label={title || (failed ? t("screens.media.titleUnread") : undefined)}
     >

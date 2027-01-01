@@ -14,8 +14,9 @@
 // READ FROM THE SAME DERIVATIONS the urgency sections read. A section that
 // computes what is to be grabbed while the panel computes it separately is two
 // answers to one question, and they part company on the first change (§13).
-import { heldIdentity, identityTarget, providerAddress } from "../../lib/held-identity";
-import { mediaRefOf, membershipByRefQuery, membershipQuery, type Membership } from "../../lib/membership";
+import { ofTheSameMedium } from "../../lib/same-medium";
+import { identityTarget, providerAddress } from "../../lib/held-identity";
+import { mediaRefOf, membershipByRefQuery, unidentifiedMembershipQuery, type Membership } from "../../lib/membership";
 import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { removalMedium } from "../../lib/staged-removal";
@@ -230,14 +231,14 @@ export type FollowFacts = {
  *
  * A follow's panel (`follow:<followKey>`) names the served follow; a card's (`journey:`,
  * `acquisition:`, `dossier:`) names the one card its id serves. A medium named by its title alone
- * (`media:<title>`, what a tap says of it) is the title, as every panel was.
+ * (`media:<title>`, a card that serves no identity at all) is its words: no card, follow nor act is its own.
  */
 export type MediumTarget = {
   /** The medium's title, as its follow or its card serves it: the panel's words. */
   title: string;
   /** The cards the panel's acts and card facts read: the addressed card alone, or every card of the follow. */
   own: (card: QueueCard) => boolean;
-  /** The served follow, null where the card's medium is followed by none; absent to look it up by title. */
+  /** The served follow, null where the card's medium is followed by none; absent to look it up by identity. */
   follow?: Follow | null;
   /** The card the address names, when it names one. */
   card?: QueueCard;
@@ -259,13 +260,14 @@ export type LibraryFolderRow = {
 };
 
 /**
- * The target a title names: every card and follow of that title (`media:<title>`).
+ * The target a title names (`media:<title>`): the title, and nothing else. Nothing identifies it, and two media may
+ * share it: no card, follow nor identity is read for it, and no act is offered on it.
  *
  * @param title The medium's title.
  * @returns The target.
  */
 export function titleTarget(title: string): MediumTarget {
-  return { title, own: (card) => card.title === title };
+  return { title, own: () => false };
 }
 
 /**
@@ -286,17 +288,17 @@ function stagingHeld(staging: Staging | undefined): Staging | undefined {
  * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
  * card in the queue or the staging, and so no id of a card. Its decision names the journey its
  * folder's tunnel is: the one waiting on that folder, else its latest settled decision. Read by the
- * title the panel is named by, as a `media:<title>` panel is.
+ * folder the panel is named by, a path being an identity where a title is none.
  *
  * @param decisions The decisions read, both lists.
- * @param title The medium's title, or its folder.
+ * @param folder The folder the panel is named by.
  * @returns The journey's id, or null where no decision names one.
  */
-function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
+function decisionJourneyOf(decisions: Decisions | undefined, folder: string): string | null {
   // NOT YET READ — or read short of its two lists — names no journey.
   if (!Array.isArray(decisions?.pending) || !Array.isArray(decisions?.settled)) return null;
-  const pending = decisions.pending.find((decision) => decision.title === title || decision.folder === title);
-  return (pending ?? settledDecisionOf(decisions, { title }))?.journeyId ?? null;
+  const pending = decisions.pending.find((decision) => decision.folder === folder);
+  return (pending ?? settledDecisionOf(decisions, { title: folder, folder }))?.journeyId ?? null;
 }
 
 /**
@@ -399,7 +401,7 @@ function oneKeyOf(cards: readonly QueueCard[], subject: MediumTarget): string | 
 
 /**
  * The provider identity a panel's medium is read by: its card's own where the address names a card,
- * else what a held read says of its title (`media:<title>`).
+ * else nothing: a title alone has no identity.
  *
  * Args:
  *     target: What the panel is about.
@@ -413,26 +415,13 @@ export function identityOf(target: MediumTarget): { ids?: Record<string, string 
   if (target.card !== undefined) return target.card.ids == null ? null : target.card;
   if (target.identity !== undefined) return target.identity.ids === null ? null : target.identity;
   if (target.follow != null) return target.follow.ids == null ? null : target.follow;
-  return heldIdentity(target.title);
-}
-
-/**
- * Whether a target is a bare title: nothing served stands behind it to say an identity, or to say there is none.
- *
- * Args:
- *     target: What the panel is about.
- *
- * Returns:
- *     True for a title alone.
- */
-function namedByTitleAlone(target: MediumTarget): boolean {
-  return target.card === undefined && target.identity === undefined && target.follow == null && target.libraryFolder === undefined;
+  return null;
 }
 
 /**
  * The membership read of a panel's medium: by its provider identity wherever the target serves one.
  *
- * A bare title alone is asked of the library's own search (`membershipQuery`): it answers a title, never an act.
+ * A bare title alone is not asked: nothing says which medium it is.
  * THE ADDRESS'S OWN IDENTITY BEFORE ITS FOLLOW'S: the panel's needs asked the membership under the address, and the
  * follow may put another provider first.
  *
@@ -442,14 +431,14 @@ function namedByTitleAlone(target: MediumTarget): boolean {
  * Returns:
  *     The query, its key the same for the panel's need and for its producer.
  */
-export function membershipOf(target: MediumTarget): ReturnType<typeof membershipQuery> | ReturnType<typeof membershipByRefQuery> {
+export function membershipOf(target: MediumTarget): ReturnType<typeof unidentifiedMembershipQuery> | ReturnType<typeof membershipByRefQuery> {
   const medium = target.card ?? target.identity ?? target.follow;
   const ref = medium == null ? null : mediaRefOf(medium.ids, medium.kind);
-  return ref === null ? membershipQuery(target.title) : membershipByRefQuery(ref);
+  return ref === null ? unidentifiedMembershipQuery() : membershipByRefQuery(ref);
 }
 
 /**
- * The follow a panel is about: the one its address names, else — a bare title — the follow of that title.
+ * The follow a panel is about: the one its address names, else the follow of its medium's identity.
  *
  * Args:
  *     target: What the panel is about.
@@ -459,7 +448,9 @@ export function membershipOf(target: MediumTarget): ReturnType<typeof membership
  *     The follow, or undefined where none is.
  */
 export function followOf(target: MediumTarget, followed: readonly Follow[]): Follow | undefined {
-  return target.follow === undefined ? followed.find((one) => one.title === target.title) : target.follow ?? undefined;
+  if (target.follow !== undefined) return target.follow ?? undefined;
+  const medium = identityOf(target);
+  return medium === null ? undefined : ofTheSameMedium({ ...medium, title: target.title }, followed)[0];
 }
 
 /**
@@ -541,15 +532,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // THE SERVED ANSWERS, every one of them: the incomplete shows, the
   // membership and the seasons are read from the cache the layer fills, never
   // from a copy the layer does not write.
-  // THE SHOW'S ROW BY ITS IDENTITY where the target and the row serve one: two shows may share a title.
-  // A BARE TITLE no list held identifies is what the library itself answered of it: that read refuses two media of
-  // one title.
-  const own = identityOf(subject) ?? (namedByTitleAlone(subject) && membership.ids != null
-    ? { ids: membership.ids as Record<string, string | number>, kind: membership.kind ?? null } : null);
-  const incompleteShow = incompleteAnswer.find((show) => {
-    const key = own?.ids == null ? null : followKeyOf(show);
-    return key === null || own === null ? show.title === title : isOfMedium(own, key, "show");
-  });
+  // THE SHOW'S ROW BY ITS IDENTITY: two shows may share a title.
+  const own = identityOf(subject);
+  const incompleteShow = own === null ? undefined
+    : ofTheSameMedium({ ...own, kind: "show", title }, incompleteAnswer.map((show) => ({ ...show, kind: "show" })))[0];
   const scenario = String(store.read().state.scen) === "loaded" ? "loaded" : "";
   const answer = cache.held<AcquisitionQueue>(queueKey(scenario));
   // THE CARDS THE ADDRESS NAMES, by the id it carries (served-state P2): a card's panel reads its
@@ -629,7 +615,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // UNDER THE FOLLOW'S OWN TITLE, where the season block reads it and a season's act invalidates it: the library, or
   // a card, may title the same show otherwise.
   const completeness = isFollowed
-    ? cache.held<FollowCompleteness>(completenessQuery(follow.title, followKeyOf(follow)).queryKey)
+    ? cache.held<FollowCompleteness>(completenessQuery(followKeyOf(follow)).queryKey)
     : undefined;
   const seasons = (isFollowed ? completenessHeld(completeness) : seasonsHeld(seasonsAnswer))
     .slice()
@@ -650,10 +636,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // the queue serves the medium — one still waiting to be taken has its own ladder, its journey.
   const ladderCard = recovery ?? acquisition ?? arrival ?? subject.card
     ?? everyCard(answer, stagingHeld(cache.held<Staging>(currentStagingQuery().queryKey))).find(subject.own);
-  // THE JOURNEY A DECISION NAMES, where no card does: by the title the panel was addressed under, else by its follow's.
+  // THE JOURNEY A DECISION NAMES, where no card does: by the medium's identity, else — a folder no medium is known
+  // for — by the path the panel is named by. Never by a title.
   const decided = () => {
     const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
-    return decisionJourneyOf(decisions, title) ?? decisionJourneyOf(decisions, follow.title);
+    const byIdentity = own?.ids == null || !Array.isArray(decisions?.settled) ? null : settledDecisionOf(decisions, { title, ids: own.ids, kind: own.kind ?? follow.kind });
+    return byIdentity?.journeyId ?? decisionJourneyOf(decisions, title);
   };
   const offered = arrival ?? standingCards.find((card) => ASKED_ONCE.has(card.requester?.via ?? ""));
   const resolvable = queue.blocked.concat(queue.stuck ?? []);

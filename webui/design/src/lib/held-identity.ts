@@ -4,11 +4,13 @@
 // poster, a panel's button carry the identity their row was drawn with (`identityTarget`). Two media may share a
 // title, so a title is never made into an identity where the row serves one.
 //
-// WHAT STILL HOLDS A TITLE ALONE (a release screen's address, a key asked for a typed title) asks the cache here,
-// and is answered only where every medium of that title held is the same one. It names no subject: it walks every
-// cached answer, whichever list the item came from.
+// A TITLE ASKS THE CACHE NOTHING: which records are of one medium is `same-medium.ts`'s to say, and a title alone
+// names none.
 import type { CarriedIdentity } from "./navigation-entry";
 import { sharedQueryClient } from "./query-client";
+import { asMediaKind, type Identifiers, type MediaKind } from "./same-medium";
+
+export { asMediaKind, type MediaKind };
 
 /* How deep an answer is walked. A list is an array (1), or an array under one
    key of an envelope (2) — `{ items }`, `{ results }`, a bucket of a queue —
@@ -39,6 +41,7 @@ function* identified(value: unknown, depth: number): Generator<CarriedIdentity> 
         poster: typeof record.poster === "string" ? record.poster : null,
         ids: record.ids as CarriedIdentity["ids"],
         kind: asMediaKind(record.kind ?? record.k),
+        year: typeof record.year === "number" ? record.year : null,
       };
     }
   }
@@ -55,54 +58,7 @@ function* identified(value: unknown, depth: number): Generator<CarriedIdentity> 
  *     What each record knows of its medium; one medium comes once per read that lists it.
  */
 function* everyHeld(): Generator<CarriedIdentity> {
-  for (const query of sharedQueryClient?.getQueryCache().getAll() ?? []) yield* identified(query.state.data, DEPTH);
-}
-
-/** Provider identifiers, as a record serves them. */
-type Identifiers = Readonly<Record<string, number | string | null | undefined>> | null | undefined;
-
-/**
- * Whether two records are known to be of two media: a provider numbers them apart, or one is a film and the other
- * a show. Two records that share no provider are told apart by their years, one apart or none said telling nothing:
- * two catalogues may date one premiere on either side of a new year.
- *
- * Args:
- *     left: One record's identifiers, kind and year.
- *     right: The other's.
- *
- * Returns:
- *     True when they cannot be one medium.
- */
-export function differentMedia(
-  left: { ids?: Identifiers; kind?: unknown; year?: unknown }, right: { ids?: Identifiers; kind?: unknown; year?: unknown },
-): boolean {
-  const [one, other] = [asMediaKind(left.kind), asMediaKind(right.kind)];
-  if (one !== null && other !== null && one !== other) return true;
-  const shared = Object.keys(left.ids ?? {}).filter((provider) => left.ids?.[provider] != null && right.ids?.[provider] != null);
-  if (shared.length > 0) return shared.some((provider) => String(left.ids?.[provider]) !== String(right.ids?.[provider]));
-  const [since, theirs] = [Number(left.year), Number(right.year)];
-  return since > 0 && theirs > 0 && Math.abs(since - theirs) > 1;
-}
-
-/**
- * What the cache holds about the one medium of a title.
- *
- * Args:
- *     title: The title a surface drew the item under.
- *
- * Returns:
- *     Its title, poster, identifiers and kind, or null when no landed read
- *     carries that title with identifiers, and when two media held share it: the title cannot say which.
- */
-export function heldIdentity(title: string): CarriedIdentity | null {
-  const asked = title.normalize("NFC");
-  let match: CarriedIdentity | null = null;
-  for (const held of everyHeld()) {
-    if (held.title.normalize("NFC") !== asked) continue;
-    if (match === null) match = held;
-    else if (differentMedia(match, held)) return null;
-  }
-  return match;
+  for (const query of sharedQueryClient?.getQueryCache?.().getAll() ?? []) yield* identified(query.state.data, DEPTH);
 }
 
 /**
@@ -134,25 +90,6 @@ export function carriesIdentity(medium: { ids?: Identifiers; kind?: unknown }, a
 export function heldMedium(address: ProviderAddress): CarriedIdentity | null {
   for (const held of everyHeld()) if (carriesIdentity(held, address)) return held;
   return null;
-}
-
-/** What a medium is. TMDB and TVDB number films and shows apart: `tmdb/53565` names a film AND a TV show. */
-export type MediaKind = "movie" | "show";
-
-/**
- * The kind a read, a card or a follow says, in the contract's two words.
- *
- * A download's `episode` and `season` are a show's; anything else says nothing.
- *
- * Args:
- *     raw: A `kind` as a record carries it.
- *
- * Returns:
- *     `movie`, `show`, or null when the value names no kind.
- */
-export function asMediaKind(raw: unknown): MediaKind | null {
-  if (raw === "movie") return "movie";
-  return raw === "show" || raw === "episode" || raw === "season" ? "show" : null;
 }
 
 /** Where one medium is reached: its provider, its identifier there, and its kind when something knows it. */

@@ -198,7 +198,7 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   const { t } = useTranslation();
   const client = useQueryClient();
   const rights = useRights();
-  const { follow, ambiguous, request, read: followsRead, failure: followsFailure } = useFollowAt(subject);
+  const { follow, request, read: followsRead, failure: followsFailure } = useFollowAt(subject);
   const key = follow === undefined ? null : followKeyOf(follow);
   // A KEY NAMES NO MEDIUM TO A READER: the bar says the follow's title, and nothing until it is read.
   const title = follow?.title ?? (FOLLOW_KEY_ADDRESS.test(subject) ? "" : subject);
@@ -236,17 +236,14 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   // THE FLOOR IN FORCE is the highest among the requesters': one's own lower one is not what applies.
   const inForce = follow === undefined || chosen === own || !floorMoves(chosen, follow) ? follow?.quality ?? null : chosen;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
-  const { data: listed } = useReleases(
-    title ? baseTitle(title) : "",
-    title ? [] : null,
-  );
+  const { data: listed } = useReleases(key === null ? null : [], key ?? "");
   const releases = listed ?? [];
   const nextSaid = useNextSearchSaid();
   // WHAT IS ALREADY TAKEN OR HELD STAYS: a floor raised over it is said not to ask for it again.
   const keptBelow = useTakenBelow(follow);
   // NO FOLLOW STANDS AT THIS ADDRESS: the screen says so alone — no count of candidates that is never asked, no scope
   // nor rule of a follow that does not exist.
-  const unfollowed = followsRead && follow === undefined && !ambiguous;
+  const unfollowed = followsRead && follow === undefined;
 
   // A NEW CHOICE CLEARS THE LAST ANSWER: « Enregistré » under a change that is not read as its own.
   const choose = (next: ProfileDraft) => {
@@ -334,9 +331,7 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
         // NO CONTROL WHERE NOTHING CAN BE SENT: the reason is said instead.
         <p className={ruleNote()} data-part="profile/not-settable">
           {t(
-            ambiguous
-              ? "screens.profile.ambiguous"
-              : follow === undefined
+            follow === undefined
                 ? "screens.profile.notFollowed"
                 : request ? "screens.profile.requestNotOwn" : "screens.profile.notOwn",
           )}

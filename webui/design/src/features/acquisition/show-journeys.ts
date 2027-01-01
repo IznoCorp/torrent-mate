@@ -4,20 +4,22 @@
 import { useAcquisitionQueue } from "../../lib/queue";
 import { asMediaKind } from "../../lib/held-identity";
 import { useStoreContent } from "../../lib/store-access";
-import { ofMedium } from "../../lib/film-request";
+import { isOneMedium, type Medium } from "../../lib/same-medium";
 import type { Action } from "../../ui/panel/contract";
 import { journeysAct, journeysOf } from "./journeys";
 
 /**
  * The act that leads from a show's sheet to its journeys under way, drawn again when the queue is read again.
  *
- * @param title The show.
- * @param ids Its provider identity.
+ * @param medium The show, as its sheet says it.
  * @returns The act, or null where no journey of it is under way.
  */
-export function useShowJourneys(title: string, ids: Record<string, string | number>): Action | null {
+export function useShowJourneys(
+  medium: Medium & { title: string; ids: Record<string, string | number> },
+): Action | null {
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data } = useAcquisitionQueue(scenario);
-  return journeysAct(journeysOf(data, { title, ids, kind: "show" },
-    (card) => asMediaKind(card.kind) !== "movie" && ofMedium(card, title, ids)));
+  const show = { ...medium, kind: "show" };
+  return journeysAct(journeysOf(data, { title: medium.title, ids: medium.ids, kind: "show" },
+    (card) => asMediaKind(card.kind) !== "movie" && isOneMedium(show, card)));
 }

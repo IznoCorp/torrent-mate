@@ -669,7 +669,7 @@ function isFinalAnswer(failure: unknown): boolean {
   if (!isRequestFailure(failure)) return false;
   // A body this layer could not read is not a decision it can act on: the
   // status may be a proxy's, not the application's.
-  if (failure.title === UNREADABLE) return false;
+  if (failure.title === UNREADABLE) return false; // title-ok: a refusal's heading, no medium's title
   if (failure.code !== undefined && NOT_YET_DECIDED.has(failure.code)) return false;
   return FINAL_STATUSES.has(failure.status);
 }

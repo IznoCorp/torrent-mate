@@ -20,6 +20,7 @@
 // the arbitration it needed is gone rather than guarded. Which is also what
 // let this move onto the registry at all: the registry holds one handler per
 // name, and a name two features claimed could never have had one.
+import { compareMedia } from "../../lib/same-medium";
 import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
@@ -77,8 +78,9 @@ registerVerb("take", (value, element) => {
 // screen opens on the library folder its decision names, which its card's journey finds.
 registerVerb("resolution", (folder, element) => {
   const medium = stagedMediumOf(element);
-  const filed = typeof medium === "string" ? undefined : filedFolderOf(idOn(element, "journeyId"));
-  return screens.resolution(filed ?? (folder || undefined), undefined, medium);
+  const journey = idOn(element, "journeyId");
+  const filed = typeof medium === "string" ? undefined : filedFolderOf(journey);
+  return screens.resolution(filed ?? (folder || undefined), undefined, medium, journey);
 });
 
 /**
@@ -95,7 +97,7 @@ registerVerb("resolution", (folder, element) => {
 function answering(folder: string, element: HTMLElement | undefined): string {
   const opened = String(store.read().state.resolveTarget ?? "");
   if (folder === "" || folder.normalize("NFC") === opened.normalize("NFC")) return opened;
-  store.write({ resolveTarget: folder, resolveMedium: stagedMediumOf(element) });
+  store.write({ resolveTarget: folder, resolveMedium: stagedMediumOf(element), resolveJourney: idOn(element, "journeyId") });
   return folder;
 }
 
@@ -185,22 +187,23 @@ onReplayed(({ path, body, answer }) => {
  *   opened it and no decision waits.
  */
 export function resolveMedium(): string | null | undefined {
-  const { resolveTarget, resolveMedium: carried } = store.read().state;
-  if (carried !== undefined) return carried as string | null;
-  return pendingMediumOf(String(resolveTarget), heldCards());
+  const carried = openedOn().medium;
+  if (carried !== undefined) return carried;
+  return pendingMediumOf(String(store.read().state.resolveTarget));
 }
 
 /**
- * The cards of every list the arbitration reads; a list a caller's cache does not hold is empty.
+ * What the arbitration was opened on: what the card's act carried, else what the screen's address says.
  *
- * @returns The cards.
+ * @returns The staged medium, undefined where neither names one, and the journey, null likewise.
  */
-function heldCards() {
-  const lists = queueNow();
-  return [
-    ...(lists.stuck ?? []), ...(lists.moving ?? []), ...(lists.settled ?? []),
-    ...(lists.arrivals ?? []), ...(lists.blocked ?? []), ...(lists.inFlight ?? []),
-  ];
+export function openedOn(): { medium: string | null | undefined; journey: string | null } {
+  const { resolveMedium: carried, resolveJourney } = store.read().state;
+  const address = new URLSearchParams(typeof location === "undefined" ? "" : location.search ?? "");
+  return {
+    medium: carried !== undefined ? carried as string | null : address.get("medium") ?? undefined,
+    journey: (resolveJourney as string | null | undefined) ?? address.get("journey"),
+  };
 }
 
 /**
@@ -210,8 +213,9 @@ function heldCards() {
  * @returns The subject; undefined where neither a card nor a decision names one.
  */
 export function resolveSubject(): Subject | undefined {
-  const { resolveTarget, resolveMedium: carried, resolveCorrection } = store.read().state;
-  const waiting = filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards());
+  const { resolveTarget, resolveCorrection } = store.read().state;
+  const { medium: carried, journey } = openedOn();
+  const waiting = filedDecisionOf(String(resolveTarget), carried, journey);
   const corrected = typeof carried === "string" ? null : correctedOf(String(resolveTarget), resolveCorrection) ?? shownByAddress();
   return waiting ?? (corrected === null ? resolveMedium() : { identity: corrected });
 }
@@ -233,7 +237,7 @@ function shownByAddress(): LibraryMedium["identity"] | null {
  * @returns The `mediaId`; undefined where no card opened the screen.
  */
 export function carriedMedium(): string | undefined {
-  const carried = store.read().state.resolveMedium;
+  const carried = openedOn().medium;
   return typeof carried === "string" && carried !== "" ? carried : undefined;
 }
 
@@ -245,9 +249,15 @@ registerVerb("resolve", (choice, element) => {
   bridge.back();
   // THE MATCH OF THE STAGED MEDIUM THE SCREEN WAS OPENED ON (rows 736, 643), never the first of the title.
   const medium = carriedMedium();
-  const held = heldMatch(target, medium);
+  const held = heldMatch(medium, openedOn().journey);
   if (held !== null) {
-    void answerMatch("correct", target, held.title === choice ? held : { title: choice }, journeyOfMatch(target, medium));
+    // THE MEDIUM IS THE ONE THE TAPPED CARD NAMES BY ITS IDENTIFIERS, never one of its title: a remake and its
+    // original are told apart by them alone. The card of the match held names none, and is that match.
+    const number = Number(element?.dataset.providerId);
+    const named = element?.dataset.provider;
+    const tapped = named && Number.isInteger(number) ? { title: choice, ids: { [named]: number } } : undefined;
+    const picked = tapped === undefined || compareMedia(held, tapped) === "same" ? held : tapped;
+    void answerMatch("correct", target, picked, journeyOfMatch(medium, openedOn().journey));
     return;
   }
   // THE CANDIDATE TAPPED IS NAMED BY ITS PROVIDER AND ID, which its card carries: never by its title, which
@@ -283,13 +293,12 @@ registerVerb("resolve", (choice, element) => {
 /**
  * Whether a folder no list waits on was left as it is before.
  *
- * @param target The folder.
  * @param medium Its staged medium, where it is known.
  * @returns True when its card is set aside.
  */
-function leftAlready(target: string, medium: string | null | undefined): boolean {
+function leftAlready(medium: string | null | undefined): boolean {
   return Object.values(queueNow()).flat()
-    .some((card) => (typeof medium === "string" ? card.mediaId === medium : card.title === target) && isSetAside(card));
+    .some((card) => typeof medium === "string" && card.mediaId === medium && isSetAside(card));
 }
 
 // Agreeing with the machine: the automatic result stands and the folder leaves
@@ -299,8 +308,8 @@ registerVerb("leave", (named, element) => {
   const target = answering(named, element);
   bridge.back();
   const medium = carriedMedium();
-  if (heldMatch(target, medium) !== null) {
-    void answerMatch("confirm", target, undefined, journeyOfMatch(target, medium));
+  if (heldMatch(medium, openedOn().journey) !== null) {
+    void answerMatch("confirm", target, undefined, journeyOfMatch(medium, openedOn().journey));
     return;
   }
   // THE KEY IS THE FOLDER'S OWN where it is known: two folders can share a title.
@@ -314,7 +323,7 @@ registerVerb("leave", (named, element) => {
       store.touch();
       // NO CARD WAITS UNDER IT: said, and why — it was left already, or nothing asks about it any more.
       if (answered === null) return void toast?.show({ message: i18next.t(
-        `verbs.acquisition.${leftAlready(target, resolveMedium()) ? "leftAlready" : "leftNothing"}`, { title: folderTitle(target) }) });
+        `verbs.acquisition.${leftAlready(resolveMedium()) ? "leftAlready" : "leftNothing"}`, { title: folderTitle(target) }) });
       if (await answered !== "left") return;
       toast?.show({ message: i18next.t("verbs.acquisition.left", { title: folderTitle(target) }) });
     });
@@ -383,7 +392,8 @@ export function searchNameOf(folder: string): string {
 registerVerb("manual", (folder) => {
   const { resolveTarget, resolveMedium: carried } = store.read().state;
   const sameFolder = String(resolveTarget ?? "").normalize("NFC") === folder.normalize("NFC");
-  store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined });
+  store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined,
+    ...(sameFolder ? {} : { resolveJourney: null }) });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
   screens.add(searchNameOf(folderTitle(folder)), "identify");
