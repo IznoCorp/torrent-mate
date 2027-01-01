@@ -255,6 +255,28 @@ than a language, a flag or a picture's word, and owned by no other video lying t
 the folder's lock, with no writer running, the sandbox's guard and two journal lines a file; its index row is
 tombstoned and the folder stays the show's.
 
+A file listed as having the kept one's content is read byte for byte before it goes: one that differs stays, said « the
+contents differ, kept ».
+
+**Exit codes**, of both modes: 0, and 1 when the command is refused, or when with `--apply` a file that should have gone
+did not (refused by the sandbox, not removable, or found to differ), as for `trailers remove-vertical`.
+
+**A supervisor is stopped first.** `--in-folder --apply` is refused while a supervisor holds its lease: a queued request
+does not carry `--in-folder`. The dry run is not refused. Stop the environment's supervisor, run the command, start it
+again, since a deploy never starts a supervisor that is not running:
+
+| Environment | Supervisor |
+| --- | --- |
+| prod | `torrentmate-supervisor` |
+| preprod | `personalscraper-preprod-watch` |
+| dev | `torrentmate-supervisor-dev` |
+
+```bash
+pm2 stop <supervisor>
+torrentmate library-keep-best-copy --in-folder --apply
+pm2 start <supervisor>
+```
+
 ## Asking a run from the interface
 
 The interface runs the maintenance commands as **actions**: the same commands as the terminal, started by the supervisor.

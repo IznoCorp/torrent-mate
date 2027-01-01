@@ -444,7 +444,7 @@ export function SeasonList({
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. Searched in vain, a tap searches it again. */}
             {!standing.takeable && !standing.searchedOnly ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
-              !standing.takeable || follow?.status === "verifying" ? <SeasonGrabPlace season={row.n} /> : followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
+              !standing.takeable ? <SeasonGrabPlace season={row.n} /> : followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
                 data-part="season/grab"

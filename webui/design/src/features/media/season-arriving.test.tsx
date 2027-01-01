@@ -121,7 +121,7 @@ async function drawn(
     sheetInFlight: false, failed: false, ownershipKnown: true, seasons, owned: answer.owned as never, owns: inLibrary,
     missing: answer.missing as never, offCatalogue: {},
     catalog: inLibrary ? [] : seasons.map(([number, episodes]) => ({ number, episodes, airDate: "2021-01-01" })) as never,
-    coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks: asksOf(completeness, answer as never),
+    coming: coming ? { 3: coming } : {}, comingNumbers: answer.onItsWay, asks: asksOf(completeness, answer as never, false, { status: status ?? undefined }),
   })));
 }
 

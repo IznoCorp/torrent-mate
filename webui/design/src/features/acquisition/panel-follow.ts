@@ -344,7 +344,7 @@ function followPanel(
   const nextSearchAt = cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch;
   // A FILM AWAITED SAYS ITS RELEASE, paused or not, though no ask of it is counted yet.
   const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
-  const asks = askSentence(follow, nextSearchAt, facts.queue) ?? (awaited ? nextSearchSentence(follow, nextSearchAt, facts.queue) : null);
+  const asks = askSentence(follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
   const nextEpisode = nextEpisodeDay(follow);
   const setAside = setAsideSentence(follow, translate);
   const unanswered = unansweredSentence(

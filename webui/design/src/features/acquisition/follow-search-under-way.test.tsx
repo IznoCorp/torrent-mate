@@ -1,10 +1,9 @@
-// WHILE A FOLLOW IS SEARCHED ITS CARD SAYS SO, never the next pass's hour. The server withholds the follow's date while
-// it searches, and the card fell back on « Prochaine recherche à 3 h 40 » for the seconds of a first search.
+// WHILE A FOLLOW IS SEARCHED ITS CARD SAYS SO, never the next pass's hour. THE FOLLOW SAYS IT ITSELF: read off the
+// queue's cards, which land after it, the card promised 3 h 40 to a search under way for up to 1.8 s.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import type { AcquisitionQueue } from "../../lib/queue";
 import type { Follow } from "./types";
 
 const held = vi.hoisted(() => ({ follows: [] as unknown[] }));
@@ -28,17 +27,11 @@ const follow: Follow = {
   askCounts: { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 2 },
 } as unknown as Follow;
 
-/** The queue with the follow's one card, its « searched » rung as said. */
-const queue = (state: string, extra: object = {}, ids: object = { tvdb: 392367 }) => ({
-  inFlight: [{ title: "Shogun", kind: "show", ids, ladder: [{ rung: "searched", state }], ...extra }],
-  arrivals: [], blocked: [], takeable: [],
-}) as unknown as AcquisitionQueue;
-
 /** The tab's visible text, its spaces plain. */
-async function textOf(served: AcquisitionQueue | undefined, one: Follow = follow): Promise<string> {
+async function textOf(one: Follow): Promise<string> {
   const { FollowsTab } = await import("./follows-tab");
   held.follows = [one];
-  return plain(renderToStaticMarkup(createElement(FollowsTab, { queue: served })).replace(/<[^>]*>/g, " "));
+  return plain(renderToStaticMarkup(createElement(FollowsTab, {})).replace(/<[^>]*>/g, " "));
 }
 const plain = (text: string) => text.replace(/\s+/g, " ");
 
@@ -48,25 +41,20 @@ describe("what a follow's card says of its next search while it is searched", ()
   const underWay = () => i18next.t("surfaces.ladder.rungsInProgress.searched").slice(1);
 
   it("says the search is under way, never an hour", async () => {
-    const text = await textOf(queue("now"));
+    const text = await textOf({ ...follow, searchUnderWay: "running" });
     expect(text).toContain(underWay());
     expect(text).not.toContain(nextHour());
   });
 
   it("says it waits its turn while its pass is queued", async () => {
-    const text = await textOf(queue("waiting", { searchQueued: true }));
+    const text = await textOf({ ...follow, searchUnderWay: "waiting" });
     expect(text).toContain(plain(i18next.t("screens.media.seasonWaitingOnPipeline")));
     expect(text).not.toContain(nextHour());
   });
 
-  it("names the hour where no search of it runs", async () => {
-    for (const served of [queue("pending"), queue("waiting"), queue("now", {}, { tvdb: 1 }), undefined]) {
-      expect(await textOf(served)).toContain(nextHour());
-    }
-  });
-
-  it("keeps the date the follow itself is served: a card read before the search ended says nothing over it", async () => {
-    const dated = { ...follow, nextSearchAt: Math.floor(new Date(2030, 11, 25, 3, 40).getTime() / 1000) };
-    expect(await textOf(queue("now"), dated)).not.toContain(underWay());
+  it("names the hour where nothing searches it", async () => {
+    const text = await textOf(follow);
+    expect(text).toContain(nextHour());
+    expect(text).not.toContain(underWay());
   });
 });

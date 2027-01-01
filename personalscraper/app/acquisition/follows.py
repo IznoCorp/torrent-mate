@@ -142,7 +142,13 @@ from personalscraper.app.acquisition.states import (
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
-from personalscraper.app.tunnels.facts import coming_by_itself, next_search_of, searched_since, searches_under_way
+from personalscraper.app.tunnels.facts import (
+    Searches,
+    coming_by_itself,
+    follow_searches,
+    next_search_of,
+    searched_since,
+)
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
@@ -345,6 +351,10 @@ class RuleAsk:
     automatic: bool
 
 
+#: Whether a pass searches a follow now, or the search asked of it waits its turn.
+type SearchUnderWay = Literal["running", "waiting"]
+
+
 @dataclass(frozen=True)
 class FollowView:
     """A follow as an actor reads it: the contract's ``Follow`` facts, unformatted.
@@ -362,7 +372,9 @@ class FollowView:
         next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the first pass
             the scheduler fires at or after the sooner of their own cadence tiers' dates, the follow's override
             first. ``None`` when no row waits on a search, a row was never searched (the next pass takes it), the
-            follow is paused, no pass is scheduled or no cadence policy is wired.
+            follow is paused, no pass is scheduled or no cadence policy is wired, or it is searched now.
+        search_under_way: ``"running"`` while a pass searches it, ``"waiting"`` while the search asked of it waits
+            its turn; ``None`` otherwise, and for a paused follow or a film not out yet, which no pass takes.
         all_filtered: A row waiting on a search concluded that releases exist and the quality profile rejects every
             one of them: the card says so, apart from « nothing found ».
         search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
@@ -450,6 +462,7 @@ class FollowView:
     kept_going_by: tuple[AccountRef, ...] = ()
     on_its_way: int = 0
     only_asked: int = 0
+    search_under_way: SearchUnderWay | None = None
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -739,7 +752,6 @@ class FollowService:
         """
         owner = self._owner()
         holds = account_rights(self._app_store)
-        searches = self._searches_asked()
         book = self._book()
         coming = self._on_its_way(actor)
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
@@ -750,6 +762,7 @@ class FollowService:
             # are a damaged store: nothing is picked for the reader, and every write refuses it (`follow.ambiguous`).
             named = None if request_of is None else store.follow.find_all_by_ref(request_of.ref(), kind="show")
             with store.wanted.reading_once():
+                searches = self._searches_asked(store)
                 for row in store.follow.list_all():
                     if row.id is None or row.scope != scope.value or row.removed_at is not None:
                         continue
@@ -2387,7 +2400,7 @@ class FollowService:
                 actor,
                 owner,
                 account_rights(self._app_store),
-                self._searches_asked(),
+                self._searches_asked(store),
                 self._book(),
                 until,
                 coming,
@@ -2401,17 +2414,27 @@ class FollowService:
         """
         return self._titles.book() if self._titles is not None else NO_LIBRARY_TITLES
 
-    def _searches_asked(self) -> Mapping[int, float]:
+    def _searches_asked(self, store: AcquireStore) -> tuple[Searches, frozenset[int]]:
         """The searches asked and not ended, as the queue's cards read them, read once for one answer.
 
+        Args:
+            store: The open acquire store.
+
         Returns:
-            By follow, the instant its rows are searched since; none when the queue cannot be read (logged).
+            The queue's searches, and the follows whose row a search of every follow holds now; none of either
+            when they cannot be read (logged). A row left « searching » with no such pass is a claim a crash left.
         """
         try:
-            return searches_under_way(self._app_store.runs)
-        except Exception:  # an unreadable queue only loses the « verifying » reading
+            searches = follow_searches(self._app_store.runs)
+            claimed = (
+                frozenset(item.followed_id for item in store.wanted.list_at("searching") if item.followed_id)
+                if searches.whole
+                else frozenset()
+            )
+        except Exception:  # an unreadable queue only loses the « verifying » and « searched » readings
             log.warning("app.follows.queue_unreadable", exc_info=True)
-            return {}
+            return Searches(), frozenset()
+        return searches, claimed
 
     def _searched_now(self, store: AcquireStore, row: FollowedSeries, since: float | None) -> bool:
         """Whether a follow is being searched: one of its waiting rows is, or it has none yet for its pass to take.
@@ -2475,7 +2498,7 @@ class FollowService:
         actor: Actor,
         owner: AccountId,
         holds: RightCheck,
-        searches: Mapping[int, float],
+        searches: tuple[Searches, frozenset[int]],
         book: TitleBook = NO_LIBRARY_TITLES,
         until: float | None = None,
         coming: Coming = NOTHING_COMING,
@@ -2490,7 +2513,7 @@ class FollowService:
             actor: The reader.
             owner: The account a requester-less follow is the ask of.
             holds: Whether an account's role holds a right.
-            searches: The searches asked and not ended, by follow.
+            searches: What :meth:`_searches_asked` read for the answer.
             book: The titles the library says: a medium it holds is said with its title (row 811).
             until: How long the follow's creation waits for its poster, on the monotonic clock.
             coming: What is on its way to the library.
@@ -2512,7 +2535,15 @@ class FollowService:
         status, aired, owned, (on_its_way, only_asked), next_air = self._status(
             store, ownership, row, card, awaited, coming
         )
-        searched_now = self._searched_now(store, row, searches.get(int(follow.id)))
+        asked_of_queue, claimed = searches
+        searched_now = self._searched_now(store, row, asked_of_queue.since.get(int(follow.id)))
+        under_way: SearchUnderWay | None = None
+        # NO PASS TAKES A PAUSED FOLLOW, nor a film not out yet: whatever is queued for them searches nothing.
+        if row.active and awaited is None:
+            if searched_now:
+                under_way = "running" if int(follow.id) in asked_of_queue.admitted else "waiting"
+            elif row.id in claimed:
+                under_way = "running"
         if status == _TO_GRAB_STATUS and self._taken_now(store, row):
             status = _ACQUIRING_STATUS
         asks = self._ask_counts(store, row)
@@ -2546,8 +2577,9 @@ class FollowService:
             searches=self._searches(store, row, added_at),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
             next_search_at=None
-            if awaited is not None or searched_now
+            if awaited is not None or searched_now or under_way is not None
             else self._next_search_at(store, ownership, row, card, coming),
+            search_under_way=under_way,
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,

@@ -33,6 +33,11 @@ export type SeasonFacts = {
   searching?: boolean;
   /** Whether the reads that say it asked and searched still disagree: no take is offered until they agree. */
   unsettled?: boolean;
+  /**
+   * Whether the follow says it is being verified or searched: no take is offered, unless the season is known to have
+   * found nothing and nothing searches it.
+   */
+  followSearched?: boolean;
   /** The numbers of its aired episodes not held, where the surface lists them. */
   lacking?: readonly number[];
   /** Of `lacking`, the numbers something brings. */
@@ -84,7 +89,13 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
   const coming = new Set(season.coming ?? []);
   const unsettled = season.unsettled === true;
-  const takeable = !underWay && !unsettled && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0);
+  // ITS REQUEST STANDING IS SEARCHED AGAIN like any other: a seasons read that still says a search under way over a
+  // season asked and taken since offered it for a moment.
+  const waitsIdle = waits && season.searching !== true;
+  const foundNothing = (waits || onlyAsked > 0) && season.searching !== true;
+  const followHolds = season.followSearched === true && !foundNothing;
+  const offered = waitsIdle || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0;
+  const takeable = !underWay && !unsettled && !followHolds && offered;
   return {
     onItsWay,
     onlyAsked,
@@ -95,7 +106,8 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     searching: season.searching === true,
     said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
     takeable,
-    searchedOnly: !takeable && !underWay && (unsettled || (season.searching === true && onlyAsked === 0 && lacks > onItsWay)),
+    searchedOnly: !takeable && !underWay
+      && (unsettled || (followHolds && offered) || (season.searching === true && onlyAsked === 0 && lacks > onItsWay)),
   };
 }
 

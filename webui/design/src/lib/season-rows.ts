@@ -330,12 +330,22 @@ export function comingInAll(coming: Record<number, number>): number {
   return Object.values(coming).reduce((sum, count) => sum + count, 0);
 }
 
+/** What of a follow the take of a season reads. */
+export type FollowSaid = { status?: string; searchUnderWay?: string | null; onItsWay?: number | null };
+
+// The status of a follow whose own pass waits its turn, or runs.
+const VERIFYING_STATUS = "verifying";
+
 /** What a show is asked for and no release is taken for yet. */
 export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "missing" | "onItsWay">> & {
   /** How many episodes of each season are only asked; a season with none is absent. */
   onlyAsked?: Record<number, number>;
   /** The seasons the completeness says asked and the seasons read neither asked nor searched: not caught up yet. */
   unsettled?: number[];
+  /** The follow counts more on their way than the reads of the seasons do: those are of before, every season is. */
+  behind?: boolean;
+  /** The follow says it is being verified or searched. */
+  followSearched?: boolean;
 };
 
 /**
@@ -346,10 +356,13 @@ export type SeasonAsks = Partial<Pick<SeasonsAnswer, "asked" | "searching" | "mi
  * @param completeness What the follow's completeness answered; undefined for a show nobody follows.
  * @param held What the seasons read answered.
  * @param heldFailed Whether the last seasons read failed: its answer of before will not catch up.
+ * @param follow The follow as the list holds it; undefined for a show nobody follows, or when its read failed.
+ * @param completenessFailed Whether the last completeness read failed: it will not catch up either.
  * @returns The asks.
  */
 export function asksOf(
   completeness: FollowCompleteness | undefined, held: SeasonsAnswer | undefined, heldFailed = false,
+  follow?: FollowSaid, completenessFailed = false,
 ): SeasonAsks {
   const counts = completeness !== undefined
     ? completeness.seasons.map((one) => [one.season, one.onlyAsked ?? 0] as const)
@@ -360,8 +373,13 @@ export function asksOf(
     .filter(([season, count]) => count > 0 && Boolean(held.missing?.[season]?.length)
       && !held.onlyAsked?.[season]?.length && !held.searching?.includes(season))
     .map(([season]) => season);
+  // THE FOLLOW SAYS THE SEARCH OVER BEFORE THE TWO OTHER READS CATCH UP, and the take flashed over seasons it had just
+  // asked or taken. What it counts on its way and they do not yet says so.
+  const counting = completeness?.seasons.reduce((sum, one) => sum + (one.onItsWay ?? 0), 0) ?? 0;
   return {
     unsettled,
+    behind: !completenessFailed && (follow?.onItsWay ?? 0) > counting,
+    followSearched: follow !== undefined && (follow.searchUnderWay != null || follow.status === VERIFYING_STATUS),
     asked: held?.asked, searching: held?.searching, missing: held?.missing, onItsWay: held?.onItsWay,
     onlyAsked: Object.fromEntries(counts.filter(([season, count]) => season !== SPECIALS_SEASON && count > 0)),
   };
@@ -383,20 +401,21 @@ export function saidMissing(asks: SeasonAsks | undefined, season: number): boole
 }
 
 /**
- * What of one season is only asked: how many episodes, whether a search or a take waits or runs for it now, and
- * whether the two reads that say it still disagree.
+ * What of one season is only asked: how many episodes, whether a search or a take waits or runs for it now, whether
+ * the reads that say it still disagree, and whether the follow says it is searched.
  *
  * @param asks What `asksOf` answered.
  * @param season The season's number.
- * @returns The three, as `seasonStanding` reads them.
+ * @returns The four, as `seasonStanding` reads them.
  */
 export function askedOf(
   asks: SeasonAsks | undefined, season: number,
-): { onlyAsked: number; searching: boolean; unsettled: boolean } {
+): { onlyAsked: number; searching: boolean; unsettled: boolean; followSearched: boolean } {
   return {
     onlyAsked: asks?.onlyAsked?.[season] ?? 0,
     searching: asks?.searching?.includes(season) === true,
-    unsettled: asks?.unsettled?.includes(season) === true,
+    unsettled: asks?.behind === true || asks?.unsettled?.includes(season) === true,
+    followSearched: asks?.followSearched === true,
   };
 }
 
