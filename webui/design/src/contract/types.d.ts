@@ -821,6 +821,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/suggestions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show other suggestions, for the signed-in account alone
+         * @description « D'autres suggestions », and the pull at the top of the deck. The cards named go behind those the account was not shown, the longest ago first among them; nothing is rejected, and no provider is asked. Once every card left of the kind read was shown, its marks are forgotten and the deck starts again (`restarted`). Another account's deck does not move, and nothing is published on the stream: only the reader's own gesture reorders their deck.
+         */
+        post: operations["showOtherSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/suggestions/{suggestionId}/rejection": {
         parameters: {
             query?: never;
@@ -2805,6 +2825,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/playback/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What plays on the Plex server now
+         * @description Every playback of the server the reader may see, as the one listener last heard it. `plex` is `away` when the server is not heard: nothing is listed then, and `heardAt` says since when. `positionMs` with `positionAt` lets the page move the bar between two reads. Plex's identifiers, session ids and tokens are never served. Refreshed on `PlaybackChanged`.
+         */
+        get: operations["readPlaybacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The history of viewings, newest first
+         * @description A page of the viewings, everybody's. Refreshed on `ViewingRecorded`.
+         */
+        get: operations["readViewings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the history's filters may offer
+         * @description The people and devices the history may be filtered by, and the first instant it holds.
+         */
+        get: operations["readViewingChoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/viewings/{viewingId}/poster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex's picture of what a viewing is of
+         * @description The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing that does not exist.
+         */
+        get: operations["readViewingPoster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{provider}/{providerId}/viewings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who saw a film or a show
+         * @description The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         */
+        get: operations["readMediumViewings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/{personId}": {
         parameters: {
             query?: never;
@@ -2885,7 +3005,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/followed/estimate": {
+    "/remote/devices": {
         parameters: {
             query?: never;
             header?: never;
@@ -2893,12 +3013,112 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What following some titles would ask for
-         * @description For a selection (ten titles at most) and for the confirmation of a show of more than one season. A film costs no call to TMDB; a show, one. A show TMDB cannot answer for is returned with nulls and counted in `estimate.unknown`. The follows themselves are `createFollow`, one a title, in turn; the undo of one is `deleteFollow`.
+         * The devices that may be commanded here
+         * @description The players Plex lists as controllable, and those heard of in the last 30 days: the ready ones first, Apple TVs before the others. `seen` is a device heard of and not controllable, the normal case of a recent Apple TV. Empty while the remote is off (`playback.remote`). A device the environment does not list (`playback.remote_devices`) is left out. Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
          */
-        get: operations["estimateFollows"];
+        get: operations["readRemoteDevices"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One device's remote
+         * @description What the device plays and what may be done: only `controls` is drawn. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. Refused 409 `remote.off`, 404 `remote.device_gone`, 403 `right.missing` when somebody the reader may not see is watching on it. Refreshed on `RemoteMoved` and `PlaybackChanged`.
+         */
+        get: operations["readRemote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one command
+         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503).
+         */
+        post: operations["commandRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start something on a device
+         * @description A film, a show, a season or an episode, as aired or at random (specials are left out of a whole show). `next` is the first unfinished episode of whoever last watched on the device; refused 409 `remote.episode_needed` when that is not known. A device that plays something is replaced only when `replaces` names its `now.item` (else 409 `remote.moved`). The device is given a temporary token, never the owner's.
+         */
+        post: operations["playOnDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a device's queue
+         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again.
+         */
+        post: operations["changeRemoteQueue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playback/now/{playId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a playback
+         * @description The server ends it, with `message` shown on the screen. Refused 404 `playback.ended`, also for a playback the reader may not see.
+         */
+        post: operations["stopPlayback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3340,10 +3560,10 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
@@ -3669,6 +3889,8 @@ export interface components {
             language: components["schemas"]["Language"];
             /** @description THE INSTANCE'S forbidden writes (ruling 23): every write right on today's read-only instance, `library.delete` alone on the future preprod, empty on production. Read from the server, never guessed from an address. */
             forbiddenWrites: components["schemas"]["Right"][];
+            /** @description Whether this environment commands its players. */
+            remoteOn?: boolean;
         };
         DecisionCandidate: {
             title: string;
@@ -4934,7 +5156,7 @@ export interface components {
          * @description ONE RIGHT OF THE ACL (§ 17, ruling 17: every access, a view or an act, is a right). Rights belong to ROLES, never to an account (ruling 20). The interface reads the set an account holds and offers exactly what it opens; it never compares a role's name.
          * @enum {string}
          */
-        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage";
+        Right: "library.read" | "library.delete" | "library.rescrape" | "acquisition.request" | "acquisition.follow" | "acquisition.pilot.own" | "acquisition.pilot.any" | "acquisition.see.others" | "acquisition.todo.view" | "acquisition.quality.own" | "acquisition.pause.own" | "acquisition.reassign" | "pipeline.control" | "trackers.view" | "trackers.control" | "trackers.upload" | "system.view" | "configuration.view" | "configuration.write" | "accounts.manage" | "playback.view" | "playback.command" | "playback.stop";
         /** @description A ROLE and the rights it carries (ruling 20: one role per account). One is the system's and indelible (ruling 22): `admin` holds NO rights list — it bypasses the ACL, every right present and future. Every other role is `ordinary` configuration; three of them are where a newcomer starts (`defaultFor`, the operator 2026-10-03, O-K1-4). */
         Role: {
             /** @description the role's key */
@@ -5401,7 +5623,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.season_pack_found" | "acquisition.nothing_to_take" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.season_pack_found" | "acquisition.nothing_to_take" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -6420,6 +6642,101 @@ export interface components {
             /** @description its uid, read by `readRun` */
             runUid: string;
         };
+        /** @description One playback now. `commandable` and `stoppable` already count the reader's rights. */
+        Playback: {
+            atHome?: boolean | null;
+            commandable: boolean;
+            /** @enum {string} */
+            delivery: "direct" | "copy" | "converted";
+            device?: components["schemas"]["PlaybackDevice"];
+            durationMs?: number | null;
+            kbps?: number | null;
+            person: components["schemas"]["Person"];
+            playId: string;
+            played: components["schemas"]["MediumPlayed"];
+            /** @description epoch seconds */
+            positionAt: number;
+            positionMs: number;
+            /** @enum {string|null} */
+            reason?: "video_format" | "audio_format" | "subtitles_burned" | "bitrate" | "unknown" | null;
+            resolutionFrom?: string | null;
+            resolutionTo?: string | null;
+            /** @description epoch seconds */
+            startedAt?: number | null;
+            /** @enum {string} */
+            state: "playing" | "paused" | "buffering";
+            stoppable: boolean;
+        };
+        /** @description A device something was watched on. `id` is TorrentMate's; `kind` is a closed code the interface words. */
+        PlaybackDevice: {
+            id: number;
+            kind: components["schemas"]["PlaybackDeviceKind"];
+            name: string;
+        };
+        /**
+         * @description What a device is.
+         * @enum {string}
+         */
+        PlaybackDeviceKind: "appleTv" | "television" | "phone" | "tablet" | "browser" | "computer" | "other";
+        /** @description One who watches on the Plex server. `me` is the reader, known by the plex.tv identity their account is linked to. */
+        Person: {
+            avatar?: string | null;
+            circle: components["schemas"]["PlexCircle"];
+            id: number;
+            me: boolean;
+            name: string;
+        };
+        /**
+         * @description Who a Plex account is to the server.
+         * @enum {string}
+         */
+        PlexCircle: "owner" | "home" | "friend";
+        /** @description What was or is watched. `medium` is the film or the show, absent when no longer known; `poster` is always an address of TorrentMate. */
+        MediumPlayed: {
+            episode?: number | null;
+            /** @enum {string} */
+            kind: "movie" | "episode";
+            medium?: components["schemas"]["MediaRef"];
+            poster?: string | null;
+            season?: number | null;
+            showTitle?: string | null;
+            title?: string | null;
+            year?: number | null;
+        };
+        /** @description One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand. */
+        Viewing: {
+            atHome?: boolean | null;
+            /** @enum {string|null} */
+            delivery?: "direct" | "copy" | "converted" | null;
+            device?: components["schemas"]["PlaybackDevice"];
+            durationSeconds?: number | null;
+            /** @description epoch seconds */
+            endedAt?: number | null;
+            finished: boolean;
+            id: number;
+            marked: boolean;
+            meanKbps?: number | null;
+            person: components["schemas"]["Person"];
+            played: components["schemas"]["MediumPlayed"];
+            resolutionFrom?: string | null;
+            resolutionTo?: string | null;
+            /** @description epoch seconds */
+            startedAt?: number | null;
+            watchedSeconds?: number | null;
+        };
+        /** @enum {string} */
+        Provider: "tvdb" | "tmdb" | "imdb";
+        /** @description What one person saw of a film or a show. */
+        MediumPerson: {
+            episodes?: number | null;
+            finished: boolean;
+            /** @description epoch seconds */
+            lastAt: number;
+            lastEpisode?: number | null;
+            lastSeason?: number | null;
+            person: components["schemas"]["Person"];
+            playing: boolean;
+        };
         /** @description a person a page can be opened for */
         SheetPerson: {
             /** @description the person's TMDB id */
@@ -6477,7 +6794,7 @@ export interface components {
             heldSeasons?: number;
             /** @description the seasons it has out; absent likewise */
             totalSeasons?: number;
-            /** @description a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show, whose weight is `estimateFollows`'s */
+            /** @description a film not held: what a film of the library usually weighs (the median of its releases), under the films' size ceiling; absent for a show */
             estimatedBytes?: number;
         };
         PersonJob: {
@@ -6606,24 +6923,88 @@ export interface components {
             /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
             keptFrom?: string;
         };
-        /** @description what following one title would ask for, about */
-        FollowEstimateItem: {
-            /** @description the title, as it was asked: `movie:tmdb:<id>` or `show:tmdb:<id>` */
-            medium: string;
+        /** @description One device of the remote's list. */
+        RemoteDevice: {
+            device: components["schemas"]["PlaybackDevice"];
+            playing?: components["schemas"]["MediumPlayed"];
+            seenAt: number;
+            /** @enum {string} */
+            state: "ready" | "seen";
+        };
+        /** @description An audio or subtitle track; `id` counts from 1. */
+        RemoteTrack: {
+            id: number;
+            label: string;
+            selected: boolean;
+        };
+        /**
+         * @description A command a person gives a device.
+         * @enum {string}
+         */
+        RemoteVerb: "play" | "pause" | "stop" | "seek" | "next" | "previous" | "jump" | "audio" | "subtitles" | "volume";
+        /** @description The last command the device took, and who gave it. */
+        RemoteLastAct: {
+            at: number;
+            by?: string | null;
+            verb: components["schemas"]["RemoteVerb"] | "queue";
+        };
+        /** @description What the device says it plays: what a command expects. */
+        RemoteNow: {
+            durationMs?: number | null;
+            item: string;
+            positionMs: number;
+            /** @enum {string} */
+            state: "playing" | "paused" | "buffering";
+        };
+        /** @description The device's queue. */
+        RemoteQueue: {
+            items: components["schemas"]["RemoteQueueItem"][];
+            mayShuffle: boolean;
+            shuffled: boolean;
+            version: number;
+        };
+        /** @description One item of the queue; `item` names its place. */
+        RemoteQueueItem: {
+            durationMs?: number | null;
+            item: string;
+            played: components["schemas"]["MediumPlayed"];
+        };
+        RemoteCommandRequest: {
+            expects: components["schemas"]["RemoteExpects"];
+            item?: string | null;
+            value?: number | null;
+            verb: components["schemas"]["RemoteVerb"];
+        };
+        /** @description What the person was looking at; empty for a device that plays nothing. */
+        RemoteExpects: {
+            item?: string | null;
+            /** @enum {string|null} */
+            state?: "playing" | "paused" | "buffering" | null;
+        };
+        RemotePlayRequest: {
+            episode?: number | null;
             /** @enum {string} */
             kind: "movie" | "show";
-            /** @description a show's seasons already out, all of which a follow asks for; beyond one, the screen confirms first. Null for a film, and for a show TMDB could not be asked about */
-            seasons: number | null;
-            /** @description the episodes of those seasons; null likewise */
-            episodes: number | null;
-            /** @description about what it would weigh, from what the library's own titles weigh; null when nothing tells */
-            bytes: number | null;
+            medium: components["schemas"]["MediaRef"];
+            /** @enum {string} */
+            order?: "aired" | "random";
+            replaces?: string | null;
+            /** @enum {string} */
+            scope: "film" | "next" | "show" | "season" | "episode";
+            season?: number | null;
         };
-        /** @description what following a few titles would ask for; nothing is followed or stored */
-        FollowEstimate: {
-            /** @description one for each title asked, in the order asked */
-            items: components["schemas"]["FollowEstimateItem"][];
-            estimate: components["schemas"]["SizeEstimate"];
+        RemoteQueueRequest: {
+            /** @enum {string} */
+            act: "add" | "remove" | "move" | "shuffle";
+            after?: string | null;
+            episode?: number | null;
+            expectsVersion: number;
+            item?: string | null;
+            medium?: components["schemas"]["MediaRef"];
+            season?: number | null;
+        };
+        StopPlaybackRequest: {
+            message: string;
         };
     };
     responses: {
@@ -8408,6 +8789,8 @@ export interface operations {
             query?: {
                 /** @description continue a deck already started: the `nextCursor` of the page before, sent back as it came — opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid` */
                 cursor?: string;
+                /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
+                kind?: "movie" | "show";
             };
             header?: never;
             path?: never;
@@ -8448,6 +8831,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecommendationSource"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    showOtherSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the `Suggestion.id` of each card in front of the reader */
+                    shown: string[];
+                    /**
+                     * @description the kind read alone, as `readSuggestions` takes it; absent, both
+                     * @enum {string}
+                     */
+                    kind?: "movie" | "show";
+                };
+            };
+        };
+        responses: {
+            /** @description the account's deck moved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description every card had been shown: the deck starts again */
+                        restarted: boolean;
+                    };
                 };
             };
             400: components["responses"]["Problem"];
@@ -12965,6 +13392,175 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readPlaybacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the playbacks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description epoch seconds */
+                        heardAt?: number | null;
+                        playbacks: components["schemas"]["Playback"][];
+                        /** @enum {string} */
+                        plex: "heard" | "away";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewings: {
+        parameters: {
+            query?: {
+                person?: number;
+                kind?: "movie" | "episode";
+                from?: number;
+                to?: number;
+                device?: number;
+                q?: string;
+                limit?: number;
+                offset?: number;
+                /** @description One film or show alone, with `providerId` and `kind` (`episode` for a show). Matched on the ids a viewing or its Plex item carries, never on a title. */
+                provider?: "tvdb" | "tmdb" | "imdb";
+                providerId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        viewings: components["schemas"]["Viewing"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewingChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        devices: components["schemas"]["PlaybackDevice"][];
+                        people: components["schemas"]["Person"][];
+                        /** @description epoch seconds */
+                        since?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readViewingPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readMediumViewings: {
+        parameters: {
+            query: {
+                kind: "movie" | "show";
+            };
+            header?: never;
+            path: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description who saw it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: components["schemas"]["MediumPerson"][];
+                        /** @description How many episodes of the show have aired; absent for a film, or where it is not known. */
+                        episodes?: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     readPerson: {
         parameters: {
             query?: never;
@@ -13110,30 +13706,237 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    estimateFollows: {
+    readRemoteDevices: {
         parameters: {
-            query: {
-                /** @description the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>` */
-                medium: string[];
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description the estimate */
+            /** @description the devices */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FollowEstimate"];
+                    "application/json": {
+                        devices: components["schemas"]["RemoteDevice"][];
+                    };
                 };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the remote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        audio: components["schemas"]["RemoteTrack"][];
+                        controls: components["schemas"]["RemoteVerb"][];
+                        device: components["schemas"]["PlaybackDevice"];
+                        lastAct?: components["schemas"]["RemoteLastAct"];
+                        now?: components["schemas"]["RemoteNow"];
+                        /** @description What is on it, with nobody named. */
+                        played?: components["schemas"]["MediumPlayed"];
+                        queue?: components["schemas"]["RemoteQueue"];
+                        /** @enum {string} */
+                        state: "ready" | "silent";
+                        subtitles: components["schemas"]["RemoteTrack"][];
+                        volume?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    commandRemote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description the act taken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        taken?: true;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    playOnDevice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemotePlayRequest"];
+            };
+        };
+        responses: {
+            /** @description the start taken */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        taken?: true;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteQueue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteQueueRequest"];
+            };
+        };
+        responses: {
+            /** @description the remote after it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        audio: components["schemas"]["RemoteTrack"][];
+                        controls: components["schemas"]["RemoteVerb"][];
+                        device: components["schemas"]["PlaybackDevice"];
+                        lastAct?: components["schemas"]["RemoteLastAct"];
+                        now?: components["schemas"]["RemoteNow"];
+                        /** @description What is on it, with nobody named. */
+                        played?: components["schemas"]["MediumPlayed"];
+                        queue?: components["schemas"]["RemoteQueue"];
+                        /** @enum {string} */
+                        state: "ready" | "silent";
+                        subtitles: components["schemas"]["RemoteTrack"][];
+                        volume?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    stopPlayback: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                playId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopPlaybackRequest"];
+            };
+        };
+        responses: {
+            /** @description the act taken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        taken?: true;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

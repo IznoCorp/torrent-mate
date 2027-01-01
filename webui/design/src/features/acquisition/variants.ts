@@ -1,6 +1,6 @@
 // ACQUISITION'S ADD SCREEN, as typed variants.
 //
-// AND DÉCOUVRIR'S SHAPES, « Suivis »' cadence line, and the small segmented
+// AND DÉCOUVRIR'S SHAPES, and the small segmented
 // control the add screen and the drawer share.
 //
 // The engine's gestures still find these surfaces by their class —
@@ -120,9 +120,6 @@ export const addFooterDismiss = cva(
   "grid place-items-center size-[44px] -mr-4 [border:0] bg-transparent " +
     "text-muted-foreground [&>svg]:size-5",
 );
-
-/** « Suivis »' line saying when the machine searches next. */
-export const cadence = cva("cadence text-2 text-muted-foreground pt-4 px-7 pb-0");
 
 /**
  * The surface holding the deck: the body, with less room under the pile. The
@@ -400,6 +397,14 @@ export const decisionHeadingPlace = cva("mb-3");
  * line: it informs, it asks nothing.
  */
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
+
+/** The line over the deck: its source, and the control that asks for other titles. */
+export const deckSourceRow = cva("flex items-baseline");
+
+/** « D'autres suggestions », at the end of that line: a word, taller than its line to be tapped. */
+export const discoverOthers = cva(
+  "ml-auto shrink-0 border-0 bg-transparent px-7 pt-4 pb-0 text-2 font-semibold text-primary disabled:opacity-50",
+);
 
 /** The label and the field of a film's year, in its journey's panel. */
 export const filmYearForm = cva("flex flex-col gap-2 mt-6 mb-4 text-3 text-muted-foreground");

@@ -39,6 +39,7 @@ from personalscraper.app.accounts.session_repository import SessionRepository
 from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
 from personalscraper.app.acquisition.watchlist_repository import PlexWatchlistRepository
 from personalscraper.app.idempotency.repository import IdempotencyRepository
+from personalscraper.app.playback.repository import PlaybackRepository
 from personalscraper.app.store.begun_deletion_repository import BegunDeletionRepository
 from personalscraper.app.store.boot_repository import BootRepository
 from personalscraper.app.store.component_repository import ComponentRepository
@@ -87,6 +88,7 @@ class AppStore:
         self._sessions: SessionRepository | None = None
         self._pins: PlexPinRepository | None = None
         self._settings: SettingRepository | None = None
+        self._playback: PlaybackRepository | None = None
         self._runs: QueueRepository | None = None
         self._lease: LeaseRepository | None = None
         self._notices: NoticeRepository | None = None
@@ -302,6 +304,18 @@ class AppStore:
         if self._settings is None:
             self._settings = SettingRepository(conn, lock=self._conn_lock)
         return self._settings
+
+    @property
+    def playback(self) -> PlaybackRepository:
+        """What plays and what was watched (opens, and migrates, the store on first access).
+
+        Returns:
+            The playback repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._playback is None:
+            self._playback = PlaybackRepository(conn, lock=self._conn_lock)
+        return self._playback
 
     @property
     def runs(self) -> QueueRepository:
@@ -523,6 +537,7 @@ class AppStore:
             self._sessions = None
             self._pins = None
             self._settings = None
+            self._playback = None
             self._runs = None
             self._lease = None
             self._notices = None

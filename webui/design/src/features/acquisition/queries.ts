@@ -26,6 +26,8 @@ import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { withStops } from "./follow-stop";
+import { discoverKindInForce } from "./discover-kind";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
@@ -84,6 +86,10 @@ export const suggestionsQuery = {
 function suggestionPage(cursor: string | null): Promise<Schemas["SuggestionPage"]> {
   const parameters = new URLSearchParams();
   if (cursor !== null) parameters.set("cursor", cursor);
+  // THE SERVER FILTERS: the deck is paged, so a kind is asked for, never picked out of a page.
+  // Before the store is installed, what the device remembers speaks.
+  const kind = discoverKindInForce(store?.read().state ?? {});
+  if (kind !== "all") parameters.set("kind", kind);
   return read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
 }
 
@@ -166,6 +172,16 @@ export function hasMoreSuggestions(): boolean {
 /** Whether the last load of suggestions answered nothing. */
 export function isReserveExhausted(): boolean {
   return reserveExhausted;
+}
+
+/**
+ * Drops the cards held and reads the deck from its head: what the filter changes.
+ *
+ * @returns Once the deck is read again.
+ */
+export async function restartReserve(): Promise<void> {
+  reserveExhausted = false;
+  await suggestionsCache?.resetQueries({ queryKey: suggestionsQuery.queryKey });
 }
 
 /**
@@ -258,15 +274,18 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
  * The worlds the follows are read in: the real one, and the dense one the
  * store's `scen` can name.
  *
- * THE DESIGN HOST HAS THE REAL ONE ALONE. The real server ignores `?scenario=`, so
- * a read of the dense world there is the same call twice, one of them carrying a
- * mock's input (row 601, D-11).
+ * ONLY AN INTERFACE ON ITS MOCKS HAS THE DENSE ONE. The real server ignores `?scenario=`: read there, it is the same
+ * list twice, and the second, which nothing reads again, said of a show just followed that it was not (a play,
+ * 2027-01-01).
  *
  * @param designHost Whether this is the design host's build.
+ * @param mocksBuiltIn Whether the mock layer answers.
  * @returns The worlds, as `followsQuery` names them.
  */
-export function followWorlds(designHost: boolean = __DESIGN_HOST__): readonly string[] {
-  return designHost ? [""] : ["", "loaded"];
+export function followWorlds(
+  designHost: boolean = __DESIGN_HOST__, mocksBuiltIn: boolean = __MOCKS_BUILT_IN__,
+): readonly string[] {
+  return readsTheMocksSample(mocksBuiltIn, designHost) ? ["", "loaded"] : [""];
 }
 
 /** The world the store's `scen` names now — the key the queue is cached under carries it. */
@@ -338,24 +357,11 @@ export type AcquisitionStatus = {
   runState: "queued" | "running" | "settled" | null;
 };
 
-/** The scheduler's answer, one key for the cadence line and the follow's sheet. */
+/** The scheduler's answer, one key for the follows' cards and the follow's sheet. */
 export const acquisitionStatusQuery = {
   queryKey: ACQUISITION_STATUS_KEY,
   queryFn: () => read<AcquisitionStatus>("/api/v1/acquisition/status"),
 };
-
-/**
- * The schedule the acquisition engine searches on, as the scheduler returns it.
- *
- * Returns:
- *     The query; its data is the cron expression, undefined until it lands.
- */
-export function useGrabCadence() {
-  return useQuery({
-    ...acquisitionStatusQuery,
-    select: (status: AcquisitionStatus) => status.cadence,
-  });
-}
 
 /**
  * When the next search runs, as the server states it.

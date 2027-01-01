@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
 import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
+import { useDesk } from "../../lib/desk";
 import { sheetBody, sheetColumn, sheetColumns, sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
@@ -66,6 +67,8 @@ export type MediaScreenProperties = {
   /** The pauses the account is offered on a follow, the acquisition feature's own acts. */
   followPauses: (follow: Follow) => Action[];
   crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
+  /** « Vu par », the playback feature's block; `aired` is how many episodes of a show have aired. */
+  seenBy?: (provider: string, id: string, kind: "movie" | "show" | null, aired: number | null) => ReactNode;
   /**
    * What the address says the medium is, when it says (`?kind=`, row 533): a
    * film and a show can share one provider number, and every read the screen
@@ -98,7 +101,7 @@ function SheetWaits() {
   );
 }
 
-export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, seenBy, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -119,6 +122,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const { t } = useTranslation();
   const { icons } = reference;
   const rights = useRights();
+  const desktop = useDesk();
 
   // FROM THE CACHE, BY ADDRESS (invariant 4, DOIT-11). The engine looked its
   // sheet up by TITLE out of a fixture keyed by title; the address is the
@@ -312,6 +316,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const poster = (sheet?.poster as string | null | undefined) ?? null;
   const trailer = (sheet?.trailerVideo as Trailer | null | undefined) ?? null;
 
+  const watched = seenBy?.(provider, id, isFilm === null ? kind ?? null : isFilm ? "movie" : "show", aired ?? null);
+
   return (
     <section
       className={screen({ open: true })}
@@ -450,6 +456,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             servedPending={followedTitle !== null && servedStates === undefined}
           />
 
+          {/* ON A DESKTOP, who watched it stands under what the library holds, and is laid out with it: drawn
+              before, the block pushed it down. */}
+          {desktop ? watched : null}
           </div>
           </div>
 
@@ -461,6 +470,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               S1, § 13): found here by the medium's provider ids and its kind. BELOW THE FACTS AND THE ACTS: the engine
               settles it while the sheet is open, and above them it pushed what was being read or tapped by 245 px. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
+
+          {/* ON A PHONE, AFTER THE ACTS, who watched it. */}
+          {desktop ? null : watched}
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

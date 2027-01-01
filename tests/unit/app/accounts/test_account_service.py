@@ -37,7 +37,7 @@ from tests.conftest import ConfiguredLanguage, LoggedEvents
 _NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 _PASSWORD = "A provisional one 1!"
 #: The manager's role: it manages accounts but is not Admin.
-_MANAGER_RIGHTS = frozenset({Right.ACCOUNTS_MANAGE, Right.LIBRARY_READ, Right.ACQUISITION_REQUEST})
+_MANAGER_RIGHTS = frozenset({Right.ACCOUNTS_MANAGE, Right.LIBRARY_READ, Right.ACQUISITION_REQUEST, Right.PLAYBACK_VIEW})
 
 
 def _account(account_id: str, role_id: str, created_at: float) -> Account:

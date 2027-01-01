@@ -6,7 +6,6 @@
 // are what this interface makes of it. The words themselves live in
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
-import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
@@ -246,41 +245,6 @@ export function gridBadge(subject: FollowSubject): { txt: string; tone: string }
   }
   if (follow.status === "unverified" || follow.status === "verifying") return { txt: "?", tone: "neutral" };
   return null;
-}
-
-// The one cron shape this interface can read: a minute, a list of hours, and
-// every day. Anything else is said raw, and the sentence says so.
-const DAILY_CRON = /^(\d+)\s+([\d,]+)\s+\*\s+\*\s+\*$/;
-
-/**
- * A cron expression turned into the sentence a phone card can say. The
- * scheduler returns it raw; the interface translates it, and falls back to
- * the raw form only when it cannot — saying so rather than inventing.
- *
- * @param cron The expression, as the scheduler returns it.
- * @returns The sentence.
- */
-export function cadenceSentence(cron: string): string {
-  const matched = DAILY_CRON.exec(String(cron).trim());
-  if (!matched) {
-    return i18next.t("screens.acquisition.cadence.unread", { expression: escapeHtml(cron) });
-  }
-  const minute = matched[1].padStart(2, "0");
-  const hours = matched[2]
-    .split(",")
-    .map((hour) => i18next.t("surfaces.clock.timeOfDay", { hour: hour, minute: minute }));
-  const when =
-    hours.length === 1
-      ? i18next.t("screens.acquisition.cadence.atOne", { hour: hours[0] })
-      : i18next.t("screens.acquisition.cadence.atMany", {
-          hours: hours.slice(0, -1).join(", "),
-          last: hours[hours.length - 1],
-        });
-  const frequency =
-    hours.length === 1
-      ? i18next.t("screens.acquisition.cadence.onceADay")
-      : i18next.t("screens.acquisition.cadence.timesADay", { times: hours.length });
-  return i18next.t("screens.acquisition.cadence.sentence", { frequency: frequency, when: when });
 }
 
 /**

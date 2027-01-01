@@ -23,7 +23,6 @@ const facts = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
-  useGrabCadence: () => ({ data: "40 3,15 * * *" }),
   useGrabNextSearch: () => ({ data: schedule.nextSearch }),
 }));
 vi.mock("./follow-facts", async (importOriginal) => ({

@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
-import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
+import { useFollows, useGrabNextSearch } from "./queries";
 import { TO_HANDLE } from "./follow-stop";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
@@ -17,7 +17,7 @@ import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
 import { badgeLegend, tileBadgeOf } from "./tile-badge";
 import { Legend } from "../../ui/legend";
-import { cadence, followRows } from "./variants";
+import { followRows } from "./variants";
 import { useDesktop } from "../../lib/desktop";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
@@ -33,7 +33,6 @@ import { identityAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import {
   STATUS_TONE,
-  cadenceSentence,
   followFigures,
   followGroups,
   followYear,
@@ -58,19 +57,13 @@ const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contrac
 
 // « Suivis » — what one has asked the machine to watch. Three display modes
 // (list, grouped, grid), a filter that ignores case and accents, and the one
-// filter pill and sort pill. The page says out loud, in its own note, that the
-// cadence is printed as the scheduler returns it — a raw cron expression on a
-// phone card, which it names as the defect it is rather than hiding.
-//
-// `lead` is drawn over the list: the door to the follow rules, which the page hands in.
-export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
+// filter pill and sort pill. NOTHING STANDS BETWEEN THEM AND THE LIST (operator, 2027-01-01): the schedules are
+// said by « Système ».
+export function FollowsTab(): ReactElement {
   const state = useUiState();
   const { t } = useTranslation(), desktop = useDesktop();
   const reference = useEngineDrawing();
   const { icons } = reference;
-  // The schedule, as the scheduler returns it — undefined until the read lands,
-  // and then neither the cadence line nor the next slot says anything.
-  const { data: cadenceExpression } = useGrabCadence();
   // The next search is the server's statement alone, null when it schedules none.
   // Never derived from the cadence: dev answers prod's cadence with no next search.
   const { data: nextSearchAt } = useGrabNextSearch();
@@ -98,11 +91,6 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     followSortInForce(state), term);
   // WHERE EACH LETTER OR MONTH STARTS in it, for the list and the gallery; grouped by status, no order runs through it.
   const marks = followMarks(visible, followSortInForce(state), term);
-
-  // THE HEADER PROMISES WHAT THE CARDS DO NOT DENY: the hours are the job's, served even where the schedules are
-  // off, so the sentence follows the scheduler's next fire — none, and the search is stopped (row 615, finding 3).
-  const cadenceLine = cadenceExpression === undefined || nextSearchAt === undefined ? null
-    : nextSearchAt === null ? t("screens.acquisition.cadenceStopped") : cadenceSentence(cadenceExpression);
 
   const seriesState = (follow: Follow) =>
     follow.kind === "movie"
@@ -404,9 +392,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     <>
       {/* NO COUNT BEFORE THE LIST IS READ: « Tout 0 » over the loading face says that nothing is followed. */}
       <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
-      <p className={cadence()} data-part="cadence">{cadenceLine}</p>
       <div className={body()} data-part="surface/body">
-        {lead}
         {content}
         {paused.length === 0 || state.phase !== "ready" ? null : (
           <section className={sectionClass()} data-part="section/paused">

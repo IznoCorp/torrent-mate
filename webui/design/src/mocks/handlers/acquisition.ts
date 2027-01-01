@@ -64,22 +64,52 @@ function ownRejections(): string[] {
   return (mockState().rejectedSuggestions[signedInId()] ??= []);
 }
 
+/**
+ * What the signed-in account was shown and asked to see others than: the round of each card.
+ *
+ * @returns The rounds, held in the layer's state.
+ */
+function ownSeen(): Record<string, number> {
+  return (mockState().seenSuggestions[signedInId()] ??= {});
+}
+
 // When the layer's deck is rebuilt: every day at 06:00.
 const DECK_SCHEDULE = "0 6 * * *";
+
+/**
+ * The deck in the order the server reads it: a film and a show in turn while both are left, the first card leading.
+ *
+ * @returns The cards.
+ */
+function inTurn(): typeof SUGGESTIONS {
+  // WHAT THE ACCOUNT ASKED TO SEE OTHERS THAN stands behind, the longest ago first: each round takes its own turns.
+  const seen = ownSeen();
+  const rounds = [...new Set(SUGGESTIONS.map((one) => seen[one.id] ?? 0))].sort((one, other) => one - other);
+  return rounds.flatMap((round) => {
+    const cards = SUGGESTIONS.filter((one) => (seen[one.id] ?? 0) === round);
+    const films = cards.filter((one) => one.kind === "movie");
+    const shows = cards.filter((one) => one.kind !== "movie");
+    const [first, second] = SUGGESTIONS[0]?.kind === "movie" ? [films, shows] : [shows, films];
+    const longest = Math.max(first.length, second.length);
+    return Array.from({ length: longest }, (_, turn) => [first[turn], second[turn]]).flat().filter(Boolean);
+  });
+}
 
 /**
  * One page of the deck as the signed-in account reads it: full while the deck lasts, past what it
  * rejected.
  *
  * @param start Where the page starts in the deck.
+ * @param kind The kind asked for alone, or null for both.
  * @returns The page's cards, and the cursor that continues it, or null at the deck's end.
  */
-function deckPage(start: number) {
+function deckPage(start: number, kind: string | null) {
   const rejected = new Set(ownRejections());
+  const deck = inTurn().filter((one) => kind === null || one.kind === kind);
   const cards: typeof SUGGESTIONS = [];
   let next = start;
-  while (next < SUGGESTIONS.length && cards.length < BATCH_SIZE) {
-    if (!rejected.has(SUGGESTIONS[next].id)) cards.push(SUGGESTIONS[next]);
+  while (next < deck.length && cards.length < BATCH_SIZE) {
+    if (!rejected.has(deck[next].id)) cards.push(deck[next]);
     next += 1;
   }
   // THE FIRST PAGE CARRIES THE DECK'S TOTALS BY KIND, the rejected left out; a later one none (row 939).
@@ -89,8 +119,8 @@ function deckPage(start: number) {
     ? { totals: { movies, shows: left.length - movies }, refresh: { cron: DECK_SCHEDULE } } : {};
   // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
   const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
-  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, source, ...totals };
-  const cursor = `${CURSOR_PREFIX}${next}`;
+  if (next >= deck.length) return { suggestions: cards, nextCursor: null, source, ...totals };
+  const cursor = `${CURSOR_PREFIX}${kind ?? ""}${next}`;
   ISSUED_CURSORS.set(cursor, next);
   return { suggestions: cards, nextCursor: cursor, source, ...totals };
 }
@@ -534,10 +564,22 @@ export function acquisitionRoutes(): MockRoute[] {
       const cursor = request.query.get("cursor");
       const from = cursor === null ? 0 : ISSUED_CURSORS.get(cursor);
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
-      return deckPage(from);
+      return deckPage(from, request.query.get("kind"));
     }),
     // How the last refresh's ask of each source ended: the server derives it once, the screens read it (row 916).
     route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => [SOURCE_ANSWERED]),
+    // « D'AUTRES SUGGESTIONS »: what was shown goes behind; once all was, the deck starts again.
+    route("showOtherSuggestions", POST, "/acquisition/suggestions/others", (request) => {
+      const body = request.body as { shown: string[]; kind?: string };
+      const seen = ownSeen();
+      const round = Math.max(0, ...Object.values(seen)) + 1;
+      for (const id of body.shown) seen[id] = round;
+      const rejected = new Set(ownRejections());
+      const left = SUGGESTIONS.filter((one) => !rejected.has(one.id) && (!body.kind || one.kind === body.kind));
+      const restarted = left.length > 0 && left.every((one) => one.id in seen);
+      if (restarted) for (const one of left) delete seen[one.id];
+      return { restarted };
+    }),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
     route("rejectSuggestion", POST, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
       const id = request.parameters.suggestionId;

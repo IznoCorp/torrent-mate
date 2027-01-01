@@ -86,6 +86,25 @@ class TestTmdbFirst:
         sources.search.search.return_value = [Upload("yt", "Fight Club 1999 trailer", 100)]
         assert sources.candidates() == [_YT + key for key in ("fr", "fr-fan", "fr-teaser", "en", "yt")]
 
+    def test_a_french_upload_goes_before_tmdb_s_english_trailer(self, sources: _Sources) -> None:
+        """A French trailer, else a subtitled one, and English only then (the operator's order, 2027-01-01)."""
+        sources.videos = {"en-US": [_video("en")]}
+        sources.search.search.return_value = [
+            Upload("plain", "Fight Club 1999 trailer", 100),
+            Upload("sub", "Fight Club 1999 bande annonce VOSTFR", 100),
+            Upload("dub", "Fight Club 1999 bande annonce VF", 100),
+        ]
+        assert sources.candidates() == [_YT + key for key in ("dub", "sub", "en", "plain")]
+        assert sources.search.search.call_count == 1
+
+    @pytest.mark.parametrize("failure", [CircuitOpenError("youtube", 60), OSError("down")])
+    def test_the_english_one_is_named_when_the_search_is_out(self, sources: _Sources, failure: Exception) -> None:
+        """No outage of the search keeps back what TMDB lists."""
+        sources.videos = {"en-US": [_video("en")]}
+        sources.search.search.side_effect = failure
+        named = sources.finder.candidates(550, "movie", title="Fight Club", year=1999)
+        assert next(named) == _YT + "en"
+
     def test_a_clip_or_a_making_of_is_no_trailer(self, sources: _Sources) -> None:
         """Taken for the trailer before, whichever came first."""
         sources.videos = {"fr-FR": [_video("making", "other"), _video("clip", "clip")]}

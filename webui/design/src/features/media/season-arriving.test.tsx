@@ -149,6 +149,15 @@ describe("a season on its way", () => {
     expect(rowOf(html, 2)).toContain('data-part="season/missing"');
   });
 
+  // FILED, PLEX ASKING: nothing went wrong, and « Arrêtée » in red said so (operator, 2027-01-01). // french-ok: the UI's word
+  it.each(SURFACES)("filed, its Plex check asking somebody, the %s says it in place, calmly", async (surface) => {
+    const row = rowOf(await drawn(surface, { bucket: "blocked", card: season3("verified", "blocked"), coming: false, held: 10, says: "" }), 3);
+
+    expect(row).toMatch(new RegExp(`data-tone="neutral"[^>]*>${i18next.t("screens.media.seasonToCheck")}<`));
+    expect(row).toContain(i18next.t("screens.media.seasonInPlace"));
+    expect(row).not.toContain('data-tone="danger"');
+  });
+
   // THE QUEUE, THE COUNT AND THE LIST OF ITS EPISODES ARE THREE ANSWERS, and any may be the older one: a season just
   // filed read « 0/8 · 8 manquants » and offered its recovery for six seconds, its card gone. What the server counts // french-ok: operator's screen
   // at each step of a filing, held or on its way, is `test_a_filing_says_no_gap.py`'s.

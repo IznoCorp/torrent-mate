@@ -15,7 +15,7 @@ import type { FollowFacts } from "./follow-facts";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import type { Rights } from "../../lib/rights";
-import { actOffered } from "./act-rights";
+import { actOffered, profileDoor } from "./act-rights";
 import { ownPauses, PAUSED, pauseAct, type PausableFollow } from "./follow-pause";
 import { othersOf, stillFollowed } from "../../lib/co-followers";
 import { heldRights } from "../../lib/account";
@@ -107,15 +107,16 @@ export const SEARCH_NOT_OFFERED = "not-offered";
 /**
  * « Suivre », as every panel offers it: the act a search result's « + » takes, by the medium's identity.
  *
- * @param title The series.
+ * @param title The medium.
  * @param ids Its identity.
+ * @param isFilm Whether it is a film: one is added, a series is followed (§ 5).
  * @returns The act, or null where no identity names the medium — the server follows an identity, never a title.
  */
-function followAct(title: string, ids: Record<string, unknown> | null | undefined): Action | null {
+function followAct(title: string, ids: Record<string, unknown> | null | undefined, isFilm = false): Action | null {
   if (ids == null || Object.keys(ids).length === 0) return null;
   return {
-    text: say("offerFollow"), icone: icons.plus, ton: "primary",
-    target: { follow: title, "follow-ids": JSON.stringify(ids) },
+    text: isFilm ? i18next.t("panels.suggestion.addFilm") : say("offerFollow"), icone: icons.plus, ton: "primary",
+    target: { follow: title, "follow-ids": JSON.stringify(ids), ...(isFilm ? { fkind: "movie" } : {}) },
   };
 }
 
@@ -215,6 +216,11 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("takeNow"), icone: icons.play, ton: "primary", ...ofItem(facts.takeItem),
       target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
+  // A TITLE THE LIBRARY LACKS AND NOBODY ASKED FOR, out of a catalogue's list: asked for here, never from the list.
+  if (facts.absent !== null && (rights === undefined || actOffered("follow", follow, rights))) {
+    const offer = followAct(follow.title, facts.absent, facts.isFilm);
+    if (offer !== null) return offer;
+  }
   // AN INCOMPLETE SERIES NOBODY FOLLOWS HAS NO SEARCH TO ASK: « Compléter » opened an empty Acquisition and advised a
   // « Suivre » nothing offered (preprod reading, 2026-12-27). Following it IS what searches for what is missing.
   if (facts.incomplete && !facts.isFollowed) {
@@ -302,6 +308,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     // NOT TWICE: an incomplete series nobody follows already leads with it.
     facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
+    // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ADDED, as a search result's panel offers it.
+    facts.absent === null ? null : profileDoor({ title: follow.title, kind: isFilm ? "movie" : "show", ids: follow.ids }, rights),
     // The second answer « À traiter » offers at the card's foot.
     facts.plexNoSection ? null : facts.plexNotFound && idOffered(facts.journeyId)
       ? { text: say("plexRecheck"), icone: icons.refresh, ...ofItem(facts.stopItem), target: { "journey-requeue": follow.title, ...onJourney(facts) } }
@@ -332,7 +340,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // when it is ALREADY the primary action, which happens for a medium that is
     // owned and whole.
     facts.hasSheet && lead?.target?.mediasheet === undefined
-      && (facts.closure !== null || facts.plexMatch || facts.tunnelError || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
+      && (facts.closure !== null || facts.absent !== null || facts.plexMatch || facts.tunnelError || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
       ? { text: say("seeSheet"), icone: icons.eye, target: { mediasheet: follow.title, ...facts.sheetTarget } }
       : null,
     // « Voir le parcours » is guarded exactly as « Voir la fiche » is, and for

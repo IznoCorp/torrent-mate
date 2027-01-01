@@ -20,6 +20,7 @@ import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { askedOf, asksOf, comingBySeason, completenessHeld, completenessQuery, heldOverTotal, seasonsHeld, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
 import { FOLLOWS_KEY } from "../../lib/query-keys";
+import { currentWorld } from "../../lib/queue";
 import { episodeInSeason, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -371,16 +372,17 @@ function SeasonsAt({
   // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
   const client = useQueryClient();
   const completenessKey = completenessQuery(followKeyOf(block.follow)).queryKey;
-  const followLists = client.getQueryCache().findAll({ queryKey: FOLLOWS_KEY })
-    .filter((query) => query.queryKey.length === FOLLOWS_KEY.length + 1);
+  // THE WORLD ON SHOW'S LIST ALONE: another world's, which nothing reads again, drew a show just followed as one that
+  // had left: every season « en cours d'acquisition », and no take offered. // french-ok: the UI's words
+  const follows = client.getQueryState<Follow[]>([...FOLLOWS_KEY, currentWorld()]);
   // A FINISHED SHOW LEAVES THE FOLLOWS, and nothing reads its completeness again: what the cache keeps is of before its
   // last season was filed, and a panel left open said « 0/6, 6 en cours » of a season held whole (a play, 2027-01-01). // french-ok: operator's screen
-  const left = followLists.some((query) => Array.isArray(query.state.data)
-    && !(query.state.data as Follow[]).some((one) => followKeyOf(one) === followKeyOf(block.follow)));
+  const left = Array.isArray(follows?.data)
+    && !follows.data.some((one) => followKeyOf(one) === followKeyOf(block.follow));
   const completeness = left ? undefined : client.getQueryData<FollowCompleteness>(completenessKey);
   // A READ THAT FAILED keeps its answer of before, which is then waited for no longer.
   const completenessFailed = client.getQueryState(completenessKey)?.status === "error";
-  const followsFailed = followLists.some((query) => query.state.status === "error");
+  const followsFailed = follows?.status === "error";
   const served: Served = {
     states: servedEpisodeStates(completeness),
     onlyListed: sheetRead.isSuccess && !owns && block.follow.requesters === undefined,

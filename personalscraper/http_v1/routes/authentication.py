@@ -119,7 +119,7 @@ def sign_in(
         body.email, body.password, client_key=client_key, user_agent=request.headers.get("user-agent")
     )
     set_session_cookie(response, result.session_token, request.app.state.config.web)
-    return AccountModel.from_view(result.account)
+    return AccountModel.from_view(result.account, remote_on=app_services.remote.switched_on)
 
 
 @router.post(
@@ -183,7 +183,7 @@ def sign_in_with_plex(
         return JSONResponse(status_code=202, content=PlexPendingModel(pending=True).model_dump(by_alias=True))
     set_session_cookie(response, result.session_token, web)
     clear_plex_pin_cookie(response, web)
-    return AccountModel.from_view(result.account)
+    return AccountModel.from_view(result.account, remote_on=app_services.remote.switched_on)
 
 
 @router.get(
@@ -207,7 +207,9 @@ def read_account(
     Returns:
         The account.
     """
-    return AccountModel.from_view(app_services.accounts.read_account(signed_in))
+    return AccountModel.from_view(
+        app_services.accounts.read_account(signed_in), remote_on=app_services.remote.switched_on
+    )
 
 
 @router.post(
@@ -294,7 +296,9 @@ def set_own_language(
     Returns:
         The account, as now held.
     """
-    return AccountModel.from_view(app_services.accounts.set_own_language(signed_in, body.language))
+    return AccountModel.from_view(
+        app_services.accounts.set_own_language(signed_in, body.language), remote_on=app_services.remote.switched_on
+    )
 
 
 @router.get(

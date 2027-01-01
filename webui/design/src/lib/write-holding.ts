@@ -114,6 +114,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   // A RULE'S ACTS LEAVE NOW OR NOT AT ALL: an ask, or a rule allowed to ask by itself, replayed days later would
   // download what nobody waits for any more.
+  // THE READER'S DECK MOVES UNDER THEIR OWN GESTURE OR NOT AT ALL: replayed later, it would reorder what they read.
+  showOtherSuggestions: {
+    method: "POST", template: "/acquisition/suggestions/others", holding: "never", gesture: "discover.others",
+  },
   createFollowRule: { method: "POST", template: "/acquisition/rules", holding: "never", gesture: "screens.rules.create.go" },
   updateFollowRule: {
     method: "PATCH", template: "/acquisition/rules/{ruleId}", holding: "never", gesture: "screens.rules.settings",
@@ -155,6 +159,19 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   // KEPT AS A DECISION'S CHOICE IS, through its undo and an outage: it carries the state its files were shown in, and
   // the server refuses it once one of them changed.
+  // A COMMAND REPLAYED LATER would act on whatever the television plays then.
+  commandRemote: {
+    method: "POST", template: "/remote/devices/{deviceId}/commands", holding: "never", gesture: "screens.playback.command",
+  },
+  playOnDevice: {
+    method: "POST", template: "/remote/devices/{deviceId}/play", holding: "never", gesture: "screens.playback.play",
+  },
+  changeRemoteQueue: {
+    method: "POST", template: "/remote/devices/{deviceId}/queue", holding: "never", gesture: "screens.playback.queue",
+  },
+  stopPlayback: {
+    method: "POST", template: "/playback/now/{playId}/stop", holding: "never", gesture: "screens.playback.stop",
+  },
   correctFolderIdentity: { method: "POST", template: "/library/identity", holding: "held" },
   // A REPLAY DAYS LATER would exchange images of a folder a person looks at with others.
   returnQuarantined: {

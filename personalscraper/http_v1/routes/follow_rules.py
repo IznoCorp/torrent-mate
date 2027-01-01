@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Path, Query
-from pydantic import StringConstraints
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.acquisition.follow_rules import RuleDraft
@@ -19,7 +18,6 @@ from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.acquisition import Acknowledgement
 from personalscraper.http_v1.models.follow_rules import (
     CreateFollowRuleBody,
-    FollowEstimateModel,
     FollowRuleModel,
     RequestRuleMatchesBody,
     RuleCriterion,
@@ -138,37 +136,6 @@ def search_rule_subjects(
         RuleSubjectModel(value=str(one.subject_id), name=one.name, detail=one.detail, image=one.image)
         for one in app_services.acquisition.rules.find_subjects(signed_in, criterion, query)
     ]
-
-
-@router.get(
-    "/acquisition/followed/estimate",
-    operation_id="estimateFollows",
-    response_model=FollowEstimateModel,
-    status_code=200,
-    responses=PROBLEM_RESPONSES,
-)
-def estimate_follows(
-    signed_in: Annotated[Actor, Depends(actor)],
-    app_services: Annotated[AppServices, Depends(services)],
-    medium: Annotated[
-        list[Annotated[str, StringConstraints(pattern=r"^(movie|show):tmdb:[0-9]{1,9}$")]],
-        Query(min_length=1, max_length=10, description="the titles, each `movie:tmdb:<id>` or `show:tmdb:<id>`"),
-    ],
-) -> FollowEstimateModel:
-    """What following some titles would ask for; nothing is followed.
-
-    Args:
-        signed_in: The signed-in actor.
-        app_services: The application services.
-        medium: The titles.
-
-    Returns:
-        Their seasons and weight.
-
-    Raises:
-        AppUnavailable: ``provider.unavailable`` when no client is built.
-    """
-    return FollowEstimateModel.from_estimate(app_services.acquisition.rules.estimate_follows(signed_in, medium))
 
 
 @router.get(

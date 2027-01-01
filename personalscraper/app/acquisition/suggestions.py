@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.acquisition._deck_order import cursor_was_shown, in_turn, was_shown, watched_place
 from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -100,7 +101,7 @@ _IMDB_ID = re.compile(r"tt\d+")
 #: A suggestion id: the title's kind, the provider that recommended it, and its id there.
 _SUGGESTION_ID = re.compile(r"(?P<kind>movie|show):(?P<provider>[^:]+):(?P<provider_id>.+)")
 #: A cursor: the key of the card it continues past, then the server's seal on that key.
-_CURSOR = re.compile(r"([wt]?[0-9]{1,18})\.([0-9a-f]{32})")
+_CURSOR = re.compile(r"([wt]?[0-9]{1,18}|d[0-9]{1,18}-[0-9]{1,18}-[ms])\.([0-9a-f]{32})")
 
 #: What a library or a follow already says of a title of the reader's watchlist.
 type Standing = Literal["held", "followed", "requested"]
@@ -473,18 +474,22 @@ class Suggestions:
         self._bus = bus
 
     @requires("readSuggestions")
-    def read(self, actor: Actor, after: str | None, *, limit: int = DEFAULT_LIMIT) -> SuggestionPage:
+    def read(
+        self, actor: Actor, after: str | None, *, limit: int = DEFAULT_LIMIT, kind: FollowKind | None = None
+    ) -> SuggestionPage:
         """Read one page of the deck: what the reader neither owns, follows nor rejected.
 
-        The page is filled from the rows that survive, in deck order: a title left out costs the
-        page no card. ``after`` is the cursor of a card (the previous page's last, or any card of
-        it); a cursor of a deck since replaced starts the new deck at its head. The wire carries it
-        opaque, as ``cursor`` going in and ``nextCursor`` coming out (K3-G13).
+        The page is filled from the rows that survive, a film and a show in turn while both are left
+        (:mod:`personalscraper.app.acquisition._deck_order`): a title left out costs the page no card.
+        ``after`` is the cursor of a card (the previous page's last, or any card of it); a cursor of a
+        deck since replaced starts the new deck at its head. The wire carries it opaque, as ``cursor``
+        going in and ``nextCursor`` coming out (K3-G13).
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``acquisition.request``).
             after: The ``after`` of the previous page, ``None`` for the first.
             limit: The most cards the page carries.
+            kind: Read films or shows alone; ``None`` reads both. The totals count both all the same.
 
         Returns:
             The page; its ``after`` is ``None`` when the deck has no more to read.
@@ -499,32 +504,47 @@ class Suggestions:
             watched = [] if self._watchlist is None else list(self._watchlist(actor))
             offered, standing = self._watched(actor, store, ownership, watched)
             on_watchlist = {one for row in watched for one in _every_key(row)}
-            if cursor is None or cursor.startswith("w"):
-                # THE FIRST PAGE READS THE DECK WHOLE, the reader's rejections asked ONCE for all of it: its cards
-                # and its totals are the same rows left, so the totals count exactly what paging to the end serves
-                # (row 939), and one answer never holds two readings of the rejections.
-                left = self._left(actor, store, ownership, _whole(store), on_watchlist)
-                past = 0 if cursor is None else int(cursor[1:])
-                served = [one for one in offered if _place(one) > past]
-                served += [(row, str(row.id), None) for row in left]
-                served += standing
-                if cursor is None:
-                    totals = {"movie": 0, "show": 0}
-                    for row in [one[0] for one in offered] + left:
-                        totals[row.kind] += 1
-            elif cursor.startswith("t"):
-                served = [one for one in standing if _place(one) > int(cursor[1:])]
-            else:
-                served = []
-                key_past = int(cursor)
-                while len(served) < limit:
-                    rows = store.suggestions.after(key_past, _BATCH)
-                    if not rows:
-                        served += standing
-                        break
-                    left = self._left(actor, store, ownership, rows, on_watchlist)
-                    served += [(row, str(row.id), None) for row in left]
-                    key_past = rows[-1].id or key_past
+            # THE DECK IS READ WHOLE on every page, the reader's rejections asked once for all of it: its two
+            # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
+            # serves (row 939).
+            rows = [] if cursor is not None and cursor.startswith("t") else _whole(store)
+            left = self._left(actor, store, ownership, rows, on_watchlist)
+            if cursor is None:
+                totals = {"movie": 0, "show": 0}
+                for row in [one[0] for one in offered] + left:
+                    totals[row.kind] += 1
+            if kind is not None:
+                offered = [one for one in offered if one[0].kind == kind]
+                standing = [one for one in standing if one[0].kind == kind]
+                left = [row for row in left if row.kind == kind]
+            seen = store.suggestions.seen(actor.account_id)
+            # THE WATCHLIST LEADS, AMONG WHAT WAS NOT SHOWN AS AMONG WHAT WAS: never a shown card before a new one.
+            watch = sorted(
+                (((row, f"w{watched_place(row, seen)}", None) for row, _, _ in offered)),
+                key=_at,
+            )
+            new_watch = [one for one in watch if not was_shown(_at(one))]
+            old_watch = [one for one in watch if was_shown(_at(one))]
+            deck_place: str | None = None
+            if cursor is not None and cursor.startswith("d"):
+                deck_place = cursor
+                new_watch = []
+                if cursor_was_shown(cursor):
+                    old_watch = []
+            elif cursor is not None and cursor.startswith("w"):
+                place = int(cursor[1:])
+                new_watch = [one for one in new_watch if _at(one) > place]
+                old_watch = [one for one in old_watch if _at(one) > place]
+            elif cursor is not None:
+                new_watch, old_watch = [], []
+                standing = [one for one in standing if _place(one) > int(cursor[1:])]
+            deck: list[_Served] = [(row, place, None) for row, place in in_turn(left, deck_place, seen)]
+            # A watchlist cursor past what was not shown has passed the deck's new cards too.
+            passed = cursor is not None and cursor.startswith("w") and was_shown(int(cursor[1:]))
+            new_deck = [] if passed else [one for one in deck if _key_of(one[0]) not in seen]
+            served: list[_Served] = new_watch + new_deck + old_watch
+            served += [one for one in deck if _key_of(one[0]) in seen]
+            served += standing
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served])
             source = store.suggestions.source()
@@ -657,6 +677,40 @@ class Suggestions:
             and not self._follows(actor, store, row)
             and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]
+
+    @requires("showOtherSuggestions")
+    def show_others(self, actor: Actor, shown: Sequence[str], kind: FollowKind | None) -> bool:
+        """Put the cards the actor's account was shown behind those it was not; nothing is rejected.
+
+        Once every card left of what is read was shown, its marks are forgotten and the deck starts again.
+        Nothing is published: only the reader's own gesture moves their deck, and this is it.
+
+        Args:
+            actor: Whose gesture it is; authorised by ``@requires`` (``acquisition.request``).
+            shown: The handles of the cards the reader had in front of them.
+            kind: The kind read alone, ``None`` for both.
+
+        Returns:
+            Whether the deck starts again.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``suggestionId`` when a handle is no card's.
+        """
+        keys = [_keyed_by(one) for one in shown]
+        with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
+            store.suggestions.mark_seen(actor.account_id, keys)
+            # THE SAME CARDS AS A PAGE SERVES: the watchlist's offered ones, and the deck's it does not stand for.
+            watched = [] if self._watchlist is None else list(self._watchlist(actor))
+            offered, _ = self._watched(actor, store, ownership, watched)
+            on_watchlist = {one for row in watched for one in _every_key(row)}
+            left = self._left(actor, store, ownership, _whole(store), on_watchlist)
+            cards = [row for row, _, _ in offered] + left
+            read = [_key_of(row) for row in cards if kind is None or row.kind == kind]
+            marked = store.suggestions.seen(actor.account_id)
+            restarted = bool(read) and all(key in marked for key in read)
+            if restarted:
+                store.suggestions.forget_seen(actor.account_id, read)
+        return restarted
 
     @requires("rejectSuggestion")
     def reject(self, actor: Actor, suggestion_id: str) -> None:
@@ -846,6 +900,18 @@ def _place(served: _Served) -> int:
         The place.
     """
     return served[0].id or 0
+
+
+def _at(served: _Served) -> int:
+    """Return the place a watchlist card's key names: what its cursor is compared with.
+
+    Args:
+        served: The card.
+
+    Returns:
+        The place.
+    """
+    return int(served[1][1:])
 
 
 def _medium_of(

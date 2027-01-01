@@ -183,7 +183,7 @@ describe("the list of a show's journeys", () => {
 
   it("says a stopped one is, and why, in its card's own words", () => {
     const line = linesOf({ inFlight: FOUR, arrivals: [STOPPED] })[2];
-    expect(line.detail).toMatch(/^Arrêté\u00a0: identification — /);
+    expect(line.detail).toMatch(/^À traiter\u00a0: identification — /);
     const why = (line.detail ?? "").split(" — ")[1];
     expect(why.length).toBeGreaterThan(5);
     expect(mediumCardMarkup(STOPPED as unknown as MediumCard).replaceAll("&#39;", "'")).toContain(why);

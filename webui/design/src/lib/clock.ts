@@ -195,7 +195,7 @@ export function dayStampOf(epochSeconds: number): string {
  * @param instant The instant.
  * @returns Its day, `YYYY-MM-DD`, in the reader's zone.
  */
-function localDay(instant: Date): string {
+export function localDay(instant: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
   return `${instant.getFullYear()}-${two(instant.getMonth() + 1)}-${two(instant.getDate())}`;
 }

@@ -145,10 +145,6 @@ class Catalogue(Protocol):
         """Find people by name."""
         ...
 
-    def show_seasons(self, tv_id: int) -> list[tuple[str | None, int]]:
-        """Read a show's seasons: their first air date and number of episodes."""
-        ...
-
     def find_actors(self, name: str) -> list[NamedSubject]:
         """Find actors by name."""
         ...

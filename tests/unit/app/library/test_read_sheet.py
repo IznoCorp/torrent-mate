@@ -613,6 +613,14 @@ def test_a_held_show_says_the_trailer_its_folder_holds(world: World, tmp_path: P
 
     assert (sheet.trailer_key, sheet.trailer_filed) == (None, True)
 
+    (trailers.parent / "tvshow.nfo").write_text(
+        "<tvshow><trailer>https://www.youtube.com/watch?v=abcDEF12345</trailer></tvshow>", encoding="utf-8"
+    )
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    # WATCHED WHERE IT CAME FROM, its address being written beside it: a held show keeps its link.
+    assert (sheet.trailer_key, sheet.trailer_name, sheet.trailer_filed) == ("abcDEF12345", "Outer Range", False)
+
 
 def test_a_sheet_says_what_the_medium_misses_until_its_trailer_is_there(world: World, tmp_path: Path) -> None:
     """The retry's row outlives by up to an hour a trailer that came by another way: the disk is right."""

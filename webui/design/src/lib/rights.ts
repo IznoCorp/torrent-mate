@@ -29,6 +29,8 @@ export const RIGHTS: readonly Right[] = [
   "acquisition.see.others", "acquisition.todo.view", "acquisition.quality.own", "acquisition.pause.own",
   "acquisition.reassign", "pipeline.control", "trackers.view", "trackers.control", "trackers.upload",
   "system.view", "configuration.view", "configuration.write", "accounts.manage",
+  "playback.view",
+  "playback.command", "playback.stop",
 ];
 
 /**
@@ -39,7 +41,7 @@ export const WRITE_RIGHTS: readonly Right[] = [
   "library.delete", "library.rescrape", "acquisition.request", "acquisition.follow",
   "acquisition.pilot.own", "acquisition.pilot.any", "acquisition.quality.own", "acquisition.pause.own",
   "acquisition.reassign", "pipeline.control", "trackers.control", "trackers.upload", "configuration.write",
-  "accounts.manage",
+  "accounts.manage", "playback.command", "playback.stop",
 ];
 
 /** The account as `readAccount` answers it. */
@@ -56,6 +58,8 @@ export type Rights = {
   readonly known: boolean;
   /** The account's key — what a requester list names it by. */
   readonly id: string;
+  /** Whether this environment commands its players: « Lecture » has nothing for the remote's right without it. */
+  readonly remoteOn?: boolean;
   /** The instance's forbidden writes, for the ceiling's own sentence. */
   readonly forbidden: readonly Right[];
   /**
@@ -79,6 +83,7 @@ export type Rights = {
 export const NO_RIGHTS: Rights = {
   known: false,
   id: "",
+  remoteOn: false,
   forbidden: [],
   holds: () => false,
   holdsAny: () => false,
@@ -103,6 +108,7 @@ export function rightsOf(account: Account | undefined): Rights {
   return {
     known: true,
     id: account.id,
+    remoteOn: account.remoteOn,
     forbidden,
     holds,
     holdsAny: (rights) => rights.some(holds),

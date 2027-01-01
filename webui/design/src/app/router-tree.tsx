@@ -32,6 +32,7 @@ import { rulesRoute } from "../routes/rules";
 import { ruleCreateRoute } from "../routes/rule-create";
 import { ruleRoute } from "../routes/rule";
 import { releasesRoute } from "../routes/releases";
+import { playbackRoute, playbackDeviceRoute } from "../routes/playback";
 import { resolutionRoute } from "../routes/resolution";
 import { devLotsRoute } from "../routes/dev-lots";
 import { DEV_PAGES_BUILT_IN } from "../lib/dev-pages";
@@ -86,6 +87,7 @@ export const router = createRouter({
     settingsRoute,
     accountRoute,
     noAccessRoute,
+    playbackRoute,
     accountsRoute,
     // The screens, which do render.
     qualityRoute,
@@ -103,6 +105,7 @@ export const router = createRouter({
     ruleRoute,
     releasesRoute,
     resolutionRoute,
+    playbackDeviceRoute,
     // The development pages, in the builds that carry them (see the route).
     ...(DEV_PAGES_BUILT_IN ? [devLotsRoute] : []),
   ]),

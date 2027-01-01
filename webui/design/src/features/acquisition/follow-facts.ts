@@ -198,6 +198,8 @@ export type FollowFacts = {
   sheetTarget: Record<string, string>;
   /** An arrived series nobody follows: « Suivre » is proposed (ruling 1), with its identity. */
   followOffer: Record<string, unknown> | null;
+  /** Nobody of this account's follows, holds nor asked for it: a title of a list of the catalogue. Its identity, or null. */
+  absent: Record<string, unknown> | null;
   /** Episodes held over episodes aired, or null for a film. */
   fraction: string | null;
   /** Where its acquisition came from, whole — the line its card may truncate. */
@@ -566,7 +568,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = several ? journeys.cards.some(isInFlight) : isInFlight(acquisition ?? arrival);
   const ended = several ? journeys.cards.every((card) => card.closure != null) : closed !== undefined;
-  const carried = (acquisition ?? arrival ?? journeys.cards[0] ?? subject.card)?.kind ?? membership.kind ?? null;
+  const carried = (acquisition ?? arrival ?? journeys.cards[0] ?? subject.card)?.kind
+    ?? membership.kind ?? subject.identity?.kind ?? null;
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
   // another medium's of the same title (served-state P2); a bare title looks it up by title.
   const read = followOf(subject, followed);
@@ -738,6 +741,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     sheetTarget,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
+    // ONLY ONCE THE QUEUE ANSWERED: unread, nobody can say the title was not asked for already.
+    absent: !isFollowed && !inLibrary && answer !== undefined && ladderCard === undefined && closed === undefined
+      && standingCards.length === 0 && !toTake && !toResolve ? subject.identity?.ids ?? null : null,
     // AND A FOLLOW SEVERAL ACCOUNTS ASKED FOR says who (round 9 Q16), where no
     // card of it stands in a list to say it.
     // SEVERAL SEASONS ASKED say who asked, once: never the season of the first one.

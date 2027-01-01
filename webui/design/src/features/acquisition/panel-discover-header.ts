@@ -10,29 +10,51 @@ import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { discoverKindInForce, type DiscoverKind } from "./discover-kind";
 import { rebuiltWords, suggestionsQuery } from "./queries";
 
 // THE KIND A FILM IS SERVED AS; every other kind is a series.
 const FILM: Schemas["Suggestion"]["kind"] = "movie";
 
 /**
- * The header's sentence, from the deck's totals.
+ * What there is to discover, by choice of the filter: the deck's totals less what this reading rejected.
  *
  * @param read The suggestions read, its first page's totals kept, or undefined while none has landed.
  * @param rejected The positions rejected in this reading, each taken off its own kind.
- * @returns « n séries et m films à découvrir »; the bare title when no totals came; undefined while nothing is read.
+ * @returns The three figures, or undefined when no totals came.
  */
-export function headerSentence(read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>): string | undefined {
-  if (read === undefined) return undefined;
-  const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
-  if (!read.totals) return say("headerTitle");
+export function discoverCounts(
+  read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>,
+): Record<DiscoverKind, number> | undefined {
+  if (!read?.totals) return undefined;
   // A CARD THAT ALREADY STANDS (held, followed) IS IN NO TOTAL: rejected, it takes nothing off them.
   const gone = read.suggestions.filter((one, position) => rejected.has(position) && !one.standing);
   const filmsGone = gone.filter((suggestion) => suggestion.kind === FILM).length;
-  return say("headerCount", {
-    series: say("headerSeries", { count: Math.max(0, read.totals.shows - (gone.length - filmsGone)) }),
-    films: say("headerFilms", { count: Math.max(0, read.totals.movies - filmsGone) }),
-  });
+  const movie = Math.max(0, read.totals.movies - filmsGone);
+  const show = Math.max(0, read.totals.shows - (gone.length - filmsGone));
+  return { all: movie + show, movie, show };
+}
+
+/**
+ * The header's sentence, from the deck's totals: what the filter shows.
+ *
+ * @param read The suggestions read, its first page's totals kept, or undefined while none has landed.
+ * @param rejected The positions rejected in this reading, each taken off its own kind.
+ * @param kind The filter's choice.
+ * @returns « n séries et m films à découvrir », or one figure when one kind is shown; the bare title when no totals
+ *   came; undefined while nothing is read.
+ */
+export function headerSentence(
+  read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>, kind: DiscoverKind = "all",
+): string | undefined {
+  if (read === undefined) return undefined;
+  const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
+  const counts = discoverCounts(read, rejected);
+  if (counts === undefined) return say("headerTitle");
+  const films = say("headerFilms", { count: counts.movie });
+  const series = say("headerSeries", { count: counts.show });
+  if (kind !== "all") return say("headerOnly", { figure: kind === "movie" ? films : series });
+  return say("headerCount", { series, films });
 }
 
 /**
@@ -44,7 +66,8 @@ export function headerSentence(read: Schemas["SuggestionPage"] | undefined, reje
  */
 function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
   const read = cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey);
-  const sentence = headerSentence(read, store.read().state.sugGone as Set<number>);
+  const state = store.read().state;
+  const sentence = headerSentence(read, state.sugGone as Set<number>, discoverKindInForce(state));
   if (sentence === undefined) return null;
   const source = read?.source;
   const from = source == null

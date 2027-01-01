@@ -25,6 +25,7 @@ import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } f
 import {
   hasMoreSuggestions, isReserveExhausted, isReserveRead, loadMoreSuggestions, onSourcesLanded, rebuiltWords, reserveUnavailable, suggestions,
 } from "./queries";
+import { discoverKindInForce } from "./discover-kind";
 import { failureWords } from "../../lib/refusal";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
@@ -208,7 +209,20 @@ function aSourceFailed(): boolean {
   return sourcesFailedAlone(heldRecommendationSources());
 }
 
+/**
+ * The mark of a filtered deck with nothing left: it says which kind, and the way back to both.
+ *
+ * @param kind The kind shown alone.
+ * @returns The mark.
+ */
+function noneOfKindHTML(kind: "movie" | "show"): string {
+  return `<div class="${emptyNote()}" data-part="empty-state"><b>${say(`noneOf.${kind}`)}</b>
+        <p>${say("noneOfRest")}</p>
+        <button class="${cx(actionButton({ size: "footer" }), loadFooterAction())}" data-discover-kind="all">${say("showAll")}</button></div>`;
+}
+
 export function nothingLeftHTML(): string {
+  const kind = discoverKindInForce(uiState());
   // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
@@ -216,6 +230,7 @@ export function nothingLeftHTML(): string {
     // NOTHING TO RESEMBLE comes before a source that failed: answering, it would have had nothing to be asked of.
     const bare = noSeedHTML();
     if (bare !== null) return bare;
+    if (kind !== "all") return noneOfKindHTML(kind);
     // A SOURCE THAT REFUSED OR DID NOT ANSWER IS SAID ABOVE THE DECK (`./source-note`, row 916): « Aucune suggestion
     // pour le moment » under it would say there is nothing to propose, when nothing could be asked.
     if (aSourceFailed()) return "";
@@ -224,6 +239,7 @@ export function nothingLeftHTML(): string {
   // AN OFFER TO LOAD STANDS ONLY WHERE A PAGE IS LEFT. The list and the posters read on by themselves, so they say
   // « all seen » at the true end alone; the pile, which waits to be asked, says which of the two it is.
   const exhausted = isReserveExhausted() || !hasMoreSuggestions();
+  if (exhausted && kind !== "all") return noneOfKindHTML(kind);
   const restKey = exhausted ? "allSeenRestExhausted" : "allSeenRest";
   const offer = exhausted
     ? ""
@@ -335,6 +351,13 @@ export function throwDeckCard(position: number, direction: number): void {
 export function forgetDrawnFeed(): void {
   lastList = "";
   lastFooter = "";
+}
+
+/** Forgets a reading's pages: what the filter changes, before the deck is read again. */
+export function restartFeed(): void {
+  pageFailure = null;
+  sentinel?.disconnect();
+  forgetDrawnFeed();
 }
 
 /** Rebuilds a spent pile, which is the one case rebuilding is right. */

@@ -36,3 +36,15 @@ export function costInWords(cost: RatioCost): string {
 export function costChip(cost: RatioCost): string {
   return i18next.t("ratioCost.named", { cost: costInWords(cost) });
 }
+
+/**
+ * What the tracker counts for a download already taken, as a sentence.
+ *
+ * @param cost The cost.
+ * @returns The sentence.
+ */
+export function takenInWords(cost: RatioCost): string {
+  if (cost.costBytes === null) return i18next.t("panels.journey.takenUncounted");
+  if (cost.costBytes === 0) return i18next.t("panels.journey.takenFree");
+  return i18next.t("panels.journey.takenCounted", { size: sizeOf(cost.costBytes) });
+}

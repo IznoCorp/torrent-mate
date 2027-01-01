@@ -381,6 +381,7 @@ class Video:
         official: Whether this is an official video.
         size: Video resolution (e.g. 1080).
         iso_639_1: ISO 639-1 language code.
+        name: Its title, or ``""``.
     """
 
     id: str
@@ -390,6 +391,7 @@ class Video:
     official: bool = False
     size: int | None = None
     iso_639_1: str = ""
+    name: str = ""
 
 
 @dataclass(frozen=True)

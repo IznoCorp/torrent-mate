@@ -136,6 +136,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readSuggestions: "acquisition.request",
   readRecommendationSources: ["acquisition.request", "system.view", "configuration.view"],
   rejectSuggestion: "acquisition.request",
+  showOtherSuggestions: "acquisition.request",
   undoSuggestionRejection: "acquisition.request",
   // THE FOLLOW RULES ARE THEIR ACCOUNT'S OWN: stating one is following ahead of time, asking for a proposal is « Suivre ».
   readFollowRules: "acquisition.request",
@@ -152,7 +153,6 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
   createFollow: "acquisition.request",
-  estimateFollows: "acquisition.request",
   // ANY COPY OF ONE'S CHOICE replaces what the library holds; a strictly better one is choosing one's own quality.
   askReplacement: ["library.delete", "acquisition.quality.own"],
   updateFollow: "acquisition.follow",
@@ -250,6 +250,20 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   restartWeb: "configuration.write",
   readRestartEffects: "configuration.write",
   previewRanking: "configuration.write",
+
+  // Who watches what: one right sees all of it.
+  readPlaybacks: "playback.view",
+  readViewings: "playback.view",
+  readViewingChoices: "playback.view",
+  readViewingPoster: "playback.view",
+  readMediumViewings: "playback.view",
+  // The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
+  readRemoteDevices: "playback.command",
+  readRemote: "playback.command",
+  commandRemote: "playback.command",
+  playOnDevice: "playback.command",
+  changeRemoteQueue: "playback.command",
+  stopPlayback: "playback.stop",
 };
 
 /**

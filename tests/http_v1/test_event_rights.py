@@ -95,6 +95,10 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/acquisition/status": ("readAcquisitionStatus",),
     "/api/v1/accounts": ("readAccounts",),
     "/api/v1/acts": ("readQueuedActs",),
+    "/api/v1/playback/now": ("readPlaybacks",),
+    "/api/v1/remote/devices": ("readRemoteDevices", "readRemote"),
+    "/api/v1/playback/viewings": ("readViewings", "readViewingChoices"),
+    "/api/v1/media/viewings": ("readMediumViewings",),
     "/api/v1/people": ("readPerson", "readPersonTitles"),
     "/api/v1/studios": ("readStudio", "readStudioTitles"),
 }
@@ -218,6 +222,7 @@ def test_the_rules_are_read() -> None:
         "library",
         "maintenance",
         "media",
+        "playback",
         "settings",
         "system",
         "trackers",
@@ -270,6 +275,13 @@ def test_each_mapped_type_names_the_reads_its_live_rules_refresh() -> None:
     assert {name: set(operations) for name, operations in EVENT_OPERATIONS.items()} == {
         name: reads for name, reads in refreshed.items() if name not in addressed
     }
+
+
+def test_who_watches_what_is_told_to_its_holders_alone() -> None:
+    """One who may not see it is told neither that it moved nor that it grew."""
+    assert EVENT_RIGHTS["ViewingRecorded"] == AnyOf(frozenset({Right.PLAYBACK_VIEW}))
+    assert EVENT_RIGHTS["PlaybackChanged"] == AnyOf(frozenset({Right.PLAYBACK_VIEW}))
+    assert EVENT_RIGHTS["RemoteMoved"] == AnyOf(frozenset({Right.PLAYBACK_COMMAND}))
 
 
 def test_each_right_is_read_from_the_operations_it_follows() -> None:

@@ -120,6 +120,7 @@ class TrailersCache:
                 "official": v.official,
                 "size": v.size,
                 "iso_639_1": v.iso_639_1,
+                "name": v.name,
             }
             for v in videos
         ]

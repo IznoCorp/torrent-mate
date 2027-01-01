@@ -13,7 +13,6 @@ from pydantic import Field, WithJsonSchema
 from personalscraper.app.acquisition.follow_rules import (
     MAX_AUTO_PER_WEEK,
     MAX_REQUESTS_PER_CALL,
-    FollowsEstimate,
     MatchView,
     RequestOutcome,
     RuleChange,
@@ -416,57 +415,3 @@ class RequestRuleMatchesBody(ContractModel):
     """
 
     match_ids: list[str] = Field(min_length=1, max_length=MAX_REQUESTS_PER_CALL)
-
-
-class FollowEstimateItemModel(ContractModel):
-    """The contract's ``FollowEstimateItem``.
-
-    Attributes:
-        medium: The title, as asked.
-        kind: ``movie`` or ``show``.
-        seasons: A show's seasons already out, or ``None``.
-        episodes: Their episodes, or ``None``.
-        bytes: About what it would weigh, or ``None``.
-    """
-
-    medium: str
-    kind: Literal["movie", "show"]
-    seasons: int | None
-    episodes: int | None
-    bytes: int | None
-
-
-class FollowEstimateModel(ContractModel):
-    """The contract's ``FollowEstimate``.
-
-    Attributes:
-        items: One per title asked.
-        estimate: Their sum.
-    """
-
-    items: list[FollowEstimateItemModel]
-    estimate: SizeEstimateModel
-
-    @classmethod
-    def from_estimate(cls, read: FollowsEstimate) -> FollowEstimateModel:
-        """Map an estimate.
-
-        Args:
-            read: The service's.
-
-        Returns:
-            The body.
-        """
-        return cls(
-            items=[
-                FollowEstimateItemModel(
-                    medium=one.medium,
-                    kind="show" if one.kind == "show" else "movie",
-                    seasons=one.seasons,
-                    episodes=one.episodes,
-                    bytes=one.bytes,
-                )
-                for one in read.items
-            ],
-            estimate=SizeEstimateModel.from_estimate(read.estimate),
-        )

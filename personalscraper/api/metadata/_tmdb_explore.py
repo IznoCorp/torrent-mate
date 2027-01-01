@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, get_args
 
 from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api.metadata._base import Recommendation
 from personalscraper.api.metadata._tmdb_catalogue import (
     CatalogueTitle,
     Credit,
@@ -21,7 +22,12 @@ from personalscraper.api.metadata._tmdb_catalogue import (
     _titles_of,
     person_credits,
 )
-from personalscraper.api.metadata._tmdb_parsers import LOGO_SIZE, PROFILE_SIZE, _build_image_url
+from personalscraper.api.metadata._tmdb_parsers import (
+    LOGO_SIZE,
+    PROFILE_SIZE,
+    _build_image_url,
+    parse_recommendations,
+)
 
 __all__ = ["CompanyKind", "CompanyPage", "CompanyRecord", "PersonRecord", "TmdbExploreReads"]
 
@@ -31,6 +37,12 @@ type CompanyKind = Literal["studio", "network"]
 #: The fewest votes, and the shortest length in minutes, of a film a studio's default list holds.
 _KNOWN_VOTES: Final[int] = 10
 _KNOWN_RUNTIME: Final[int] = 60
+
+#: TMDB's show genres that are programmes rather than series to follow: news, reality, soap and talk.
+_NON_SERIES_GENRES: Final[str] = "10763,10764,10766,10767"
+
+#: The fewest votes of a title offered as popular: a burst of interest in an unknown one is not enough.
+_POPULAR_VOTES: Final[int] = 200
 
 
 @dataclass(frozen=True)
@@ -211,3 +223,29 @@ class TmdbExploreReads(TmdbCatalogueReads):
             raise ApiError(provider="tmdb", http_status=0, message=f"Page {page} of {path} is no list of titles")
         rows: list[Any] = [one for one in results if not (isinstance(one, dict) and one.get("video") is True)]
         return CompanyPage(tuple(_titles_of(rows, media_type)), pages, total)
+
+    def get_popular(self, media_type: MediaType, page: int) -> list[Recommendation]:
+        """Read one page of the films, or of the series, popular now: known ones, no programme.
+
+        Args:
+            media_type: Films or shows.
+            page: The page, from 1.
+
+        Returns:
+            The titles, the most popular first, in the client's language; empty past the last page.
+
+        Raises:
+            ApiError: The call failed, or answered no object.
+        """
+        params: dict[str, object] = {
+            "sort_by": "popularity.desc",
+            "include_adult": "false",
+            "language": self._language,
+            "page": page,
+            "vote_count.gte": _POPULAR_VOTES,
+        }
+        if media_type == MediaType.TV:
+            params["without_genres"] = _NON_SERIES_GENRES
+        else:
+            params["with_runtime.gte"] = _KNOWN_RUNTIME
+        return parse_recommendations(self._object(f"/discover/{media_type}", params), "tmdb", media_type)
