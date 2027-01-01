@@ -10,12 +10,12 @@ threshold parsing lets config authors write ``at: "1GB"`` and get the integer
 byte value at validation time.
 """
 
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
 from typing import Final
 
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._language import AudioTier, dub_of_multi, tier_of
-from personalscraper.api.tracker._quality import channels_stated
+from personalscraper.api.tracker._quality import channels_stated, dynamic_range_stated, stereo_3d_stated
 
 # Re-export Ranking* config models from their canonical config-layer home
 # (arch-cleanup-2 Phase 2, Option A). Runtime callers of
@@ -35,6 +35,16 @@ from personalscraper.conf.models._ranking import (
 
 #: Above how many channels a sound is more than stereo.
 _STEREO: Final = 2
+
+#: The criteria whose points place one quality before another, beside the freeleech bonuses: the operator's rulings
+#: name the resolution and the language. The others tell two releases apart at one weight, or copies of one release.
+_PARTING: Final = frozenset({"resolution", "language"})
+
+#: The criteria a title's own « put first » may part qualities by, beside those: the video is otherwise no quality.
+_PREFERABLE: Final = ("source", "codec")
+
+#: Each criterion with its value map casefolded, ``None`` for one of thresholds.
+_Criteria = list[tuple[RankingCriterion, dict[str, int] | None]]
 
 
 def _with_channels(codec: str) -> frozenset[str]:
@@ -190,70 +200,142 @@ def _sound_place(release: TrackerResult) -> int:
     return 0 if channels > _STEREO else 2
 
 
-def _mark(release: TrackerResult, field: str) -> frozenset[str] | None:
-    """Read one mark of a release whatever its spelling: ``H.265`` and ``x265`` are the same one."""
-    token = getattr(release, field)
-    return None if token is None else spellings_of(field, token)
+def _criteria(ranking: RankingConfig) -> _Criteria:
+    """Read a ranking's criteria, each categorical map casefolded once.
+
+    A release token carries the title's own casing (``dts-hd`` / ``TRUEHD`` / ``X265``), while only ``language`` is
+    normalized at parse time — so a case-sensitive lookup silently scored 0 for a differently-cased token (e.g. a
+    ``dts-hd`` release under an ``audio: {"DTS-HD": …}`` criterion). Matching on the casefolded key makes the score
+    depend on the token's meaning, not its capitalization.
+    """
+    return [
+        (c, {k.casefold(): val for k, val in c.values.items()} if c.values is not None else None)
+        for c in ranking.criteria
+    ]
 
 
-def _picture(release: TrackerResult, language_of: Callable[[TrackerResult], str | None]) -> tuple[Hashable, ...]:
-    """Name a release's picture and language: its resolution, codec, container, source and French."""
+def _points(
+    release: TrackerResult,
+    criterion: RankingCriterion,
+    values: dict[str, int] | None,
+    language_of: Callable[[TrackerResult], str | None] | None,
+) -> int:
+    """Score one release by one criterion, its weight counted; 0 when the release says nothing of it."""
+    field = criterion.field
+    v = language_of(release) if field == "language" and language_of is not None else getattr(release, field, None)
+    if v is None:
+        return 0
+    if field == "language" and v == "MULTI" and values is not None:
+        # « MULTI.VFQ » scored as any MULTI, though the operator sets the dubbing of France above that of Quebec.
+        # One that holds France's keeps the better of its two marks: a MULTI that says nothing never goes before
+        # it. The track one acquisition prefers comes in lower case (``language_scored``) and is left as it is.
+        v = _multi_scored_as(release.title, values)
+    pts = 0
+    if values is not None:
+        pts = categorical_points(field, str(v).casefold(), values)
+    elif criterion.thresholds:
+        numeric = int(v)
+        if criterion.prefer == "lower":
+            applicable = [t for t in criterion.thresholds if numeric <= t.at]
+        else:
+            applicable = [t for t in criterion.thresholds if numeric >= t.at]
+        pts = max((t.score for t in applicable), default=0)
+    return int(pts * criterion.weight)
+
+
+def _puts_first(release: TrackerResult, field: str, preferred: Mapping[str, str]) -> bool:
+    """Tell whether a release states what one title puts first for *field*."""
+    value, token = preferred.get(field), getattr(release, field)
+    return value is not None and token is not None and token.casefold() in spellings_of(field, value)
+
+
+def _picture(
+    release: TrackerResult,
+    criteria: _Criteria,
+    language_of: Callable[[TrackerResult], str | None],
+    preferred: Mapping[str, str],
+) -> tuple[Hashable, ...]:
+    """Name what parts one release's quality from another's, its sound apart.
+
+    Its resolution and its language, as the operator ruled; never its video codec, its container nor its source. A high
+    dynamic range and a 3D are what a person calls another quality, and stand apart.
+
+    TWO MARKS HIS RANKING SCORES ALIKE ARE ONE LANGUAGE (« MULTi.VFF » and « MULTi.VFi »), of one audio tier: a
+    subtitled release is never a French one, whatever they score.
+
+    Args:
+        release: The release.
+        criteria: The ranking's criteria (:func:`_criteria`).
+        language_of: Names the language it scores as.
+        preferred: What one title puts first, by criterion.
+
+    Returns:
+        A hashable name.
+    """
+    token = release.resolution
+    language = language_of(release)
     return (
-        *(_mark(release, field) for field in ("resolution", "codec", "format", "source")),
-        release.language,
-        language_of(release),
-        dub_of_multi(release.title) if release.language == "MULTI" else None,
+        None if token is None else spellings_of("resolution", token),
+        dynamic_range_stated(release.title),
+        stereo_3d_stated(release.title),
+        tier_of(language),
+        sum(_points(release, c, values, language_of) for c, values in criteria if c.field == "language"),
+        *(_puts_first(release, field, preferred) for field in _PREFERABLE),
     )
 
 
 def quality_of(
-    release: TrackerResult, language_of: Callable[[TrackerResult], str | None] | None = None
+    release: TrackerResult,
+    ranking: RankingConfig,
+    language_of: Callable[[TrackerResult], str | None] | None = None,
+    preferred: Mapping[str, str] | None = None,
 ) -> tuple[Hashable, ...]:
-    """Name the quality of a release for the profile: its picture, its language and its channels.
+    """Name the quality of a release for the profile: its resolution, its language and its channels.
 
     Two releases that share it are the same quality: only their weight, their tracker and what they cost in ratio
     tell them apart.
 
     Args:
         release: The release.
+        ranking: The ranking, which says which language marks are one.
         language_of: Names the language it scores as, as :func:`rank` takes it.
+        preferred: What one title puts first, as :func:`rank` takes it.
 
     Returns:
         A hashable name.
     """
-    return (*_picture(release, language_of or (lambda result: result.language)), _sound_place(release))
+    said = language_of or (lambda result: result.language)
+    return (*_picture(release, _criteria(ranking), said, preferred or {}), _sound_place(release))
 
 
 def _lightest_first(
     scored: list[tuple[TrackerResult, int]],
-    language_of: Callable[[TrackerResult], str | None],
-    audio_points: Callable[[TrackerResult], int],
+    picture_of: Callable[[TrackerResult], tuple[Hashable, ...]],
+    parting_points: Callable[[TrackerResult], int],
     cost_apart: bool,
 ) -> list[tuple[TrackerResult, int]]:
-    """Put the lightest release of each quality first, the qualities staying where the ranking puts them.
+    """Put the lightest release of each quality first, the qualities in the places their points give them.
 
-    The operator's ruling of 2026-12-30 (``docs/reference/rulings/lightest-same-quality-2026-12-30.md``). A quality is
-    a picture (resolution, codec, container, source), a language, a freeleech state (a free one costs no ratio) and a
-    sound. The releases of one picture, one language and one freeleech state stand together. Among them
-    :func:`_sound_place` decides first, then the weight, then the ranking: the audio codec tells no two of them apart.
+    The operator's rulings of 2026-12-30 and 2027-01-01 (``docs/reference/rulings/``). A quality is a resolution, a
+    language, a freeleech state (a free one costs no ratio) and a sound. The releases of one resolution, language and
+    freeleech state stand together. Among them :func:`_sound_place` decides first, then the weight, then the ranking:
+    neither the video codec, the container, the source nor the audio codec tells two of them apart.
 
-    It still helps place the picture among the others, for which the operator's ranking stands: a picture is at the
-    place of its release of the best codec, the lightest of those, never of one lifted by the many who share it. So the
-    release taken is of the picture the ranking puts first, and never heavier than the one of its best codec.
+    The groups go by the points of what parts them alone, so no codec, source or swarm of one release places its
+    group; two groups of equal points (an HDR and an SDR) go by the place of the release each puts forward.
 
     Args:
         scored: The releases and their scores, best first.
-        language_of: Names the language each release scores as.
-        audio_points: The points the ranking gives a release's audio codec, its weight counted.
+        picture_of: :func:`_picture` of a release.
+        parting_points: The points of the resolution, the language, what the title puts first and the bonuses.
         cost_apart: Whether the freeleech state parts no two releases: cost is ordered after (:func:`rank`).
 
     Returns:
         The same pairs, reordered.
     """
-    pictures: dict[object, list[tuple[tuple[int, bool, int, int], int, tuple[TrackerResult, int]]]] = {}
+    groups: dict[object, list[tuple[tuple[int, bool, int, int], tuple[TrackerResult, int]]]] = {}
     for place, (release, score) in enumerate(scored):
         leech = () if cost_apart else (release.is_freeleech, release.is_silverleech)
-        picture = (*_picture(release, language_of), *leech)
         size = release.size.bytes
         key = (
             _sound_place(release),
@@ -263,23 +345,16 @@ def _lightest_first(
             # At one weight the ranking decides, its seeders and its tracker counted: their place says it.
             place,
         )
-        pictures.setdefault(picture, []).append((key, audio_points(release), (release, score)))
+        groups.setdefault((*picture_of(release), *leech), []).append((key, (release, score)))
 
-    def standing(releases: list[tuple[tuple[int, bool, int, int], int, tuple[TrackerResult, int]]]) -> int:
-        """The place in the ranking of a picture's release of the best codec, the lightest of those."""
-        (_sound, *_weight, place), _points, _pair = min(releases, key=lambda one: (one[0][0], -one[1], one[0]))
-        return place
-
-    ordered = [
-        pair
-        for one in sorted(pictures.values(), key=standing)
-        for _key, _points, pair in sorted(one, key=lambda keyed: keyed[0])
-    ]
-    # A 5.1 BEFORE A STEREO OF THE SAME PICTURE AND LANGUAGE, whatever parted them: a freeleech bonus put a free
+    ordered_groups = [sorted(one, key=lambda keyed: keyed[0]) for one in groups.values()]
+    ordered_groups.sort(key=lambda one: (-parting_points(one[0][1][0]), one[0][0][-1]))
+    ordered = [pair for one in ordered_groups for _key, pair in one]
+    # A 5.1 BEFORE A STEREO OF THE SAME RESOLUTION AND LANGUAGE, whatever parted them: a freeleech bonus put a free
     # stereo ahead of a counted 5.1. The places of each picture stay where they are, so no other order moves.
     places: dict[object, list[int]] = {}
     for place, (release, _score) in enumerate(ordered):
-        places.setdefault(_picture(release, language_of), []).append(place)
+        places.setdefault(picture_of(release), []).append(place)
     sounded = list(ordered)
     for slots in places.values():
         for place, pair in zip(
@@ -296,6 +371,7 @@ def rank(
     exclude_hashes: frozenset[str] = frozenset(),
     language_of: Callable[[TrackerResult], str | None] | None = None,
     cost_apart: bool = False,
+    preferred: Mapping[str, str] | None = None,
 ) -> list[tuple[TrackerResult, int]]:
     """Score tracker results, apply bonuses, drop sub-min-seeders, put the best first, the lightest of its quality.
 
@@ -313,8 +389,8 @@ def rank(
 
     A MULTI whose name states which French it holds scores by it (:func:`_multi_scored_as`).
 
-    THE SIZE GIVES NO POINT. The pictures are in the order of the score of the release each puts
-    forward, a tie broken by the seeders, then the name, then the tracker, never by the input order;
+    THE SIZE GIVES NO POINT. The qualities are in the order of the points of their resolution, their language and
+    the bonuses, a tie broken by the score, then the seeders, the name and the tracker, never by the input order;
     inside one, the lightest comes first (:func:`_lightest_first`), so a release may stand before one that scores more.
 
     Args:
@@ -329,19 +405,21 @@ def rank(
             ``None`` (default) scores the release's own ``language``, and 0 when it has none.
         cost_apart: Rank by quality and weight alone, the freeleech state giving no point and parting no two
             releases: for a pick that orders cost after (``acquire/cost_order.py``).
+        preferred: What one title puts first, by criterion (``ProfileOverride.prefers``): a source or a codec it
+            names stands before the others, which the ruling otherwise joins.
 
     Returns:
         The (result, score) pairs, the one to take first.
     """
-    # Pre-casefold each categorical criterion's value map ONCE. A release token
-    # carries the title's own casing (``dts-hd`` / ``TRUEHD`` / ``X265``), while
-    # only ``language`` is normalized at parse time — so a case-sensitive lookup
-    # silently scored 0 for a differently-cased token (e.g. a ``dts-hd`` release
-    # under an ``audio: {"DTS-HD": …}`` criterion). Matching on the casefolded key
-    # makes the score depend on the token's meaning, not its capitalization.
-    cf_values: list[dict[str, int] | None] = [
-        {k.casefold(): val for k, val in c.values.items()} if c.values is not None else None for c in ranking.criteria
-    ]
+
+    def bonus_of(release: TrackerResult) -> int:
+        """The freeleech and silverleech points of a release."""
+        free = ranking.bonuses.freeleech if release.is_freeleech else 0
+        return free + (ranking.bonuses.silverleech if release.is_silverleech else 0)
+
+    criteria = _criteria(ranking)
+    said = language_of or (lambda result: result.language)
+    first = preferred or {}
     scored: list[tuple[TrackerResult, int]] = []
     for r in results:
         if r.seeders < ranking.min_seeders:
@@ -351,44 +429,22 @@ def rank(
         # compare case-insensitively so a differently-cased hash still matches.
         if r.info_hash is not None and r.info_hash.lower() in exclude_hashes:
             continue
-        total = 0
-        for c, cf in zip(ranking.criteria, cf_values, strict=True):
-            v = language_of(r) if c.field == "language" and language_of is not None else getattr(r, c.field, None)
-            if v is None:
-                continue
-            if c.field == "language" and v == "MULTI" and cf is not None:
-                # « MULTI.VFQ » scored as any MULTI, though the operator sets the dubbing of France above that of
-                # Quebec. One that holds France's keeps the better of its two marks: a MULTI that says nothing
-                # never goes before it. The track one acquisition prefers comes in lower case
-                # (``language_scored``) and is left as it is.
-                v = _multi_scored_as(r.title, cf)
-            pts = 0
-            if cf is not None:
-                pts = categorical_points(c.field, str(v).casefold(), cf)
-            elif c.thresholds:
-                numeric = int(v)
-                if c.prefer == "lower":
-                    applicable = [t for t in c.thresholds if numeric <= t.at]
-                else:
-                    applicable = [t for t in c.thresholds if numeric >= t.at]
-                pts = max((t.score for t in applicable), default=0)
-            total += int(pts * c.weight)
-        if r.is_freeleech and not cost_apart:
-            total += ranking.bonuses.freeleech
-        if r.is_silverleech and not cost_apart:
-            total += ranking.bonuses.silverleech
+        total = sum(_points(r, c, values, language_of) for c, values in criteria)
+        if not cost_apart:
+            total += bonus_of(r)
         scored.append((r, total))
     # Row 670: at an equal score the trackers' answering order decided, and the search and the grab, each
     # searching again, could pick two releases. A tie is broken by the swarm, then by the name: the same
     # set always ranks the same way.
     scored.sort(key=lambda x: (-x[1], -x[0].seeders, x[0].title, x[0].provider))
 
-    def audio_points(release: TrackerResult) -> int:
-        """The part of a release's score its audio codec gives."""
-        return sum(
-            int(categorical_points("audio", str(release.audio).casefold(), cf) * c.weight)
-            for c, cf in zip(ranking.criteria, cf_values, strict=True)
-            if c.field == "audio" and cf is not None and release.audio is not None
+    def parting_points(release: TrackerResult) -> int:
+        """The part of a release's score that places its quality among the others."""
+        points = sum(
+            _points(release, c, values, language_of)
+            for c, values in criteria
+            if c.field in _PARTING or (c.field in _PREFERABLE and _puts_first(release, c.field, first))
         )
+        return points if cost_apart else points + bonus_of(release)
 
-    return _lightest_first(scored, language_of or (lambda result: result.language), audio_points, cost_apart)
+    return _lightest_first(scored, lambda r: _picture(r, criteria, said, first), parting_points, cost_apart)

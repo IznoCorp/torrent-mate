@@ -290,7 +290,8 @@ def light_ones(
         """The minutes past which a release is not doubted: a film's own limit, or that of the episodes it holds."""
         return None if kind == "movie" else longest_held(release.title, aired_count)
 
-    if not any(undersized(one, at_most(one)) for one, _score in ranked):
+    film = kind == "movie"
+    if not any(undersized(one, at_most(one), film=film) for one, _score in ranked):
         return []
     length = length_of()
     if length is None:
@@ -302,7 +303,7 @@ def light_ones(
             return length
         return length.minutes_of(episodes_listed(release.title, bare_numbers=True))
 
-    light = [pair for pair in ranked if undersized(pair[0], minutes(pair[0]))]
+    light = [pair for pair in ranked if undersized(pair[0], minutes(pair[0]), film=film)]
     if light:
         log.info(
             "acquire.search.undersized",
@@ -704,6 +705,7 @@ def rank_candidates(
             exclude_hashes=exclude_hashes,
             language_of=language_of,
             cost_apart=cost_limits.prefer_low_ratio_cost,
+            preferred=profile.override.prefers,
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
@@ -727,7 +729,7 @@ def rank_candidates(
         return None if tracker_ratio_state_of is None else tracker_ratio_state_of(tracker)
 
     def quality(result: TrackerResult) -> tuple[object, ...]:
-        return (is_french(result), *quality_of(result, language_of))
+        return (is_french(result), *quality_of(result, ranking, language_of, profile.override.prefers))
 
     def cheapest_copy(kept: TrackerResult) -> tuple[TrackerResult, int]:
         offered = [

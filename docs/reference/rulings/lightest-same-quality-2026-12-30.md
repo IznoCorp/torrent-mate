@@ -15,7 +15,8 @@
   plus légère des 5.1, quel que soit le format. Gain : beaucoup moins de ratio et de place, comme « L'Odyssée » à 3,1 Go
   au lieu de 13,3. Coût : le plus souvent un son 5.1 compressé au lieu d'un son sans perte. »
 
-How it is read:
+How it is read (what it says of codec, container and source is completed by
+[`same-quality-any-codec-2027-01-01.md`](same-quality-any-codec-2027-01-01.md): they part no two qualities any more):
 
 - HDLight and 4KLight are no quality of their own: such a release stands with those of the same resolution, codec,
   container and source, and the lightest of them goes first.
