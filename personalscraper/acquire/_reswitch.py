@@ -265,6 +265,42 @@ class _Reading:
 
 
 @dataclass(frozen=True)
+class SwitchedDownload:
+    """One dead download the pass removed, and the request it left to be taken again.
+
+    Attributes:
+        wanted_id: The request.
+        old_hash: The dead torrent's hash.
+        name: Its name.
+    """
+
+    wanted_id: int
+    old_hash: str
+    name: str
+
+
+@dataclass(frozen=True)
+class ReplacedDownload:
+    """What is told of a dead download switched.
+
+    Attributes:
+        media_ref: The title's provider ids.
+        kind: ``movie`` or ``show``.
+        title: The title, with its season and episode.
+        old_hash: The dead torrent's hash.
+        stopped: The dead release's name.
+        release: The name of the release taken instead; ``None`` while none was taken.
+    """
+
+    media_ref: MediaRef
+    kind: Literal["movie", "show"]
+    title: str
+    old_hash: str
+    stopped: str
+    release: str | None
+
+
+@dataclass(frozen=True)
 class ReswitchSummary:
     """Counts of one reswitch pass (feeds the run row / CLI output).
 
@@ -304,6 +340,8 @@ class ReswitchSummary:
     rules_unknown: tuple[str, ...] = field(default=(), compare=False)
     #: The wanted rows switched, for the caller to search at once (compared by no equality).
     switched_rows: tuple[int, ...] = field(default=(), compare=False)
+    #: Each dead download removed, for those who follow its title to be told (compared by no equality).
+    switched: tuple[SwitchedDownload, ...] = field(default=(), compare=False)
 
 
 def _received_nothing(item: TorrentItem) -> bool:
@@ -1116,6 +1154,7 @@ def reswitch_stalled(
     owed: list[str] = []
     unruled: list[str] = []
     switched_rows: list[int] = []
+    switched: list[SwitchedDownload] = []
     for read in dead:
         item, info_hash = read.item, read.grabbed_hash.lower()
         if only is not None and info_hash not in only:
@@ -1220,6 +1259,7 @@ def reswitch_stalled(
         event_bus.emit(GrabReswitched(media_ref=read.media_ref, old_hash=read.grabbed_hash, reason=reason))
         reswitched += 1
         switched_rows.append(read.wanted_id)
+        switched.append(SwitchedDownload(read.wanted_id, info_hash, item.name))
         log.info(
             "acquire.reswitch.switched",
             wanted_id=read.wanted_id,
@@ -1250,6 +1290,7 @@ def reswitch_stalled(
         seeding_owed=tuple(owed),
         rules_unknown=tuple(unruled),
         switched_rows=tuple(switched_rows),
+        switched=tuple(switched),
     )
 
 

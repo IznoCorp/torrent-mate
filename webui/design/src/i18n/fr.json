@@ -2985,7 +2985,7 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions par Plex à votre compte et, si vous voyez Système, les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue. Une connexion par mot de passe n'y laisse pas d'avis, et les notifications d'acquisitions et de trackers n'y sont pas listées : leurs écrans les gardent.",
+          "holds": "Cette liste garde les connexions par Plex à votre compte et, si vous voyez Système, les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue. Elle garde aussi le remplacement d'un téléchargement arrêté, pour les titres que vous suivez. Une connexion par mot de passe n'y laisse pas d'avis, et les autres notifications d'acquisitions et de trackers n'y sont pas listées : leurs écrans les gardent.",
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -6845,6 +6845,14 @@
           "title": "Meilleure version rangée",
           "body": "Une meilleure version de {{title}} est arrivée."
         },
+        "replaced": {
+          "title": "Téléchargement remplacé",
+          "body": "{{title}} : le téléchargement n'avançait plus. Arrêté : {{stopped}}. À la place : {{release}}."
+        },
+        "stopped": {
+          "title": "Téléchargement arrêté",
+          "body": "{{title}} : le téléchargement n'avançait plus et a été retiré ({{stopped}}). Une autre release est cherchée."
+        },
         "better_quality": {
           "title": "Meilleure version rangée",
           "body": "{{title}} est maintenant en {{quality}}."
@@ -7381,6 +7389,10 @@
         "audio_missingEpisodesShared": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ces fichiers, aucune ne peut donc être écartée seule : gardez-les tels quels, ou abandonnez-les.",
         "audio_missingEpisodesGivenUp": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez ces fichiers tels quels, ou abandonnez-les.",
         "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
+      },
+      "grab": {
+        "replaced": "« {{name}} » : téléchargement arrêté, remplacé. Arrêté : {{stopped}}. À la place : {{release}}.",
+        "stopped": "« {{name}} » : téléchargement arrêté ({{stopped}}), une autre release est cherchée."
       },
       "follow": {
         "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",

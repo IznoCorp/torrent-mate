@@ -2985,7 +2985,7 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. A password sign-in leaves no notice here, and the acquisition and tracker notifications are not listed here: their screens keep them.",
+          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. It also keeps the replacement of a stopped download, for the titles you follow. A password sign-in leaves no notice here, and the other acquisition and tracker notifications are not listed here: their screens keep them.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -6844,6 +6844,14 @@
           "title": "Better version filed",
           "body": "A better version of {{title}} has arrived."
         },
+        "replaced": {
+          "title": "Download replaced",
+          "body": "{{title}}: the download had stopped moving. Stopped: {{stopped}}. Taken instead: {{release}}."
+        },
+        "stopped": {
+          "title": "Download stopped",
+          "body": "{{title}}: the download had stopped moving and was removed ({{stopped}}). Another release is being looked for."
+        },
         "better_quality": {
           "title": "Better version filed",
           "body": "{{title}} is now in {{quality}}."
@@ -7380,6 +7388,10 @@
         "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
         "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
         "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
+      },
+      "grab": {
+        "replaced": "“{{name}}”: download stopped and replaced. Stopped: {{stopped}}. Taken instead: {{release}}.",
+        "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."
       },
       "follow": {
         "film_ended": "“{{name}}” is in your library: this film leaves your follows.",

@@ -188,6 +188,10 @@
       "audio_missingEpisodesGivenUp": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez ces fichiers tels quels, ou abandonnez-les.",
       "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
     },
+    "grab": {
+      "replaced": "« {{name}} » : téléchargement arrêté, remplacé. Arrêté : {{stopped}}. À la place : {{release}}.",
+      "stopped": "« {{name}} » : téléchargement arrêté ({{stopped}}), une autre release est cherchée."
+    },
     "follow": {
       "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
       "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
