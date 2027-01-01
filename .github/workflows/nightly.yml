@@ -99,7 +99,8 @@ jobs:
       - uses: ./.github/actions/locked-install
       - run: uv sync --locked --python 3.12 --extra dev --extra e2e
       - uses: ./.github/actions/apt-mirror
-      - run: python -m playwright install --with-deps chromium
+      # WebKit and Firefox play `test_other_engines.py` alone: the few paths they did otherwise than Chromium.
+      - run: python -m playwright install --with-deps chromium firefox webkit
         timeout-minutes: 10
       - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15 --junitxml=junit.xml
         env:

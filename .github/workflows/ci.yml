@@ -993,7 +993,8 @@ jobs:
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       - uses: ./.github/actions/apt-mirror
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-      - run: python -m playwright install --with-deps chromium
+      # WebKit and Firefox play `test_other_engines.py` alone: the few paths they did otherwise than Chromium.
+      - run: python -m playwright install --with-deps chromium firefox webkit
         timeout-minutes: 10
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       # Each test has its own data directory, server and browser context: four at once.

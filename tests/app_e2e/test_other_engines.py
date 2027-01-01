@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.app_e2e.conftest import AppServer
-from tests.app_e2e.test_lists_hold_still import _open, _serve
+from tests.app_e2e.test_lists_hold_still import ROWS, _open, _serve
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page, Playwright
+    from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 
 pytestmark = pytest.mark.app_e2e
 
@@ -45,6 +45,24 @@ def browser(playwright_driver: Playwright, request: pytest.FixtureRequest) -> It
         launched.close()
 
 
+@pytest.fixture
+def context(browser: Browser) -> Iterator[BrowserContext]:
+    """A French context at a phone's width, without the service worker.
+
+    Once it holds the page, Playwright's routes are not asked in these engines, and the invented answers go unserved.
+
+    Args:
+        browser: The browser.
+
+    Yields:
+        The context.
+    """
+    opened = browser.new_context(locale="fr-FR", viewport={"width": 390, "height": 844}, service_workers="block")
+    opened.set_default_timeout(5_000)
+    yield opened
+    opened.close()
+
+
 def test_a_row_held_by_its_poster_is_swiped_away(app_server: AppServer, signed_in_page: Page) -> None:
     """Firefox picked the picture up, and the row stayed; a mouse's click then opened what had just left."""
     page = signed_in_page
@@ -63,9 +81,8 @@ def test_a_row_held_by_its_poster_is_swiped_away(app_server: AppServer, signed_i
     page.mouse.move(across + 60, down, steps=4)
     page.mouse.move(across + 140, down, steps=4)
     page.mouse.up()
-    # READ WHILE IT LEAVES: WebKit sends the refusal past the route above, to a server that knows no such title.
-    page.locator("#sugitems > .gone", has_text=title).first.wait_for(state="attached")
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(600)
+    assert title not in page.evaluate(ROWS)
     assert page.url == f"{app_server.origin}/discover"
 
 
@@ -80,7 +97,9 @@ def test_a_list_of_choices_is_as_tall_as_the_fields_beside_it(app_server: AppSer
 
 
 @pytest.mark.parametrize(
-    ("address", "field"), [("/acquisition/rules/new", "#creation-criterion"), ("/media", "#libq")], ids=["form", "search"]
+    ("address", "field"),
+    [("/acquisition/rules/new", "#creation-criterion"), ("/media", "#libq")],
+    ids=["form", "search"],
 )
 def test_the_keyboard_s_ring_is_drawn_on_a_field(
     app_server: AppServer, signed_in_page: Page, address: str, field: str

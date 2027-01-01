@@ -11,7 +11,7 @@ ONE FILE PER SURFACE, and the lane grows with the server: an operation v1 starts
 gets its surface's file here, against the same fixtures.
 
 The lane runs under the ``app_e2e`` marker only (``pytest -m app_e2e tests/app_e2e``),
-because it needs the built client and a Playwright Chromium; continuous integration
+because it needs the built client and Playwright's browsers; continuous integration
 builds both in its own job.
 """
 
