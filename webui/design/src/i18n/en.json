@@ -562,7 +562,7 @@
       "invalid_category_name": "This setting was not saved: a category name is written in lowercase letters, digits and underscores, and starts with a letter.",
       "category_name_taken": "This setting was not saved: this name is already that of a TorrentMate category.",
       "folder_name_invalid": "This setting was not saved: it takes the name of one folder, with no “/” or “\\”, and neither “.” nor “..”.",
-      "folder_name_taken": "This setting was not saved: another category already uses this folder.",
+      "folder_name_taken": "This setting was not saved: this folder belongs to a category of another kind (films, shows or audiobooks).",
       "folder_missing": "This setting was not saved: this folder does not exist.",
       "unknown_tracker": "This setting was not saved: a tracker it names is not configured.",
       "unknown_file_type": "This setting was not saved: a file type it names does not exist.",

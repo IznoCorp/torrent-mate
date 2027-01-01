@@ -346,7 +346,7 @@ def test_the_default_profile_s_audio_saved_is_what_the_search_filters_on(rig: Ri
 
 def test_a_rewrite_the_loader_would_refuse_is_written_as_plain_json(rig: Rig, writer: Actor) -> None:
     """NUL then a digit is dumped by JSON5 as an escape it refuses: the file written still loads."""
-    value = "\x001 "
+    value = "\x001"
 
     rig.save.update(writer, "categories", {"categories.movies.folder_name": value}, rig.digest("categories"))
 
@@ -474,6 +474,41 @@ def test_a_category_folder_another_category_uses_is_refused(rig: Rig, writer: Ac
 
     assert refused.value.params["keys"] == ["categories.movies.folder_name"]
     assert refused.value.params["codes"] == ["folder_name_taken"]
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize(("category", "other"), [("anime", "tv shows"), ("movies_animation", "Movies")])
+def test_categories_of_one_kind_may_share_a_folder(rig: Rig, writer: Actor, category: str, other: str) -> None:
+    """Shows with shows, films with films: the folder holds what is filed one way."""
+    key = f"categories.{category}.folder_name"
+
+    rig.save.update(writer, "categories", {key: other}, rig.digest("categories"))
+
+    assert rig.values("categories")["categories"][category]["folder_name"] == other
+
+
+@pytest.mark.parametrize("folder", [" films", "films ", "films\t", " movies animation "])
+def test_a_folder_name_with_blanks_around_it_is_refused(rig: Rig, writer: Actor, folder: str) -> None:
+    """The disks keep them, and nobody sees them: two folders that read the same."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "categories", {"categories.movies.folder_name": folder}, rig.digest("categories"))
+
+    assert refused.value.params["codes"] == ["folder_name_invalid"]
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("value", [1e9, 1e20])
+@pytest.mark.parametrize("key", ["thresholds.min_free_space_staging_gb", "thresholds.min_free_space_disk_gb"])
+def test_an_absurd_minimum_of_free_space_is_refused(rig: Rig, writer: Actor, key: str, value: float) -> None:
+    """No disk has it: nothing would ever be taken in."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "thresholds", {key: value}, rig.digest("thresholds"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["less_than_equal"], "limits": ["10000"]}
     assert rig.snapshot() == before
 
 
