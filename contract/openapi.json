@@ -14211,6 +14211,8 @@
             "enum": [
               "download",
               "library-folder",
+              "library-season",
+              "library-leftover",
               "library-file",
               "index",
               "index-duplicate",
@@ -14218,7 +14220,7 @@
               "quarantined",
               null
             ],
-            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a medium's folder, a season's folder, something inside one of those (`library-leftover`: a residue folder, its medium stays) or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
           },
           "partial": {
             "type": "boolean",

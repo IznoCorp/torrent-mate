@@ -1259,6 +1259,29 @@ def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, cl
     ]
 
 
+@pytest.mark.parametrize(
+    ("below", "removed"),
+    [
+        ("films/Other (2021)", "library-folder"),
+        ("series/Show (2020)/Saison 02", "library-season"),
+        ("series/Show (2020)/Specials", "library-season"),
+        ("films/Other (2021)/.actors", "library-leftover"),
+        ("series/Show (2020)/Saison 02/.actors", "library-leftover"),
+        ("series/Show (2020)/Trailers", "library-leftover"),
+    ],
+)
+def test_a_journal_row_says_how_much_of_the_medium_went(
+    config: Config, store: AppStore, clock: _Clock, below: str, removed: str
+) -> None:
+    """A cleaned ``.actors`` read as the film's folder deleted; the path of a row already written tells which."""
+    path = str(config.disks[0].path / below)
+    record_destruction(config.app_db_path, op="delete", path=path, actor="disk-clean", detail="disk-clean: x")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.removed for row in rows] == [removed]
+
+
 def test_a_purged_quarantine_entry_is_named_by_the_folder_it_was(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:

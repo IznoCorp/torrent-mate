@@ -3160,6 +3160,8 @@
       "removed": {
         "download": "download deleted with its torrent, the library lost nothing",
         "library-folder": "folder deleted from the library",
+        "library-season": "a season's folder deleted from the library",
+        "library-leftover": "something inside a medium's folder deleted, the folder stays",
         "library-file": "file deleted from the library",
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",

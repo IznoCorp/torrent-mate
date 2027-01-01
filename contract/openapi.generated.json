@@ -5328,6 +5328,8 @@
             "enum": [
               "download",
               "library-folder",
+              "library-season",
+              "library-leftover",
               "library-file",
               "index",
               "index-duplicate",

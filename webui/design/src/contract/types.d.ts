@@ -3346,10 +3346,10 @@ export interface components {
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
             /**
-             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation
+             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a medium's folder, a season's folder, something inside one of those (`library-leftover`: a residue folder, its medium stays) or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation
              * @enum {string|null}
              */
-            removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | "quarantined" | null;
+            removed?: "download" | "library-folder" | "library-season" | "library-leftover" | "library-file" | "index" | "index-duplicate" | "work" | "quarantined" | null;
             /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
             partial?: boolean;
             /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
