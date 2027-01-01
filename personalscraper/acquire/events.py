@@ -24,6 +24,17 @@ from personalscraper.core.identity import MediaRef
 
 
 @dataclass(frozen=True, kw_only=True)
+class RatioPassChanged(Event):
+    """RWK's pass moved on: it started, a candidate was judged or taken, or it ended.
+
+    Attributes:
+        run_uid: The request whose results moved.
+    """
+
+    run_uid: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class SeriesFollowed(Event):
     """A TV series or movie was added to the follow list.
 
@@ -836,6 +847,7 @@ __all__ = [
     "PreprodPurgeCompleted",
     "RatioAlertRaised",
     "RatioMeasured",
+    "RatioPassChanged",
     "SeasonAbsorbedEpisodes",
     "SeasonEscalatedAfterEpisodeFailures",
     "SeasonFellBackToEpisodes",

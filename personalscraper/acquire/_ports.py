@@ -1283,6 +1283,50 @@ class TrackerHealthSubStore(Protocol):
 
 
 @runtime_checkable
+class RatioSubStore(Protocol):
+    """Writer + reader for RWK's ``ratio_pass`` and ``ratio_take`` tables (migration 066)."""
+
+    def save_pass(self, run_uid: str, started_at: int, body: str) -> None:
+        """Write a pass, over its earlier state.
+
+        Args:
+            run_uid: The request it ran under.
+            started_at: When it started, Unix epoch seconds.
+            body: The pass, JSON.
+        """
+        ...
+
+    def last_pass(self) -> str | None:
+        """Read the latest pass.
+
+        Returns:
+            Its JSON body, ``None`` when none is kept.
+        """
+        ...
+
+    def record_take(self, info_hash: str, tracker: str, taken_at: int) -> None:
+        """Keep one take.
+
+        Args:
+            info_hash: The torrent's info-hash.
+            tracker: Its tracker.
+            taken_at: When, Unix epoch seconds.
+        """
+        ...
+
+    def taken_since(self, tracker: str, since: int) -> int:
+        """Count the takes of a tracker since a moment.
+
+        Args:
+            tracker: The tracker.
+            since: Unix epoch seconds.
+
+        Returns:
+            The count.
+        """
+        ...
+
+
 class AcquireStore(Protocol):
     """Full store contract for the acquisition lobe (RP3).
 
@@ -1378,6 +1422,11 @@ class AcquireStore(Protocol):
     @property
     def torrent_uploads(self) -> TorrentUploadSubStore:
         """``torrent_upload`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def ratio(self) -> RatioSubStore:
+        """``ratio_pass``/``ratio_take`` sub-store (opens on access)."""
         ...
 
     @property
