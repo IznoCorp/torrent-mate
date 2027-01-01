@@ -10600,7 +10600,7 @@
         "operationId": "keepLibraryFolder",
         "x-rights": "library.delete",
         "summary": "Same medium: keep one folder, delete the others",
-        "description": "After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 404 `media.not_found` when the id is not held twice any more: nothing is deleted. While a run or a dispatch holds one of them, `outcome: queued`: the act waits its turn, and the state `seen` names is compared again then.",
+        "description": "After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 409 `library.kept_video_unsound` (`params.file`) when a video of the folder kept is damaged, unreadable or changed since it was analysed, 404 `media.not_found` when the id is not held twice any more: nothing is deleted. While a run or a dispatch holds one of them, or when the folder kept holds more than one video to read, `outcome: queued`: the act waits its turn, and the state `seen` names is compared again then.",
         "tags": [
           "library"
         ],
@@ -20221,6 +20221,7 @@
           "library.correction_gone",
           "library.file_not_waiting",
           "library.folder_unreadable",
+          "library.kept_video_unsound",
           "library.locked",
           "library.disk_away",
           "library.id_elsewhere",

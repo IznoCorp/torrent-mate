@@ -873,3 +873,37 @@ class TestTopLargestCountsEpisodeFiles:
         assert ranked["Silo"] == 9.0, (
             f"expected 8 GiB of episodes (branch 1) + 1 GiB of unlinked sidecar (branch 2), got {ranked.get('Silo')}"
         )
+
+
+@pytest.mark.parametrize(
+    ("beside", "held"),
+    [
+        (("Film.fr.srt",), ["fr"]),
+        (("Film.VOSTFR.ass",), ["fr"]),
+        (("Subs/French.srt",), ["fr"]),
+        (("Film.en.srt",), ["en"]),
+        # A forced one subtitles the foreign lines alone: it is no French subtitle of the film.
+        (("Film.fr.forced.srt",), []),
+        (("Film.nfo",), []),
+        ((), []),
+    ],
+)
+def test_the_subtitle_files_beside_a_video_are_counted(beside: tuple[str, ...], held: list[str]) -> None:
+    """A film holding « .fr.srt » beside its video is not said to lack French subtitles."""
+    from personalscraper.insights.analytics import analyze_from_index
+
+    conn = _make_conn()
+    item = TestAnalyzeFromIndexExtraBranches()._seed_full_item(conn, title="Film")
+    (disk_id,) = conn.execute("SELECT disk_id FROM path").fetchone()
+    for name in beside:
+        folder, _, filename = f"films/Film/{name}".rpartition("/")
+        conn.execute("INSERT OR IGNORE INTO path (disk_id, rel_path) VALUES (?, ?)", (disk_id, folder))
+        conn.execute(
+            "INSERT INTO media_file (path_id, filename, size_bytes, mtime_ns, scan_generation, last_verified_at) "
+            "SELECT id, ?, 1, 0, 1, 1 FROM path WHERE rel_path = ?",
+            (filename, folder),
+        )
+
+    [analysed] = analyze_from_index(conn).items
+
+    assert item and analysed.files[0].subtitle_languages == held

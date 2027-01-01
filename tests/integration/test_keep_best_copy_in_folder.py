@@ -17,7 +17,7 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.library import deleting, episode_copies
+from personalscraper.app.library import deleting, kept_video
 from personalscraper.core.video_length import Damage
 from personalscraper.i18n import Language, t, use_language
 from tests.integration.test_keep_best_copy_cli import (
@@ -25,6 +25,9 @@ from tests.integration.test_keep_best_copy_cli import (
     _SEASON,
     _UHD,
     Shelf,
+    _changed_since_read,
+    _Headers,
+    _headers,
     _the_maintenance_requests_command,
     shelf,
 )
@@ -36,7 +39,7 @@ __all__ = ["shelf"]
 def damaged(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Damage]]:
     """What the reading of each file answers, by name; sound unless said."""
     said: dict[str, Damage] = {}
-    monkeypatch.setattr(episode_copies, "damage_of", lambda path: said.get(path.name))
+    monkeypatch.setattr(kept_video, "damage_of", lambda path: said.get(path.name))
     yield said
 
 
@@ -582,3 +585,30 @@ def test_a_show_named_by_a_name_two_shows_bear_deletes_nothing(shelf: Shelf) -> 
     assert shelf.run("library-keep-best-copy", "--in-folder", "--apply", "--show", "Show (2020)").exit_code == 1
     assert lesser.exists()
     assert _run(shelf, "--apply", "--show", "21")["deleted"] == 1
+
+
+def test_the_videos_of_a_doubled_episode_are_read_again_by_the_command(shelf: Shelf) -> None:
+    """The episode held twice is read; the episode held once is not."""
+    first, second = shelf.show(2)
+    best = _put(shelf, first, "S01E01 - A.mkv", "a")
+    lesser = _put(shelf, first, "Show.S01E01.mkv", "b", video=_HD)
+    _put(shelf, second, "S01E02 - B.mkv", "c")
+    _changed_since_read(shelf)
+    reader = _Headers(shelf)
+
+    with _headers(reader):
+        [entry] = _run(shelf)["episodes"]
+
+    assert entry["reason"] is None and set(_verdicts(entry).values()) == {"keep", "delete"}
+    assert sorted(reader.read) == sorted([best, lesser])
+
+
+def test_the_file_a_reason_is_about_is_written_once(shelf: Shelf) -> None:
+    """Inside one folder a file is its own « copy »: its path is not said twice."""
+    release = shelf.show(1)[0]
+    _put(shelf, release, "S01E01 - A.mkv", "a")
+    _put(shelf, release, "Show.S01E01.mkv", "b", video=_HD, size=9)
+
+    [entry] = _run(shelf)["episodes"]
+
+    assert (entry["reason"], entry["detail"]) == ("lesser_heavier", "Saison 01/Show.S01E01.mkv")

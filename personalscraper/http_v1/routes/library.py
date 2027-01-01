@@ -385,7 +385,8 @@ def keep_library_folder(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``keep``.
         AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.
-        AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``; nothing deleted.
+        AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``library.kept_video_unsound``;
+            nothing deleted.
         AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.
     """
     provider, provider_id = body.ref.provider.value, body.ref.provider_id

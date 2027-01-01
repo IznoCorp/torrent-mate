@@ -101,7 +101,8 @@ SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, 
        f.enriched_at IS NULL
          OR f.enriched_at < (f.mtime_ns / 1000000000)
          OR f.enriched_at < (COALESCE(f.ctime_ns, 0) / 1000000000),
-       f.enriched_at IS NULL OR f.enriched_at < (f.mtime_ns / 1000000000)
+       f.enriched_at IS NULL OR f.enriched_at < (f.mtime_ns / 1000000000),
+       f.enriched_at
 FROM media_file f
 JOIN media_release r ON r.id = f.release_id
 LEFT JOIN episode e ON e.id = r.episode_id
@@ -159,8 +160,10 @@ class IndexFile:
         stale: Whether its streams were never read, or predate that time or its change time:
             they may describe a file since replaced. A copy carries its source's modification
             time over, so a replacing file can look older than the enrichment; never its
-            change time.
+            change time. ``library-keep-best-copy`` reads such a video again before judging it.
         unread: Whether a pass still has to read it: never read, or written since. A mere rename is not one.
+        read_at: When its streams were read, epoch seconds; ``None`` when never. A change time on the disk later
+            than it, which the index may not have seen, says they may describe a file since replaced.
     """
 
     file_id: int
@@ -172,6 +175,7 @@ class IndexFile:
     mtime_ns: int
     stale: bool
     unread: bool = False
+    read_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -211,9 +215,8 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
     spellings: dict[tuple[int, str], dict[str, None]] = {}
     files: dict[tuple[int, str], list[IndexFile]] = {}
     for row in conn.execute(_ITEM_FILES_SQL, (item_id, item_id)).fetchall():
-        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns, stale, unread = (
-            row
-        )
+        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns = row[:11]
+        stale, unread, read_at = row[11:]
         parts = rel_path.strip("/").split("/")
         spelling = "/".join(parts[:MEDIA_FOLDER_DEPTH])
         key = (disk_id, unicodedata.normalize("NFC", spelling))
@@ -230,7 +233,7 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
         )
         name = unicodedata.normalize("NFC", "/".join([*parts[MEDIA_FOLDER_DEPTH:], filename]))
         files.setdefault(key, []).append(
-            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale), bool(unread))
+            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale), bool(unread), read_at)
         )
     return [
         IndexCopy(key[0], *disks[key][:2], disks[key][2], key[1], tuple(spellings[key]), tuple(files[key]))

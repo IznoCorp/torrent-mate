@@ -476,3 +476,23 @@ class TestAudioSubtitleSkippedBranches:
         assert result.total_recommendations == 1
         rec = result.items[0]
         assert all("subtitle" not in r.lower() for r in rec.reasons)
+
+
+@pytest.mark.parametrize(
+    ("size_bytes", "saved_bytes"),
+    [
+        # A small file of a rejected codec: four tenths of it.
+        (100_000_000, 40_000_000),
+        # A film a little over the size allowed: what is over it.
+        (10 * 1024**3 + 20_000_000, 20_000_000),
+    ],
+)
+def test_a_small_saving_is_not_rounded_to_nothing(size_bytes: int, saved_bytes: int) -> None:
+    """Each saving and their total keep their bytes: the interface words the size."""
+    prefs = LibraryPrefs(video=VideoPrefs(max_size_movie_gb=10.0))
+    items = [_make_movie(codec="mpeg2" if size_bytes < 1024**3 else "hevc", size_gb=size_bytes / 1024**3)]
+
+    result = generate_recommendations(items, prefs)
+
+    assert round((result.items[0].estimated_savings_gb or 0) * 1024**3) == saved_bytes
+    assert round(result.estimated_total_savings_gb * 1024**3) == saved_bytes

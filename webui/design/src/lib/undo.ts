@@ -11,8 +11,11 @@ import { sayWriteHeld } from "./say-write-failure";
 import { toast } from "./shell-doors";
 import type { Message } from "../ui/toast";
 
-/** What an undo came to: done, kept by the outbox, waiting its turn, which it said itself, or refused, and why. */
-export type UndoEnd = "done" | "held" | "queued" | { refused: string };
+/**
+ * What an undo came to: done, kept by the outbox, waiting its turn, which it said itself, refused, and why, or over:
+ * another act left nothing to undo, said with no button.
+ */
+export type UndoEnd = "done" | "held" | "queued" | { refused: string } | { over: string };
 
 /** An act that can be undone, as its message says it. */
 export type Undoable = {
@@ -40,6 +43,7 @@ async function run(act: Undoable): Promise<void> {
   if (end === "held") return sayWriteHeld();
   if (end === "queued") return;
   if (end === "done") return void toast?.show({ message: act.undone });
+  if ("over" in end) return void toast?.show({ message: end.over });
   toast?.show(undoable({ ...act, said: end.refused }));
 }
 

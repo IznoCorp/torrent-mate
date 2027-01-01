@@ -47,7 +47,7 @@ describe("the end of an act", () => {
   });
 
   it.each([
-    ["reclassify_staged", "setAside"], ["restore_reclassified", "restored"], ["enqueue_staged", "sorted"], ["return_quarantined", "quarantine"],
+    ["reclassify_staged", "sorted"], ["restore_reclassified", "restored"], ["enqueue_staged", "sorted"], ["return_quarantined", "quarantine"],
   ] as const)("says %s refused for what is gone was already done", (verb, place) => {
     const said = endWords(ended({ verb, outcome: "refused", reason: "media.not_found" }));
     expect(said).toContain(say(`alreadyDone.${place}`));
@@ -130,6 +130,9 @@ describe("the end of an act", () => {
     ["a correction refused, with its reason",
       ended({ verb: "undo_correction", outcome: "refused", reason: "library.correction_refused", correctionBlock: "name_taken" }),
       () => say("end.refused", { title: "Voyage", reason: i18next.t("screens.maintenance.offCatalogue.block.name_taken") })],
+    ["a kept folder whose video is not sound, said once that nothing went",
+      ended({ verb: "keep_folder", outcome: "refused", reason: "library.kept_video_unsound" }),
+      () => say("end.refusedSaid", { title: "Voyage", reason: "Dans le dossier à garder, une vidéo est abîmée, illisible ou a changé depuis son analyse\u00a0: rien n'a été supprimé." })],
     ["a file that waits no more, said once that nothing changed",
       ended({ verb: "correct_episode", outcome: "refused", reason: "library.file_not_waiting" }),
       () => say("end.refusedSaid", { title: "Voyage", reason: i18next.t("refusals.library.file_not_waiting") })],

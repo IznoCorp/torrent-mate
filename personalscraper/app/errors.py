@@ -97,6 +97,7 @@ class RefusalCode(StrEnum):
     LIBRARY_CORRECTION_GONE = "library.correction_gone"
     LIBRARY_FILE_NOT_WAITING = "library.file_not_waiting"
     LIBRARY_FOLDER_UNREADABLE = "library.folder_unreadable"
+    LIBRARY_KEPT_VIDEO_UNSOUND = "library.kept_video_unsound"
     LIBRARY_LOCKED = "library.locked"
     LIBRARY_DISK_AWAY = "library.disk_away"
     LIBRARY_ID_ELSEWHERE = "library.id_elsewhere"

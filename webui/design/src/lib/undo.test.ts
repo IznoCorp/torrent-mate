@@ -42,6 +42,12 @@ describe("an undo", () => {
     expect(undo).toHaveBeenCalledTimes(2);
   });
 
+  it("is said done already without an undo to press", async () => {
+    answer({ over: "already" });
+    await settled();
+    expect(shown.at(-1)).toEqual({ message: "already" });
+  });
+
   it("says nothing more when it waits its turn, which it said itself", async () => {
     answer("queued");
     await settled();

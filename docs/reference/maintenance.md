@@ -226,6 +226,24 @@ an episode correction under way; index work still owed to the folder; a folder h
 another medium; a torrent seeding from the folder, and any case where that cannot be told (the client not answering, or
 none configured). A writer running refuses the whole command, as for every hand command.
 
+## The video that stays is proved before anything goes
+
+Both forms of `library-keep-best-copy`, and « keep this folder », ask one check of every video that stays
+(`app/library/kept_video.py`), on the disk, under the folders' locks, just before the others go: a regular readable
+file, of the indexed size and modification time, not changed since its streams were read (the change time the disk
+gives now), and sound (`core/video_length.damage_of`). Any doubt keeps every copy. A trial makes the same reading and
+says the same. A video whose change time moved is read again first and judged on what it holds now.
+
+Per file it reads its header, up to 200 blocks of 4 KiB spread over it (about 1 MiB more around each block of zeros),
+and for a Matroska or an MP4 the packets of its last 30 seconds, about 40 MB at 10 Mbit/s. It is never read whole: a
+hole of zeros that falls between two sampled blocks is not seen, and bytes overwritten by others than zeros are not seen
+either, however many, unless they stop the header or the last pictures from being read.
+
+Any other container (`.ts`, `.m2ts`, `.avi`) announces only what it holds, so a file of it cut short is only said
+shorter: when the video that would stay is one and runs more than 30 s under one that would go, `library-keep-best-copy`
+keeps every copy (`durations_differ`), in both forms and in the trial. « Keep this folder » does not compare durations:
+the person chooses.
+
 ## Several videos of one episode inside one folder
 
 `library-keep-best-copy` compares folders; `--in-folder` compares the videos of one episode lying in one directory of a
@@ -243,8 +261,8 @@ Two files are copies only when their names say the very same episodes (`episode_
   French subtitle lost, never a heavier file deleted, durations within 5 %.
 - **All stay, with the reason said**, when the ranges differ (`S01E01-E02` beside `S01E01`), a name is unsure, a part
   is named (`part`, `pt`, `cd`, `disc`, `partie`) and not the same on each, different contents bear different titles or
-  numbers in brackets (« A » and « A (2) » may be two episodes), a fact is unread (the index alone is read: an unread stream is « facts missing » until a scan enriches it), a file
-  differs from the index, or the file that would stay is damaged or unreadable (`core/video_length.damage_of`).
+  numbers in brackets (« A » and « A (2) » may be two episodes), a fact is unread (a stream the command cannot read is
+  « facts missing »), a file differs from the index, or the file that would stay is not proved (below).
 - A show's folder that owes seeding, or may, keeps every file of it: the deletion authority is asked of the whole
   folder, since an obligation may name it rather than the file.
 
@@ -352,7 +370,10 @@ folders, or several library entries, hold. The screen draws them above the listi
 
 - **the same medium, keep this one**: the other folders, and the entries that hold no file, go through the ordinary
   deletion (folder locks, seed obligations, sandbox guard, journal, index, Plex). All of them go or none does: a folder that
-  still owes its seeding keeps them all. `library-keep-best-copy` remains the hand command, which chooses by quality;
+  still owes its seeding keeps them all, and so does a kept video that is not proved (above), refused
+  `library.kept_video_unsound` (`params.file` names it). A kept folder of several videos takes the act's turn: no
+  request is held open while they are read, and its refusal is the queued act's end, which names the code and no file; a
+  folder of one video is answered at once. `library-keep-best-copy` remains the hand command, which chooses by quality;
 - **another medium**: the folder's identity waits for a decision, the wrong id left out of its candidates. Choosing one
   scrapes the folder in place and the index follows: `indexer/reidentify.py` gives the folder its own entry and removes the
   entry it left empty. Dismissing the decision leaves the folder as it was. The folder keeps what it owes: its seeding
@@ -361,8 +382,8 @@ folders, or several library entries, hold. The screen draws them above the listi
   take, the scrape is refused (`library_folder_taken`) and no file moves. The act asks `pipeline.control`, `library.delete`
   and `acquisition.see.others`, so that only an account able to settle the decision opens it.
 
-Both acts carry the fingerprint of the folders as they were shown (each video's name and size, on the disk and in the
-index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
+Both acts carry the fingerprint of the folders as they were shown (every file on the disk, and what the page says of each
+video: picture, codec, sound, subtitles, duration, episodes) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
 is not mounted, that cannot be read, whose videos are not the index's, or that another entry shares, refuses « keep this
 one » (`library.folder_unreadable`).
 

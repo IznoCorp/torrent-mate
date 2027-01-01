@@ -461,3 +461,16 @@ def test_a_value_the_registry_rules_out_is_handed_to_the_command_as_a_trial_only
     calls.clear()
     catalogue_hold._refuse_invalid(action, _stand_in(calls, refuses=True), (), {**typed, "only": "junk"})
     assert calls == []
+
+
+def test_an_apply_command_refused_beside_a_supervisor_advises_no_flag_it_does_not_have(store: AppStore) -> None:
+    """``library-keep-best-copy`` has no ``--dry-run``: its trial is the command typed without ``--apply``."""
+    _supervisor(store)
+
+    result = runner.invoke(app, ["library-keep-best-copy", "--in-folder", "--apply"])
+
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert "--dry-run" not in said and "--apply" in said, result.output
+    told = t("cli_core.write_hold.refused_flag_apply", command="library-keep-best-copy", flag="in-folder")
+    assert " ".join(told.split()) in said, result.output

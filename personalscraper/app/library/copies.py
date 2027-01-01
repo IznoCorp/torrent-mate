@@ -26,7 +26,7 @@ from typing import Final
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
 from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.core.clips import Kind, judge_videos
-from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIASES, file_words, language_code
+from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import (
     SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -34,9 +34,15 @@ from personalscraper.core.media_types import (
     is_trailer_path,
 )
 from personalscraper.core.path_forms import after_prefix
+from personalscraper.core.sidecar_subtitles import SUBTITLE_FOLDERS, subtitles_of, unplaced
+from personalscraper.core.sidecar_subtitles import Subtitle as _Subtitle
+from personalscraper.core.sidecar_subtitles import owner_of as _owner
+from personalscraper.core.sidecar_subtitles import read_name as _sidecar
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
+from personalscraper.core.video_length import end_is_read
+from personalscraper.i18n import t_code
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from personalscraper.indexer.library_view import audio_language, shown_language
 from personalscraper.indexer.release_linker import parse_episode_span
@@ -45,6 +51,7 @@ from personalscraper.scraper.episode_manager import is_untitled_special, may_be_
 __all__ = [
     "CopyReport",
     "CopyVerdict",
+    "FactWord",
     "FileFacts",
     "AudioTrack",
     "FolderContent",
@@ -83,7 +90,8 @@ class KeptWhole(StrEnum):
     EPISODES_DIFFER = "episodes_differ"
     """A show's copies hold different episodes."""
     DURATIONS_DIFFER = "durations_differ"
-    """Two copies of one video differ in duration by more than 5 %: one may be truncated."""
+    """Two copies of one video differ in duration by more than 5 %, or the one to keep, whose end cannot be read on the
+    disk, runs more than 30 s shorter: one may be truncated."""
     SEVERAL_VIDEOS = "several_videos"
     """A copy holds more than one video of the film, or of one episode."""
     FACTS_MISSING = "facts_missing"
@@ -220,21 +228,6 @@ class GroupReport:
 
 
 @dataclass(frozen=True)
-class _Subtitle:
-    """One subtitle of a video.
-
-    Attributes:
-        language: Its language, or ``None`` when nothing names it.
-        forced: Whether it is the forced one.
-        certain: Whether it is known to be this video's.
-    """
-
-    language: str | None
-    forced: bool
-    certain: bool
-
-
-@dataclass(frozen=True)
 class FolderContent:
     """What a media folder holds on disk that a deletion must account for.
 
@@ -245,6 +238,7 @@ class FolderContent:
         others: Every other file a deletion would lose (NFC), sorted.
         files: Every file of the folder but macOS's own (NFC): its size, and its modification time in whole seconds.
         hints: Those of *others* that only tell Plex who their folder is: nothing is lost with the folder.
+        changed: Each video's change time on disk, in whole seconds.
     """
 
     videos: Mapping[str, int]
@@ -253,6 +247,22 @@ class FolderContent:
     others: tuple[str, ...]
     files: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     hints: frozenset[str] = frozenset()
+    changed: Mapping[str, int] = field(default_factory=dict)
+
+
+def changed_since_read(changed_s: int, file: IndexFile) -> bool:
+    """Whether a video changed on the disk after its streams were read.
+
+    A copy carries its source's modification time over; the change time is the disk's own, and moves.
+
+    Args:
+        changed_s: Its change time on the disk now, in whole seconds.
+        file: Its index row.
+
+    Returns:
+        Whether it did; ``False`` for a row that says no reading time, which is ``stale`` on its own.
+    """
+    return file.read_at is not None and changed_s > file.read_at
 
 
 #: The file the application writes in each folder it scrapes, and the lines of it that only say who the folder is. A
@@ -262,9 +272,37 @@ _PLEX_IDENTITY: Final[frozenset[str]] = frozenset({"title", "show", "year", "tvd
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
 _DURATION_TOLERANCE_PERCENT: Final[int] = 5
+#: How much shorter than a copy that would go a kept video may run when its end is not read on the disk.
+_UNREAD_END_MS: Final[int] = 30_000
 
 #: What is missing of a file one of whose audio tracks names no language.
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
+_STALE: Final[str] = "streams read since the file changed"
+
+
+class FactWord(StrEnum):
+    """The words a person reads of a fact a file lacks (``cli_library.keep_best_copy.fact``)."""
+
+    VIDEO = "video"
+    VIDEO_CODEC = "video_codec"
+    AUDIO = "audio"
+    AUDIO_CODEC = "audio_codec"
+    AUDIO_LANGUAGE = "audio_language"
+    DURATION = "duration"
+    EPISODE = "episode"
+    OUTDATED = "outdated"
+
+
+#: Each fact a file may lack, and its words. A codec's is followed by its id.
+_FACT_WORDS: Final[dict[str, FactWord]] = {
+    "video": FactWord.VIDEO,
+    "audio": FactWord.AUDIO,
+    "duration": FactWord.DURATION,
+    "episode": FactWord.EPISODE,
+    _UNNAMED_AUDIO: FactWord.AUDIO_LANGUAGE,
+    _STALE: FactWord.OUTDATED,
+}
+_CODEC_FACTS: Final[dict[str, FactWord]] = {"video codec ": FactWord.VIDEO_CODEC, "audio codec ": FactWord.AUDIO_CODEC}
 
 #: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
 #: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
@@ -333,8 +371,6 @@ _AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
 _COMPANION_TAIL: Final = re.compile(
     r"(?:[._](?:[a-z]{2,8}(?:-[a-z]{2,4})?|\d))*(?:-(?:thumb|poster|fanart|banner|mediainfo))?", re.IGNORECASE
 )
-
-_SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
 
 
 def _is_extra(path: PurePosixPath) -> bool:
@@ -457,6 +493,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         symlinked sub folder, or a video that is a symlink (its bytes are somewhere else).
     """
     videos: dict[str, int] = {}
+    changed: dict[str, int] = {}
     subtitles: list[str] = []
     modified: dict[str, int] = {}
     others: list[str] = []
@@ -471,6 +508,7 @@ def read_folder(directory: Path) -> FolderContent | None:
                 if path.is_symlink():
                     return None
                 videos[relative], modified[relative] = files[relative]
+                changed[relative] = int(path.lstat().st_ctime)
             elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS:
                 subtitles.append(relative)
             elif not is_disposable(relative):
@@ -497,6 +535,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         others=tuple(sorted(others)),
         files=files,
         hints=frozenset(hints),
+        changed=changed,
     )
 
 
@@ -562,66 +601,16 @@ def frame_size_name(width: int, height: int) -> str:
     return "720p" if width >= 1260 or height >= 700 else "480p"
 
 
-def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
-    """Read a subtitle file's language and forced flag from its name.
-
-    Args:
-        text: What follows the video's name when *attached*, else the file's whole stem.
-        attached: Whether the file is named after its video; else only its last word is read
-            (the others may be the title's).
-
-    Returns:
-        ``(language, forced)``; the language ``None`` when the name states none.
-    """
-    words = file_words(text)
-    forced = "forced" in words
-    words = [word for word in words if word not in _SUBTITLE_FLAGS and not word.isdigit()]
-    if not attached:
-        words = words[-1:]
-    if not FRENCH_SUBTITLE_WORDS.isdisjoint(words):
-        return "fr", forced
-    known = [LANGUAGE_ALIASES[word] for word in words if word in LANGUAGE_ALIASES]
-    return (known[-1] if known else None), forced
-
-
-def _owner(stem: str, videos: Mapping[str, str]) -> str | None:
-    """The video stem a subtitle's stem is named after (the longest that fits), ``None`` when none."""
-    fitting = [
-        base for base in videos if (after := after_prefix(stem, base)) is not None and (not after or after[0] in ".-_ ")
-    ]
-    return max(fitting, key=len, default=None)
-
-
 def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
-    """The subtitle files that go with each video of a folder.
-
-    A video takes those named after it. One named after no video may go with any: it counts
-    toward what a copy may hold, but is certain only in a film's folder, which holds one film.
-
-    Args:
-        content: The folder's videos and subtitle files.
-        kind: ``"movie"`` or ``"show"``.
-
-    Returns:
-        ``{video: its subtitles}``.
-    """
-    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
-    found: dict[str, list[_Subtitle]] = {video: [] for video in content.videos}
-    strays: list[_Subtitle] = []
-    for subtitle in content.subtitles:
-        stem = str(PurePosixPath(subtitle).with_suffix(""))
-        owner = _owner(stem, videos)
-        if owner is not None:
-            language, forced = _sidecar(after_prefix(stem, owner) or "", attached=True)
-            found[videos[owner]].append(_Subtitle(language, forced, certain=True))
-        else:
-            language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
-            strays.append(_Subtitle(language, forced, certain=kind == "movie"))
-    return {video: [*own, *strays] for video, own in found.items()}
+    """The subtitle files that go with each video of a folder (:func:`~.sidecar_subtitles.subtitles_of`)."""
+    return subtitles_of(content.videos, content.subtitles, kind)
 
 
 def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -> list[Path]:
     """The files that go with one video of a folder and with no other: its NFO, subtitles, thumbnail.
+
+    A subtitle in the folder's ``Subs/`` or ``Subtitles/`` folder goes likewise, named as one lying beside the video
+    would be (:mod:`~personalscraper.core.sidecar_subtitles`); none of a folder there that holds a video.
 
     Every other video lying there owns what is named after it, one that goes too included: each takes only its own,
     and only once it is gone or about to. A file is a video's own when it is named exactly after it, followed by
@@ -645,6 +634,8 @@ def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -
     owners: dict[str, str] = {}
     files: list[tuple[str, Path]] = []
     for path in listing:
+        if path.is_dir() and not path.is_symlink() and path.name.casefold() in SUBTITLE_FOLDERS:
+            files += _subtitle_files(path)
         if path.is_dir() or path.name.startswith("."):
             continue
         found = unicodedata.normalize("NFC", path.name)
@@ -661,6 +652,22 @@ def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -
         path
         for stem, path in files
         if _owner(stem, {**owners, own: name}) == own and _COMPANION_TAIL.fullmatch(stem[len(own) :])
+    ]
+
+
+def _subtitle_files(folder: Path) -> list[tuple[str, Path]]:
+    """The subtitle files of a subtitles folder with their stems; none when a video lies among them.
+
+    Raises:
+        OSError: The folder cannot be listed.
+    """
+    held = [path for path in sorted(folder.iterdir()) if not path.is_dir() and not path.name.startswith(".")]
+    if any(path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS for path in held):
+        return []
+    return [
+        (PurePosixPath(unicodedata.normalize("NFC", path.name)).stem, path)
+        for path in held
+        if path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS
     ]
 
 
@@ -821,7 +828,7 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     duration = next((one.duration_ms for one in file.streams if one.kind == "video"), None) or None
     missing = missing_video + missing_audio + ([] if duration else ["duration"])
     missing += ["episode"] if kind == "show" and episode is None else []
-    missing += ["streams read since the file changed"] if file.stale else []
+    missing += [_STALE] if file.stale else []
     extension = PurePosixPath(file.name).suffix.lstrip(".").casefold()
     score = None
     if not missing and resolution is not None and language_token is not None:
@@ -870,10 +877,13 @@ def translate(
     videos = indexed_videos(copy)
     sidecars = _sidecars(content, kind) if content is not None else {}
     modified = content.modified if content is not None else {}
+    changed = content.changed if content is not None else {}
     files = (
-        # A file whose time on disk is not the indexed one was replaced since the last scan.
+        # A file whose time on disk is not the indexed one was replaced since the last scan; one changed since its
+        # streams were read may have been, its modification time carried over.
         replace(one, stale=True)
         if modified.get(one.name, one.mtime_ns // 1_000_000_000) != one.mtime_ns // 1_000_000_000
+        or changed_since_read(changed.get(one.name, 0), one)
         else one
         for one in copy.files
         if one.name in videos
@@ -1011,19 +1021,37 @@ def unplaced_subtitles(content: FolderContent, kind: str) -> tuple[SubtitleTrack
     """
     if kind == "movie":
         return ()
-    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
-    stems = [str(PurePosixPath(one).with_suffix("")) for one in content.subtitles]
-    read = [_sidecar(PurePosixPath(stem).name, attached=False) for stem in stems if _owner(stem, videos) is None]
+    read = unplaced(content.videos, content.subtitles)
     return tuple(SubtitleTrack(language, forced, external=True) for language, forced in read)
+
+
+def _said(fact: str) -> str:
+    """The words a person reads of a fact a file lacks.
+
+    Args:
+        fact: The fact, as :attr:`FileFacts.missing` names it.
+
+    Returns:
+        Them, in the person's language.
+    """
+    for start, words in _CODEC_FACTS.items():
+        if fact.startswith(start):
+            return t_code("cli_library.keep_best_copy.fact", words, codec=fact.removeprefix(start))
+    return t_code("cli_library.keep_best_copy.fact", _FACT_WORDS[fact])
+
+
+def _at(copy: CopyReport, name: str) -> str:
+    """Where a file of a copy lies: ``"<folder>/<file>"``, the file once when it is the copy (``--in-folder``)."""
+    return name if copy.folder == name else f"{copy.folder}/{name}"
 
 
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
     """Why one copy's videos cannot be paired with another's, ``None`` when they can."""
     if not copy.files:
-        return KeptWhole.FACTS_MISSING, f"{copy.folder}: video"
+        return KeptWhole.FACTS_MISSING, f"{copy.folder}: {_said('video')}"
     unplaced = [one for one in copy.files if kind == "show" and one.episode is None]
     if unplaced:
-        return KeptWhole.FACTS_MISSING, f"{copy.folder}/{unplaced[0].name}: episode"
+        return KeptWhole.FACTS_MISSING, f"{_at(copy, unplaced[0].name)}: {_said('episode')}"
     if len({one.episode for one in copy.files}) != len(copy.files):
         return KeptWhole.SEVERAL_VIDEOS, copy.folder
     return None
@@ -1041,12 +1069,35 @@ def _durations_apart(copies: Sequence[CopyReport]) -> str | None:
     runs: dict[tuple[int, int, int] | None, list[tuple[int, str]]] = {}
     for copy in copies:
         for one in copy.files:
-            runs.setdefault(one.episode, []).append((one.duration_ms or 0, f"{copy.folder}/{one.name}"))
+            runs.setdefault(one.episode, []).append((one.duration_ms or 0, _at(copy, one.name)))
     for lengths in runs.values():
         (shortest, name), (longest, _) = min(lengths), max(lengths)
         if (longest - shortest) * 100 > shortest * _DURATION_TOLERANCE_PERCENT:
             return name
     return None
+
+
+def _short_unseen(best: CopyReport, copies: Sequence[CopyReport]) -> str | None:
+    """A video to keep that may be cut without it showing: its end is not read, and it runs shorter than one to go.
+
+    Args:
+        best: The copy that would stay.
+        copies: The group's copies, each file's duration known.
+
+    Returns:
+        ``"<folder>/<file>"`` of that video, or ``None``.
+    """
+    kept = {one.episode: one for one in best.files}
+    return next(
+        (
+            _at(best, stays.name)
+            for copy in copies
+            for one in copy.files
+            if not end_is_read((stays := kept[one.episode]).name)
+            and (one.duration_ms or 0) - (stays.duration_ms or 0) > _UNREAD_END_MS
+        ),
+        None,
+    )
 
 
 def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
@@ -1061,7 +1112,7 @@ def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
     first = {one.episode: one.name for one in copies[0].files}
     return next(
         (
-            f"{copy.folder}/{one.name}"
+            _at(copy, one.name)
             for copy in copies[1:]
             for one in copy.files
             if one.episode is not None
@@ -1089,7 +1140,7 @@ def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole,
     for copy in copies:
         for one in copy.files:
             if one.missing is not None:
-                return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {one.missing}"
+                return KeptWhole.FACTS_MISSING, f"{_at(copy, one.name)}: {_said(one.missing)}"
     apart = _durations_apart(copies)
     return None if apart is None else (KeptWhole.DURATIONS_DIFFER, apart)
 
@@ -1100,12 +1151,12 @@ def _would_lose(best: CopyReport, other: CopyReport) -> tuple[KeptWhole, str] | 
     for one in other.files:
         kept = kept_by_episode[one.episode]
         if (one.score or 0) > (kept.score or 0):
-            return KeptWhole.MIXED, f"{other.folder}/{one.name}"
+            return KeptWhole.MIXED, _at(other, one.name)
         lost = one.audio_languages - kept.audio_languages
         if lost:
             return KeptWhole.AUDIO_LANGUAGE_LOST, f"{other.folder}: {', '.join(sorted(lost))}"
         if "fr" not in kept.audio_languages and one.may_hold_french_subtitle and not kept.holds_french_subtitle:
-            return KeptWhole.FRENCH_SUBTITLE_LOST, f"{other.folder}/{one.name}"
+            return KeptWhole.FRENCH_SUBTITLE_LOST, _at(other, one.name)
     return None
 
 
@@ -1131,6 +1182,9 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
     if totals.count(max(totals)) > 1:
         return None, KeptWhole.TIE, None
     best = totals.index(max(totals))
+    cut = _short_unseen(copies[best], copies)
+    if cut is not None:
+        return None, KeptWhole.DURATIONS_DIFFER, cut
     for index, other in enumerate(copies):
         loss = None if index == best else _would_lose(copies[best], other)
         if loss is not None:
@@ -1140,5 +1194,5 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
     for other in copies:
         for one in other.files:
             if one.size_bytes > weights[one.episode]:
-                return None, KeptWhole.LESSER_HEAVIER, f"{other.folder}/{one.name}"
+                return None, KeptWhole.LESSER_HEAVIER, _at(other, one.name)
     return best, None, None

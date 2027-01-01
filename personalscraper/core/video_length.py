@@ -34,6 +34,7 @@ __all__ = [
     "damage_of_arrival",
     "each_length_read_once",
     "empty_part",
+    "end_is_read",
     "outlasted",
     "outlasted_short_of",
     "pictures_minutes",
@@ -114,6 +115,20 @@ class Damage(StrEnum):
     OUTLASTED = "outlasted"
     BROKEN = "broken"
     UNREAD = "unread"
+
+
+def end_is_read(name: str) -> bool:
+    """Whether the end of such a file is read on the disk: its container announces a length whatever it still holds.
+
+    Any other announces what it holds: a file of it cut short is only said shorter.
+
+    Args:
+        name: The file's name or path.
+
+    Returns:
+        Whether it is.
+    """
+    return Path(name).suffix.lower() in _PROMISING
 
 
 @contextmanager
@@ -389,7 +404,7 @@ def _ends_early(video: Path, minutes: float) -> Damage | None:
     Returns:
         The damage; ``None`` when it goes to its end, always for a container that announces what it holds.
     """
-    if video.suffix.lower() not in _PROMISING:
+    if not end_is_read(video.name):
         return None
     seconds = minutes * 60
     tail = ("-read_intervals", f"{max(0.0, seconds - _TAIL_SECONDS):.0f}%")
@@ -485,7 +500,7 @@ def pictures_minutes(video: Path) -> float | None:
         :func:`video_minutes`.
     """
     minutes = video_minutes(video)
-    if not minutes or video.suffix.lower() not in _PROMISING:
+    if not minutes or not end_is_read(video.name):
         return minutes
     pictures = _last_pictures(video, minutes)
     return None if pictures is None else max(_numbers(pictures), default=0.0) / 60

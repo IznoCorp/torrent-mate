@@ -44,7 +44,7 @@ from personalscraper.http_v1.models.acts import QueuedActModel
 from personalscraper.indexer.destructive_journal import read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
-from tests.unit.app.library.test_delete_media import Shelf, _two_folders, _writer
+from tests.unit.app.library.test_delete_media import Shelf, _two_folders, _writer, as_read
 from tests.unit.app.library.test_delete_media import shelf as shelf  # the fixture
 
 _FILM = MediaRef(tmdb_id=11)
@@ -281,6 +281,7 @@ def _keep(world: _World, kept: Path) -> MediaDeletion:
         The answer.
     """
     keeper = _keeper(world)
+    as_read(world.shelf)
     [medium] = keeper.read(world.shelf.actor)
     keep = next(one.id for one in medium.folders if one.id.endswith(f"/{kept.name}"))
     return keeper.keep(world.shelf.actor, "tmdb", "5", "movie", keep=keep, seen=medium.seen)

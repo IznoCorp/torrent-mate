@@ -30,6 +30,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.acts.service import HandActs
 from personalscraper.app.composition import LazyProviders
+from personalscraper.app.library import kept_video
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.events import RunProgressed
@@ -57,6 +58,8 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer import deletion as primitive
 from personalscraper.lock import library_folder_lock
 from personalscraper.scraper.decision_writer import DecisionWriter
+from tests._fake_lengths import BROKEN, video
+from tests.unit.app.library.test_delete_media import as_read
 from tests.unit.app.library.world import FixtureIndex
 
 #: The role ``v1_client(rights=...)`` made: a second account signs in on it.
@@ -1544,3 +1547,108 @@ def test_an_act_whose_worker_died_midway_is_said_interrupted(
 
     [act] = _acts(client)
     assert (act["state"], act["outcome"]) == ("settled", "interrupted")
+
+
+def _held_twice(shelf: _Shelf, kind: str) -> tuple[Path, Path, dict[str, str], str]:
+    """A medium in two folders: a film with one video in each, or a show whose first folder holds two.
+
+    Args:
+        shelf: The shelf.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        The folder to keep, the other, the medium's reference and the kept folder's id.
+    """
+    index = shelf.index
+    if kind == "movie":
+        item = index.item("Ronin", tmdb="5")
+        for folder in ("films/Ronin", "films/Ronin 4K"):
+            index.movie_file(item, folder, name="movie.mkv")
+            (shelf.root / folder).mkdir()
+            (shelf.root / folder / "movie.mkv").write_bytes(b"x")
+        film = {"provider": "tmdb", "providerId": "5"}
+        return shelf.root / "films" / "Ronin", shelf.root / "films" / "Ronin 4K", film, "Disk1:films/Ronin"
+    for folder, episodes in (("series/Show", [1, 2]), ("series/Show 4K", [1])):
+        item = index.item(Path(folder).name, kind="show", tvdb="77")
+        index.episodes(item, 1, episodes, folder=f"{folder}/Saison 01")
+        (shelf.root / folder / "Saison 01").mkdir(parents=True)
+        for number in episodes:
+            (shelf.root / folder / "Saison 01" / f"s1e{number}.mkv").write_bytes(b"x")
+    show = {"provider": "tvdb", "providerId": "77"}
+    return shelf.root / "series" / "Show", shelf.root / "series" / "Show 4K", show, "Disk1:series/Show"
+
+
+def _keep(client: TestClient, ref: dict[str, str], kind: str, keep: str) -> Any:
+    """« Garder ce dossier », on the state the page shows now.
+
+    Args:
+        client: The client.
+        ref: The medium.
+        kind: ``"movie"`` or ``"show"``.
+        keep: The folder's id.
+
+    Returns:
+        The response.
+    """
+    [medium] = [one for one in client.get("/library/duplicates").json() if one["kind"] == kind]
+    body = {"ref": ref, "kind": kind, "keep": keep, "seen": medium["seen"]}
+    return client.post("/library/duplicates/keep", json=body)
+
+
+class TestAKeptFolder:
+    """``keepLibraryFolder``: a film's one video is proved at once, a show's take the act's turn."""
+
+    @pytest.mark.parametrize("sound", [True, False])
+    def test_a_folder_of_several_videos_takes_its_turn_and_no_request_reads_them(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        shelf: _Shelf,
+        monkeypatch: pytest.MonkeyPatch,
+        sound: bool,
+    ) -> None:
+        """Queued with nothing read; at its turn the others go, or the act says why they stayed."""
+        client = v1_client(rights=_DELETE)
+        kept, other, ref, folder = _held_twice(shelf, "show")
+        if not sound:
+            (kept / "Saison 01" / "s1e2.mkv").write_bytes(video(BROKEN, "an episode"))
+        as_read(shelf)  # type: ignore[arg-type]
+        read: list[Path] = []
+        judge = kept_video.damage_of
+        monkeypatch.setattr(kept_video, "damage_of", lambda path: read.append(path) or judge(path))
+
+        response = _keep(client, ref, "show", folder)
+
+        assert response.status_code == 200, response.text
+        assert (response.json()["outcome"], read) == ("queued", [])
+        assert other.is_dir()
+
+        code = _run(client, test_config, response.json()["act"])
+
+        [act] = _acts(client)
+        if sound:
+            assert (code, act["outcome"], other.exists(), kept.is_dir()) == (0, "done", False, True)
+        else:
+            assert (code, act["outcome"], act["reason"]) == (FAILED_EXIT, "refused", "library.kept_video_unsound")
+            assert other.is_dir() and (kept / "Saison 01" / "s1e1.mkv").is_file()
+
+    @pytest.mark.parametrize("sound", [True, False])
+    def test_a_film_s_one_video_is_proved_in_the_request(
+        self, v1_client: Callable[..., TestClient], shelf: _Shelf, sound: bool
+    ) -> None:
+        """Answered at once: done, or refused with its own code and the file, nothing deleted."""
+        client = v1_client(rights=_DELETE)
+        kept, other, ref, folder = _held_twice(shelf, "movie")
+        if not sound:
+            (kept / "movie.mkv").write_bytes(video(BROKEN, "a film"))
+        as_read(shelf)  # type: ignore[arg-type]
+
+        response = _keep(client, ref, "movie", folder)
+
+        if sound:
+            assert (response.status_code, response.json()["outcome"], other.exists()) == (200, "deleted", False)
+        else:
+            assert (response.status_code, response.json()["code"]) == (409, "library.kept_video_unsound")
+            assert response.json()["params"] == {"file": "movie.mkv"}
+            assert other.is_dir()
+        assert _acts(client) == []

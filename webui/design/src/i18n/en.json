@@ -5853,7 +5853,6 @@
   },
   "acts": {
     "alreadyDone": {
-      "setAside": "Already set aside: this folder is no longer waiting to be sorted. The list is up to date.",
       "restored": "Already put back or deleted: this folder is no longer set aside. The list is up to date.",
       "sorted": "Already dealt with: this folder is no longer waiting to be sorted. The list is up to date.",
       "quarantine": "Already out of the quarantine: this folder was deleted or put back meanwhile. The list is up to date."
@@ -6213,6 +6212,7 @@
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
       "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+      "kept_video_unsound": "A video of the folder to keep is damaged, unreadable or has changed since it was analysed: nothing was deleted.",
       "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
       "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
       "correction_refused": "This file cannot be renamed so: nothing changed."

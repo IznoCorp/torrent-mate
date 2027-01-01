@@ -33,7 +33,6 @@ from personalscraper.app.library.copies import (
 )
 from personalscraper.core.media_types import is_extras_path
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.video_length import Damage, damage_of
 from personalscraper.core.whole_work import parts_said
 from personalscraper.episode_names import episodes_read
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
@@ -56,6 +55,7 @@ class EpisodeVideo:
         verdict: What happens, or happened, to it.
         same_as: When it goes because it has another file's content, that file: compared with it byte for byte
             before anything is removed. ``None`` when the quality rules judged it.
+        indexed: Its index row, which a video that stays is proved against.
     """
 
     file_id: int
@@ -63,6 +63,7 @@ class EpisodeVideo:
     size_bytes: int
     verdict: CopyVerdict
     same_as: Path | None = None
+    indexed: IndexFile | None = None
 
 
 @dataclass(frozen=True)
@@ -228,9 +229,6 @@ def _judge(
         kept, reason, detail, twins = _choose(directory, files, facts, listed)
         if kept is None:
             return entry.kept_whole(reason or KeptWhole.FACTS_MISSING, detail)
-        damage = damage_of(directory / kept.name)
-        if damage is not None:
-            return entry.kept_whole(KeptWhole.UNREAD if damage is Damage.UNREAD else KeptWhole.DAMAGED, kept.name)
         parent = (directory / kept.name).parent
         going = [PurePosixPath(one.name).name for one in files if one is not kept]
         kept_name = PurePosixPath(kept.name).name
@@ -290,6 +288,19 @@ def _doubled(copy: IndexCopy) -> list[tuple[int, tuple[int, ...], list[tuple[Ind
     return found
 
 
+def compared_videos(copy: IndexCopy) -> list[IndexFile]:
+    """The videos of a show's folder whose facts choose between them: those of an episode held by several.
+
+    Args:
+        copy: The folder, as the index holds it.
+
+    Returns:
+        Each once; none of a set already kept whole for another reason.
+    """
+    found = {one.file_id: one for _s, _n, held, doubt in _doubled(copy) if doubt is None for one, _certain in held}
+    return list(found.values())
+
+
 def _not_as_named(held: Sequence[tuple[IndexFile, bool]], content: FolderContent) -> str | None:
     """Why a set cannot be judged: an unsure name, or a file that is not as indexed on the disk now."""
     if not all(certain for _one, certain in held):
@@ -346,7 +357,13 @@ def episode_copies(
             episode=f"S{season:02d}" + "".join(f"E{number:02d}" for number in numbers),
             folder=f"{copy.disk_label}:{copy.folder}",
             files=tuple(
-                EpisodeVideo(one.file_id, (directory or Path(copy.folder)) / one.name, one.size_bytes, CopyVerdict.KEPT)
+                EpisodeVideo(
+                    one.file_id,
+                    (directory or Path(copy.folder)) / one.name,
+                    one.size_bytes,
+                    CopyVerdict.KEPT,
+                    indexed=one,
+                )
                 for one in files
             ),
             reason=refused,

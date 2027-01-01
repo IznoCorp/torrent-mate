@@ -39,7 +39,7 @@ import socket
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -54,10 +54,12 @@ from personalscraper.app.library.copies import (
     CopyVerdict,
     GroupReport,
     KeptWhole,
+    changed_since_read,
     companions,
     holds_video,
     indexed_videos,
     is_disposable,
+    is_video,
     names_on_disk,
     read_folder,
     settle,
@@ -74,8 +76,14 @@ from personalscraper.app.library.deletion import (
     PlexOutcome,
     PreviewVerdict,
 )
-from personalscraper.app.library.episode_copies import EpisodeCopies, EpisodeVideo, episode_copies
+from personalscraper.app.library.episode_copies import (
+    EpisodeCopies,
+    EpisodeVideo,
+    compared_videos,
+    episode_copies,
+)
 from personalscraper.app.library.identity import Provider, ref_key
+from personalscraper.app.library.kept_video import unproved
 from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.store.begun_deletion_repository import BegunDeletion, BegunEntry, BegunFolder
@@ -100,11 +108,12 @@ from personalscraper.indexer.deletion import (
     tell_gone,
 )
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
-from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
+from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, IndexFile
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader, parse_ids
 from personalscraper.indexer.outbox import drain_library
+from personalscraper.indexer.read_headers import read_headers
 from personalscraper.indexer.reidentify import stage_kept_folder
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
@@ -147,6 +156,8 @@ class _DeletionPlan:
         kind: ``"movie"`` or ``"show"``, which says where its folders' NFO is.
         ids: Every provider id its index row holds, which each folder's NFO is compared with.
         of_another: Its folders whose NFO names another medium, as a screen names them: no longer among the targets.
+        also_held: Folders held with the targets that nothing deletes from: the one whose videos stay, which must
+            not change between their proof and the deletion.
     """
 
     ref: MediaRef
@@ -160,6 +171,7 @@ class _DeletionPlan:
     kind: str = field(kw_only=True)
     ids: Mapping[str, int | str] = field(kw_only=True)
     of_another: tuple[str, ...] = field(default=(), kw_only=True)
+    also_held: tuple[Path, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -257,12 +269,50 @@ class _CopyPlan(_DeletionPlan):
         kept_disk: ``disk.label`` of the copy kept.
         kept_folder: The media folder kept.
         origin: Who the journal names: the hand command (``cli``) or a screen (``web``).
+        proof: Each video of the copy kept with its index row, proved before anything goes
+            (:func:`~personalscraper.app.library.kept_video.unproved`).
     """
 
     files: Mapping[Path, Mapping[int, str]]
     kept_disk: str
     kept_folder: Path
     origin: str = "cli"
+    proof: tuple[tuple[Path, IndexFile], ...] = ()
+
+
+def _changed_on_disk(video: Path, indexed: IndexFile) -> bool:
+    """Whether a video's change time on the disk is after its streams were read.
+
+    Args:
+        video: The file.
+        indexed: Its index row.
+
+    Returns:
+        Whether it is; ``False`` when the file cannot be looked at, which the judgement says on its own.
+    """
+    try:
+        return changed_since_read(int(video.lstat().st_ctime), indexed)
+    except OSError:
+        return False
+
+
+def _proven_episode(entry: EpisodeCopies) -> EpisodeCopies:
+    """Keep an episode's videos all when the one that would stay is not proved on the disk.
+
+    Args:
+        entry: The episode judged.
+
+    Returns:
+        It as it stands, or kept whole with the file and why.
+    """
+    if entry.reason is not None:
+        return entry
+    for one in entry.files:
+        if one.verdict is CopyVerdict.KEEP and one.indexed is not None:
+            doubt = unproved(one.path, one.indexed)
+            if doubt is not None:
+                return entry.kept_whole(doubt, one.indexed.name)
+    return entry
 
 
 def _sparing(plan: _DeletionPlan) -> _DeletionPlan:
@@ -1057,7 +1107,9 @@ class LibraryDeletion:
                 cannot be opened (an unreadable lock never reads free), or when a writer is alive.
         """
         folders = [
-            folder for plan in plans for folder in (*(directory for _root, directory in plan.targets), *plan.spelled)
+            folder
+            for plan in plans
+            for folder in (*(directory for _root, directory in plan.targets), *plan.spelled, *plan.also_held)
         ]
         try:
             held.enter_context(
@@ -1355,16 +1407,76 @@ class LibraryDeletion:
                 plans.append(plan)
         return plans
 
+    def _compared_copies(self) -> list[tuple[IndexCopy, IndexFile]]:
+        """The videos whose facts choose between the folders of one row, every folder of it mounted."""
+        with open_reader(self._index) as reader:
+            held = [
+                reader.item_copies(ItemId(group.rows[0].item_id))
+                for group in reader.duplicate_groups()
+                if len(group.rows) == 1
+            ]
+        return [
+            (copy, one)
+            for copies in held
+            if all(copy.mounted for copy in copies)
+            for copy in copies
+            for one in copy.files
+            if is_video(one.name)
+        ]
+
+    def _compared_episodes(self, shows: Sequence[str]) -> list[tuple[IndexCopy, IndexFile]]:
+        """The videos of the episodes held by several in one folder, of the shows asked.
+
+        Args:
+            shows: Titles or provider ids chosen; every show when empty.
+
+        Returns:
+            Each with its folder.
+        """
+        wanted = {fold_text(one) for one in shows}
+        found: list[tuple[IndexCopy, IndexFile]] = []
+        with open_reader(self._index) as reader:
+            for row_id, title, external_ids, canonical in reader.shows_with_files_side_by_side():
+                key = catalogue_key(parse_ids(external_ids), canonical)
+                if wanted and not {fold_text(title), fold_text(key[1] if key else "")} & wanted:
+                    continue
+                for copy in reader.item_copies(ItemId(row_id)):
+                    if copy.mounted:
+                        found += [(copy, one) for one in compared_videos(copy)]
+        return found
+
+    def _read_stale(self, videos: Iterable[tuple[IndexCopy, IndexFile]]) -> None:
+        """Read again, one disk after the other, the compared videos whose streams are older than their file.
+
+        Older by the index's own times, or by the change time the disk gives now. Only those: no pass takes a
+        video again for its change time alone, and no disk is read whole. One that cannot be read again stays
+        out of date, and everything it is compared with stays.
+
+        Args:
+            videos: Each compared video with its folder.
+        """
+        asked: dict[int, Path] = {}
+        for copy, one in sorted(videos, key=lambda pair: pair[0].disk_id):
+            folder = _copy_folder(copy)
+            if folder is not None and (one.stale or _changed_on_disk(folder[1] / one.name, one)):
+                asked[one.file_id] = folder[1] / one.name
+        read_headers(self._index_db, list(asked.items()))
+
     @requires("deleteLibraryItems")
     def delete_lesser_copies(
         self, actor: Actor, ranking: RankingConfig, *, apply: bool, run_uid: str | None = None
     ) -> tuple[GroupReport, ...]:
         """Keep the best copy of each medium one row holds in several folders, and delete the others.
 
+        A compared video whose streams are older than its file is read again first, its headers only, and its
+        tracks written in the index: a trial does it too.
+
         Each copy is scored by the acquisition ranking over the index's facts
         (``app/library/copies.py``). A group the facts do not settle, one with a copy on an
         unmounted disk, one whose videos on disk are not the index's, and one with a lesser
-        copy still owing seeding is kept whole and reported with its reason. A chosen group's
+        copy still owing seeding is kept whole and reported with its reason. So is one whose videos
+        to keep are not proved on the disk just before the others would go
+        (``app/library/kept_video.py``); a trial proves them too, and says the same. A chosen group's
         lesser folders go as :meth:`delete_media`'s do (permit, journal, Plex),
         their files leave the index, and the row stays.
 
@@ -1387,6 +1499,7 @@ class LibraryDeletion:
                 ``library.unavailable`` when ``library.db`` cannot be read.
         """
         permit = self._required_permit()
+        self._read_stale(self._compared_copies())
         with open_reader(self._index) as reader:
             groups = [group for group in reader.duplicate_groups() if len(group.rows) == 1]
             judged = [self._judge(reader, group, ranking) for group in groups]
@@ -1401,12 +1514,16 @@ class LibraryDeletion:
             decided = _Decided.read(permit, plans)
             judged = [self._held_back(report, plan, decided) for report, plan in judged]
             if not apply:
-                return tuple(report for report, _plan in judged)
-            done = {
-                plan.item_id: self._delete_one(actor, plan, decided, run_uid=run_uid)
-                for _report, plan in judged
-                if plan is not None
-            }
+                return tuple(self._proven(report, plan)[0] for report, plan in judged)
+            done: dict[ItemId, _Deleted] = {}
+            settled: list[tuple[GroupReport, _CopyPlan | None]] = []
+            for report, plan in judged:
+                # Each group's proof just before its own copies go, not all ahead of the first deletion.
+                report, plan = self._proven(report, plan)
+                if plan is not None:
+                    done[plan.item_id] = self._delete_one(actor, plan, decided, run_uid=run_uid)
+                settled.append((report, plan))
+            judged = settled
             self._drain_outbox()
             told = self._told_plex(list(done.values()), apart=False)
             plex = dict(zip(done, (one.plex for one in told.media), strict=True))
@@ -1451,6 +1568,7 @@ class LibraryDeletion:
             AppUnavailable: ``library.obligations_unreadable``, ``library.unavailable``.
         """
         permit = self._required_permit()
+        self._read_stale(self._compared_episodes(shows))
         chosen, left = self._episodes_judged(ranking, titles, shows)
         with ExitStack() as held:
             if apply:
@@ -1481,6 +1599,8 @@ class LibraryDeletion:
             ]
             if apply:
                 chosen = self._delete_episode_files(actor, chosen, run_uid)
+            else:
+                chosen = [_proven_episode(entry) for entry in chosen]
         return tuple(chosen), tuple(left)
 
     def _episodes_judged(
@@ -1589,7 +1709,8 @@ class LibraryDeletion:
         """
         done: list[EpisodeCopies] = []
         gone: list[Path] = []
-        for entry in entries:
+        for judged in entries:
+            entry = _proven_episode(judged)
             kept = next((one.path for one in entry.files if one.verdict is CopyVerdict.KEEP), None)
             outcomes: dict[int, CopyVerdict] = {}
             # The twins first: each is compared with its file while that file is still there.
@@ -1794,12 +1915,34 @@ class LibraryDeletion:
             ),
             kind=group.kind,
             ids=ids,
+            also_held=(targets[best][1], *(Path(kept.mount_path) / spelling for spelling in kept.spellings)),
+            proof=tuple((targets[best][1] / one.name, one) for one in kept.files if is_video(one.name)),
         )
         verdicts = tuple(
             replace(one, verdict=CopyVerdict.KEEP if index == best else CopyVerdict.DELETE)
             for index, one in enumerate(reports)
         )
         return replace(report, copies=verdicts), plan
+
+    def _proven(self, report: GroupReport, plan: _CopyPlan | None) -> tuple[GroupReport, _CopyPlan | None]:
+        """Keep a chosen group whole when a video of the copy to keep is not proved on the disk.
+
+        Args:
+            report: The group's report.
+            plan: Its deletion plan, ``None`` when already kept whole.
+
+        Returns:
+            The report and plan as they stand, or the group kept whole with the file and why.
+        """
+        if plan is None:
+            return report, plan
+        for video, indexed in plan.proof:
+            doubt = unproved(video, indexed)
+            if doubt is not None:
+                stays = next(one.folder for one in report.copies if one.verdict is CopyVerdict.KEEP)
+                kept = tuple(replace(one, verdict=CopyVerdict.KEPT) for one in report.copies)
+                return replace(report, reason=doubt, detail=f"{stays}/{indexed.name}", copies=kept), None
+        return report, plan
 
     def _judged_again(
         self,

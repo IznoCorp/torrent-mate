@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.cli import app
-from personalscraper.commands import seed
+from personalscraper.cli_helpers.volume import volume
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -100,7 +100,7 @@ def test_it_says_the_days_the_rate_and_the_room(config: Config) -> None:
 def test_a_small_volume_is_never_written_as_a_measured_zero(size: int | None, written: str) -> None:
     """It is said in the unit that shows it; only 0 reads 0."""
     with use_language(Language.EN):
-        assert seed._volume(size) == written
+        assert volume(size) == written
 
 
 def test_an_account_read_once_is_not_said_to_have_no_reading(config: Config) -> None:
