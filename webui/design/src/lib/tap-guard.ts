@@ -365,7 +365,8 @@ export function subjectData(element: HTMLElement): string[] {
 
 /** The verbs that show something and do nothing: a page, a panel, a screen, a tab, a filter, an order. */
 const SHOWS = new Set([
-  "acqtab", "cat", "clearFilter", "clearSearch", "discoverHeader", "drawer", "ep", "fmode", "followSort",
+  "acqtab", "cat", "clearFilter", "clearSearch", "discoverHeader", "drawer", "ep",
+  "exploreClear", "exploreFilter", "exploreFilterPill", "exploreMode", "exploreSort", "exploreSortPill", "exploreYears", "fmode", "followSort",
   "followsFilterPill", "followsSortPill", "go", "journey", "lens", "libraryFilterPill", "lmode", "maintopic", "manual",
   "mediasheet", "more", "navgo", "nowFilter", "nowFilterPill", "nowSort", "nowSortPill", "openSetting", "page", "panel",
   "pill", "playbackChoose", "playbackFilter", "playbackOpen", "playbackSheet", "playbackTab", "playbackViewing",

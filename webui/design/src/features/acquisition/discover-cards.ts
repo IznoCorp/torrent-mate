@@ -82,7 +82,7 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
       panel: `sug:${suggestion.id}`,
       poster: suggestion.poster,
       ids: suggestion.ids,
-    }),
+    }, { list: "proposed" }),
     // THE LEFT SIDE IS UNCOVERED BY A TRAVEL TO THE RIGHT, the right side by one
     // to the left: each says the act its travel commits.
     {

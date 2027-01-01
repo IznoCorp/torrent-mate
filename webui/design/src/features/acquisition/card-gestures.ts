@@ -26,7 +26,7 @@ const SIDE_OVER_DOWN = 1.2;
 /** How far a deck drag travels before its hint appears at all. */
 const HINT_DEAD_ZONE_PIXELS = 20;
 
-/** How far a hint goes back against its card's travel: near the card.s top centre, and whole on a phone.s screen. */
+/** How far a hint goes back against its card's travel: near the card's top centre, and whole on a phone's screen. */
 const HINT_HELD_PIXELS = 70;
 
 /** Over how many further pixels the hint reaches full strength. */

@@ -17,41 +17,40 @@ type Part = { draws: RegExp; use: string; holders: readonly string[] };
 const PARTS: Record<string, Part> = {
   "a row of chips that filters": {
     draws: /\bfilterPill\(/, use: "one filter pill opening the bottom panel: `ui/pill-select.tsx`",
-    holders: ["explore/parts.tsx", "explore/person-screen.tsx", "explore/studio-screen.tsx"],
+    holders: [],
   },
   "tabs": {
     draws: /<Tabs\b/, use: "a list of films AND shows, its kind in the filter panel; tabs are an entry's own sections",
     holders: [
-      "acquisition/acquisition-tabs.tsx", "explore/parts.tsx", "library/library-head.tsx", "playback/page.tsx", "trackers/page.tsx",
+      "acquisition/acquisition-tabs.tsx", "library/library-head.tsx", "playback/page.tsx", "trackers/page.tsx",
     ],
   },
   "a button that stays pressed": {
     draws: /aria-pressed/, use: "the filter pill, or the display switch of the shared list zone",
     holders: [
-      "account/language-section.tsx", "acquisition/acquisition-zone.tsx", "acquisition/add-screen.tsx",
-      "acquisition/by-identifier.tsx", "acquisition/discover-tab.tsx", "explore/parts.tsx", "explore/person-screen.tsx",
-      "explore/studio-screen.tsx", "library/library-head.tsx", "library/library-rows.ts", "library/library-table.tsx",
+      "account/language-section.tsx", "acquisition/add-screen.tsx",
+      "acquisition/by-identifier.tsx", "acquisition/discover-tab.tsx", "library/library-rows.ts", "library/library-table.tsx",
       "library/verbs.ts", "trackers/panel-ledger.tsx", "trackers/ratio-mode.tsx",
     ],
   },
   "a native select": {
     draws: /<select\b/, use: "`ui/pill-select.tsx` over a list; a native select is a form's field",
     holders: [
-      "account/account-create-screen.tsx", "explore/studio-screen.tsx", "follow-rules/rule-create-screen.tsx",
+      "account/account-create-screen.tsx", "follow-rules/rule-create-screen.tsx",
       "follow-rules/rule-screen.tsx", "maintenance/off-catalogue-form.tsx", "settings/panel-field.tsx", "settings/schedule-field.tsx",
     ],
   },
   "a search field": {
-    draws: /type="search"/, use: "the shared list zone (`filterZone`, `searchField`)",
+    draws: /type="search"/, use: "the shared list zone: `ui/list-zone.tsx`, or its field alone: `ui/search-field.tsx`",
     holders: [
-      "acquisition/acquisition-zone.tsx", "acquisition/add-screen.tsx", "library/library-head.tsx",
-      "maintenance/off-catalogue-form.tsx", "playback/history-tab.tsx", "settings/page.tsx",
+      "acquisition/add-screen.tsx",
+      "maintenance/off-catalogue-form.tsx", "playback/history-tab.tsx",
     ],
   },
   "a poster": {
-    draws: /<PosterArtwork\b/, use: "the list's tile or card (`ui/tile.ts`, `ui/card-markup.ts`, `ui/marked-poster.tsx`)",
+    draws: /<PosterArtwork\b/, use: "the list's tile or card (`ui/tile.ts`, `ui/card-markup.ts`)",
     holders: [
-      "acquisition/resolution-cards.tsx", "explore/parts.tsx", "explore/title-list.tsx", "follow-rules/match-card.tsx",
+      "acquisition/resolution-cards.tsx", "explore/parts.tsx", "follow-rules/match-card.tsx",
       "media/media-hero.tsx", "playback/parts.tsx",
     ],
   },

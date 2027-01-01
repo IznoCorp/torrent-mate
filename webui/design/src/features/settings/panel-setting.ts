@@ -20,7 +20,7 @@ import { secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
 import { askToRestart } from "./restart-question";
 import { restartService } from "./restart";
-import { saveEdits } from "./save-edits";
+import { saveEdits, saveSetting } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { emptiedNote, settingLabels, settingNote, settingSaid } from "./labels";
@@ -48,6 +48,17 @@ const TYPED_FIELDS = new Set(["text", "path", "number", "duration", "schedule"])
 
 // The ranking's criteria, edited on a screen of their own (`ranking-screen.tsx`).
 const RANKING_CRITERIA = "ranking.criteria";
+
+/**
+ * Whether a setting is one of RWK's bounds: read on its page, changed there, and saved there in one step, as its mode
+ * and its trackers' switches are. « Valider » left it waiting for a second act, at the bottom of a page about torrents.
+ *
+ * @param setting The setting.
+ * @returns True for its amounts and its folder.
+ */
+function savedAtOnce(setting: Setting): boolean {
+  return setting.key.startsWith("rwk.") && (setting.type === "number" || setting.type === "path");
+}
 
 /**
  * Finds one setting among those the layer answered.
@@ -209,7 +220,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             || SETTINGS_STATE.draft?.identifier === identifier || changed)
             ? null
             : {
-                text: translate("panels.setting.commit"),
+                text: translate(savedAtOnce(setting) ? "panels.setting.saveNow" : "panels.setting.commit"),
                 icone: icons.check,
                 ton: "primary",
                 target: { commitsetting: identifier },
@@ -231,7 +242,10 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
         ],
       },
       // NO SAVE IS PROMISED WHERE NOTHING CAN BE EDITED: a structure has no field here.
-      byHand || setting.type === "structure" ? null : { type: "note", text: translate("panels.setting.nothingWritten") },
+      byHand || setting.type === "structure" ? null : {
+        type: "note",
+        text: translate(savedAtOnce(setting) ? "panels.setting.savedNow" : "panels.setting.nothingWritten"),
+      },
     ],
   };
 }
@@ -287,7 +301,7 @@ type SettingsVerbs = {
   /** Reads the settings again after a conflict, the pending edits kept. */
   reload: () => Promise<void>;
   /** Files what the panel holds: the one act that does (B-341). */
-  commitEdit: (identifier: string) => void;
+  commitEdit: (identifier: string) => Promise<void>;
   /** Asks before cutting the service for the household (B-300, §17). */
   askToRestart: () => Promise<void>;
   /** Restarts, once the operator has said so. */
@@ -312,7 +326,7 @@ function closeOntoSaveBar(): void {
    operator, preprod, 2026-12-26). The page under it shows the row marked and the bar that saves. A VALUE REFUSED
    KEEPS THE PANEL, with what was typed and the reason it was refused.
 */
-function commitEdit(identifier: string): void {
+async function commitEdit(identifier: string): Promise<void> {
   // A LIST'S NEW ROW goes at the list's end; left empty, it adds nothing and stays open — unless the list was
   // changed otherwise, and that change is what is validated.
   const row = document.querySelector<HTMLInputElement>(
@@ -345,6 +359,7 @@ function commitEdit(identifier: string): void {
   // THE KEYBOARD LEAVES WITH THE PANEL.
   field.blur();
   closeOntoSaveBar();
+  if (savedAtOnce(setting) && SETTINGS_STATE.modifs.has(identifier)) await saveSetting(identifier);
 }
 
 /* RELOADING after a conflict: the files' new values and versions are read, and what this person changed stays

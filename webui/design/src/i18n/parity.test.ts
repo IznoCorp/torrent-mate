@@ -121,7 +121,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "surfaces.ladder.step", "settingValue.andMore", "panels.sort.ways.az.normal",
   // « Saga » and « Studio » are English words too, and a show's tab beside « Films » reads the same.
   "screens.media.saga", "screens.media.studios_one", "screens.media.studios_other",
-  "screens.explore.studio", "screens.explore.saga", "screens.explore.tab.movie",
+  "screens.explore.studio", "screens.explore.saga", "screens.explore.kind.movie", "screens.explore.sort.title",
   // « Studio » and « Films » are the same words in both languages.
   "screens.rules.criteria.studio", "screens.rules.kinds.movie",
   "panels.sort.ways.az.inverse", "verbs.library.sortedWays.az.normal", "verbs.library.sortedWays.az.inverse",

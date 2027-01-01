@@ -17,6 +17,7 @@ import { SETTINGS_STATE } from "./state";
 const shown = vi.hoisted(() => ({
   closed: 0,
   toasts: [] as string[],
+  saved: [] as string[],
   produced: [] as string[],
   blurred: [] as string[],
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
@@ -33,7 +34,8 @@ const WAIT = { file: "acquire", key: "acquire.grace", type: "duration", raw: "2h
 const CRON = { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" };
 const CODECS = { file: "encoding", key: "library.video.rejected_codecs", type: "list", raw: ["mpeg2"] as unknown[] };
 const ENABLED = { file: "schedules", key: "schedules.enabled", type: "boolean", raw: true };
-const EVERY = [SIZE, CEILING, ALERT, RATIO, NAME, ROOT, WAIT, CRON, CODECS, ENABLED];
+const BOUND = { file: "watch_seed", key: "rwk.disk_ceiling_gb", type: "number", raw: 100 };
+const EVERY = [BOUND, SIZE, CEILING, ALERT, RATIO, NAME, ROOT, WAIT, CRON, CODECS, ENABLED];
 const TOPICS = [{ id: "t", fileNames: [], files: [], settings: EVERY }];
 
 vi.mock("./queries", async (importOriginal) => ({
@@ -41,6 +43,7 @@ vi.mock("./queries", async (importOriginal) => ({
   heldSettings: () => EVERY,
   heldDigest: () => "read",
 }));
+vi.mock("./save-edits", () => ({ saveEdits: vi.fn(), saveSetting: (identifier: string) => { shown.saved.push(identifier); } }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => shown.verbs.set(name, act),
 }));
@@ -112,6 +115,7 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
   shown.closed = 0;
   shown.toasts.length = 0;
+  shown.saved.length = 0;
   shown.produced.length = 0;
   shown.blurred.length = 0;
   shown.fields.clear();
@@ -181,6 +185,31 @@ describe("« Valider » on a value the setting takes", () => {
 
   it("keeps the field's focus through the press, so no blur re-produces the panel under the finger", () => {
     expect(commitOf("acquire:acquire.max_film_size_gb")?.keepsFocus).toBe(true);
+  });
+});
+
+describe("one of RWK's bounds", () => {
+  const identifier = "watch_seed:rwk.disk_ceiling_gb";
+
+  it("is saved by the one act its panel offers", () => {
+    expect(commitOf(identifier)?.text).toBe(i18next.t("panels.setting.saveNow"));
+    typed("field/input", identifier, "120");
+    validate(identifier);
+    expect([shown.closed, shown.saved]).toEqual([1, [identifier]]);
+  });
+
+  it("asks nothing of the server when its value did not change, or is refused", () => {
+    typed("field/input", identifier, "100");
+    validate(identifier);
+    typed("field/input", identifier, "12-", true);
+    validate(identifier);
+    expect([shown.closed, shown.saved]).toEqual([1, []]);
+  });
+
+  it("leaves every other setting to the save bar", () => {
+    typed("field/input", "acquire:acquire.max_film_size_gb", "15");
+    validate("acquire:acquire.max_film_size_gb");
+    expect(shown.saved).toEqual([]);
   });
 });
 

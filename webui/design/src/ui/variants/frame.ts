@@ -23,7 +23,7 @@ import { CURRENT_PLACE } from "./controls";
    with a pointer back to this list — Tailwind cannot read a constant into a
    class name, so the list is the record and the variants are the spelling.
 
-     20  the table's header      `tableHead` (ui/variants/table.ts)
+     20  the table's header      `tableHead` (ui/variants/table.ts) · a list's zone kept over it in a screen `filterZone` (ui/variants/controls.ts)
      29  the connection's notice over a page `connectionNotice` (ui/variants/layout.ts)
      30  the action button        `addAction` (ui/variants/frame.ts)
      40  the shell's top bar `.topbar` (index.html) · the settings save bar `saveBar` (features/settings/variants.ts) · the drawer pinned on a desktop `drawerPinned` (ui/variants/frame.ts)

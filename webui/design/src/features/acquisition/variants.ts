@@ -270,16 +270,13 @@ export const deckColumnRead = cva(
 );
 
 /**
- * The foot: on a phone why it is suggested, as one of the column's own items; on a desktop why then the acts, against
- * the card's bottom so they stand at one place card after card.
+ * The foot, why it is suggested: on a phone one of the column's own items, on a desktop against the card's bottom so it
+ * stands at one place card after card.
  */
 export const deckColumnFoot = cva("contents desk:flex desk:flex-none desk:flex-col desk:gap-4 desk:pt-5 desk:px-7 desk:pb-7");
 
-/** The acts, a desktop's: a phone swipes, and holds for the panel. */
-export const deckColumnActs = cva("hidden desk:flex desk:flex-col desk:gap-4");
-
-/** The two acts a swipe also makes, side by side. */
-export const deckColumnSwipes = cva("flex gap-4");
+/** The two swipes as buttons, a desktop's, centred under the pile and clear of the cards showing behind it. */
+export const deckActs = cva("hidden desk:flex gap-4 w-full max-w-[480px] mx-auto px-7 pt-[28px] pb-5");
 
 /**
  * That the sheet goes on below the card's foot, on a phone: held there while it does, and moving further on a tap. It

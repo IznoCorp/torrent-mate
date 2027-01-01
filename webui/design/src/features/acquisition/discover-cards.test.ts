@@ -3,13 +3,17 @@
 // or an angle bracket in it never closes the attribute nor opens a tag.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../lib/contract-schemas";
 import { escapeHtml } from "../../lib/markup-text";
 import i18next from "../../i18n";
 import { cardRating } from "../../ui/variants/card";
-import { DeckColumn } from "./deck-columns";
-import { deckCard, suggestionRow, suggestionTile } from "./discover-cards";
+
+vi.hoisted(() => {
+  vi.stubGlobal("window", { addEventListener: () => undefined });
+});
+const { DeckColumn } = await import("./deck-columns");
+const { deckCard, suggestionRow, suggestionTile } = await import("./discover-cards");
 
 const HOSTILE = 'https://img.example.invalid/p.jpg" onerror="alert(1)"><script>x</script>';
 

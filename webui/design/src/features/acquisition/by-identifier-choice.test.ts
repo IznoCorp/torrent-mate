@@ -69,6 +69,11 @@ const ASKED = { provider: "TMDB", id: "603" } as const;
 const cache = new QueryClient();
 installByIdLookup(cache);
 
+/** The act a medium's panel offers on it, as its card once drew it: the attribute, or nothing where none is left. */
+const offered = (position: string): string => (producerFor("add")?.(position, { held: () => undefined })?.blocs ?? [])
+  .flatMap((bloc) => (bloc?.type === "actions" ? bloc.actions : []))
+  .flatMap((act) => (act?.target?.add === undefined || act.desactive ? [] : [`data-add="${act.target.add}"`])).join("");
+
 describe("« ou ajouter par identifiant »", () => {
   beforeEach(async () => {
     followed.length = 0;
@@ -88,11 +93,12 @@ describe("« ou ajouter par identifiant »", () => {
     expect(said).toEqual([]);
   });
 
-  it("shows each medium by its title and its year, with its own act", () => {
-    const cards = [SERIES, FILM].map((one, at) => resultCard(one as unknown as SearchResult, positionById(at), [], true));
+  it("shows each medium by its title and its year, with its own act in its panel", () => {
+    const cards = [SERIES, FILM].map((one, at) => resultCard(one as unknown as SearchResult, positionById(at), []));
     expect(cards[0]).toContain("1997");
     expect(cards[1]).toContain("Matrix");
-    expect(cards[1]).toContain(`data-add="${positionById(1)}"`);
+    expect(cards.join("")).not.toMatch(/data-add|data-part="card\/foot"/);
+    expect(offered(positionById(1))).toBe(`data-add="${positionById(1)}"`);
   });
 
   it("follows the one chosen, and that one alone", async () => {
@@ -103,13 +109,13 @@ describe("« ou ajouter par identifiant »", () => {
   it("says the ask is out until the server answers, and counts it only then", async () => {
     let answer: (outcome: string) => void = () => undefined;
     answered = new Promise((settle) => { answer = settle; });
-    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows);
     const act = verbs.get("add")!(positionById(1));
     // THE FOLLOWS HELD LIST IT ALREADY, as the act writes them before the answer.
     follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
     expect(card()).toContain(i18next.t("screens.add.verb.adding"));
     expect(card()).not.toContain(i18next.t("screens.add.verb.added"));
-    expect(card()).not.toContain("data-add=");
+    expect(offered(positionById(1))).toBe("");
     expect(addedCount()).toBe(0);
     await verbs.get("add")!(positionById(1));
     expect(followed).toHaveLength(1);
@@ -122,7 +128,7 @@ describe("« ou ajouter par identifiant »", () => {
     // GIVEN UP SINCE, here or elsewhere: the check held by the visit went on saying « added », and offered nothing.
     follows = [];
     expect(card()).not.toContain(i18next.t("screens.add.verb.added"));
-    expect(card()).toContain("data-add=");
+    expect(offered(positionById(1))).not.toBe("");
     expect(addedCount()).toBe(0);
   });
 
@@ -130,7 +136,7 @@ describe("« ou ajouter par identifiant »", () => {
   it("still says the ask is out on a screen opened again before the answer, and never to a folder", async () => {
     let answer: (outcome: string) => void = () => undefined;
     answered = new Promise((settle) => { answer = settle; });
-    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows);
     const act = verbs.get("add")!(positionById(1));
     follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
     beginVisit();
@@ -140,7 +146,7 @@ describe("« ou ajouter par identifiant »", () => {
     // THE SAME MEDIUM OFFERED TO A FOLDER is another question, and its act stays.
     setVisitMode("identify");
     try {
-      expect(card()).toContain("data-add=");
+      expect(offered(positionById(1))).not.toBe("");
       answer("added");
       await act;
       expect(card()).not.toContain(i18next.t("screens.add.verb.associated"));
@@ -155,7 +161,7 @@ describe("« ou ajouter par identifiant »", () => {
     await verbs.get("add")!(positionById(1));
     follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
     beginVisit();
-    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows);
     const label = () => (producerFor("add")?.(positionById(1), { held: () => undefined })?.blocs ?? [])
       .flatMap((bloc) => (bloc && bloc.type === "actions" ? bloc.actions : []))[0]?.text;
     const followedLabel = i18next.t("screens.add.alreadyFollowed");
@@ -164,7 +170,7 @@ describe("« ou ajouter par identifiant »", () => {
     expect(label()).toBe(waits);
     expect(card()).toContain(escapeHtml(waits));
     expect(card()).not.toContain(followedLabel);
-    expect(card()).not.toContain("data-add=");
+    expect(offered(positionById(1))).toBe("");
 
     outbox.sent.splice(0).forEach((heard) => heard());
     expect(card()).toContain(followedLabel);
@@ -175,14 +181,14 @@ describe("« ou ajouter par identifiant »", () => {
     answered = Promise.resolve(outcome);
     await verbs.get("add")!(positionById(1));
     expect(addedCount()).toBe(0);
-    expect(resultCard(FILM as unknown as SearchResult, positionById(1), [], true)).toContain("data-add=");
+    expect(offered(positionById(1))).not.toBe("");
   });
 
   it("says a medium already followed, offers no act on it and asks nothing", async () => {
     follows = [{ title: "Matrix", kind: "movie", status: "pending", ids: { tmdb: 603 } } as unknown as Follow];
-    const card = resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const card = resultCard(FILM as unknown as SearchResult, positionById(1), follows);
     expect(card).toContain(i18next.t("screens.add.alreadyFollowed"));
-    expect(card).not.toContain("data-add=");
+    expect(offered(positionById(1))).toBe("");
     await verbs.get("add")!(positionById(1));
     expect(followed).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.follows.already", { title: "Matrix" })]);
@@ -190,7 +196,7 @@ describe("« ou ajouter par identifiant »", () => {
 
   it("goes on offering the series that shares the number of a film already followed", () => {
     follows = [{ title: "Matrix", kind: "movie", status: "pending", ids: { tmdb: 603 } } as unknown as Follow];
-    expect(resultCard(SERIES as unknown as SearchResult, positionById(0), follows, true)).toContain("data-add=");
+    expect(offered(positionById(0))).not.toBe("");
   });
 
   // PLAYED on the « + » screen: « Voir la fiche » of the series opened a film of its title the cache held, or nothing.
@@ -202,7 +208,7 @@ describe("« ou ajouter par identifiant »", () => {
         .map((action) => action?.target);
       expect(targets.find((target) => target?.mediasheet !== undefined))
         .toEqual({ mediasheet: medium.title, provider: "tmdb", "provider-id": "603", kind });
-      expect(resultCard(medium as unknown as SearchResult, positionById(at), [], true))
+      expect(resultCard(medium as unknown as SearchResult, positionById(at), []))
         .toMatch(new RegExp(`data-mediasheet="[^"]+" data-provider="tmdb" data-provider-id="603" data-kind="${kind}"`));
     },
   );
@@ -212,6 +218,8 @@ describe("« ou ajouter par identifiant »", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: cache },
       createElement(ByIdentifier, { identify: false, follows: [], asked: ASKED, onAsk: () => undefined })));
     expect(html).toContain(" open=\"\"");
+    // NO ACT ON ITS CARDS: « add » leads their panel.
+    expect(html).not.toMatch(/data-add=|data-part="card\/foot"/);
     expect(html).toMatch(/<input[^>]*value="603"/);
     expect(html).toContain("1997");
     expect(html).toContain("1999");
