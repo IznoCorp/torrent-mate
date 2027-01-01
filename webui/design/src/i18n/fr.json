@@ -660,6 +660,38 @@
   },
   "screens": {
     "playback": {
+      "remote": {
+        "time": {
+          "h": "{{h}} h",
+          "min": "{{min}} min",
+          "s": "{{s}} s",
+          "hour": "{{h}} h {{mm}}"
+        },
+        "line": {
+          "lost": "Connexion perdue. Rien ne part d'ici tant qu'elle n'est pas revenue.",
+          "buffering": "Chargement sur la télé…",
+          "lastOne": "S'arrête à la fin de cet épisode.",
+          "next": "Épisode suivant dans {{seconds}} s",
+          "stopThere": "S'arrêter là",
+          "intro": "Générique de début",
+          "skipIntro": "Passer le générique",
+          "paused": "En pause · reste {{rest}}",
+          "ends": "Fin à {{hour}} · reste {{rest}}"
+        },
+        "side": {
+          "lost": "Connexion",
+          "lostMore": "perdue",
+          "silent": "Injoignable",
+          "stuck": "Pas commencé",
+          "starting": "Démarrage…",
+          "idle": "Rien ne joue",
+          "buffering": "Chargement…",
+          "paused": "En pause",
+          "playing": "En lecture",
+          "ends": "Fin à {{hour}}",
+          "rest": "reste {{rest}}"
+        }
+      },
       "tabNow": "En cours",
       "tabHistory": "Historique",
       "nowSubject": "les lectures en cours",

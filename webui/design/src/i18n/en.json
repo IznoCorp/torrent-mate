@@ -660,6 +660,38 @@
   },
   "screens": {
     "playback": {
+      "remote": {
+        "time": {
+          "h": "{{h}} h",
+          "min": "{{min}} min",
+          "s": "{{s}} s",
+          "hour": "{{h}}:{{mm}}"
+        },
+        "line": {
+          "lost": "Connection lost. Nothing leaves from here until it is back.",
+          "buffering": "Loading on the television…",
+          "lastOne": "Stops at the end of this episode.",
+          "next": "Next episode in {{seconds}} s",
+          "stopThere": "Stop there",
+          "intro": "Opening credits",
+          "skipIntro": "Skip the credits",
+          "paused": "Paused · {{rest}} left",
+          "ends": "Ends at {{hour}} · {{rest}} left"
+        },
+        "side": {
+          "lost": "Connection",
+          "lostMore": "lost",
+          "silent": "Out of reach",
+          "stuck": "Not started",
+          "starting": "Starting…",
+          "idle": "Nothing playing",
+          "buffering": "Loading…",
+          "paused": "Paused",
+          "playing": "Playing",
+          "ends": "Ends at {{hour}}",
+          "rest": "{{rest}} left"
+        }
+      },
       "tabNow": "Now playing",
       "tabHistory": "History",
       "nowSubject": "what is playing",
