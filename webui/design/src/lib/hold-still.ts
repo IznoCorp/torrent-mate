@@ -94,6 +94,22 @@ function pinOf(node: Element, view: Element, known: Map<Element, Element | null>
 }
 
 /**
+ * Whether a control is in a closed fold: nobody reads it, and the browser gives it a place all the same, over what
+ * stands under the fold.
+ *
+ * @param node The control.
+ * @returns True when a fold above it is closed and it is not that fold's own line.
+ */
+function isFolded(node: Element): boolean {
+  let fold = node.closest("details:not([open])");
+  while (fold !== null) {
+    if (!fold.querySelector(":scope > summary")?.contains(node)) return true;
+    fold = fold.parentElement?.closest("details:not([open])") ?? null;
+  }
+  return false;
+}
+
+/**
  * Each control of a view by its name, those two bear the same name left out.
  *
  * @param view The view.
@@ -104,7 +120,7 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
   const twice = new Set<string>();
   for (const node of view.querySelectorAll<HTMLElement>(HOLDS)) {
     const box = node.getBoundingClientRect();
-    if (box.height === 0) continue;
+    if (box.height === 0 || isFolded(node)) continue;
     const name = nameOf(node);
     if (controls.has(name)) twice.add(name);
     controls.set(name, { node, top: box.top, sides: [box.left, box.right, box.height] });
