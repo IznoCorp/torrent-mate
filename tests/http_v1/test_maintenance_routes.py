@@ -242,6 +242,7 @@ def test_the_journal_is_paged_newest_first(index: Path, journal: Path, reader: T
                 "renamedTo": None,
                 "kept": None,
                 "act": None,
+                "askedBy": None,
             }
         ],
     }
