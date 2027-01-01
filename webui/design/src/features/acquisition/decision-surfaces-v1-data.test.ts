@@ -336,6 +336,15 @@ describe("« Chercher manuellement »", () => {
     expect(resolveMedium()).toBeUndefined();
   });
 
+  // A RELOAD KEEPS THE ADDRESS ALONE, and the search's own address names no medium: the association was refused.
+  it.each([null, "Other.Folder"])("carries what the screen's address names, the door being gone or another's (%s)", (door) => {
+    vi.stubGlobal("location", { search: `?medium=${MEDIUM}&journey=t-9` });
+    held.state = { resolveTarget: door, resolveMedium: door === null ? undefined : "cccccccccccccccc" };
+    held.verbs.get("manual")?.(RELEASE);
+    vi.unstubAllGlobals();
+    expect(held.state).toMatchObject({ resolveTarget: RELEASE, resolveMedium: MEDIUM, resolveJourney: "t-9" });
+  });
+
   it("keeps the staged medium its own door carried", () => {
     held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
     held.verbs.get("manual")?.(RELEASE);
