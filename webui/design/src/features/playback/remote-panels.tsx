@@ -448,7 +448,10 @@ registerProducer("remote", {
         return played ? played.title || titleOf(played) : name;
       },
       season: () => i18next.t("screens.playback.remote.list.season"),
-      sheetepisode: () => decodeOffer(argument).sub ?? decodeOffer(argument).title,
+      sheetepisode: () => {
+        const offer = decodeOffer(argument);
+        return [offer.title, offer.sub].filter(Boolean).join(" · ");
+      },
       episode: () => {
         const [season, episode] = argument.split(".").map(Number);
         return codeOf(season, episode);

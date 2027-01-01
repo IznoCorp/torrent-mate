@@ -13,8 +13,8 @@ import { titleOf } from "./words";
 
 const say = "screens.playback.remote.";
 
-/** The height the pages leave under their last row while the strip stands. */
-const HEIGHT = "68px";
+/** Its height (`strip`, remote-variants.ts): the pages leave it under their last row, and what stands at the foot stands on it. */
+export const STRIP_HEIGHT = "61px";
 
 /** The strip. */
 export function RemoteStrip(): ReactElement | null {
@@ -32,7 +32,7 @@ export function RemoteStrip(): ReactElement | null {
   const shown = !there && Boolean(television && (starting || now));
   useEffect(() => {
     const root = document.documentElement.style;
-    if (shown) root.setProperty("--tm-strip-h", HEIGHT);
+    if (shown) root.setProperty("--tm-strip-h", STRIP_HEIGHT);
     return () => { root.removeProperty("--tm-strip-h"); };
   }, [shown]);
   if (!shown || !television) return null;

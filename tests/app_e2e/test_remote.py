@@ -30,8 +30,8 @@ pytestmark = pytest.mark.app_e2e
 _FILM = "/media/tmdb/949?kind=movie"
 _SHOW = "/media/tvdb/404040?kind=show"
 _TELEVISIONS = {"tv-1": "Living room", "tv-2": "Bedroom"}
-#: The slide of a panel, and a little more.
-_SETTLE_MS = 900
+#: How long a tap is refused where the last one closed a panel (`CHAIN_MILLISECONDS`, lib/tap-guard.ts), and a little more.
+_SETTLE_MS = 1_200
 _CONTROLS = "playPause,stop,seekTo,skipNext,skipPrevious,audioStream,subtitleStream"
 
 
@@ -292,10 +292,10 @@ def test_a_film_is_played_from_its_sheet_paused_and_moved(
     assert screen.position >= before + 25_000
 
 
-def test_an_episode_s_triangle_goes_on_with_the_following_and_next_moves(
+def test_an_episode_is_played_from_its_panel_goes_on_with_the_following_and_next_moves(
     app_server: AppServer, signed_in_page: Page, home: tuple[FakePlex, Home]
 ) -> None:
-    """One episode started from its row, the following queued, then the next one asked."""
+    """No act on the row: its panel starts the episode, the following queued, then the next one asked."""
     page, plex = signed_in_page, home[1]
     _open(page, app_server, _SHOW)
     season = page.locator('[data-part="season"]').first
@@ -303,7 +303,10 @@ def test_an_episode_s_triangle_goes_on_with_the_following_and_next_moves(
     if season.get_attribute("open") is None:
         season.locator("summary").click()
 
-    _part(page, "episode-play").first.click()
+    row = page.locator('[data-part="episode/row"]:visible').first
+    assert row.locator("svg").count() == 0
+    row.click()
+    _part(page, "play-now").click()
     _part(page, "transport").wait_for()
     _until(page, lambda: any(screen.state for screen in plex.screens.values()))
     machine = _commanded(plex)

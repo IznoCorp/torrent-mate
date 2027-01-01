@@ -14,7 +14,7 @@ import { openPanel } from "./remote-dock";
 import { Picture, PlayedPicture } from "./remote-picture";
 import { followingItems, play, queueAct, seekTo, tell, describe, useRemoteState } from "./remote-session";
 import { spokenOf } from "./remote-time";
-import { listLine, listRow, listRows, note, rowAct, rowOpen, textAct } from "./remote-variants";
+import { listLine, listRow, listRows, note, pillReach, rowAct, rowOpen, textAct } from "./remote-variants";
 import { codeOf, placeOf, titleOf } from "./words";
 
 const say = "screens.playback.remote.list.";
@@ -211,7 +211,7 @@ export function EpisodeList({ remote, lost }: { remote: Remote; lost: boolean })
     <>
       <div className={listLine()} data-part="remote/list-line">
         {/* THE ONE PILL OF EVERY LIST: its tap is read here, the choice being the remote's alone. */}
-        <span role="presentation" onClick={() => openPanel("season", deviceId)}>
+        <span role="presentation" className={pillReach()} onClick={() => openPanel("season", deviceId)}>
           <PillSelect label={t(`${say}seasonN`, { season: shown })} pressed={shown !== current?.season} attributes={{}} />
         </span>
         <button type="button" className={textAct()} disabled={lost} data-part="remote/random-season"

@@ -148,6 +148,9 @@ export const textAct = cva(
 
 export const note = cva("px-2 py-8 text-4 leading-[1.5] text-muted-foreground [&_b]:block [&_b]:text-5 [&_b]:text-foreground");
 
+/** Around a list's pill: a finger's height for its tap, the pill keeping its own. */
+export const pillReach = cva("inline-flex min-h-[44px] items-center");
+
 /** The whole of an episode's row on its show's sheet, under a finger: it opens the episode's panel. */
 export const episodeOpen = cva("absolute inset-0 border-0 bg-transparent p-0 active:bg-muted/40");
 
@@ -175,7 +178,7 @@ export const paneLists = cva("flex flex-1 min-h-0 flex-col border-t border-borde
 /** The strip above the bottom bar, on every page. */
 export const strip = cva(
   "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] desk:left-[var(--tm-rail-w)] "
-    + "z-[29] flex items-center gap-2 border-t border-border bg-popover py-3 pl-[calc(var(--spacing-5)+env(safe-area-inset-left))] "
+    + "z-[29] flex h-[61px] items-center gap-2 border-t border-border bg-popover py-3 pl-[calc(var(--spacing-5)+env(safe-area-inset-left))] "
     + "pr-[calc(var(--spacing-4)+env(safe-area-inset-right))]",
 );
 

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { mediaSheetQuery } from "../../lib/media-sheet";
+import { connectionNotice } from "../../ui/variants";
 import { PlaybackPage } from "./page";
 import { PlayingTab } from "./now-tab";
 import { latestQuery, playbacksQuery } from "./queries";
@@ -15,7 +16,7 @@ import { remoteDevicesQuery, remoteQuery, type Devices } from "./remote-queries"
 import { chooseSeason, resetRemoteSession } from "./remote-session";
 import { EpisodeOpening, PlayOnTelevision } from "./remote-start-button";
 import { still } from "./remote-variants";
-import { RemoteStrip } from "./remote-strip";
+import { RemoteStrip, STRIP_HEIGHT } from "./remote-strip";
 import { RemoteView } from "./remote-view";
 
 const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false }));
@@ -179,6 +180,14 @@ describe("the seasons of the show that plays", () => {
     expect(list()).toContain("Trois");
     chooseSeason("tvdb:1", 3);
     expect(list()).toContain("Deux");
+  });
+});
+
+describe("the strip at the foot of a page", () => {
+  it("bears what else stands there: the notice of a lost connection starts at its top", () => {
+    const html = drawn(createElement(RemoteStrip), read(ON));
+    expect(html).toContain(`h-[${STRIP_HEIGHT}]`);
+    expect(connectionNotice()).toContain("+var(--tm-strip-h,0px)+");
   });
 });
 
