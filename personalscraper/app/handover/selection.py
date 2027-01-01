@@ -27,8 +27,9 @@ from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite import connect_read_only
 
-#: The wanted statuses still asked for; every other row is the preprod's history.
-STILL_WANTED: Final = ("pending", "searching", "available", "grabbed", "abandoned")
+#: The wanted statuses still asked for; every other row is the preprod's history. A season split into its episodes
+#: (``fallback_episodes``) goes on through them: its row holds what was tried and whether a pack may be asked again.
+STILL_WANTED: Final = ("pending", "searching", "available", "grabbed", "abandoned", "fallback_episodes")
 
 #: The states of a journey that is over.
 _JOURNEY_OVER: Final = ("done", "closed")
