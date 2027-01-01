@@ -11,17 +11,43 @@
 //
 // The feature owns the answer; its panel and verbs import it.
 import i18next from "i18next";
+import { LIBRARY_SORTS } from "../../lib/addresses";
+import { isDesktop } from "../../lib/desk";
 import { tabMemory } from "../../lib/tab-memory";
 
 /**
  * The sort keys, in the order the panel offers them.
  *
  * THE ORDER IS THE DECLARATION'S, and it is drawn: the panel lists recent
- * first, then alphabetical, then by what is missing. A `Object.keys` over the
+ * first, then alphabetical, and what is missing last. A `Object.keys` over the
  * resource bundle would make the drawing depend on how a translator's file
  * happens to be written.
  */
-export const SORT_KEYS = ["recent", "az", "missing"] as const;
+export const SORT_KEYS = LIBRARY_SORTS;
+
+/** The orders a phone's panel does not offer: they are the table's columns, and a phone draws no table. */
+const COLUMN_SORTS: ReadonlySet<string> = new Set(["year", "kind"]);
+
+/**
+ * The orders the sort panel offers here.
+ *
+ * @param inForce The order the list is in: always offered, or the panel would check none.
+ * @returns Every order on a desktop; on a phone, those of its list.
+ */
+export function offeredSorts(inForce: string): readonly (typeof SORT_KEYS)[number][] {
+  return SORT_KEYS.filter((key) => !COLUMN_SORTS.has(key) || key === inForce || isDesktop());
+}
+
+/**
+ * What a press on a column's header asks: its own order, and the other way round once the list is in it.
+ *
+ * @param column The column's order.
+ * @param state The store's two sort fields.
+ * @returns Whether the order is then reversed.
+ */
+export function columnReversed(column: string, state: Record<string, unknown>): boolean {
+  return state.sortKey === column && !state.sortReversed;
+}
 
 /** The orders a landmark serves: letters for a title, months for the date added. How much is missing has none. */
 export const INDEXED_SORTS: ReadonlySet<string> = new Set([SORT_KEYS[0], SORT_KEYS[1]]);

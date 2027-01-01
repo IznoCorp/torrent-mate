@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../lib/unit-words";
 
-const verbs = new Map<string, (value: string, element: { dataset: Record<string, string> }) => void>();
+const verbs = new Map<string, (value: string, element: { dataset: Record<string, string> }, reach?: boolean) => void>();
 const state: Record<string, unknown> = { libCat: "movies", sortKey: "recent", sortReversed: false };
 let addressWrites = 0;
 const toasts: { message: string; passing?: boolean }[] = [];
@@ -41,6 +41,7 @@ vi.stubGlobal("document", { getElementById: () => null });
 
 await import("./verbs");
 const { rememberedSort } = await import("./sorting");
+const { publishListing } = await import("./listing-order");
 
 beforeEach(() => {
   addressWrites = 0;
@@ -76,6 +77,73 @@ describe("a sort chosen", () => {
     expect(rememberedSort()).toEqual({ sortKey: "recent", sortReversed: false });
     localStorage.setItem("library-sort", "by-colour");
     expect(rememberedSort()).toEqual({ sortKey: "recent", sortReversed: false });
+  });
+});
+
+describe("the sort and the address", () => {
+  it("writes the address from the panel and from a column alike", () => {
+    verbs.get("setsort")?.("missing", { dataset: {} });
+    verbs.get("sort-column")?.("year", { dataset: {} });
+    expect(addressWrites).toBe(2);
+  });
+
+  it("orders by a column pressed, turns it round at the next press, and starts another from its own side", () => {
+    const pressed = (column: string) => {
+      verbs.get("sort-column")?.(column, { dataset: {} });
+      return [state.sortKey, state.sortReversed];
+    };
+    expect(pressed("year")).toEqual(["year", false]);
+    expect(pressed("year")).toEqual(["year", true]);
+    expect(pressed("az")).toEqual(["az", false]);
+    expect(rememberedSort()).toEqual({ sortKey: "az", sortReversed: false });
+  });
+});
+
+describe("a row's tick in the table", () => {
+  const box = (ref: string) => {
+    const said: Record<string, string> = {};
+    return { said, dataset: { selectedRef: ref, kind: "movie" }, setAttribute: (name: string, value: string) => void (said[name] = value) };
+  };
+
+  it("opens the selection with the first and closes it with the last, the kind handed to the deletion", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    const [one, other] = [box("tmdb:5548"), box("tmdb:97020")];
+    verbs.get("tick")?.("RoboCop", one);
+    verbs.get("tick")?.("RoboCop", other);
+    expect([state.selMode, state.selectedMedia, one.said["aria-checked"]]).toEqual([true, 2, "true"]);
+    expect(selected.get("tmdb:5548")).toEqual({ title: "RoboCop", ref: { provider: "tmdb", providerId: "5548" }, kind: "movie" });
+    verbs.get("tick")?.("RoboCop", one);
+    expect(state.selMode).toBe(true);
+    verbs.get("tick")?.("RoboCop", other);
+    expect([state.selMode, state.selectedMedia, other.said["aria-checked"]]).toEqual([false, 0, "false"]);
+  });
+});
+
+describe("a range of ticks", () => {
+  const row = (id: number) => ({ title: `Title ${id}`, kind: "movie", ids: { tmdb: id } });
+  const press = (id: number, reach: boolean) => verbs.get("tick")?.(`Title ${id}`, {
+    dataset: { selectedRef: `tmdb:${id}`, kind: "movie" }, setAttribute: () => undefined,
+  } as never, reach);
+
+  it("ticks every medium from the last one touched, one hidden by the window included", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    publishListing({ count: 5, rowAt: (rank) => row(rank + 1) as never });
+    press(2, false);
+    press(5, true);
+    expect([...selected.keys()]).toEqual(["tmdb:2", "tmdb:3", "tmdb:4", "tmdb:5"]);
+    expect(state.selectedMedia).toBe(4);
+  });
+
+  it("ticks nothing more across a row not read yet, and one medium alone with no start", () => {
+    const selected = new Map<string, unknown>();
+    Object.assign(state, { selected, selMode: false });
+    publishListing({ count: 5, rowAt: (rank) => (rank === 2 ? undefined : row(rank + 1) as never) });
+    press(5, true);
+    expect([...selected.keys()]).toEqual(["tmdb:5"]);
+    press(1, true);
+    expect([...selected.keys()]).toEqual(["tmdb:5"]);
   });
 });
 

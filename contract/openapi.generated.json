@@ -28795,7 +28795,7 @@
     },
     "/library/index": {
       "get": {
-        "description": "Where each letter or month starts in the listing the same question pages.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    category: The leaf categories to keep, repeated; absent, every one.\n    sort: ``az`` or ``missing``; absent, the most recently added first.\n    reversed_: ``\"1\"`` to run the order the other way.\n    query: The search text.\n\nReturns:\n    The marks, in the listing's order; none for ``missing``.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "Where each letter or month starts in the listing the same question pages.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    category: The leaf categories to keep, repeated; absent, every one.\n    sort: ``az``, ``year``, ``kind`` or ``missing``; absent, the most recently added first.\n    reversed_: ``\"1\"`` to run the order the other way.\n    query: The search text.\n\nReturns:\n    The marks, in the listing's order; none for an order no landmark runs through.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readLibraryIndex",
         "parameters": [
           {
@@ -28829,6 +28829,8 @@
                 {
                   "enum": [
                     "az",
+                    "year",
+                    "kind",
                     "missing"
                   ],
                   "type": "string"
@@ -29076,7 +29078,7 @@
         "summary": "Delete Library Items"
       },
       "get": {
-        "description": "One page of the library listing.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    category: The leaf categories to keep, repeated; absent, every one.\n    sort: ``az`` or ``missing``; absent, the most recently added first.\n    reversed_: ``\"1\"`` to run the order the other way.\n    query: The search text.\n    page: The page, zero based.\n\nReturns:\n    The page and its three counts.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``page`` for a negative page.\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "One page of the library listing.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    category: The leaf categories to keep, repeated; absent, every one.\n    sort: ``az``, ``year``, ``kind`` or ``missing``; absent, the most recently added first.\n    reversed_: ``\"1\"`` to run the order the other way.\n    query: The search text.\n    page: The page, zero based.\n\nReturns:\n    The page and its three counts.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``page`` for a negative page.\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readLibraryItems",
         "parameters": [
           {
@@ -29110,6 +29112,8 @@
                 {
                   "enum": [
                     "az",
+                    "year",
+                    "kind",
                     "missing"
                   ],
                   "type": "string"

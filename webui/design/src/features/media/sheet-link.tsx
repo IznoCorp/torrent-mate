@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { go } from "../../lib/navigate";
 import { Icon } from "../../ui/icon";
-import { plainClick } from "../../ui/marked-poster";
+import { plainClick } from "../../lib/plain-click";
 
 /** Where a name leads. */
 export type SheetTarget =

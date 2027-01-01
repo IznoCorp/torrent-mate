@@ -77,6 +77,7 @@ SITE = re.compile(r"`([^`]+)`\s+\(([^)]+)\)")
 # exactly the sentence a real rank would hide behind, so they are written down
 # here, where the arm reads them, rather than left to be recognised.
 LOCAL_DETAILS = {
+    ("tableTick", 1): "a table row's tick, over what opens the row and covers it whole",
     ("stripDot", 1): "the same dot, drawn by its variant, over the stepper's own connector line",
     ("sheetDragBand", 1): "the sheet's drag band over the sheet's own head",
     ("sheetGrab", 1): "the side sheet's upright grip over its own content's left padding, on a desktop",

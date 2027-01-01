@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { sizeOf } from "../../lib/byte-size";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { Card, CardBody, CardCaption, CardContent, CardPoster, CardSubtitle, CardTitle, CardTop } from "../../ui/card";
 import { PosterArtwork } from "../../ui/poster";
 import { actionButton } from "../../ui/variants";
@@ -29,8 +29,8 @@ export function MatchCard({ match, ruleId, asking = false }: {
 }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const sheet = providerAddress(match.ids, match.kind) === null ? {}
-    : { "data-mediasheet": match.title, ...identityAttributes(match.ids, match.kind) };
+  const sheet: Record<string, string> & { href?: string; draggable?: "false" } = providerAddress(match.ids, match.kind) === null ? {}
+    : { "data-mediasheet": match.title, ...sheetLinkAttributes(match.ids, match.kind) };
   const facts = [
     match.estimatedBytes === null ? null : t("screens.rules.sizeAbout", { size: sizeOf(match.estimatedBytes) }),
     match.waiting ? t("screens.rules.waiting") : null,
@@ -40,7 +40,7 @@ export function MatchCard({ match, ruleId, asking = false }: {
   const target = `${ruleId}|${match.id}`;
   return (
     <Card data-rule-match={match.id} data-state={match.state}>
-      <CardPoster as="button" aria-label={t("screens.rules.openSheet", { title: match.title })} {...sheet}>
+      <CardPoster as={sheet.href === undefined ? "button" : "a"} aria-label={t("screens.rules.openSheet", { title: match.title })} {...sheet}>
         <PosterArtwork artwork={posterArtwork(icons, match.poster, match.title, match.kind)} />
       </CardPoster>
       <CardContent>

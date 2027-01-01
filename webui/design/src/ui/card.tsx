@@ -31,6 +31,7 @@ import { marksUnbroken } from "../lib/unbroken";
 
 /** What a part passes to its element: its attributes, `data-*` included. */
 type Attributes = ButtonHTMLAttributes<HTMLElement> & {
+  href?: string;
   [attribute: `data-${string}`]: string | undefined;
   children?: ReactNode;
 };
@@ -70,7 +71,7 @@ export function stripColumns(cells: readonly StripCell[]): StripCells {
  * @returns The element.
  */
 function part(
-  tag: "div" | "span" | "button",
+  tag: "div" | "span" | "button" | "a",
   classes: string,
   name: string | undefined,
   { className, children, ...rest }: Attributes,
@@ -97,13 +98,13 @@ export function CardTop({ as = "div", ...attributes }: Attributes & { as?: "div"
   return part(as, cardTop(), "card/top", attributes);
 }
 
-/** The poster's frame: a `button` when it leads somewhere, a `span` when it only shows. */
-export function CardPoster({ as = "span", ...attributes }: Attributes & { as?: "span" | "button" }): ReactElement {
+/** The poster's frame: a link when it leads to an address, a `button` when it leads elsewhere, a `span` when it only shows. */
+export function CardPoster({ as = "span", ...attributes }: Attributes & { as?: "span" | "button" | "a" }): ReactElement {
   return part(as, `poster ${posterFrame()}`, "card/poster", attributes);
 }
 
-/** The body: the `button` that opens the panel, or a `span` where the card is the control. */
-export function CardBody({ as = "button", ...attributes }: Attributes & { as?: "button" | "span" }): ReactElement {
+/** The body: the `button` that opens the panel, the link to an address, or a `span` where the card is the control. */
+export function CardBody({ as = "button", ...attributes }: Attributes & { as?: "button" | "span" | "a" }): ReactElement {
   return part(as, cardBody(), "card/body", attributes);
 }
 

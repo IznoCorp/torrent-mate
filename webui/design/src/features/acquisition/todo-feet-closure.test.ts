@@ -66,7 +66,7 @@ function closed(title: string, journeyId: string | null, ids: Record<string, num
 function feetOf(markup: string, title: string): { labels: string[]; seenJourney: string | null } {
   const at = markup.indexOf(`>${title}<`);
   const card = markup.slice(markup.lastIndexOf('data-part="card"', at), markup.indexOf('data-part="card"', at + 1) >>> 0);
-  const feet = [...card.matchAll(/<button([^>]*data-part="card\/foot"[^>]*)>([^<]*)</g)];
+  const feet = [...card.matchAll(/<(?:button|a)([^>]*data-part="card\/foot"[^>]*)>([^<]*)</g)];
   const seen = feet.find(([, attributes]) => attributes.includes("data-closure-seen="));
   return {
     labels: feet.map(([, , label]) => label.trim()),

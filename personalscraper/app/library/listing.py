@@ -1,6 +1,6 @@
 """The listing's orders, and the one the application computes itself: « missing ».
 
-A page in ``RECENT`` or ``AZ`` is filtered, ordered, counted and cut by the indexer
+A page in every other order is filtered, ordered, counted and cut by the indexer
 (:meth:`LibraryReader.page <personalscraper.indexer.library_view.LibraryReader.page>`).
 « Missing » crosses the aired catalogue in ``acquire.db``, which no query over
 ``library.db`` reaches: those rows are read whole (``live_items``) and ordered and paged
@@ -36,6 +36,8 @@ class LibrarySort(StrEnum):
 
     RECENT = "recent"
     AZ = "az"
+    YEAR = "year"
+    KIND = "kind"
     MISSING = "missing"
 
 

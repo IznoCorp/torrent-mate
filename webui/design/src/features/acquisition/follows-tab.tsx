@@ -30,7 +30,7 @@ import { joinAct } from "./join-follow";
 import type { Action } from "../../ui/panel/contract";
 import { FOLLOW_KEY, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
-import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { sheetLinkAttributes, providerAddress } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import {
   STATUS_TONE,
@@ -291,7 +291,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       // PRESS is for. A tap opens the medium; the press opens its panel.
       attributes: {
         ...(providerAddress(follow.ids, follow.kind) === null ? {}
-          : { "data-mediasheet": follow.title, ...identityAttributes(follow.ids, follow.kind) }),
+          : { "data-mediasheet": follow.title, ...sheetLinkAttributes(follow.ids, follow.kind) }),
         "data-panel": mediumAddress(follow.title, follow),
       },
     });

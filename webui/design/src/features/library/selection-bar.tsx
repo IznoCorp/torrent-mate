@@ -78,7 +78,7 @@ export function SelectionBar(): ReactElement | null {
               { count: size },
             )}
       </span>
-      <button data-selmode="0" className={selectionAction()}>
+      <button data-selmode="0" data-leaves-selection="" className={selectionAction()}>
         {t("screens.library.selection.cancel")}
       </button>
       <button

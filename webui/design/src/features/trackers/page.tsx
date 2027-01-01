@@ -55,9 +55,9 @@ export function TrackersPage(): ReactElement {
   return (
     <>
       <Tabs tabs={tabs} selected={String(state.trackersTab)} attribute="data-trackers-tab" />
-      {/* THE TRACKERS AND RWK READ IN A COLUMN on a desktop. */}
+      {/* THE TRACKERS READ IN TWO COLUMNS on a desktop, RWK in one; the torrents beside the one chosen. */}
       {state.trackersTab === "trackers" || state.trackersTab === "rwk" ? (
-        <div className={body({ bounded: true })} data-part="trackers">
+        <div className={body({ bounded: state.trackersTab === "rwk" })} data-part="trackers">
           {state.trackersTab === "trackers" ? <TrackersTab /> : <RatioTab />}
         </div>
       ) : <Torrents />}

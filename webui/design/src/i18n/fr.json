@@ -2476,7 +2476,16 @@
       },
       "farLoadError": "Ces titres n'ont pas pu être chargés.",
       "unidentifiedAct": "Identifier",
-      "unidentifiedActOf": "Identifier {{title}}"
+      "unidentifiedActOf": "Identifier {{title}}",
+      "table": {
+        "label": "Médias",
+        "tick": "Sélectionner « {{title}} »",
+        "tickColumn": "Sélection",
+        "title": "Titre",
+        "year": "Année",
+        "kind": "Genre",
+        "overview": "Synopsis"
+      }
     },
     "acquisition": {
       "tabNow": "En cours",
@@ -4064,8 +4073,7 @@
         "actor": "Acteur",
         "collection": "Saga",
         "title": "Titre",
-        "imdb": "Identifiant IMDb",
-        "actor": "Acteur"
+        "imdb": "Identifiant IMDb"
       },
       "kinds": {
         "both": "Films et séries",
@@ -5139,7 +5147,7 @@
           "corrected": "Médias corrigés",
           "problems": "Médias à corriger",
           "copies_deleted": "Copies supprimées",
-"media_to_move": "Médias à déplacer",
+          "media_to_move": "Médias à déplacer",
           "media_moved": "Médias déplacés",
           "media_refused": "Refusés",
           "media_not_judged": "Non jugés",
@@ -5389,6 +5397,14 @@
           "normal": "A → Z",
           "inverse": "Z → A"
         },
+        "year": {
+          "normal": "Année récente",
+          "inverse": "Année ancienne"
+        },
+        "kind": {
+          "normal": "Films, puis séries",
+          "inverse": "Séries, puis films"
+        },
         "missing": {
           "normal": "Les plus incomplets",
           "inverse": "Les plus complets"
@@ -5568,6 +5584,14 @@
           "normal": "A → Z",
           "inverse": "Z → A"
         },
+        "year": {
+          "normal": "année récente",
+          "inverse": "année ancienne"
+        },
+        "kind": {
+          "normal": "films, puis séries",
+          "inverse": "séries, puis films"
+        },
         "missing": {
           "normal": "les plus incomplets",
           "inverse": "les plus complets"
@@ -5688,7 +5712,8 @@
       "deleteReading": "Lecture de ce qui serait supprimé…",
       "deleteGoing": "Suppression de « {{title}} » prise en compte : elle est en cours.",
       "deleteGoingMany": "Suppression de {{count}} médias prise en compte : elle est en cours.",
-      "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici."
+      "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici.",
+      "rangeUnread": "Des titres de cette plage ne sont pas encore lus : faites défiler la liste jusqu’au bout de la plage, puis recommencez."
     },
     "acquisition": {
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
@@ -6340,7 +6365,11 @@
     "cancelRefused": "L'annulation a été refusée."
   },
   "discover": {
-    "standing": {"held": "En médiathèque", "followed": "Suivi", "requested": "Demandé"},
+    "standing": {
+      "held": "En médiathèque",
+      "followed": "Suivi",
+      "requested": "Demandé"
+    },
     "notInterested": "Pas intéressé",
     "skip": "Passer",
     "more": "Lire la suite",

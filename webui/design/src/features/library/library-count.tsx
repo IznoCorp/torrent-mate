@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useLibraryCategories, useLibraryListing } from "./queries";
+import { useDesktop } from "../../lib/desktop";
 import { useReached } from "./listing-reach";
 import { useUiState } from "../../lib/store-access";
 import { countLineAction } from "../../ui/variants";
@@ -27,7 +28,9 @@ export function SelectAction(): ReactElement | null {
     String(state.sortKey ?? ""),
     Boolean(state.sortReversed),
   );
-  if (listing.data?.pages.every((page) => page.items.length === 0)) return null;
+  const table = useDesktop() && state.libMode !== "grid";
+  // THE TABLE'S TICKS ARE ALWAYS THERE: a button that gives them would do nothing.
+  if (table || listing.data?.pages.every((page) => page.items.length === 0)) return null;
   return (
     <button className={countLineAction()} data-selmode="1">
       {t("screens.library.select")}
