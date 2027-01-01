@@ -3689,6 +3689,7 @@
       "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back.",
       "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
       "restartBar": "Restart needed",
+      "restartBarSaved": "what was saved",
       "restartBarFiles": "To take {{files}} into account.",
       "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here.",
       "restartRuns": {

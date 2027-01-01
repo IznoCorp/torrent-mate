@@ -3689,6 +3689,7 @@
       "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu.",
       "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
       "restartBar": "Redémarrage nécessaire",
+      "restartBarSaved": "ce qui a été enregistré",
       "restartBarFiles": "Pour prendre en compte {{files}}.",
       "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici.",
       "restartRuns": {
