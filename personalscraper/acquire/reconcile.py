@@ -76,6 +76,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
@@ -85,7 +86,13 @@ from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed
 from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, OwnershipUnknown, TellsUnknown, reason_of
+from personalscraper.core.ownership import (
+    OWNERSHIP_UNKNOWN,
+    OwnershipUnknown,
+    TellsAwaitingIndex,
+    TellsUnknown,
+    reason_of,
+)
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -312,6 +319,33 @@ def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:
         log.warning("acquire.reconcile.journey_lookup_failed", info_hash=row_hash, error=str(exc))
         return False
     return journey is not None and journey.status in LANDED_JOURNEY_STATUSES
+
+
+def _awaits_the_index(store: AcquireStore, ownership: OwnershipChecker, row_hash: str) -> bool:
+    """Whether this grab was filed in a folder whose files the index does not hold whole yet.
+
+    The journey says « filed » from before the copy, and the files have no episode until the relink that follows
+    the scan. Between the two, « not owned » says nothing: a season held in part read as a pack come up short, and
+    its new episodes as missing.
+
+    Args:
+        store: The acquire store (``provenance`` sub-store).
+        ownership: The library's ownership port; one that cannot tell answers ``False``.
+        row_hash: Lowercase info-hash of the grabbed release.
+
+    Returns:
+        ``True`` to leave the row as it is; a check that failed is ``True`` too.
+    """
+    if not isinstance(ownership, TellsAwaitingIndex):
+        return False
+    journey = store.provenance.by_hash(row_hash)
+    if journey is None or journey.status not in LANDED_JOURNEY_STATUSES or not journey.dispatch_path:
+        return False
+    try:
+        return ownership.awaiting_index(Path(journey.dispatch_path))
+    except Exception as exc:  # noqa: BLE001 — no answer is a doubt: the row waits for the next sweep
+        log.warning("acquire.reconcile.index_unread", info_hash=row_hash, error=str(exc))
+        return True
 
 
 def _resolve_provider(store: AcquireStore, row_hash: str) -> str:
@@ -899,6 +933,14 @@ def reconcile_wanted(
             # Keyed on the HASH, not on ``status == 'grabbed'``: the hash is what
             # says « a torrent was added for this row », and it outlives the
             # status (crash window, legacy rows).
+            continue
+
+        # Filed, and its files not all linked yet: « not owned » is no answer, so neither exit below is taken (no
+        # fallback, no requeue of a torrent gone). Judged again by the next sweep: the one that ends the filing,
+        # the supervisor's retry of a filing still owed, or the search's, detect's and grab's own.
+        if _awaits_the_index(store, ownership, row_hash):
+            log.info("acquire.reconcile.awaits_index", wanted_id=row.id, info_hash=row_hash)
+            in_flight += 1
             continue
 
         # A season pack that REACHED the library without carrying every aired

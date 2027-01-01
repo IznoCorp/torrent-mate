@@ -1693,8 +1693,9 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
-        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        # Said owed first: the record below marks the journey filed, and no sweep may judge it before the copy.
         announce_filing_begins(existing.disk, dest)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
         adds_media, arriving = _what_arrives(spec, src, None if gone else dest, kept_newer, leave)
@@ -1803,8 +1804,9 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult
         # here — there is no pre-existing library content to delete.
-        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        # Said owed first, as for a merge above.
         announce_filing_begins(target_disk.id, dest)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         adds_media, arriving = _what_arrives(spec, src, None, leave=leave)
         _say_filing(
             result,

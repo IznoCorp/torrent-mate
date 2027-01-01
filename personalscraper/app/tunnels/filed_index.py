@@ -302,13 +302,58 @@ def settle_filing(
         return dry_run or not refreshes or post_maintenance.read_filed_files(config, destinations, event_bus=event_bus)
 
     steps = {INDEX: _index, CATALOGUE: _catalogue, ACQUISITION: reconcile, QUALITY: _quality}
-    left = [part for part in PARTS if not _done(part, steps[part], destinations)]
+    left, records = _run_parts(steps, destinations, records)
     if INDEX in left:
         left = list(PARTS)
     for record, owed in records:
         _keep(record, replace(owed, parts=tuple(left), next_at=time.time() + _FIRST_WAIT_S, pid=0) if left else None)
     if left and records:
         log.warning("tunnel.filing_owed", folders=[owed.folder for _, owed in records], parts=left)
+
+
+def _run_parts(
+    steps: dict[str, Callable[[], bool] | None],
+    destinations: dict[str, set[Path]],
+    records: list[tuple[Path, _Owed]],
+) -> tuple[list[str], list[tuple[Path, _Owed]]]:
+    """Run each part of a filing in order, the index ticked off the records as soon as it holds the folders.
+
+    Args:
+        steps: What does each part.
+        destinations: The filed folders, for the log.
+        records: Their records.
+
+    Returns:
+        The parts that failed, and the records as they stand.
+    """
+    left: list[str] = []
+    for part in PARTS:
+        if not _done(part, steps[part], destinations):
+            left.append(part)
+        elif part == INDEX:
+            records = [(record, _index_told(record, owed)) for record, owed in records]
+    return left, records
+
+
+def _index_told(record: Path, owed: _Owed) -> _Owed:
+    """Take the index off a record as soon as it holds the folder, before the parts that read it run.
+
+    The acquisitions are judged on the library only once no record owes the index the folder
+    (:func:`index_owed`): left there until the last part, the filing's own judgement would wait on itself.
+
+    Args:
+        record: Its file.
+        owed: What it said.
+
+    Returns:
+        What it says now; *owed* unchanged when more was owed of its folder meanwhile, or when nothing else is
+        left of it, its own end then taking the record away.
+    """
+    told = replace(owed, parts=tuple(part for part in owed.parts if part != INDEX))
+    if not told.parts or _read(record) != owed:
+        return owed
+    _keep(record, told)
+    return told
 
 
 def settle_owed(
@@ -356,7 +401,7 @@ def settle_owed(
             settled += 1
             continue
         try:
-            left = _try_again(config, owed, event_bus, registry, reconcile)
+            owed, left = _try_again(config, record, owed, event_bus, registry, reconcile)
         except _IndexHeld:
             break  # it holds it for the others too
         settled += _tried(record, owed, left, at)
@@ -441,22 +486,24 @@ def overdue(data_dir: Path, now: float) -> list[str]:
 
 def _try_again(
     config: Config,
+    record: Path,
     owed: _Owed,
     event_bus: EventBus,
     registry: ProviderRegistry | None,
     reconcile: Callable[[], bool] | None,
-) -> tuple[str, ...]:
+) -> tuple[_Owed, tuple[str, ...]]:
     """Do what is left of one filing, its folder alone.
 
     Args:
         config: The configuration.
+        record: Its file.
         owed: What is owed.
         event_bus: The process's bus.
         registry: The metadata providers.
         reconcile: Closes the acquisitions the library now answers.
 
     Returns:
-        The parts still to do.
+        The record as it stands, and the parts still to do.
 
     Raises:
         _IndexHeld: A scan holds the index.
@@ -481,10 +528,15 @@ def _try_again(
         QUALITY: lambda: post_maintenance.read_filed_files(config, destinations, event_bus=event_bus),
     }
     left: list[str] = []
+    todo = owed.parts
     for part in PARTS:
-        if part in owed.parts and (INDEX in left or not _done(part, steps[part], destinations)):
+        if part not in todo:
+            continue
+        if INDEX in left or not _done(part, steps[part], destinations):
             left.append(part)
-    return tuple(left)
+        elif part == INDEX:
+            owed = _index_told(record, owed)
+    return owed, tuple(left)
 
 
 def _index_folder(config: Config, label: str, folder: Path, event_bus: EventBus) -> bool:
