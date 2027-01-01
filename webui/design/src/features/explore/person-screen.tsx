@@ -138,7 +138,8 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
         <SurfaceError subject={t("screens.explore.listSubject")} failure={released.error} onRetry={() => void released.refetch()} />
       ) : first === undefined ? <ReadingPosters />
         : drawn.length === 0 ? (
-          <NothingThere lead={t(all.length === 0 ? `screens.explore.none.${kind}` : "screens.explore.filtered")}
+          <NothingThere lead={t(data.jobs.length === 0 ? "screens.explore.none.any"
+            : all.length === 0 ? `screens.explore.none.${kind}` : "screens.explore.filtered")}
             said={all.length === 0 ? t("screens.explore.noneSaid") : ""} />
         ) : (
           <>
@@ -150,7 +151,7 @@ export function PersonScreen({ id, view, onView, follows, ports }: PersonProps):
       {(["own", "small"] as const).map((name) => {
         const section = name === "own" ? own : small;
         const count = (name === "own" ? sections?.self : sections?.minor) ?? 0;
-        if (count === 0 || (!canAsk && held(itemsOf(section)).length === 0 && view[name])) return null;
+        if (count === 0) return null;
         return (
           <Fold key={name} part={`explore/fold/${name}`} label={t(`screens.explore.fold.${name}.label`)}
             hint={t(`screens.explore.fold.${name}.hint`)} count={count} open={view[name] === true}

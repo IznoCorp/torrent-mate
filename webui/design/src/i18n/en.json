@@ -3994,11 +3994,13 @@
       "weight": "about {{size}}",
       "kept": "List of {{date}}: the catalogue is not answering.",
       "possessionUnknown": "The library could not be read: what you already hold may not be marked.",
+      "incomplete": "The list stops before the end of the catalogue: a title you hold may be missing.",
       "filtered": "No title in this filter.",
       "noneSaid": "The catalogue names none here.",
       "none": {
         "movie": "No known film.",
-        "show": "No known show."
+        "show": "No known show.",
+        "any": "No known title."
       },
       "tab": {
         "movie": "Films",

@@ -102,6 +102,9 @@ export function StudioScreen({ id, of, view, onView, follows, ports }: StudioPro
       ) : null}
       {keptFrom ? <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(keptFrom) ?? keptFrom })}</Note> : null}
       {first?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
+      {first?.complete === false && view.only === "held" ? (
+        <Note part="explore/incomplete">{t("screens.explore.incomplete")}</Note>
+      ) : null}
       <Ahead titles={ahead} total={total(upcoming) + total(undated)} open={view.ahead === true}
         onToggle={() => set({ ahead: !view.ahead })} marking={marking} />
       {released.isError ? (

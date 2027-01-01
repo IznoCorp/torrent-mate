@@ -20,6 +20,8 @@ const FIRST_LANES = 3;
 const FIRST_VIEW = { width: 390, height: 844 };
 
 const heightsKept = new Map<string, Map<number, number>>();
+// THE COLUMNS LAST MEASURED: a list come back to draws them from its first frame.
+let lastLanes = FIRST_LANES;
 
 /**
  * The windowed gallery.
@@ -38,14 +40,17 @@ export function PosterWindow({ count, tile, tileKey, question }: {
 }): ReactElement {
   const container = useRef<HTMLDivElement | null>(null);
   const probe = useRef<HTMLDivElement | null>(null);
-  const [lanes, setLanes] = useState(FIRST_LANES);
+  const [lanes, setLanes] = useState(lastLanes);
   const [margin, setMargin] = useState(0);
   const port = () => container.current?.closest<HTMLElement>('[data-part="viewport"]') ?? null;
 
   useLayoutEffect(() => {
     const read = () => {
       const columns = probe.current && getComputedStyle(probe.current).gridTemplateColumns.split(" ").length;
-      if (columns) setLanes(columns);
+      if (columns) {
+        lastLanes = columns;
+        setLanes(columns);
+      }
     };
     read();
     if (typeof ResizeObserver === "undefined" || !container.current) return;

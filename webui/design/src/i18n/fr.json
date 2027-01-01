@@ -3995,11 +3995,13 @@
       "weight": "environ {{size}}",
       "kept": "Liste du {{date}} : le catalogue ne répond pas.",
       "possessionUnknown": "La médiathèque n’a pas pu être lue : ce que vous avez déjà n’est peut-être pas marqué.",
+      "incomplete": "La liste s’arrête avant la fin du catalogue : un titre que vous avez peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
       "noneSaid": "Le catalogue n’en cite aucun ici.",
       "none": {
         "movie": "Aucun film connu.",
-        "show": "Aucune série connue."
+        "show": "Aucune série connue.",
+        "any": "Aucun titre connu."
       },
       "tab": {
         "movie": "Films",
