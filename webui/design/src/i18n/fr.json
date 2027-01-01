@@ -2740,8 +2740,8 @@
           "only_other": "{{count}} trouvées, toutes bien trop petites pour la qualité annoncée"
         },
         "not_the_season": {
-          "none_one": "{{count}} trouvée sous un nom proche, mais ni la saison entière ni un épisode à prendre",
-          "none_other": "{{count}} trouvées sous un nom proche, mais ni la saison entière ni un épisode à prendre"
+          "none_one": "saison complète introuvable pour l'instant ; le seul résultat des trackers est un autre titre, une autre saison ou un épisode seul",
+          "none_other": "saison complète introuvable pour l'instant ; les {{count}} résultats des trackers sont d'autres titres, d'autres saisons ou des épisodes seuls"
         },
         "not_the_episode": {
           "none_one": "{{count}} trouvée, ce n'est pas l'épisode demandé",

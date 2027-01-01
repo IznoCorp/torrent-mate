@@ -2740,8 +2740,8 @@
           "only_other": "{{count}} found, all far too small for the quality they state"
         },
         "not_the_season": {
-          "none_one": "{{count}} found under a close name, but neither the whole season nor an episode to take",
-          "none_other": "{{count}} found under a close name, but neither the whole season nor an episode to take"
+          "none_one": "no complete season for now; the trackers' only result is another title, another season or a single episode",
+          "none_other": "no complete season for now; the trackers' {{count}} results are other titles, other seasons or single episodes"
         },
         "not_the_episode": {
           "none_one": "{{count}} found, it is not the episode asked for",
