@@ -251,13 +251,12 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readRestartEffects: "configuration.write",
   previewRanking: "configuration.write",
 
-  // PlexRemote's reads: one right opens the module; what each reader sees of
-  // others is cut by the server (`playback.see.home`, `playback.see.all`).
+  // Who watches what: one right sees all of it.
   readPlaybacks: "playback.view",
-  readViewings: "playback.history",
-  readViewingChoices: "playback.history",
-  readViewingPoster: "playback.history",
-  readMediumViewings: "playback.history",
+  readViewings: "playback.view",
+  readViewingChoices: "playback.view",
+  readViewingPoster: "playback.view",
+  readMediumViewings: "playback.view",
   // The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
   readRemoteDevices: "playback.command",
   readRemote: "playback.command",

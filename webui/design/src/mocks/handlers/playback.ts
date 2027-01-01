@@ -1,11 +1,10 @@
 // « Lecture »: what plays, the history and a medium's viewers, as the four reads of design.md answer them.
 //
-// EVERY PERSON, DEVICE AND TITLE IS INVENTED (`seeds/playback.json`). WHAT THE READER SEES IS CUT HERE, as the server
-// cuts it: oneself always; `playback.see.home` adds what plays NOW for the owner and the home; `playback.see.all` adds
-// everybody, now and in the history.
+// EVERY PERSON, DEVICE AND TITLE IS INVENTED (`seeds/playback.json`). Nothing is cut by person here: the router
+// refuses by right, as the server does — one right sees who watches what, the remote's names nobody.
 import SEED from "../seeds/playback.json" with { type: "json" };
 import type { components } from "../../contract/types";
-import { signedInId, signedInRights } from "../identity.ts";
+import { signedInId } from "../identity.ts";
 import { playbackDials } from "../playback-state.ts";
 import { scenario } from "../scenario.ts";
 import { refused, type MockRequest, type MockRoute } from "../router.ts";
@@ -36,19 +35,9 @@ function person(id: number): Person {
 
 const device = (id: number | undefined) => SEED.devices.find((one) => one.id === id) as Device | undefined;
 
-/** Whose playbacks the reader sees now. */
-function seenNow(id: number): boolean {
-  const rights = signedInRights();
-  if (id === me() || rights.holds("playback.see.all")) return true;
-  return rights.holds("playback.see.home") && person(id).circle !== "friend";
-}
-
-/** Whose viewings the reader sees in the history. */
-const seenPast = (id: number) => id === me() || signedInRights().holds("playback.see.all");
-
 function playbacks() {
   if (playbackDials.idle) return [];
-  return SEED.playbacks.filter((one) => seenNow(one.person)).map((one) => {
+  return SEED.playbacks.map((one) => {
     const { person: who, device: on, startedAgoSeconds, played, ...rest } = one;
     return {
       ...rest, person: person(who), device: device(on)!, played: played as Played,
@@ -74,9 +63,9 @@ function viewing(seeded: Seeded): Viewing {
 
 const ended = (one: Viewing) => one.endedAt ?? one.startedAt ?? 0;
 
-/** The history the reader may see, newest first. */
+/** The history, newest first. */
 const history = (): Viewing[] =>
-  (SEED.viewings as Seeded[]).filter((one) => seenPast(one.person)).map(viewing)
+  (SEED.viewings as Seeded[]).map(viewing)
     .sort((a, b) => ended(b) - ended(a) || b.id - a.id);
 
 function asked({ query }: MockRequest) {
@@ -112,7 +101,7 @@ function viewers({ parameters }: MockRequest) {
   const held = (SEED.viewers as Record<string, (typeof SEED.viewers)["tvdb:403245"]>)[`${parameters.provider}:${parameters.providerId}`];
   const live = new Set(playbacks().map((one) => one.person.id));
   return {
-    people: (held ?? []).filter((one) => seenPast(one.person)).map(({ lastDays, person: who, playing, ...one }) => ({
+    people: (held ?? []).map(({ lastDays, person: who, playing, ...one }) => ({
       ...one, person: person(who), lastAt: today() - lastDays * SECONDS_IN_A_DAY, playing: playing && live.has(who),
     })),
   };
@@ -120,6 +109,16 @@ function viewers({ parameters }: MockRequest) {
 
 /** What the server answers while the remote is off. */
 const off = () => refused(409, "The remote is off.", "remote.off");
+
+/** The televisions the remote is listed, with what is on them and nobody's name: none while it is off. */
+function remoteDevices(): Schemas["RemoteDevice"][] {
+  if (!playbackDials.remoteOn) return [];
+  const on = new Map(SEED.playbacks.map((one) => [one.device, one.played as Played]));
+  return (SEED.devices as Device[]).filter((one) => one.kind === "appleTv" || one.kind === "television").map((one) => ({
+    device: one, state: "ready" as const, seenAt: STARTED,
+    ...(playbackDials.idle || !on.has(one.id) ? {} : { playing: on.get(one.id) }),
+  }));
+}
 
 /** Every route of « Lecture » and of its remote. */
 export function playbackRoutes(): MockRoute[] {
@@ -134,8 +133,8 @@ export function playbackRoutes(): MockRoute[] {
     route("readViewingPoster", GET, "/playback/viewings/{viewingId}/poster",
       () => refused(404, "No picture is held of this viewing.", "media.not_found")),
     route("readMediumViewings", GET, "/media/{provider}/{providerId}/viewings", viewers),
-    // The remote is off until its trial: no device, and every act refused as the server refuses it.
-    route("readRemoteDevices", GET, "/remote/devices", () => ({ devices: [] as Schemas["RemoteDevice"][] })),
+    // The remote is off until its trial, unless a test or a capture turns it on; every act is refused.
+    route("readRemoteDevices", GET, "/remote/devices", () => ({ devices: remoteDevices() })),
     // A device that says nothing: no control is drawn.
     route("readRemote", GET, "/remote/devices/{deviceId}", () => ({
       device: { id: 1, name: "Apple TV", kind: "appleTv" }, state: "silent", controls: [], audio: [], subtitles: [],

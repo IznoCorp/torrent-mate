@@ -660,6 +660,9 @@
   },
   "screens": {
     "playback": {
+      "devicesSubject": "les appareils",
+      "noDevice": "Aucun appareil ne peut être commandé pour le moment.",
+      "deviceIdle": "Rien en cours",
       "tabNow": "En cours",
       "tabHistory": "Historique",
       "nowSubject": "les lectures en cours",
@@ -6519,13 +6522,9 @@
   "access": {
     "rights": {
       "playback": {
-        "command": "commander les téléviseurs",
+        "command": "piloter la lecture",
         "stop": "arrêter la lecture d'un autre",
-        "view": "voir les lectures et son historique",
-        "see": {
-          "home": "voir ce que la maison regarde",
-          "all": "voir les visionnages de tout le monde"
-        }
+        "view": "voir qui regarde quoi"
       },
       "library": {
         "read": "voir la médiathèque",

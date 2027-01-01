@@ -46,14 +46,18 @@ describe("the rights of an account are its role's", () => {
       ["local-guest", "ordinary", []],
     ]);
     const rightsOfRole = (id: string) => ACCOUNTS.roles.find((role) => role.id === id)!.rights;
-    // Demandeur carries Membre du foyer's rights, Invité Invité Plex's: the library alone. Everyone sees their
-    // own viewings, the home what plays now at home too (the operator, 2027-01-01).
-    expect(rightsOfRole("household")).toContain("playback.see.home");
-    expect(rightsOfRole("requester")).toEqual(
-      rightsOfRole("household").filter((right) => right !== "playback.see.home" && right !== "playback.command"),
+    // Demandeur carries Membre du foyer's rights less the remote, Invité Invité Plex's: the library alone. WHO
+    // WATCHES WHAT is the Admin's alone by default; the household commands (the operator, 2027-01-01).
+    expect(rightsOfRole("household")).toContain("playback.command");
+    expect(rightsOfRole("requester")).toEqual(rightsOfRole("household").filter((right) => right !== "playback.command"));
+    expect(rightsOfRole("plex-guest")).toEqual(["library.read"]);
+    expect(rightsOfRole("local-guest")).toEqual(["library.read"]);
+    for (const role of ["household", "requester", "plex-guest", "local-guest"] as const) {
+      expect(rightsOfRole(role)).not.toContain("playback.view");
+    }
+    expect(RIGHTS.filter((right) => right.startsWith("playback."))).toEqual(
+      ["playback.view", "playback.command", "playback.stop"],
     );
-    expect(rightsOfRole("plex-guest")).toEqual(["library.read", "playback.view"]);
-    expect(rightsOfRole("local-guest")).toEqual(["library.read", "playback.view"]);
     expect(rightsOfRole("household")).not.toContain("acquisition.quality.own");
   });
 

@@ -6,13 +6,13 @@ import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, REMOTE_KEY, VIEWINGS_KEY } from 
 export const playbackLiveRules: readonly LiveRule[] = [
   {
     types: ["PlaybackChanged"],
-    keys: [PLAYBACK_NOW_KEY, REMOTE_KEY],
+    keys: [PLAYBACK_NOW_KEY],
     because: "something started, paused, moved or stopped on the Plex server",
   },
   {
     types: ["RemoteMoved"],
     keys: [REMOTE_KEY],
-    because: "a device was listed or went, a command was taken, or a queue changed",
+    because: "a device was listed or went, what one plays moved, a command was taken, or a queue changed",
   },
   {
     types: ["ViewingRecorded"],
