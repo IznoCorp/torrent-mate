@@ -160,7 +160,7 @@ def test_a_sheet_s_answer_carries_the_ids_it_already_holds() -> None:
     ("media_type", "kept_out"),
     [(MediaType.MOVIE, "with_runtime.gte"), (MediaType.TV, "without_genres")],
 )
-def test_the_popular_page_asks_for_known_titles_and_no_programme(media_type: MediaType, kept_out: str) -> None:
+def test_the_popular_page_asks_for_known_series_and_films(media_type: MediaType, kept_out: str) -> None:
     """Popularity first, votes enough, no adult title; a film's length, a show's programmes left out."""
     title = "name" if media_type == MediaType.TV else "title"
     reads, transport = _reads({f"/discover/{media_type}": {"results": [{"id": 7, title: "Invented"}]}})
