@@ -227,7 +227,7 @@
       "category": "Catégorie de ses torrents",
       "download_root": "Dossier de téléchargement",
       "instance_tags": "Étiquettes de l'instance",
-      "ratio_tag": "Étiquette des torrents gardés pour le ratio (RWK)",
+      "ratio_tag": "Marque des torrents gardés pour le ratio (RWK)",
       "disk_ceiling_gb": "Plafond d'espace disque",
       "free_space_floor_gb": "Espace à laisser libre",
       "download_dir": "Dossier d'arrivée",
@@ -711,7 +711,8 @@
       "tagWhy": "propre à cette installation",
       "tagUnsetWhy": "Elle se règle avec le client de torrents : « rwk- » suivi du nom de l'installation.",
       "edit": "Toucher pour changer",
-      "byHand": "se change à la main dans {{file}}",
+      "byHandMode": "RWK ne peut pas changer de mode depuis cette page.",
+      "byHand": "ne se change pas depuis cette page",
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "Sans tracker configuré",
@@ -860,10 +861,10 @@
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} personnes qui partagent",
       "points": {
         "none": "Gain inconnu : ce tracker ne dit pas comment il compte ses points.",
-        "published_one": "Devrait rapporter {{points}} point de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "published_other": "Devrait rapporter {{points}} points de bonus par jour pour chaque Gio partagé, selon les règles publiées par le tracker.",
-        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour pour chaque Gio partagé, selon une estimation non officielle.",
-        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour pour chaque Gio partagé, selon une estimation non officielle."
+        "published_one": "Devrait rapporter {{points}} point de bonus par jour, selon les règles publiées par le tracker.",
+        "published_other": "Devrait rapporter {{points}} points de bonus par jour, selon les règles publiées par le tracker.",
+        "estimate_one": "Devrait rapporter environ {{points}} point de bonus par jour, selon une estimation non officielle.",
+        "estimate_other": "Devrait rapporter environ {{points}} points de bonus par jour, selon une estimation non officielle."
       },
       "rank": {
         "points": "Placée selon ce gain : le plus de points d'abord.",
@@ -5370,6 +5371,8 @@
       "emptyDropsDefault": "Laisser ce champ vide écarte la valeur par défaut ({{value}}) : ce réglage n'a alors plus aucune valeur.",
       "emptyRemoves": "Laisser ce champ vide retire la valeur enregistrée ({{value}}) : ce réglage n'en a alors plus aucune.",
       "commit": "Valider",
+      "saveNow": "Enregistrer",
+      "savedNow": "« Enregistrer » écrit cette valeur aussitôt.",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",
