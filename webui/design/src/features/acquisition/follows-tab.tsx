@@ -172,7 +172,9 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
         // THE DATE IS READ OFF `addedAt`, an epoch the server serves, through the
         // frame's own day formatting — never a string it pre-formatted (K3-G10).
         follow.addedAt
-          ? t("screens.acquisition.followedSince") + dayOf(follow.addedAt)
+          // HELD WITH OTHERS, the date is the reader's own ask and says so: each reads its own.
+          ? t(together === null ? "screens.acquisition.followedSince" : "screens.acquisition.followedSinceYou")
+            + dayOf(follow.addedAt)
           : null,
         // A COUNT IS PRINTED ONLY WHERE A SEARCH RAN: a zero is not a fact — a follow with no wanted row has nothing
         // to search (the reprise carries none), and « never searched » has its own chip (row 615, finding 6).

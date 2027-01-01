@@ -781,6 +781,45 @@ class _ProvenanceSubStore:
             log.warning("acquire.provenance.list_stuck_failed", error=str(exc))
             return []
 
+    def prune_gone(self, held: frozenset[str], exists_fn: Callable[[str], bool], *, carried: frozenset[str]) -> int:
+        """Delete the in-flight rows of torrents the client no longer holds: nothing would ever close them.
+
+        A dead download switched for another release, or a torrent removed after its journey stopped, leaves a
+        row « grabbed » or « scraped » for ever. It is kept while anything still carries it: the client, a request,
+        a live journey, an open seeding obligation, or a folder that is there. Best-effort (0 on error).
+
+        Args:
+            held: The lower-case hashes of EVERY torrent of the client, read whole.
+            exists_fn: Predicate ``path -> bool``.
+            carried: The lower-case hashes the live journeys carry.
+
+        Returns:
+            The count of rows deleted (0 on any error).
+        """
+        # A client holding nothing may be one still loading: no absence is read from it.
+        if not held:
+            return 0
+        try:
+            self._conn.row_factory = sqlite3.Row
+            rows = self._conn.execute(
+                "SELECT info_hash, current_path FROM staging_provenance "
+                "WHERE by_hand = 0 AND status IN ('grabbed', 'ingested', 'scraped') AND lower(info_hash) NOT IN"
+                " (SELECT lower(grabbed_hash) FROM wanted WHERE grabbed_hash IS NOT NULL) AND lower(info_hash) NOT IN"
+                " (SELECT lower(info_hash) FROM seed_obligation WHERE released_at IS NULL)"
+            ).fetchall()
+            gone = [
+                r["info_hash"]
+                for r in rows
+                if r["info_hash"].lower() not in held | carried
+                and (r["current_path"] is None or not exists_fn(r["current_path"]))
+            ]
+            for info_hash in gone:
+                self._safe_write("DELETE FROM staging_provenance WHERE info_hash = ?", (info_hash,))
+            return len(gone)
+        except Exception as exc:  # noqa: BLE001 — advisory prune never crashes a caller
+            log.warning("acquire.provenance.prune_failed", error=str(exc))
+            return 0
+
     def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
         """Prune ORPHANED in-flight rows whose ``current_path`` no longer exists.
 

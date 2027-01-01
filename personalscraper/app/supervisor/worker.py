@@ -62,7 +62,7 @@ from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE
 from personalscraper.app.acquisition.runner import grab_options_json, own_check_options_json, prime_options_json
 from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
-from personalscraper.app.notifications.wiring import attach_push_relay, push_follows_ended
+from personalscraper.app.notifications.wiring import attach_push_relay, push_follows_ended, push_replaced
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import (
@@ -116,6 +116,8 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._reswitch import SwitchedDownload
+    from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.acts.service import HandActs
@@ -526,6 +528,27 @@ def _client_answers(client: TorrentLister | None) -> None:
         raise PassRefused(f"the torrent client does not answer: {exc}", RunErrorCode.TORRENT_CLIENT_UNREAD) from exc
 
 
+def _tell_switched(
+    acquire: AcquireContext, config: Config, settings: Settings, switched: list[SwitchedDownload]
+) -> list[StepReason]:
+    """Tell of the dead downloads the reconcile before a grab switched, once.
+
+    Args:
+        acquire: The live acquisition context.
+        config: Loaded configuration.
+        settings: Loaded settings.
+        switched: The switches not told yet; emptied.
+
+    Returns:
+        What the run says of them.
+    """
+    from personalscraper.commands.acquisition_surroundings import tell_replaced  # noqa: PLC0415 — the command layer
+
+    told = switched[:]
+    switched.clear()
+    return tell_replaced(acquire, told, partial(push_replaced, config, settings))
+
+
 @contextmanager
 def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iterator[AcquisitionEngine]:
     """Open the engine services *job* needs over the CLI's per-invocation boundary, and close them after.
@@ -595,6 +618,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK):
             search = build_search_service(acquire, config, context.event_bus)
         console = Console()
+        switched: list[SwitchedDownload] = []
 
         def _before_search() -> ReconcileSummary:
             """Close what the library already owns before searching.
@@ -635,7 +659,9 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 # what it found: none spends anything on the rest.
                 return reconciled
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
-            surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)
+            switched.extend(
+                surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)
+            )
             return reconciled
 
         with _streaming(context.event_bus, config):
@@ -650,6 +676,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 follow_left=partial(_follow_left, acquire.store),
                 row_taken=partial(_row_taken, acquire.store),
                 follows_ended=partial(push_follows_ended, config, settings),
+                replaced=partial(_tell_switched, acquire, config, settings, switched),
             )
 
 
@@ -744,9 +771,16 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
         if job.kind is JobKind.RATIO:
             from personalscraper.app.supervisor.ratio_execution import run_ratio  # noqa: PLC0415 — a pass only
 
-            with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]):
+            with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
                 by_hand = request.trigger is not RunTrigger.SCHEDULE
-                code = run_ratio(config, settings, run_uid=request.uid, candidate=job.candidate, by_hand=by_hand)
+                code = run_ratio(
+                    config,
+                    settings,
+                    run_uid=request.uid,
+                    candidate=job.candidate,
+                    by_hand=by_hand,
+                    record=None if recorder is None else recorder.record_counts,
+                )
                 if code:
                     raise _PassFailed(f"the pass exited {code}", params={"code": code})
             return code

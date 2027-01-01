@@ -819,7 +819,8 @@ class AcquireFacts:
             title=title,
             kind=TunnelKind(item.kind),
             status=item.status,
-            enqueued_at=item.enqueued_at,
+            # A switched download restarted the row's clock: the journey says when the title was asked.
+            enqueued_at=store.wanted.asked_at_of(item.id) or item.enqueued_at,
             requesters=self._requesters(store, follow),
             media_key=key,
             asked_keys=_asked_keys(item, follow),

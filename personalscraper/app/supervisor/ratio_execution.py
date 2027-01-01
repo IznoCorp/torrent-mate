@@ -7,13 +7,13 @@ client), the settings read as the files say them now, and the request's ``pipeli
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.events import RatioPassChanged
 from personalscraper.api.tracker import RecentListable
 from personalscraper.app.configuration.switches import LiveSwitches
-from personalscraper.app.trackers.ratio_pass import RatioDeps, RatioRunner
+from personalscraper.app.trackers.ratio_pass import RatioDeps, RatioRunner, history_of, last_pass, took
 from personalscraper.app.trackers.ratio_rules import Titles
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
@@ -25,8 +25,21 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.reports.reasons import StepReason
 
 log = get_logger("app.supervisor.ratio_execution")
+
+
+class Record(Protocol):
+    """Writes a pass's numbers and what it took on its run's row."""
+
+    def __call__(self, counts: dict[str, int], *, reasons: Sequence[StepReason] = ()) -> None:
+        """Write them.
+
+        Args:
+            counts: The numbers.
+            reasons: What is said beside them.
+        """
 
 
 def library_titles(config: Config) -> Titles:
@@ -87,7 +100,15 @@ def ratio_deps(
     )
 
 
-def run_ratio(config: Config, settings: Settings, *, run_uid: str, candidate: str | None, by_hand: bool) -> int:
+def run_ratio(
+    config: Config,
+    settings: Settings,
+    *,
+    run_uid: str,
+    candidate: str | None,
+    by_hand: bool,
+    record: Record | None = None,
+) -> int:
     """Run one pass, or take one candidate by hand.
 
     Args:
@@ -96,6 +117,7 @@ def run_ratio(config: Config, settings: Settings, *, run_uid: str, candidate: st
         run_uid: The request.
         candidate: The candidate to take; ``None`` for a pass.
         by_hand: Whether a person asked for the pass.
+        record: Writes on the run's row what it did.
 
     Returns:
         The exit code: 0, or 1 when the acquisition store is not wired. A candidate not taken is no failure: why
@@ -116,10 +138,17 @@ def run_ratio(config: Config, settings: Settings, *, run_uid: str, candidate: st
                 return 1
             runner = RatioRunner(deps)
             if candidate is None:
-                runner.run(run_uid, by_hand=by_hand)
+                said = runner.run(run_uid, by_hand=by_hand)
+                if said is not None and record is not None:
+                    counts, took_ones = history_of(said)
+                    record(counts, reasons=took_ones)
             else:
                 why = runner.take(run_uid, candidate)
                 log.info("ratio_take_by_hand", taken=why is None, why=why)
+                if record is not None:
+                    last = last_pass(deps.store)
+                    taken = [one for one in last.candidates if why is None and one.id == candidate] if last else []
+                    record({"ratio_taken": len(taken)}, reasons=[took(one) for one in taken])
             return 0
         finally:
             if publisher is not None:

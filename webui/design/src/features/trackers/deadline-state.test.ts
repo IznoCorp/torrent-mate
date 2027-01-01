@@ -125,3 +125,13 @@ describe("an entry's deadline, as the server states it", () => {
     expect(i18next.exists("screens.torrents.noDeadline")).toBe(false);
   });
 });
+
+describe("a deadline read off the client's seeding time", () => {
+  it("is said as the earliest date: that time stands still while nobody asks for the file", async () => {
+    await i18next.changeLanguage("fr");
+    expect(i18next.t("screens.torrents.deadline", { date: "3 mars" })).toContain("au plus tôt");
+    await i18next.changeLanguage("en");
+    expect(i18next.t("screens.torrents.deadline", { date: "3 March" })).toContain("at the earliest");
+    await i18next.changeLanguage("fr");
+  });
+});

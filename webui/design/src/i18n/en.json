@@ -445,7 +445,7 @@
     "notes": {
       "rwk.mode": "« off »: RWK searches and takes nothing. « trial »: it searches and says what it would take. « on »: it takes.",
       "rwk.trackers.*.enabled": "RWK searches and takes on this tracker. Off: it leaves it alone.",
-      "rwk.trackers.*.batch": "The most torrents RWK takes from this tracker in a day.",
+      "rwk.trackers.*.batch": "The most torrents RWK takes from this tracker in 24 hours.",
       "config_version": "Version of the configuration's format.",
       "overlays": "The files the configuration reads, in order. Each holds settings of its own.",
       "paths.torrent_complete_dir": "Where qBittorrent puts finished torrents.",
@@ -490,7 +490,7 @@
       "tracker.providers.*.economy.min_ratio": "Reached at this value plus 0.1. No effect when the obligation is met by seed time alone.",
       "tracker.providers.*.economy.account_min_ratio": "Under this account ratio the tracker reads as under its floor: it drops in the release ranking and the deduplication. Empty: no floor.",
       "tracker.providers.*.economy.seed_time_only": "An obligation of this tracker is met by seed time alone, never by ratio. Off: seed time or ratio.",
-      "rwk.disk_ceiling_gb": "The most the torrents kept for the ratio may take, every tracker and every environment together.",
+      "rwk.disk_ceiling_gb": "The most the torrents kept for the ratio may take, every tracker and every installation together.",
       "rwk.free_space_floor_gb": "The disk must keep at least this much free space. Below it, RWK will take nothing.",
       "rwk.download_dir": "The folder where the torrents kept for the ratio arrive. It must stand apart: neither in the completed downloads nor in the sorting area.",
       "thresholds.min_free_space_staging_gb": "Below it, nothing more is copied to the sorting area.",
@@ -682,6 +682,9 @@
       "previewErrorSubject": "the ranking preview"
     },
     "rwk": {
+      "about": "RWK (Ratio Warm Keeper) downloads free releases and shares them, so that your ratio (what you send against what you download) stays good on each tracker.",
+      "leftOut_one": "The list is cut: {{count}} more release that could be taken is not in it.",
+      "leftOut_other": "The list is cut: {{count}} more releases that could be taken are not in it.",
       "searchNow": "Look now",
       "take": "Take",
       "confirmTrial": "On trial, RWK makes real searches on your accounts of the trackers switched on. It takes nothing by itself.",
@@ -692,9 +695,9 @@
       "unknown": "unknown",
       "unknownWhy": "The torrent client does not answer, or the size of a torrent is not known yet.",
       "full": "Ceiling reached: nothing more will be taken.",
-      "others": "including {{size}} for the other environments",
+      "others": "including {{size}} for the application's other installations",
       "ceiling": "Ceiling",
-      "ceilingScope": "every tracker and every environment together",
+      "ceilingScope": "every tracker and every installation of the application together",
       "floor": "To leave free on the disk",
       "free": "{{size}} free today",
       "freeShort": "{{size}} free: too little, nothing will be taken",
@@ -703,10 +706,10 @@
       "folder": "Arrival folder",
       "folderSet": "chosen",
       "folderUnset": "to choose",
-      "tag": "Tag",
+      "tag": "Mark in the torrent client",
       "tagUnset": "none",
-      "tagWhy": "this environment's own",
-      "tagUnsetWhy": "It is set with the torrent client: “rwk-” followed by the environment's name.",
+      "tagWhy": "this installation's own",
+      "tagUnsetWhy": "It is set with the torrent client: “rwk-” followed by the installation's name.",
       "edit": "Tap to change",
       "byHand": "changed by hand in {{file}}",
       "held_one": "{{count}} torrent · {{size}}",
@@ -714,12 +717,12 @@
       "noTracker": "No configured tracker",
       "sent_one": "{{size}} sent in the last days, over {{count}} measured torrent",
       "sent_other": "{{size}} sent in the last days, over {{count}} measured torrents",
-      "sentUnknown": "sending not measured yet",
+      "sentUnknown": "what was sent is not known yet",
       "owed_one": "{{count}} still owes seeding",
       "owed_other": "{{count}} still owe seeding",
       "nothingOwed": "no seeding owed any more",
       "empty": "No torrent kept for the ratio",
-      "emptyBody": "The torrents carrying this environment's RWK tag will show here, and nowhere else.",
+      "emptyBody": "The torrents RWK keeps for this installation will show here, and nowhere else.",
       "modeLabel": "RWK mode",
       "modeName": {
         "off": "Off",
@@ -728,8 +731,8 @@
       },
       "sentence": {
         "off": "RWK is off: it looks for nothing and takes nothing, and the torrents it keeps go on being shared.",
-        "trial": "RWK is on trial: it looks for free versions and says what it would take, without downloading anything by itself.",
-        "on": "RWK is automatic: it looks for free versions and downloads them, within the limits written here."
+        "trial": "RWK is on trial: it looks for free releases and says what it would take, without downloading anything by itself.",
+        "on": "RWK is automatic: it looks for free releases and downloads them, within the limits written here."
       },
       "confirmTrialTitle": "Switch to trial?",
       "confirmOnTitle": "Switch to automatic?",
@@ -750,11 +753,11 @@
         "off": "off"
       },
       "trackerOffLine": "Off for RWK: neither searched nor taken from.",
-      "batch_one": "{{count}} take a day at most",
-      "batch_other": "{{count}} takes a day at most",
-      "takenToday_one": "{{count}} taken today",
-      "takenToday_other": "{{count}} taken today",
-      "takenUnknown": "number taken today unknown",
+      "batch_one": "{{count}} take per 24 h at most",
+      "batch_other": "{{count}} takes per 24 h at most",
+      "takenToday_one": "{{count}} taken in the last 24 h",
+      "takenToday_other": "{{count}} taken in the last 24 h",
+      "takenUnknown": "number taken in the last 24 h unknown",
       "noneKept": "no torrent kept",
       "keptUnknown": "torrents kept: unknown",
       "switchTracker": "RWK on {{tracker}}",
@@ -762,7 +765,7 @@
       "trackerOnDone": "RWK now takes {{tracker}} in.",
       "trackerOffDone": "RWK now leaves {{tracker}} aside.",
       "blockedTitle": "Nothing can be taken for now",
-      "missingTag": "The tag is missing: it is set with the torrent client (« rwk- » followed by the environment's name).",
+      "missingTag": "The RWK mark is missing: it is set with the torrent client (“rwk-” followed by the installation's name).",
       "missingFolder": "No arrival folder is chosen: it is set at the « Arrival folder » row.",
       "engineStopped": "The engine is stopped: nothing will be searched or taken before it is back.",
       "engineUnknown": "Whether the engine runs is unknown.",
@@ -789,8 +792,8 @@
         "on": "in automatic mode"
       },
       "running": "not finished yet",
-      "seen_one": "{{count}} version read",
-      "seen_other": "{{count}} versions read",
+      "seen_one": "{{count}} release read",
+      "seen_other": "{{count}} releases read",
       "freeNone": "none free",
       "setAside": "Left out: {{list}}",
       "trackerFailed": "did not answer",
@@ -817,7 +820,7 @@
       },
       "nothingTaken": "Nothing was taken: {{why}}.",
       "nothingMore": "Nothing more was taken: {{why}}.",
-      "nothingJudged": "Nothing was taken: each version says why below.",
+      "nothingJudged": "Nothing was taken: each release says why below.",
       "reason": {
         "trial": "on trial, RWK takes nothing by itself",
         "off": "RWK was switched off meanwhile",
@@ -825,7 +828,7 @@
         "tracker_breached": "a broken seeding obligation on this tracker has not been seen yet",
         "rules_unknown": "this tracker's seeding rules are not written in the settings",
         "held_off": "the engine switched this tracker off after a failure",
-        "batch_reached": "today's number of takes is reached",
+        "batch_reached": "the number of takes of the last 24 h is reached",
         "held_limit": "this tracker already holds as many torrents as it fully rewards",
         "ceiling_reached": "the size ceiling is reached",
         "floor_reached": "the disk has too little free space",
@@ -833,9 +836,9 @@
         "client_unavailable": "the torrent client does not answer",
         "no_folder": "no arrival folder is chosen",
         "folder_unavailable": "the arrival folder cannot be read or made",
-        "folder_outside_sandbox": "the arrival folder is outside this environment's space",
-        "no_tag": "this environment has no RWK tag",
-        "lock_busy": "another environment is taking right now",
+        "folder_outside_sandbox": "the arrival folder is outside this installation's space",
+        "no_tag": "this installation has no RWK mark",
+        "lock_busy": "another installation is taking right now",
         "freeleech_gone": "the tracker now says it costs ratio",
         "no_seeder": "nobody shares it any more",
         "too_many_seeders": "too many people share it now",
@@ -847,29 +850,29 @@
         "fetch_failed": "its torrent file could not be read",
         "obligation_unwritten": "its seeding obligation could not be recorded",
         "add_failed": "adding it to the torrent client failed or could not be confirmed",
-        "no_free_release": "no tracker listed a free version to take",
+        "no_free_release": "no tracker listed a free release to take",
         "library_unreadable": "what the library holds cannot be read"
       },
-      "candidatesTitle": "Versions found, best first",
+      "candidatesTitle": "Releases found, best first",
       "candidatesNote": "The trackers take turns, each in its own order.",
-      "noCandidates": "No version to take.",
+      "noCandidates": "No release to take.",
       "candidateMeta_one": "{{tracker}} · {{size}} · {{count}} person sharing",
       "candidateMeta_other": "{{tracker}} · {{size}} · {{count}} people sharing",
       "points": {
-        "none": "Yield unknown: this tracker publishes no scale.",
-        "published_one": "Should bring {{points}} point per GiB per day, by the tracker's own scale.",
-        "published_other": "Should bring {{points}} points per GiB per day, by the tracker's own scale.",
-        "estimate_one": "Should bring about {{points}} point per GiB per day, by an unofficial estimate.",
-        "estimate_other": "Should bring about {{points}} points per GiB per day, by an unofficial estimate."
+        "none": "Gain unknown: this tracker does not say how it counts its points.",
+        "published_one": "Should bring {{points}} bonus point a day for each GiB shared, by the tracker's published rules.",
+        "published_other": "Should bring {{points}} bonus points a day for each GiB shared, by the tracker's published rules.",
+        "estimate_one": "Should bring about {{points}} bonus point a day for each GiB shared, by an unofficial estimate.",
+        "estimate_other": "Should bring about {{points}} bonus points a day for each GiB shared, by an unofficial estimate."
       },
       "rank": {
-        "points": "Ranked by points per GiB per day.",
-        "seeders": "Ranked by fewest people sharing."
+        "points": "Placed by this gain: the most points first.",
+        "seeders": "Placed first when few people share it already."
       },
       "taken": "Taken",
       "notTakenWhy": "Not taken: {{why}}.",
       "taking": "Being taken…",
-      "takeTitle": "Take this version?",
+      "takeTitle": "Take this release?",
       "takeBody": "{{title}}, {{size}}: it will fill the disk and owe seeding on {{tracker}} {{rule}}.",
       "rule": {
         "ratioOrTime": "up to ratio {{ratio}} or for {{time}}",
@@ -1057,7 +1060,7 @@
       "ratioKeptLine": "Kept by RWK for the ratio: it will not be filed in the library.",
       "published": "Published by you",
       "draft": "Draft",
-      "deadline": "Deadline on {{date}}",
+      "deadline": "Seeding time reached on {{date}} at the earliest",
       "deadlineReached": "Deadline reached, check at the next reading",
       "deadlineStates": {
         "owedUndated": "Seeding owed, deadline not recorded",
@@ -2191,6 +2194,9 @@
       "unmatched_other": "{{count}} unidentified",
       "counted": "{{name}}: {{count}}",
       "count": {
+        "ratio_seen": "releases read",
+        "ratio_free": "free",
+        "ratio_taken": "taken",
         "detected": "examined",
         "enqueued": "queued",
         "skipped_owned": "already owned",
@@ -2734,6 +2740,7 @@
       "askNotSearched_one": "not searched yet",
       "askNotSearched_other": "not searched yet",
       "followedSince": "followed since ",
+      "followedSinceYou": "followed by you since ",
       "nextEpisodeOn": "next episode on {{date}}",
       "paused": "paused",
       "emptyNoFollows": "No follows.",
@@ -2985,7 +2992,7 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. A password sign-in leaves no notice here, and the acquisition and tracker notifications are not listed here: their screens keep them.",
+          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. It also keeps the replacement of a stopped download, for the titles you follow. A password sign-in leaves no notice here, and the other acquisition and tracker notifications are not listed here: their screens keep them.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -5934,8 +5941,8 @@
       "replaceCancel": "Cancel"
     },
     "follows": {
-      "added": "“{{title}}” added to your list — it appears at the top of “Follows”, marked New.",
-      "followed": "“{{title}}” added to your follows — it appears at the top of “Follows”, marked New.",
+      "added": "“{{title}}” added to your list — it is in “Follows”, marked New.",
+      "followed": "“{{title}}” added to your follows — it is in “Follows”, marked New.",
       "joined": "You follow “{{title}}” too, with {{names}}.",
       "left": "You no longer follow “{{title}}”.",
       "resumed": "“{{title}}” reactivated.",
@@ -6846,6 +6853,14 @@
           "title": "Better version filed",
           "body": "A better version of {{title}} has arrived."
         },
+        "replaced": {
+          "title": "Download replaced",
+          "body": "{{title}}: the download had stopped moving. Stopped: {{stopped}}. Taken instead: {{release}}."
+        },
+        "stopped": {
+          "title": "Download stopped",
+          "body": "{{title}}: the download had stopped moving and was removed ({{stopped}}). Another release is being looked for."
+        },
         "better_quality": {
           "title": "Better version filed",
           "body": "{{title}} is now in {{quality}}."
@@ -7382,6 +7397,13 @@
         "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
         "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
         "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
+      },
+      "ratio": {
+        "took": "Taken: {{name}} ({{tracker}})."
+      },
+      "grab": {
+        "replaced": "“{{name}}”: download stopped and replaced. Stopped: {{stopped}}. Taken instead: {{release}}.",
+        "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."
       },
       "follow": {
         "film_ended": "“{{name}}” is in your library: this film leaves your follows.",

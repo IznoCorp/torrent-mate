@@ -9,8 +9,9 @@ commands run these on their direct path; the worker runs the same ones around a 
 
 from __future__ import annotations
 
+import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -20,9 +21,10 @@ from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
-    from personalscraper.acquire._reswitch import KeptBecause, WithheldBecause
+    from personalscraper.acquire._reswitch import KeptBecause, ReplacedDownload, SwitchedDownload, WithheldBecause
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.reconcile import ReconcileSummary, VanishedReleases
     from personalscraper.api.torrent._base import TorrentItem
@@ -321,7 +323,7 @@ def reswitch_before_run(
     app_db: Path,
     *,
     scope: ClientScope | None,
-) -> None:
+) -> tuple[SwitchedDownload, ...]:
     """Switch every dead-stalled grabbed release to another one before grabbing (reswitch #342).
 
     A grabbed torrent whose swarm is dead / that broke / that is stuck past the
@@ -341,13 +343,16 @@ def reswitch_before_run(
             the files a switch deletes are journaled there (§ 7, audit A3).
         scope: What this instance owns in a shared client, or ``None``; a hash held
             in another category is never switched nor deleted.
+
+    Returns:
+        The dead downloads removed; :func:`tell_replaced` tells of them once the grab has run.
     """
     from personalscraper.acquire._reswitch import reswitch_stalled
 
     store = acquire.store
     torrent_client = acquire.torrent_client
     if store is None or torrent_client is None:
-        return
+        return ()
     # The files of a dead grab are judged with the delete permit's own economies and tracker resolver.
     authority = acquire.delete_authority
     grab = getattr(acquire, "grab", None)
@@ -367,7 +372,8 @@ def reswitch_before_run(
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
-        return
+        return ()
+    _close_gone_journeys(acquire, app_db)
     if summary.withheld is not None:
         # The operator reads the cause in plain words; the machine code stays in the log line.
         withheld = _withheld_words(summary.withheld, summary.checked)
@@ -419,6 +425,86 @@ def reswitch_before_run(
             grab.service.run_search(wanted_ids=frozenset(summary.switched_rows))
         except Exception as exc:  # noqa: BLE001 — the next search pass takes them
             grab_log.warning("cli.grab.reswitch_search_failed", error=str(exc))
+    return summary.switched
+
+
+def _close_gone_journeys(acquire: AcquireContext, app_db: Path) -> None:
+    """Close the acquisition records of torrents the client no longer holds (fail-soft).
+
+    The switch removes a torrent whose record would otherwise read « grabbed » for ever, as does a torrent removed
+    after its journey stopped. Nothing is asked of the client but its list.
+
+    Args:
+        acquire: The live :class:`AcquireContext` (store + client).
+        app_db: The environment's ``app`` store, whose open journeys keep their records.
+    """
+    from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — loaded with a real grab only
+
+    store, torrent_client = acquire.store, acquire.torrent_client
+    if store is None or torrent_client is None:
+        return
+    try:
+        held = frozenset(one.lower() for one in torrent_client.get_all_hashes())
+        carried = FilmJourneys(app_db).torrents_on_their_way()
+        closed = store.provenance.prune_gone(held, os.path.exists, carried=carried)
+    except Exception as exc:  # noqa: BLE001 — what is not known is kept, and the grab goes on
+        grab_log.warning("cli.grab.gone_records_kept", error=type(exc).__name__)
+        return
+    if closed:
+        grab_log.info("cli.grab.gone_records_closed", closed=closed)
+
+
+def tell_replaced(
+    acquire: AcquireContext,
+    switched: Sequence[SwitchedDownload],
+    tell: Callable[[Sequence[ReplacedDownload]], None],
+) -> list[StepReason]:
+    """Tell of each dead download switched, once the grab that takes its replacement has run (fail-soft).
+
+    Args:
+        acquire: The live :class:`AcquireContext` (store).
+        switched: The downloads the switch removed.
+        tell: Tells the people who follow each title.
+
+    Returns:
+        What the run's page says of each: the title, what stopped, and what replaced it when it was taken.
+    """
+    from personalscraper.acquire._reswitch import ReplacedDownload  # noqa: PLC0415 — with a switch only
+    from personalscraper.app.trackers.media import numbered  # noqa: PLC0415 — idem
+
+    store = acquire.store
+    if store is None or not switched:
+        return []
+    replaced: list[ReplacedDownload] = []
+    try:
+        # One notice for a torrent, whatever the number of requests it held.
+        for one in {each.old_hash: each for each in switched}.values():
+            row = store.wanted.get(one.wanted_id)
+            if row is None:
+                continue
+            follow = store.follow.get(row.followed_id)
+            taken = None if row.grabbed_hash is None else store.provenance.by_hash(row.grabbed_hash)
+            replaced.append(
+                ReplacedDownload(
+                    media_ref=row.media_ref,
+                    kind="movie" if row.kind == "movie" else "show",
+                    title=one.name if follow is None else numbered(follow.shown_title, row.season, row.episode),
+                    old_hash=one.old_hash,
+                    stopped=one.name,
+                    release=None if taken is None else taken.release_name,
+                )
+            )
+        tell(replaced)
+    except Exception as exc:  # noqa: BLE001 — the switch is done and logged: telling of it stops nothing
+        grab_log.warning("cli.grab.replaced_untold", error=type(exc).__name__, exc_info=True)
+    reasons: list[StepReason] = []
+    for each in replaced:
+        params: dict[str, ReasonParam] = {"name": each.title, "stopped": each.stopped}
+        if each.release is not None:
+            reasons.append(StepReason(StepReasonCode.GRAB_REPLACED, {**params, "release": each.release}))
+        else:
+            reasons.append(StepReason(StepReasonCode.GRAB_STOPPED, params))
+    return reasons
 
 
 def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, console: Console) -> ReconcileSummary:

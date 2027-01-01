@@ -31,6 +31,8 @@ class NoticeModel(ContractModel):
     code: Literal[
         "account.sign_in.device",
         "account.sign_in.unknown_device",
+        "acquisition.arrived.replaced",
+        "acquisition.arrived.stopped",
         "system.supervisor.boot_refused",
         "system.run_failed",
         "system.run_failed.job",

@@ -1461,6 +1461,19 @@ class TestProjectionAfterEachWrite:
         assert bob.added_at == NOW + 86_400
         assert world.row(row).added_at != bob.added_at
 
+    def test_a_reader_who_does_not_follow_is_told_when_the_followers_asked(self, world: FollowWorld) -> None:
+        """A follow revived kept its first date for who only sees it, beside the follower's own later one."""
+        row = _create(world, ALICE)
+        world.follows.remove(actor(ALICE), SHOW)
+        world.clock += 86_400
+        _create(world, BOB)
+
+        (seen,) = world.follows.read_follows(actor(DAVE, role=SEER))
+        (bob,) = world.follows.read_follows(actor(BOB))
+
+        assert seen.added_at == bob.added_at == NOW + 86_400
+        assert world.row(row).added_at == NOW
+
 
 class TestOneTransaction:
     """A write is one store transaction: a failure part-way leaves nothing behind (§ 2.7, § 2.4)."""

@@ -445,6 +445,8 @@ class AcquisitionEngine:
         row_taken: Whether a wanted row holds a release, taken or filed: a pick that took nothing on it came after
             another one.
         follows_ended: Told the follows a detection ended, once a pass and only when it ended some.
+        replaced: Tells of the dead downloads the reconcile before a grab switched, once that grab has run; answers
+            what the run says of them.
     """
 
     detect: DetectPass | None = None
@@ -457,6 +459,7 @@ class AcquisitionEngine:
     follow_left: Callable[[int], bool] = _never_left
     row_taken: Callable[[int], bool] = _not_taken
     follows_ended: Callable[[RunUid, tuple[DetectAction, ...]], None] = _tell_nobody_of_follows
+    replaced: Callable[[], Sequence[StepReason]] = tuple
 
 
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
@@ -588,16 +591,20 @@ def _run_grab(
         on_failure(RunErrorCode.NO_TORRENT_CLIENT)
         return 1
     reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
-    grabbed = _grab(job, engine.grab, run_uid)
+    try:
+        grabbed = _grab(job, engine.grab, run_uid)
+    finally:
+        # Told even when the grab raises: the dead download is gone whatever became of the next one.
+        replaced = engine.replaced()
     not_taken = job.release is not None and not grabbed.grabbed
     if not_taken and grabbed.refused is None and _left(job, engine):
         log.info("worker.acquisition_follow_left", uid=run_uid, followed_id=job.followed_id, step="grab")
         # The follow was paused or removed since the person chose: taking nothing is what that asked.
-        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
+        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), reasons=replaced)
         return 0
     _log_pass("grab", job, run_uid, asdict(grabbed))
     failed = grabbed.refused is not None or not_taken
-    record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed))
+    record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed), reasons=replaced)
     if grabbed.refused is not None:
         # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
         log.error("worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused)
