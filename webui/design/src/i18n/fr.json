@@ -1518,6 +1518,7 @@
       "followed": "Suivi",
       "add": "Ajouter",
       "followVerb": "Suivre",
+      "relaunchVerb": "Relancer le suivi",
       "sheetSubject": "cette fiche",
       "providerSubject": "les informations du fournisseur de ce média",
       "providerUnknown": "Le fournisseur de métadonnées ne connaît pas ce média : la fiche montre ce que la médiathèque en sait.",
@@ -5561,6 +5562,7 @@
       "leaveShow_one": "{{names}} la suit encore.",
       "leaveShow_other": "{{names}} la suivent encore.",
       "offerFollow": "Suivre",
+      "relaunchFollow": "Relancer le suivi",
       "takeNow": "Récupérer maintenant",
       "complete": "Chercher ce qui manque",
       "searchNow": "Chercher maintenant",
@@ -6517,7 +6519,8 @@
       "library": {
         "read": "voir la médiathèque",
         "delete": "supprimer de la médiathèque",
-        "rescrape": "actualiser les métadonnées d'un média"
+        "rescrape": "actualiser les métadonnées d'un média",
+        "identification": "voir comment un média a été identifié"
       },
       "acquisition": {
         "request": "demander un média",
@@ -6563,7 +6566,8 @@
       "library": {
         "read": "Par défaut, tous les rôles le détiennent.",
         "delete": "Par défaut, seul le rôle Admin le détient.",
-        "rescrape": "Par défaut, seul le rôle Admin le détient."
+        "rescrape": "Par défaut, seul le rôle Admin le détient.",
+        "identification": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
         "request": "Par défaut : Admin, Membre du foyer et Demandeur.",

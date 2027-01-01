@@ -241,8 +241,9 @@ export function MediaDetails({
             {isFilm === false && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
             <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
-              <Icon paths={icons.plus} />
-              {t("screens.media.followVerb")}
+              <Icon paths={icons.refresh} />
+              {/* HELD ALREADY: « Suivre » left one wondering what it would do of a show that is there. */}
+              {t("screens.media.relaunchVerb")}
             </button>{" "}{profileDoor}</>
             ) : null}{" "}
             {/* IT SAID A SENTENCE AND SENT NOTHING (B-383). `data-toast` draws a

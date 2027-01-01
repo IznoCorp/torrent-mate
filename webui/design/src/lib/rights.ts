@@ -24,7 +24,7 @@ export type Right = Schemas["Right"];
 
 /** Every right of the ACL, in the order Profil and « Comptes » list them. */
 export const RIGHTS: readonly Right[] = [
-  "library.read", "library.delete", "library.rescrape",
+  "library.read", "library.delete", "library.rescrape", "library.identification",
   "acquisition.request", "acquisition.follow", "acquisition.pilot.own", "acquisition.pilot.any",
   "acquisition.see.others", "acquisition.todo.view", "acquisition.quality.own", "acquisition.pause.own",
   "acquisition.reassign", "pipeline.control", "trackers.view", "trackers.control", "trackers.upload",
