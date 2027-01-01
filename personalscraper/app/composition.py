@@ -1426,7 +1426,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.held_poster import held_poster_of, media_in  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_posters, media_in  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
@@ -1499,7 +1499,7 @@ def _build_tracker_services(
             session,
             pairs=pairs,
             switches=switches,
-            held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
+            held_posters=lambda: held_posters(LibraryIndex(index_db), acquire_db),
             corrected=corrected,
             media_in=lambda folders: media_in(LibraryIndex(index_db), folders),
         ),

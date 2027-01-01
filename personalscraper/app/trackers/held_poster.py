@@ -13,7 +13,9 @@ Fail-soft: an index that cannot be read answers nothing, and the card draws no p
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, contextmanager
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -25,42 +27,62 @@ from personalscraper.app.trackers.downloads import HeldPoster
 
 if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
-    from personalscraper.indexer.library_view import IndexItem, LibraryIndex
+    from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
 
-__all__ = ["held_poster_of", "media_in"]
+__all__ = ["held_posters", "media_in"]
 
 
-def held_poster_of(
-    index: LibraryIndex, acquire_db: Path, ref: MediaRef, kind: Literal["movie", "show"]
-) -> HeldPoster | None:
-    """Read what the library holds to draw one medium with.
+@contextmanager
+def held_posters(
+    index: LibraryIndex, acquire_db: Path
+) -> Iterator[Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None]]:
+    """Read what the library holds to draw media with, for one reading of many.
+
+    ONE READER AND ONE READING OF THE FOLLOWS' POSTERS for every card, each opened at the first that needs it:
+    opened for each card, they were read again as many times as a list holds torrents without a poster.
 
     Args:
         index: ``library.db``, read-only.
         acquire_db: ``acquire.db``, where the follows keep their posters.
-        ref: The medium.
-        kind: ``"movie"`` or ``"show"``: a film and a show can share a provider number.
 
-    Returns:
-        The sources of the lowest row holding it with live files; ``None`` when the library holds no
-        live file of it, or cannot be read.
+    Yields:
+        The read of one medium, by its ids and its kind (a film and a show can share a provider number): the
+        sources of the lowest row holding it with live files; ``None`` when the library holds no live file of it,
+        or cannot be read.
     """
-    try:
-        with open_reader(index) as reader:
-            holders, folders = held_of(reader, ref, kind)
-    except AppUnavailable:
-        return None
-    live = [row for row in holders if row.item_id in folders]
-    if not live:
-        return None
-    row = live[0]
-    return HeldPoster(
-        kind=row.kind,
-        ids=dict(row.ids),
-        folder_poster=row.has_local_poster,
-        provider_url=https_url(row.poster_url),
-        language_poster_url=poster_for(read_follow_posters(acquire_db), row.kind, row.ids),
-    )
+    follow_posters = cache(partial(read_follow_posters, acquire_db))
+    with ExitStack() as held:
+        opened: list[LibraryReader] = []
+
+        def poster(ref: MediaRef, kind: Literal["movie", "show"]) -> HeldPoster | None:
+            """Read one medium.
+
+            Args:
+                ref: The medium.
+                kind: ``"movie"`` or ``"show"``.
+
+            Returns:
+                Its sources, if the library holds it.
+            """
+            try:
+                if not opened:
+                    opened.append(held.enter_context(open_reader(index)))
+                holders, folders = held_of(opened[0], ref, kind)
+            except AppUnavailable:
+                return None
+            live = [row for row in holders if row.item_id in folders]
+            if not live:
+                return None
+            row = live[0]
+            return HeldPoster(
+                kind=row.kind,
+                ids=dict(row.ids),
+                folder_poster=row.has_local_poster,
+                provider_url=https_url(row.poster_url),
+                language_poster_url=poster_for(follow_posters(), row.kind, row.ids),
+            )
+
+        yield poster
 
 
 def media_in(index: LibraryIndex, folders: Iterable[str]) -> dict[str, IndexItem]:

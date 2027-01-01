@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.obligations import Verdict, deadline_of, judge
@@ -38,6 +39,7 @@ from personalscraper.app.trackers.media import (
     taken_instead,
     wanted_by_hash,
 )
+from personalscraper.app.trackers.one_reading import read_once
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -343,7 +345,10 @@ class DownloadsRead:
         pairs: PairsRead,
         switches: Callable[[], Config],
         clock: Callable[[], float] = time.time,
-        held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
+        held_posters: Callable[
+            [], AbstractContextManager[Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None]]
+        ]
+        | None = None,
         corrected: CorrectedMediaRead | None = None,
         media_in: Callable[[Iterable[str]], Mapping[str, IndexItem]] | None = None,
     ) -> None:
@@ -357,13 +362,14 @@ class DownloadsRead:
             pairs: Reads the origins' cross-seed.
             switches: The configuration with its cross-seed switches as they are now.
             clock: Unix epoch seconds now.
-            held_poster: Reads what the library holds to draw a medium with; ``None`` reads nothing.
+            held_posters: Opens, for one reading, what reads what the library holds to draw a medium with;
+                ``None`` reads nothing.
             corrected: Reads which torrents hold another medium than their request's; ``None`` reads nothing.
             media_in: Reads which medium each library folder holds; ``None`` reads nothing.
         """
         self._media_in = media_in
         self._corrected = corrected
-        self._held_poster = held_poster
+        self._held_posters = held_posters
         self._config = config
         self._open_store = open_store
         self._tunnels = tunnels
@@ -381,11 +387,13 @@ class DownloadsRead:
             true when none was to); the quota is served either way.
         """
         client = read_client(self._config.torrent, self._session)
-        with closing(self._open_store()) as store:
+        posters = nullcontext() if self._held_posters is None else self._held_posters()
+        with closing(self._open_store()) as store, posters as held_poster:
             quota = self._quota(store)
             if client is None:
                 client_off = self._config.torrent.client_off()
                 return Downloads(client_available=False, downloads=(), cross_seed_quota=quota, client_off=client_off)
+            store = read_once(store, [item.hash for item in client.entries])
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
             held = {item.hash.lower(): item for item in client.entries}
@@ -431,6 +439,7 @@ class DownloadsRead:
                     corrected,
                     filed.get(source.hash.lower()),
                     copy=item.hash.lower() in origins,
+                    held_poster=held_poster,
                 )
                 for item in client.entries
                 # A copy whose origin left the client is read as what it holds itself.
@@ -471,6 +480,7 @@ class DownloadsRead:
         filed: IndexItem | None,
         *,
         copy: bool = False,
+        held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
     ) -> Download:
         """Build one entry's row.
 
@@ -488,12 +498,13 @@ class DownloadsRead:
             corrected: The torrents whose folder holds another medium since.
             filed: The medium of the library folder *source* was filed in, if one is known.
             copy: Whether a cross-seed pair names the entry as its copy.
+            held_poster: Reads what the library holds to draw a medium with, if anything does.
 
         Returns:
             The row.
         """
         info_hash = item.hash.lower()
-        medium = self._medium(store, source, wanted, corrected, filed)
+        medium = self._medium(store, source, wanted, corrected, filed, held_poster)
         tracker = self._entry_tracker.of(item)
         obligations = owed.unreleased.get(info_hash, [])
         deadline_state, rules_tracker = self._deadline_state(
@@ -643,6 +654,7 @@ class DownloadsRead:
         wanted: WantedItem | None,
         corrected: CorrectedMedia,
         filed: IndexItem | None,
+        held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None,
     ) -> _Medium:
         """Name the medium an entry carries: its wanted row's, else its tunnel's, its folder's, or its name's.
 
@@ -652,6 +664,7 @@ class DownloadsRead:
             wanted: The acquisition that grabbed it, if any.
             corrected: The torrents whose folder holds another medium since.
             filed: The medium of the library folder it was filed in, if one is known.
+            held_poster: Reads what the library holds to draw a medium with, if anything does.
 
         Returns:
             What is known of it.
@@ -718,11 +731,7 @@ class DownloadsRead:
         poster = library_poster(ids, medium_kind) or (None if card is None else card.poster_url)
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
         # film is never drawn with a poster on one screen and none, or another, on the other.
-        held = (
-            self._held_poster(ids, medium_kind)
-            if poster is None and ids is not None and self._held_poster is not None
-            else None
-        )
+        held = held_poster(ids, medium_kind) if poster is None and ids is not None and held_poster is not None else None
         return _Medium(
             title=title,
             kind=kind,
@@ -890,6 +899,7 @@ def _publication_marks(store: AcquireStore) -> dict[str, Provenance]:
     return marks
 
 
+@lru_cache(maxsize=8192)
 def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
     """Read from a torrent's name what it carries.
 
