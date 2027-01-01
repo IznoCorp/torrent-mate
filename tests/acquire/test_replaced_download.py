@@ -235,3 +235,38 @@ def test_the_switch_closes_the_record_of_the_release_it_removed(
 
     assert [one.old_hash for one in switched] == ["aaaa"]
     assert not store.provenance.knows("aaaa")
+
+
+def test_a_torrent_of_another_category_keeps_its_record(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A torrent moved out of this instance's category is still in the client: its record is not closed."""
+
+    class _Scoped:
+        """A client whose own list leaves the other categories out."""
+
+        def get_all_hashes(self) -> set[str]:
+            """List this instance's torrents.
+
+            Returns:
+                Their hashes.
+            """
+            return {"MINE"}
+
+        def get_all_hashes_whole(self) -> set[str]:
+            """List every torrent.
+
+            Returns:
+                Their hashes.
+            """
+            return {"MINE", "MOVED"}
+
+    for info_hash in ("moved", "gone"):
+        store.provenance.upsert_grab(info_hash, followed_id=1, media_ref=_REF, kind="episode", grabbed_at=_ASKED)
+        store.provenance.close_release(info_hash)
+
+    surroundings._close_gone_journeys(
+        SimpleNamespace(store=store, torrent_client=_Scoped()),  # type: ignore[arg-type]
+        tmp_path / "no-app.db",
+    )
+
+    assert store.provenance.knows("moved")
+    assert not store.provenance.knows("gone")

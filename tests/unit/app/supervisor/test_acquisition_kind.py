@@ -1048,6 +1048,9 @@ class TestWorker:
             ("search", frozenset({4, 9})),
             ("grab", frozenset({4, 9})),
         ]
+        # THE SEARCH NAMES THE FOLLOW TOO: held to rows alone, it obeyed the cadence, and what was just asked was
+        # not searched.
+        assert calls[0][1]["followed_id"] == 7
 
     @pytest.mark.parametrize("status", [DetectStatus.NO_MATCH, DetectStatus.NO_ACTIVE])
     @pytest.mark.parametrize("kind", [JobKind.DETECT, JobKind.PRIME])
