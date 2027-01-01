@@ -378,6 +378,25 @@ def test_a_search_asked_of_one_follow_is_made_at_once(asked: bool) -> None:
     assert (summary.waiting, summary.skipped) == ((1, 0) if asked else (0, 1))
 
 
+@pytest.mark.parametrize("asked", [True, False], ids=["a season tapped", "what a check detected"])
+def test_rows_asked_of_a_follow_are_searched_at_once(asked: bool) -> None:
+    """A season tapped a minute after a search in vain is searched: its follow is named with its rows.
+
+    Args:
+        asked: The rows are a person's ask of the follow, or those a check names with no follow.
+    """
+    item = _pending_item(enqueued_at=ENQUEUED_RECENT, last_search_at=NOW - 60)
+    assert item.id is not None
+    svc, _store, orchestrator, _bus = _make_service([item])
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=NOW):
+        summary = svc.run_search(followed_id=1 if asked else None, wanted_ids=frozenset({item.id}))
+
+    assert orchestrator.search.called is asked
+    assert (summary.waiting, summary.skipped) == ((1, 0) if asked else (0, 1))
+
+
 @pytest.mark.parametrize(
     ("ceiling", "freeleech_only", "due"),
     [(2.0, ["c411"], False), (1.0, ["c411"], False), (5.0, ["c411"], True), (2.0, [], True)],

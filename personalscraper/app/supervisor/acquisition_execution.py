@@ -542,7 +542,8 @@ def run_acquisition_job(
         # A SEARCH of one acquisition is a person's own ask (« Chercher ce qui manque »): it searches a film
         # before its release date. The schedule's pass and a follow's amorce never do (row 813).
         if job.wanted_ids:
-            searched = engine.search.run_search(wanted_ids=frozenset(job.wanted_ids))
+            # THE FOLLOW IS NAMED WITH ITS ROWS: it is what says a person asked, and that no cadence holds them back.
+            searched = engine.search.run_search(followed_id=job.followed_id, wanted_ids=frozenset(job.wanted_ids))
         elif job.asked_by_hand:
             searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id, before_release=True)
         else:
