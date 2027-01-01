@@ -2522,6 +2522,9 @@ class FollowService:
             The answer.
         """
         requesters = follow.requesters_or_owner(owner)
+        # ONE COUNT OF SEARCHES FOR EVERY FOLLOWER, from the earliest standing ask: counted from each one's own date,
+        # the same follow said « 5 recherches » to one account and « 4 » to the other.
+        asked_since = min((one.since for one in requesters if one.since > 0), default=row.added_at)
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
         if own is not None and not actor.holds(Right.ACQUISITION_SEE_OTHERS):
@@ -2574,7 +2577,7 @@ class FollowService:
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=added_at,
             next_air_date=next_air,
-            searches=self._searches(store, row, added_at),
+            searches=self._searches(store, row, asked_since),
             # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
             next_search_at=None
             if awaited is not None or searched_now or under_way is not None
@@ -3093,6 +3096,7 @@ class FollowService:
                 last_search_outcome=outcome,
                 last_search_found=found,
                 awaited=awaited is not None,
+                checking=coming.awaited_in_plex(row.media_ref, film=True),
             )
             if said == _ACQUIRING_STATUS and coming is not NOTHING_COMING and not coming.brings(row.media_ref):
                 said = "pending"  # ITS TORRENT LEFT THE CLIENT: taken, and nothing brings it, as of an episode
@@ -3124,6 +3128,7 @@ class FollowService:
             unverified_count=waited.count("unverified") if states else None,
             announced_count=len(ahead),
             series_status=card.series_status if card is not None else None,
+            checking=coming.awaited_in_plex(row.media_ref, film=False),
             new_season=row.id is not None
             and season_ahead(
                 store.catalogue.followed(row.id, borrow=True).undated_seasons,

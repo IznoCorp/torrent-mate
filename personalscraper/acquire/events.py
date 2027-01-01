@@ -807,7 +807,8 @@ class DownloadsMoved(Event):
     """What the queue says of the downloads under way changed at one reading, batched.
 
     A whole percent gained, a pause, a download that stands still or moves again, one removed from the client, the
-    client falling silent or answering again. It names no torrent: the reads it refreshes say what their reader may see.
+    client falling silent or answering again, a torrent the client did not hold, whoever added it. It names no torrent:
+    the reads it refreshes say what their reader may see.
 
     Attributes:
         coming: Whether WHAT COMES changed too: a torrent read as removed, or back in the client. The figures of a show

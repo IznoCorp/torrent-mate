@@ -387,6 +387,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSeasons",
         ),
         "DownloadsMoved": (
+            "readDownloads",
             "readAcquisitionQueue",
             "readJourney",
             "readFollows",

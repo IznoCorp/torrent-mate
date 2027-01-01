@@ -1354,6 +1354,21 @@ class TestProjectionAfterEachWrite:
         (view,) = world.follows.read_follows(actor(ALICE))
         assert view.searches == 3
 
+    def test_every_follower_reads_one_count_of_the_follow_s_searches(self, world: FollowWorld) -> None:
+        """One follow said « 5 recherches » to one account and « 4 » to the other, each counted from its own date."""
+        row = _create(world, ALICE)
+        first = world.searched_row(row, 1, last_search_at=NOW + 30)
+        world.attempts(first, 1)
+        world.clock += 86_400
+        _create(world, BOB)
+        second = world.searched_row(row, 2, last_search_at=int(world.clock) + 30)
+        world.attempts(second, 4)
+
+        (alice,) = world.follows.read_follows(actor(ALICE))
+        (bob,) = world.follows.read_follows(actor(BOB))
+
+        assert (alice.searches, bob.searches) == (5, 5)
+
     def test_a_join_lifts_a_pause_the_joiner_does_not_share(self, world: FollowWorld) -> None:
         """Alice paused alone; Bob joining unpaused means not every holder paused: the row turns on."""
         row = _create(world, ALICE)

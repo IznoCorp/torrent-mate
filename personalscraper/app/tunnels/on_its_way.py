@@ -36,7 +36,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from personalscraper.app.tunnels.model import OPEN_STATES, TunnelKind
+from personalscraper.app.tunnels.model import MOVING_STATES, OPEN_STATES, Rung, TunnelKind
 from personalscraper.core.identity import keys_of
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -64,12 +64,14 @@ class Carrier:
         keys: The keys of its medium.
         units: A show's seasons and episodes; ``None`` for a film.
         filed: Whether its journey filed its medium already, its Plex check still owed.
+        checking: Whether its journey is on that check now, not stopped there: Plex has not answered yet.
     """
 
     torrent: str | None
     keys: frozenset[str]
     units: frozenset[Unit] | None
     filed: bool = False
+    checking: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,22 @@ class Coming:
             return bool(self.films & keys_of(ref))
         units = self.taken(ref)
         return (season, None) in units or (season, episode) in units
+
+    def awaited_in_plex(self, ref: MediaRef, *, film: bool) -> bool:
+        """Say whether a journey still checks in Plex what it filed of a medium.
+
+        The library holds it from the filing on; until Plex answers, or the check stops for a person, « En cours »
+        says it under way, and no follow of it is said up to date nor finished.
+
+        Args:
+            ref: The film, or the show.
+            film: Which of the two: one TMDB number names both.
+
+        Returns:
+            Whether one does.
+        """
+        keys = keys_of(ref)
+        return any(one.checking and (one.units is None) is film and one.keys & keys for one in self.carriers)
 
     def of(self, ids: Mapping[str, object] | MediaRef | None) -> frozenset[Unit]:
         """The units of one show no figure says missing: brought, or asked.
@@ -370,7 +388,7 @@ class OnItsWay:
         with closing(connect_read_only(self._app_db)) as conn:
             journeys = conn.execute(
                 "SELECT lower(info_hash), followed_id, media_key, kind, season, episode, carried_json, state,"
-                " filed_path, wanted_id FROM tunnel"
+                " filed_path, wanted_id, rung FROM tunnel"
             ).fetchall()
             filed_units = (
                 conn.execute(
@@ -406,9 +424,10 @@ class OnItsWay:
         ]
         # A TORRENT A JOURNEY STANDS FOR, ended or not: the journey says what is left of it.
         arrived = {row[0] for row in journeys if row[0] is not None}
-        for torrent, followed_id, media_key, kind, season, episode, carried, state, filed, wanted_id in journeys:
+        for torrent, followed_id, media_key, kind, season, episode, carried, state, filed, wanted_id, rung in journeys:
             if state not in OPEN_STATES:
                 continue
+            checking = rung == Rung.PLEX and state in MOVING_STATES
             of_a_film, keys = follows.get(followed_id, (kind == TunnelKind.MOVIE, frozenset()))
             keys |= {media_key} if media_key is not None else set()
             named: set[Unit] = {(int(one), int(number)) for one, number in json.loads(carried or "[]")}
@@ -416,7 +435,9 @@ class OnItsWay:
                 units: frozenset[Unit] | None = frozenset(named or {(season, episode)})
             elif not of_a_film and (asked := held_for.get(torrent) or held_for.get(wanted_id)):
                 # NOTHING NAMED YET: each request that holds its torrent says what it was taken for.
-                carriers.extend(replace(one, torrent=torrent, filed=filed is not None) for one in asked)
+                carriers.extend(
+                    replace(one, torrent=torrent, filed=filed is not None, checking=checking) for one in asked
+                )
                 continue
             elif of_a_film or (kind is None and followed_id is None):
                 # A torrent added by hand names no kind: with no season and no episode, what it brings is a film.
@@ -424,7 +445,7 @@ class OnItsWay:
             else:
                 continue
             if keys:
-                carriers.append(Carrier(torrent, keys, units, filed is not None))
+                carriers.append(Carrier(torrent, keys, units, filed is not None, checking))
         coming = {row[1]: row[6] for row in requests if row[5] and row[1] not in arrived}
         refused = self._refused(coming)
         carriers.extend(one for torrent in sorted(coming.keys() - refused) for one in held_for[torrent])
