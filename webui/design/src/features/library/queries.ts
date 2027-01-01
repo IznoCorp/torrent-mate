@@ -217,7 +217,7 @@ function isFilesOf(queryClient: QueryClient, query: Query, gone: MediaRef[]): bo
  * @param queryClient The cache the surfaces read.
  */
 export function installLibraryDelete(queryClient: QueryClient): void {
-  deleteLibraryItems = async (doomed) => {
+  deleteLibraryItems = async (doomed, refusedSays) => {
     // THE FILES READS OF WHAT IS BEING DELETED stop being asked from now: the server's
     // `LibraryItemsDeleted` event can reach the open sheet before the answer does, and
     // refetching the files of a folder that is gone is a 404 in the console (E6).
@@ -248,7 +248,9 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       // THE REFUSAL IS SAID, in the interface's words for its code, and that nothing went.
       // A BREAKDOWN, OR NO ANSWER AT ALL, is not a refusal: the delete may have been carried out. The words say
       // that it is not known and to look again, and everything there is to look at is read again.
-      toast?.show({ message: deletionFailureWords(refusal, "verbs.library.deleteRefused") });
+      // WHAT ELSE THE ACT ASKED is said with it: done all the same, or not done.
+      const more = refusedSays?.(refusal);
+      toast?.show({ message: [deletionFailureWords(refusal, "verbs.library.deleteRefused"), ...(more ? [more] : [])].join(" ") });
       void queryClient.invalidateQueries({ queryKey: LIBRARY_ITEMS_KEY });
       void queryClient.invalidateQueries({ queryKey: LIBRARY_INDEX_KEY });
       if (!isDeletionRefused(refusal)) {
@@ -317,7 +319,10 @@ export function installLibraryDelete(queryClient: QueryClient): void {
 declare global {
   interface Window {
     /** Removes media from the library, each by the identity its title was drawn with; answers what each did. */
-    __deleteLibraryItems?: (doomed: { title: string; ref: MediaRef; folders?: number; state?: string }[]) => Promise<DeleteAnswer>;
+    __deleteLibraryItems?: (
+      doomed: { title: string; ref: MediaRef; folders?: number; state?: string }[],
+      refusedSays?: (refusal: unknown) => string,
+    ) => Promise<DeleteAnswer>;
   }
 }
 

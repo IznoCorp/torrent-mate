@@ -23,6 +23,7 @@ import { Fragment } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
+import { useNoTrackerOn } from "./no-tracker";
 import { ofMedium, openItemsOf } from "./open-items";
 import type { Release } from "./types";
 import { episodeSeason } from "./season";
@@ -138,7 +139,10 @@ export function ReleasesScreen() {
   const request = useRequestOf(follow === undefined && followKey !== "" ? followKey : null).data?.[0];
   const profiled = follow ?? request;
   // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
-  const unconcluded = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
+  const inconclusive = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
+  // NO TRACKER SWITCHED ON IS THE CAUSE, where the page knows it: « sans conclusion » named none.
+  const noTracker = useNoTrackerOn(inconclusive !== null);
+  const unconcluded = noTracker ? t("screens.releases.noTrackerOn") : inconclusive;
   // NOTHING ON THE TRACKERS is no doing of the profile: no advice to widen it, the next search's date instead.
   const nothingThere = answered?.length === 0 && follow !== undefined && unconcluded === null && nothingOnTrackers(follow);
   const refused = answered?.length === 0 && follow !== undefined && unconcluded === null

@@ -68,12 +68,13 @@ from __future__ import annotations
 
 import dataclasses
 import errno
+import json
 import os
 import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -81,12 +82,14 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.download_readings import READ_EVERY_S
 from personalscraper.acquire.events import DownloadRates
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.history.passages import record_left_passages, record_passage
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.admission import WritingLanes
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
@@ -102,6 +105,7 @@ from personalscraper.app.supervisor.launcher import (
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     ActVerb,
+    JobKind,
     Lane,
     RunKind,
     RunOptions,
@@ -132,6 +136,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.services import AppServices
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.supervisor.ids import RunUid
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.app.tunnels.lifts import LiftProbes, LiftWatch
     from personalscraper.conf.models.config import Config
@@ -1328,6 +1333,57 @@ class Supervisor:
         if PipelineRunWriter(self._config.app_db_path).close_abandoned(request.uid, "killed"):
             log.info("supervisor.run_row_closed", uid=request.uid, worker_pid=pid)
 
+    def _give_back_claims(self, request: RunRequest) -> None:
+        """Give back the rows a dead acquisition pass was searching, so the next pass takes them; never raises.
+
+        Only its own: claimed since its admission, of its follow when it names one, and of no follow that another
+        live pass searches (one typed in a terminal runs beside the queue). A live pass naming no follow may hold
+        any of them: then none is given back, and the stale sweep takes them.
+
+        Args:
+            request: The settled request, whose worker is gone.
+        """
+        if request.kind is not RunKind.ACQUISITION or request.job.kind is JobKind.DETECT:
+            return
+        db_path = self._config.acquire.db_path
+        if db_path is None or request.admitted_at is None:
+            return
+        try:
+            searched = self._follows_searched_live(request.uid)
+            if searched is None:
+                return
+            with closing(build_acquire_store(self._config.acquire)) as store:
+                released = store.wanted.release_cut_claims(
+                    int(request.admitted_at), followed_id=request.job.followed_id, excluded_follows=searched
+                )
+        except Exception:  # the stale sweep takes them; a settlement never fails for it
+            log.warning("supervisor.cut_claims_kept", uid=request.uid, exc_info=True)
+            return
+        if released:
+            log.info("supervisor.cut_claims_given_back", uid=request.uid, rows=released)
+
+    def _follows_searched_live(self, uid: RunUid) -> set[int] | None:
+        """The follows the passes alive beside the run *uid* search.
+
+        Args:
+            uid: The run left out.
+
+        Returns:
+            Their ids; ``None`` when one names no follow, so it may hold any row.
+
+        Raises:
+            RunHistoryUnavailable: If the run rows cannot be read.
+        """
+        follows: set[int] = set()
+        for run_uid, command, pid, options in PipelineRunWriter(self._config.app_db_path).running_commands():
+            if run_uid == uid or command not in PASS_COMMANDS.values() or pid is None or not self._pid_alive(pid):
+                continue
+            followed = json.loads(options).get("followed_id") if options else None
+            if followed is None:
+                return None
+            follows.add(int(followed))
+        return follows
+
     def _close_orphan_runs(self, now: float) -> None:
         """Close the ``running`` rows whose process is gone and that no running request holds (P25 D-1).
 
@@ -1402,6 +1458,8 @@ class Supervisor:
             return
         if dead_pid is not None:
             self._close_dead_run(request, dead_pid)
+            # Before it is published: the pages the settlement refreshes read the rows as given back.
+            self._give_back_claims(request)
         if request.kind is RunKind.TUNNEL:
             # Before it is published: whoever reads the history on the settlement finds its line.
             record_passage(self._config, self._store, request)

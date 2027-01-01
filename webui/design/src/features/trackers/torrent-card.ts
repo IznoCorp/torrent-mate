@@ -60,6 +60,8 @@ export const ORIGIN_MARK: Readonly<Record<Download["provenance"], {
   crossSeed: { value: "cross", tone: "waiting", word: "crossSeed" },
   // GRABBED HERE, THEN KEPT FOR SEEDING ONLY (row 866): never filed — its panel line says so whole.
   seedOnly: { value: "seed-only", tone: "success", word: "seedOnly", line: "seedOnlyLine" },
+  // KEPT BY RWK, for the ratio alone: no medium, never filed.
+  ratio: { value: "ratio", tone: "success", word: "ratioKept", line: "ratioKeptLine" },
   published: { value: "published", tone: "upcoming", word: "published" },
   draft: { value: "draft", tone: "neutral", word: "draft" },
 };

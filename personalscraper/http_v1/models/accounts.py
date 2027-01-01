@@ -129,10 +129,12 @@ class UpdateRoleBody(ContractModel):
     Attributes:
         name: The new name.
         rights: The new rights, replacing the list whole.
+        seen_name: The name the person renaming had under their eyes (``seenName``).
     """
 
     name: str | None = None
     rights: list[Right] | None = None
+    seen_name: str | None = None
 
 
 class RoleDeleted(ContractModel):

@@ -14,6 +14,8 @@ import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, own
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 import { closedLadderOf } from "./closures";
 import type { components } from "../../contract/types";
+import { followKeyOf, isOfMedium } from "../../lib/follow-key";
+import { asMediaKind } from "../../lib/held-identity";
 import { stagesOf } from "./acquisition-verbs";
 import { chooseProfile, withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason, whileQueued } from "./season-recovery";
@@ -130,8 +132,34 @@ function onTheLadder(cards: HeldCard[], at?: Position): HeldCard[] {
   });
 }
 
+type Schemas = components["schemas"];
+
 // The dense body of data, asked for by name.
 const LOADED = "loaded";
+
+/**
+ * Each follow with the search of it under way, which the server reads off its own queue and says in the follow: its
+ * date is then left out.
+ *
+ * @param follows The follows, decorated.
+ * @param dense Whether the dense world is asked.
+ * @returns The same follows.
+ */
+function withSearches(follows: Schemas["Follow"][], dense: boolean): Schemas["Follow"][] {
+  const held = dense ? mockState().inFlight : mockState().inFlightReel;
+  const cards = [...onTheLadder(held), ...arrivalsOf(dense)].map(whileQueued);
+  return follows.map((follow) => {
+    const key = followKeyOf(follow);
+    // NO PASS TAKES A PAUSED FOLLOW.
+    if (key === null || follow.status === "disabled") return follow;
+    const own = cards.filter((card) => isOfMedium(card, key, asMediaKind(follow.kind)));
+    const running = own.some((card) => card.searchQueued !== true
+      && card.ladder?.some((rung) => rung.rung === "searched" && rung.state === "now"));
+    if (!running && !own.some((card) => card.searchQueued === true)) return follow;
+    const { nextSearchAt: _none, ...undated } = follow;
+    return { ...undated, searchUnderWay: running ? "running" : "waiting" };
+  });
+}
 
 const FILM_KIND = "movie"; // A follow of this kind ends alone once confirmed in Plex.
 
@@ -255,7 +283,7 @@ export function acquisitionRoutes(): MockRoute[] {
         const once = oneOffRequest(requestOf);
         return withAcquisitionFacts(once === undefined ? [] : [once]);
       }
-      return withAcquisitionFacts(mockState().follows
+      return withSearches(withAcquisitionFacts(mockState().follows
         .filter((follow) => follow.kind !== FILM_KIND || !isVerifiedInPlex(follow.title))
         .map((follow) => (WAITING_ON_A_GRAB.has(follow.status) && recoveringSeason(follow.title, dense)
           ? { ...follow, status: BEING_ACQUIRED } : follow)))
@@ -264,7 +292,7 @@ export function acquisitionRoutes(): MockRoute[] {
         .map((follow) => {
           if (!mockState().uncataloguedShows.includes(follow.title)) return follow;
           return { ...follow, owned: undefined, aired: undefined, status: UNVERIFIED };
-        });
+        }), dense);
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {
       const state = mockState();

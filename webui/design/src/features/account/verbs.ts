@@ -5,6 +5,7 @@
 // `app/panel-contributions.ts`. Signing out is the entry's own act, so it is
 // asked of `app/entry.ts` directly rather than of a window seam.
 import { signOut } from "../../app/entry";
+import { heldSignOut } from "../../app/leave-confirm";
 import { panel } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 // « Mettre fin » on one of the account's other sessions: its own module registers the verb.
@@ -15,5 +16,7 @@ import "./session-end";
 registerVerb("account", () => panel.produce("account"));
 
 registerVerb("signout", () => {
-  void signOut();
+  // WHAT IS UNSAVED IS ASKED ABOUT FIRST, as « Retour » and the tabs ask; with nothing unsaved, one tap signs out.
+  const leave = () => void signOut();
+  if (!heldSignOut(leave, () => panel.close())) leave();
 });

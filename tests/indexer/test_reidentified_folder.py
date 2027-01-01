@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.app.tunnels.corrected_index import OwedIndex, owe_corrected, refresh_corrected, tell_owed
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
@@ -524,3 +526,64 @@ def test_the_list_reads_the_new_medium_of_a_correction(config: Config, mounted: 
         tell_owed(config, event_bus=bus)
 
     assert seen == [told]
+
+
+def _tmdb_nfo(folder: Path, tmdb: str) -> None:
+    """Write the NFO of a show's folder, naming a TMDB id alone.
+
+    Args:
+        folder: The folder.
+        tmdb: The id it names.
+    """
+    title = folder.name.split(" (")[0]
+    (folder / "tvshow.nfo").write_text(
+        f'<?xml version="1.0"?><tvshow><title>{title}</title><year>1994</year>'
+        f'<uniqueid type="tmdb" default="true">{tmdb}</uniqueid></tvshow>',
+        encoding="utf-8",
+    )
+
+
+def _tmdb_registry(aired: int) -> Mock:
+    """A provider registry whose every client says a show aired *aired* episodes of one season.
+
+    Args:
+        aired: How many.
+
+    Returns:
+        The registry.
+    """
+    client = Mock()
+    client.get_tv.return_value = Mock(series_status="Ended", seasons=[Mock(season_number=1)])
+    client.get_episodes.return_value = [
+        Mock(episode_number=number, air_date="1994-09-22", title="x") for number in range(1, aired + 1)
+    ]
+    return Mock(get=Mock(return_value=client))
+
+
+@pytest.mark.parametrize("told_by", ["the worker", "the supervisor"])
+def test_a_show_corrected_to_a_tmdb_id_alone_is_counted_at_once_under_it(config: Config, told_by: str) -> None:
+    """Its catalogue is read as the correction ends, and nothing of the former identity stays on its row."""
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    _tmdb_nfo(folder, "1668")
+    registry = _tmdb_registry(aired=3)
+
+    if told_by == "the worker":
+        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus(), registry=registry)
+    else:
+        owe_corrected(config, folder, folder, "tvshow")
+        with patch("personalscraper.app.tunnels.corrected_index.is_mounted", lambda _path: True):
+            tell_owed(config, event_bus=EventBus(), registry=registry)
+
+    conn = sqlite3.connect(str(config.indexer.db_path))
+    rows = conn.execute("SELECT external_ids_json, canonical_provider FROM media_item").fetchall()
+    conn.close()
+    held = [({family: one["series_id"] for family, one in json.loads(ids).items()}, said) for ids, said in rows]
+    assert held == [({"tmdb": "1668"}, "tmdb")]
+    assert config.acquire.db_path is not None
+    store = CatalogueStore(Path(config.acquire.db_path))
+    try:
+        listed = store.episodes("tmdb", "1668")
+    finally:
+        store.close()
+    assert listed is not None and len(listed) == 3

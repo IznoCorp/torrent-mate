@@ -1,7 +1,8 @@
 """The cross-seed switches read again from the files, so one saved shows without a restart (K6 DESIGN § 2.7).
 
 Three settings are switches: the engine's ``cross_seed.enabled``, each tracker's
-``tracker.providers.<name>.cross_seed`` and its ``accepts_uploads`` (K7 DESIGN § 2.10).
+``tracker.providers.<name>.cross_seed`` and its ``accepts_uploads`` (K7 DESIGN § 2.10). RWK's settings
+(``rwk``) are read with them, whole.
 :class:`LiveSwitches` gives a process its configuration with them as the files say them now, and
 :func:`without_switches` says what is left of a file without them: what a process still holds from its
 start, which the restart owed is read on.
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app.configuration.catalogue import HOME_FILES
 from personalscraper.app.configuration.files import load_files
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig
+from personalscraper.conf.models.rwk import RwkConfig
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.logger import get_logger
 
@@ -30,6 +32,8 @@ log = get_logger("app.configuration.switches")
 _ENGINE_KEY: Final = "cross_seed"
 _TRACKER_KEY: Final = "tracker"
 _ACQUIRE_KEY: Final = "acquire"
+#: Read whole again: only the page that shows RWK's room reads it.
+_RWK_KEY: Final = "rwk"
 
 #: What only a search or a grab reads, each in a process of its own that loads the files as it starts:
 #: saved, it is in force at the next pass, and no long-running process holds an older one. The search
@@ -48,7 +52,7 @@ _READ_BY_EACH_PASS: Final = (
 _PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")
 
 #: The files a save writes those keys in: one of them may gain its first switch.
-_SWITCH_FILES: Final = frozenset({HOME_FILES[key] for key in (_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY)})
+_SWITCH_FILES: Final = frozenset({HOME_FILES[key] for key in (_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY, _RWK_KEY)})
 
 
 def _files_digest(config_dir: Path) -> str:
@@ -142,9 +146,10 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
     Returns:
         The content less those; ``None`` for a file none of them lives in.
     """
-    if stem not in _SWITCH_FILES and not {_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY} & values.keys():
+    if stem not in _SWITCH_FILES and not {_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY, _RWK_KEY} & values.keys():
         return None
     held = dict(values)
+    held.pop(_RWK_KEY, None)
     engine = held.pop(_ENGINE_KEY, None)
     if isinstance(engine, dict):
         engine = {key: value for key, value in engine.items() if key != "enabled"}
@@ -238,5 +243,6 @@ class LiveSwitches:
             update={
                 "cross_seed": boot.cross_seed.model_copy(update={"enabled": engine.enabled}),
                 "tracker": boot.tracker.model_copy(update={"providers": providers}),
+                "rwk": RwkConfig.model_validate(merged.get(_RWK_KEY, {})),
             }
         )

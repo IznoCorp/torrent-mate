@@ -40,6 +40,7 @@
       "seed_pure": "{{name}} : gardé pour le partage seul",
       "not_own": "{{name}} : n'appartient pas à ce site",
       "seed_only": "{{name}} : rien à ranger, seulement à partager",
+      "ratio": "{{name}} : gardé par RWK pour le ratio",
       "destination_refused": "{{name}} : destination refusée",
       "already_exists": "{{name}} : déjà présent à destination",
       "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",

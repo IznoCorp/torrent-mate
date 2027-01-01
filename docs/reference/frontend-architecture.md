@@ -736,7 +736,8 @@ by the acquisition and the media sheet, and invariant 7 forbids either from impo
 qBittorrent, once, filterable by tracker) and « Trackers » (one entry per tracker, an accordion —
 the wave's own choice, § 3 of its design, a dedicated page only if too long) — a bar row **inserted
 between Médiathèque and Découvrir** (organisation ruling 20), never a fifth place appended after a
-free slot.
+free slot. A third tab, « RWK », was added on 2026-12-31 (`docs/features/rwk/DESIGN.md`): the torrents
+kept for the ratio alone, which the « Torrents » tab leaves out.
 
 **Done when.** The map's DOIT-13 row and DOIT-2's row (all three deferral kinds — ratio, space,
 missing content, F14) read `served` with a rule; the reads are called and mocked (seeded from the

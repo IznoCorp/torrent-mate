@@ -38,6 +38,7 @@ from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.hold import Writer
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import JobKind, MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
@@ -70,6 +71,7 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
 from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.run_reaper import pid_alive as process_runs
 from personalscraper.scheduler import next_fire
 
@@ -417,10 +419,21 @@ class Locks:
     sweep: TmpOrphanSweep
 
 
-#: What a deletion of the journal removed: a download with its torrent, a folder or a file of the library, the
+#: What a deletion of the journal removed: a download with its torrent, a medium's folder, a season's folder, something
+#: inside one of those, or a file of the library, the
 #: index's record of a medium or its second record, something the pipeline works on outside the library, or a staged
 #: folder put in the quarantine, which removes nothing yet.
-RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work", "quarantined"]
+RemovedThing = Literal[
+    "download",
+    "library-folder",
+    "library-season",
+    "library-leftover",
+    "library-file",
+    "index",
+    "index-duplicate",
+    "work",
+    "quarantined",
+]
 
 
 def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing | None:
@@ -438,11 +451,17 @@ def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing |
     if entry.removed is not None and entry.removed != "file":
         return entry.removed
     path = Path(entry.path)
-    if not any(path.is_relative_to(disk) for disk in disks):
+    disk = next((one for one in disks if path.is_relative_to(one)), None)
+    if disk is None:
         return "work"
     # A folder's name may hold a dot: only the extensions a medium's folder holds make a file of it.
-    is_file = entry.removed == "file" or rewritten_kind(path) != "other"
-    return "library-file" if is_file else "library-folder"
+    if entry.removed == "file" or rewritten_kind(path) != "other":
+        return "library-file"
+    # <category>/<medium> is a medium's folder; deeper, only a season's is more than what it holds.
+    below = path.relative_to(disk).parts
+    if len(below) <= 2:
+        return "library-folder"
+    return "library-season" if len(below) == 3 and SEASON_DIR_RE.match(below[2]) else "library-leftover"
 
 
 def _act_key(entry: JournalEntry, disks: Sequence[Path]) -> str | None:
@@ -1266,7 +1285,7 @@ class SystemReads:
                 or titles.get(entry.path)
                 or gone.get((entry.path, entry.ts), (None, None))[0],
                 kind=kinds.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[1],
-                actor=_journal_actor(entry.actor),
+                actor=self._journal_code(entry.actor, entry.run_uid),
                 run_uid=entry.run_uid,
                 rewritten=entry.rewritten,
                 removed=_removed_thing(entry, disks),
@@ -1279,6 +1298,24 @@ class SystemReads:
             for entry in entries
         )
         return DeletionJournal(total, rows)
+
+    def _journal_code(self, stored: str, run_uid: str | None) -> str:
+        """What did a journal line's act, as a code.
+
+        A COMMAND LAUNCHED FROM A PAGE SIGNS AS ONE TYPED BY HAND: the request its run names says it was the page's.
+
+        Args:
+            stored: The column's value.
+            run_uid: The line's run.
+
+        Returns:
+            The code; never the account, which whoever may read the journal is not told.
+        """
+        code = _journal_actor(stored)
+        if code != "cli" or not run_uid:
+            return code
+        request = self._store.runs.get(RunUid(run_uid))
+        return "web" if request is not None and request.trigger is RunTrigger.WEB else code
 
     def schedulers(self) -> tuple[SchedulerFact, ...]:
         """Read each scheduled job: its cadence, its last pass, its next time and whether it keeps it.

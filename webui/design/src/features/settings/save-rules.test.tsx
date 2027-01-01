@@ -8,15 +8,16 @@
 // conflicts and a held write really departs.
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { departAll, forgetOutbox, outboxDepth, refusedDepartures } from "../../app/outbox";
 import type { Envelope } from "../../app/outbox-store";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { createQueryClient, installSharedQueryClient, onReplayed } from "../../lib/query-client";
-import { SaveBar } from "./banners";
+import { SaveBar, SettingsBanners } from "./banners";
 import { heldSaveFollowed } from "./held-save";
-import { changeSetting } from "./pending-edits";
+import { changedElsewhere, changeSetting } from "./pending-edits";
 import { settingsVerbs } from "./panel-setting";
 import { settingLabel } from "./labels";
 import { heldSettings, settingsQuery, writeConfigurationFile } from "./queries";
@@ -181,6 +182,7 @@ beforeEach(async () => {
   shown.page = "cfg";
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.digests.clear();
+  SETTINGS_STATE.bases.clear();
   SETTINGS_STATE.refused.clear();
   SETTINGS_STATE.sent.clear();
   SETTINGS_STATE.saving = null;
@@ -854,5 +856,85 @@ describe("a restart refused", () => {
     await settingsVerbs.restart();
 
     expect(said).toEqual([i18next.t("refusals.restart.not_configured")]);
+  });
+});
+
+describe("reloading after a conflict", () => {
+  /** Another operator writes one value of a file. */
+  function otherWrote(file: string, key: string, value: unknown): void {
+    engine.files[file].values[key] = value;
+    writtenElsewhere(file);
+  }
+  const reloaded = async () => {
+    settingsVerbs.reload();
+    await vi.waitFor(() => expect(SETTINGS_STATE.conflict).toBe(false));
+  };
+
+  it("keeps what was typed, and the next save writes it without undoing the other's", async () => {
+    changeSetting(FREE, 41);
+    otherWrote("thresholds", "thresholds.disk", 99);
+    await settingsVerbs.save();
+    expect(SETTINGS_STATE.conflict).toBe(true);
+    await reloaded();
+
+    expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+    await settingsVerbs.save();
+    expect(SETTINGS_STATE.conflictFiles).toEqual([]);
+    expect(engine.files.thresholds.values).toEqual({ "thresholds.free": 41, "thresholds.disk": 99 });
+  });
+
+  it("says the value now in place of a setting both changed", async () => {
+    changeSetting(FREE, 41);
+    otherWrote("thresholds", "thresholds.free", 77);
+    await settingsVerbs.save();
+    await reloaded();
+
+    const notices = () => textOf(() => createElement(QueryClientProvider, { client }, createElement(SettingsBanners)));
+    expect(notices()).toContain("77");
+    expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(77);
+  });
+
+  it("says nothing of a setting only this person changed", async () => {
+    changeSetting(FREE, 41);
+    otherWrote("thresholds", "thresholds.disk", 99);
+    await settingsVerbs.save();
+    await reloaded();
+
+    expect(changedElsewhere()).toEqual([]);
+  });
+
+  it("drops an edit the file already holds", async () => {
+    changeSetting(FREE, 41);
+    otherWrote("thresholds", "thresholds.free", 41);
+    await settingsVerbs.save();
+    await reloaded();
+
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("stays a conflict while the file cannot be read again", async () => {
+    changeSetting(FREE, 41);
+    writtenElsewhere("thresholds");
+    await settingsVerbs.save();
+    engine.unread = true;
+    settingsVerbs.reload();
+    await vi.waitFor(() => expect(said).toContain(i18next.t("screens.settings.reloadFailed")));
+
+    expect(SETTINGS_STATE.conflict).toBe(true);
+    expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+    expect(SETTINGS_STATE.digests.get("thresholds")).toBe("thresholds-0");
+  });
+
+  it("does not call a value this interface wrote, retyped meanwhile, changed by another", async () => {
+    changeSetting(FREE, 41);
+    const release = gated();
+    const saving = settingsVerbs.save();
+    await writtenOnce();
+    changeSetting(FREE, 43);
+    release();
+    await saving;
+
+    expect(changedElsewhere()).toEqual([]);
   });
 });

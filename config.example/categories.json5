@@ -9,6 +9,8 @@
   // Folder name personalisation per category.
   // Default if unspecified: ID with underscores replaced by spaces.
   // Multiple IDs may share the same folder_name (merge into the same physical folder).
+  // One kind only: the settings refuse a folder shared by a film category and a show category (or audiobooks
+  // with either), where what the dispatch replaces would lie with what it merges.
   categories: {
     movies: { folder_name: "movies" },
     movies_animation: {

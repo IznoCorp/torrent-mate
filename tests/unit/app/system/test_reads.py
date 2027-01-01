@@ -1127,7 +1127,9 @@ def test_an_entry_names_its_disk_and_its_medium(
 # --- the journal of deletions -------------------------------------------------
 
 
-def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: str = "delete") -> None:
+def _journal(
+    config: Config, at: float, path: str, actor: str = "dispatch", op: str = "delete", run_uid: str | None = None
+) -> None:
     """Append one ``destructive_op`` row.
 
     Args:
@@ -1136,15 +1138,17 @@ def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: 
         path: What.
         actor: By what.
         op: Which operation.
+        run_uid: The run it was done under.
     """
     _sql(
         config,
-        "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, NULL)",
+        "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
         at,
         op,
         path,
         actor,
         "a French sentence",
+        run_uid,
         app=True,
     )
 
@@ -1259,6 +1263,29 @@ def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, cl
     ]
 
 
+@pytest.mark.parametrize(
+    ("below", "removed"),
+    [
+        ("films/Other (2021)", "library-folder"),
+        ("series/Show (2020)/Saison 02", "library-season"),
+        ("series/Show (2020)/Specials", "library-season"),
+        ("films/Other (2021)/.actors", "library-leftover"),
+        ("series/Show (2020)/Saison 02/.actors", "library-leftover"),
+        ("series/Show (2020)/Trailers", "library-leftover"),
+    ],
+)
+def test_a_journal_row_says_how_much_of_the_medium_went(
+    config: Config, store: AppStore, clock: _Clock, below: str, removed: str
+) -> None:
+    """A cleaned ``.actors`` read as the film's folder deleted; the path of a row already written tells which."""
+    path = str(config.disks[0].path / below)
+    record_destruction(config.app_db_path, op="delete", path=path, actor="disk-clean", detail="disk-clean: x")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.removed for row in rows] == [removed]
+
+
 def test_a_purged_quarantine_entry_is_named_by_the_folder_it_was(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
@@ -1348,7 +1375,7 @@ def test_a_deletion_whose_end_is_not_known_is_told_as_such(config: Config, store
 def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """A « .DS_Store » cleaned away read as the loss of a library folder; an emptied folder stays one."""
+    """A « .DS_Store » cleaned away read as the loss of a library folder; an emptied folder in it is a leftover."""
     film = config.disks[0].path / "films" / "Dune (2021)"
     (film / "Extras").mkdir(parents=True)
     names = (".DS_Store", "Thumbs.db", "._Dune.mkv")
@@ -1371,7 +1398,7 @@ def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
 
     said = {Path(row.path).name: row.removed for row in _reads(config, store, clock).deletion_journal().rows}
 
-    assert said == {**dict.fromkeys((*names, "desktop.ini"), "library-file"), "Extras": "library-folder"}
+    assert said == {**dict.fromkeys((*names, "desktop.ini"), "library-file"), "Extras": "library-leftover"}
 
 
 def test_a_staged_folder_put_in_quarantine_is_not_said_deleted(config: Config, store: AppStore, clock: _Clock) -> None:
@@ -1937,6 +1964,27 @@ def test_the_journal_names_the_engine_s_own_actors_never_the_command_line(
         "web",
         "cli",
     ]
+
+
+@pytest.mark.parametrize("stored", ["cli:account-system", "disk-clean", "maintenance"])
+def test_a_deletion_launched_from_the_page_is_not_said_typed_by_hand(
+    config: Config, store: AppStore, clock: _Clock, stored: str
+) -> None:
+    """The maintenance command ran by the worker signed « cli »: the page said « en ligne de commande ».
+
+    The request the line's run names tells the page's from one typed on the machine.
+    """
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
+    )
+    store.runs.insert(request)
+    _journal(config, 10.0, "/a/gone", actor=stored, run_uid=request.uid)
+    _journal(config, 9.0, "/a/hand", actor="cli:account-system")
+
+    asked, typed = _reads(config, store, clock).deletion_journal().rows
+
+    assert asked.actor == ("web" if stored.startswith("cli") else stored)
+    assert typed.actor == "cli"
 
 
 def test_the_latest_failure_carries_its_own_code(config: Config, store: AppStore, clock: _Clock) -> None:

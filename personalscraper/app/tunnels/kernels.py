@@ -186,6 +186,7 @@ _NO_REASON: Final = "unspecified"
 _TRIAGE_CLOSURES: Final = {
     "seed_only": ClosureReason.KEPT_FOR_SEEDING,
     "seed_pure": ClosureReason.KEPT_FOR_SEEDING,
+    "ratio": ClosureReason.KEPT_FOR_SEEDING,
     "not_own": ClosureReason.NOT_OWN,
 }
 
@@ -589,7 +590,7 @@ class EngineKernels:
             self._follow(folder, found)
             tunnel.staging_path = tunnel.filed_path = str(found)
         media_type = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
-        refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus)
+        refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus, registry=self.registry)
         log.info("tunnel.corrected_folder_followed", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
         return found
 
@@ -1150,7 +1151,14 @@ class EngineKernels:
         self._follow(folder, result.media_path)
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
-            refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
+            refresh_corrected(
+                self.config,
+                folder,
+                result.media_path,
+                result.media_type,
+                event_bus=self.event_bus,
+                registry=self.registry,
+            )
         tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
         keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
@@ -1205,7 +1213,7 @@ class EngineKernels:
                 return
             kind = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
             if at_once:
-                refresh_corrected(self.config, folder, place, kind, event_bus=self.event_bus)
+                refresh_corrected(self.config, folder, place, kind, event_bus=self.event_bus, registry=self.registry)
             else:
                 owe_corrected(self.config, folder, place, kind)
         except Exception:  # the relaunch tells it
@@ -1300,7 +1308,14 @@ class EngineKernels:
             # IT KEEPS ITS NEW NAME: its new sheet is written, or its former name was taken. On the former path,
             # a relaunch would find no folder and close the journey over a correction half made.
             tunnel.filed_path = tunnel.staging_path = str(result.media_path)
-            refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
+            refresh_corrected(
+                self.config,
+                folder,
+                result.media_path,
+                result.media_type,
+                event_bus=self.event_bus,
+                registry=self.registry,
+            )
         unanswered = next(
             (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
             None,

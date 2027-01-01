@@ -35,7 +35,7 @@ export function entryLine(entry: QuarantinedEntry, t: (key: string, options?: Re
   const said = (key: string, options?: Record<string, string | number>) => t(`screens.maintenance.quarantine.${key}`, options);
   return [
     said("holds", { count: entry.files, size: sizeOf(entry.sizeBytes) }),
-    entry.origin === null ? said("originUnknown") : said(entry.former ? "formerOrigin" : "origin", { origin: entry.origin }),
+    entry.origin === null ? said("originUnknown") : said(entry.verticalTrailer ? "verticalOrigin" : entry.former ? "formerOrigin" : "origin", { origin: entry.origin }),
     ...(entry.setAsideAt === null ? [] : [said("since", { when: dayStampOf(entry.setAsideAt) })]),
   ].join(" · ");
 }

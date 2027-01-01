@@ -346,7 +346,7 @@ def test_the_default_profile_s_audio_saved_is_what_the_search_filters_on(rig: Ri
 
 def test_a_rewrite_the_loader_would_refuse_is_written_as_plain_json(rig: Rig, writer: Actor) -> None:
     """NUL then a digit is dumped by JSON5 as an escape it refuses: the file written still loads."""
-    value = "\x001 "
+    value = "\x001"
 
     rig.save.update(writer, "categories", {"categories.movies.folder_name": value}, rig.digest("categories"))
 
@@ -447,6 +447,113 @@ def test_a_value_a_rule_refuses_says_which_rule_and_its_bound(
 
     assert refused.value.params["codes"] == [code]
     assert refused.value.params.get("limits") == limits
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("folder", ["../x", "a/b", "/abs/olute", ".", "..", "", "   ", "a\\b"])
+def test_a_category_folder_that_is_no_single_folder_is_refused(rig: Rig, writer: Actor, folder: str) -> None:
+    """Filing joins it under a disk: anything but one folder's name files elsewhere, or nowhere."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "categories", {"categories.movies.folder_name": folder}, rig.digest("categories"))
+
+    assert refused.value.params["keys"] == ["categories.movies.folder_name"]
+    assert refused.value.params["codes"] == ["folder_name_invalid"]
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("folder", ["tv shows", "TV Shows", "audiobooks", "Séries", "Se\u0301ries"])
+def test_a_category_folder_another_category_uses_is_refused(rig: Rig, writer: Actor, folder: str) -> None:
+    """Compared as the disks compare: whatever the case or the accents' Unicode form."""
+    rig.save.update(writer, "categories", {"categories.anime.folder_name": "séries"}, rig.digest("categories"))
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "categories", {"categories.movies.folder_name": folder}, rig.digest("categories"))
+
+    assert refused.value.params["keys"] == ["categories.movies.folder_name"]
+    assert refused.value.params["codes"] == ["folder_name_taken"]
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize(("category", "other"), [("anime", "tv shows"), ("movies_animation", "Movies")])
+def test_categories_of_one_kind_may_share_a_folder(rig: Rig, writer: Actor, category: str, other: str) -> None:
+    """Shows with shows, films with films: the folder holds what is filed one way."""
+    key = f"categories.{category}.folder_name"
+
+    rig.save.update(writer, "categories", {key: other}, rig.digest("categories"))
+
+    assert rig.values("categories")["categories"][category]["folder_name"] == other
+
+
+@pytest.mark.parametrize("folder", [" films", "films ", "films\t", " movies animation "])
+def test_a_folder_name_with_blanks_around_it_is_refused(rig: Rig, writer: Actor, folder: str) -> None:
+    """The disks keep them, and nobody sees them: two folders that read the same."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "categories", {"categories.movies.folder_name": folder}, rig.digest("categories"))
+
+    assert refused.value.params["codes"] == ["folder_name_invalid"]
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("value", [1e9, 1e20])
+@pytest.mark.parametrize("key", ["thresholds.min_free_space_staging_gb", "thresholds.min_free_space_disk_gb"])
+def test_an_absurd_minimum_of_free_space_is_refused(rig: Rig, writer: Actor, key: str, value: float) -> None:
+    """No disk has it: nothing would ever be taken in."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "thresholds", {key: value}, rig.digest("thresholds"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["less_than_equal"], "limits": ["10000"]}
+    assert rig.snapshot() == before
+
+
+def test_an_absurd_free_space_floor_is_refused(rig: Rig, writer: Actor) -> None:
+    """The floor kept on a disk takes the same bound."""
+    before = rig.snapshot()
+    key = "rwk.free_space_floor_gb"
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "watch_seed", {key: 1e20}, rig.digest("watch_seed"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["less_than_equal"], "limits": ["10000"]}
+    assert rig.snapshot() == before
+
+
+def test_two_categories_already_sharing_a_folder_keep_saving(rig: Rig, writer: Actor) -> None:
+    """A share written by hand is meant: only a save that makes one is refused."""
+    path = rig.config_dir / "categories.json5"
+    path.write_text(path.read_text().replace('folder_name: "anime"', 'folder_name: "tv shows"'), encoding="utf-8")
+
+    rig.save.update(writer, "categories", {"categories.movies.folder_name": "films"}, rig.digest("categories"))
+
+    assert rig.values("categories")["categories"]["movies"]["folder_name"] == "films"
+
+
+def test_a_staging_folder_that_is_not_there_is_refused(rig: Rig, writer: Actor, tmp_path: Path) -> None:
+    """The pipeline would stage into a folder nobody made."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "paths", {"paths.staging_dir": str(tmp_path / "no-such")}, rig.digest("paths"))
+
+    assert refused.value.params == {"keys": ["paths.staging_dir"], "codes": ["folder_missing"]}
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("key", ["acquire.max_film_size_gb", "acquire.max_season_size_gb"])
+def test_an_absurd_maximum_size_is_refused(rig: Rig, writer: Actor, key: str) -> None:
+    """A ceiling of an exabyte forbids nothing while the settings read as if it did."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "acquire", {key: 1e9}, rig.digest("acquire"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["less_than_equal"], "limits": ["10000"]}
     assert rig.snapshot() == before
 
 

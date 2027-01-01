@@ -22,6 +22,12 @@ const NO_SUCH_TRACKER = "the configuration names no such tracker";
 // Why a removal is refused: the client holds no entry on that hash.
 const NO_SUCH_ENTRY = "the download client holds no entry with that hash";
 
+// The bytes in a GiB, the unit RWK's sizes are set in.
+const GIBIBYTE = 1024 ** 3;
+
+// The free space the layer gives RWK's disk, invented.
+const FREE_SPACE = 820 * GIBIBYTE;
+
 // The milliseconds in a second: a removal is dated in Unix-epoch seconds.
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -39,6 +45,16 @@ function alertThresholdOf(tracker: string): number | null {
     .settings.flatMap((topic) => topic.settings)
     .find((candidate) => candidate.key === key);
   return typeof setting?.raw === "number" ? setting.raw : null;
+}
+
+/**
+ * What the settings hold for one key.
+ *
+ * @param key The setting's key.
+ * @returns Its raw value, or undefined when no setting has the key.
+ */
+function settingRaw(key: string): unknown {
+  return mockState().settings.flatMap((topic) => topic.settings).find((one) => one.key === key)?.raw;
 }
 
 /**
@@ -111,6 +127,26 @@ export function activationRefusal(edits: Record<string, unknown>): { tracker: st
   return null;
 }
 
+/**
+ * RWK's room, its bounds read from the settings the layer holds.
+ *
+ * @returns The answer; a client that does not answer leaves what is taken unknown.
+ */
+function ratioKeeper(): Schemas["RatioKeeper"] {
+  const held = trackersState();
+  const taken = held.downloads.filter((entry) => entry.provenance === "ratio")
+    .reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  const bytesOf = (key: string): number => Number(settingRaw(`rwk.${key}`)) * GIBIBYTE;
+  const folder = settingRaw("rwk.download_dir");
+  const folderSet = typeof folder === "string" && folder !== "";
+  return {
+    clientAvailable: held.clientAvailable, clientOff: held.clientOff, tag: "rwk-preprod",
+    ceilingBytes: bytesOf("disk_ceiling_gb"), usedBytes: held.clientAvailable ? taken : null,
+    othersBytes: held.clientAvailable ? 0 : null, freeSpaceFloorBytes: bytesOf("free_space_floor_gb"),
+    freeSpaceBytes: folderSet ? FREE_SPACE : null, folderSet,
+  };
+}
+
 /** Every route this subject answers. */
 export function trackerRoutes(): MockRoute[] {
   return [
@@ -142,6 +178,8 @@ export function trackerRoutes(): MockRoute[] {
     route("readRatioCosts", GET, "/trackers/ratio-costs", (): Schemas["RatioCosts"] => ratioCosts()),
     route("readTorrentYields", GET, "/trackers/yields", (): Schemas["TorrentYield"][] =>
       torrentYields(new Map(trackersState().downloads.map((entry) => [entry.infoHash, entry.sizeBytes])))),
+    // THE ROOM OF THE RATIO TORRENTS, added up from the layer's own entries: no other environment shares this client.
+    route("readRatioKeeper", GET, "/trackers/ratio-keeper", (): Schemas["RatioKeeper"] => ratioKeeper()),
     // THE RANKING EDITOR'S LIVE PREVIEW: read-only and pure, the fixed sample set
     // scored under the ranking the request carries.
     route("previewRanking", POST, "/acquisition/ranking/preview",

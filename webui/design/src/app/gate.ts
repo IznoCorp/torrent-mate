@@ -34,6 +34,7 @@
 // and the account's entry page is where it lands (round 10 Q7) — unless the
 // gate came up over a place the account opens, which is where it returns (the
 // operator, 2026-10-04: the deep link is kept after sign-in).
+import { releaseUnloadGuard } from "./unload-guard";
 import { CancelledError } from "@tanstack/react-query";
 import i18next from "i18next";
 
@@ -539,6 +540,7 @@ async function land(): Promise<void> {
     forgetPlace();
     await forgetOutbox();
     markSignedIn();
+    releaseUnloadGuard();
     location.replace("/");
     return;
   }

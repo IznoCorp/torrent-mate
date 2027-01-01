@@ -13,7 +13,8 @@ import { accountQuery, heldRights } from "../../lib/account";
 import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { registerVerb } from "../../lib/verbs";
-import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
+import { digestOf, flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
+import { store } from "../../lib/store-access";
 import { sharedQueryClient } from "../../lib/query-client";
 import { secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
@@ -282,8 +283,8 @@ type SettingsVerbs = {
   cancelEdit: (identifier: string) => Promise<void>;
   /** Writes every changed file and reads what came back (B-299). */
   save: () => Promise<void>;
-  /** Throws the stale edits away and asks for the settings again. */
-  reload: () => void;
+  /** Reads the settings again after a conflict, the pending edits kept. */
+  reload: () => Promise<void>;
   /** Files what the panel holds: the one act that does (B-341). */
   commitEdit: (identifier: string) => void;
   /** Asks before cutting the service for the household (B-300, §17). */
@@ -345,16 +346,31 @@ function commitEdit(identifier: string): void {
   closeOntoSaveBar();
 }
 
-/* RELOADING after a conflict — the only honest verb. The editor's copy is
-   stale and there is nothing local worth keeping, so the pending edits go with
-   the banner and the settings are asked for again. */
-function reloadSettings(): void {
-  SETTINGS_STATE.modifs.clear();
-  SETTINGS_STATE.digests.clear();
-  SETTINGS_STATE.refused.clear();
+/* RELOADING after a conflict: the files' new values and versions are read, and what this person changed stays
+   pending over them. A value the file already holds is no edit any more; one both changed is said with the value now
+   in place (`changedElsewhere`) before it can be saved. NOTHING IS RE-PINNED ON A READ THAT FAILED: the next save
+   would otherwise compare against a version nobody has seen. */
+async function reloadSettings(): Promise<void> {
+  let topics: SettingsTopic[];
+  try {
+    topics = await sharedQueryClient!.fetchQuery({ ...settingsQuery, staleTime: 0 });
+  } catch {
+    toast?.show({ message: i18next.t("screens.settings.reloadFailed") });
+    return;
+  }
+  for (const file of SETTINGS_STATE.conflictFiles) {
+    const digest = digestOf(topics, file);
+    if (digest !== "") SETTINGS_STATE.digests.set(file, digest);
+  }
+  for (const setting of flattenSettings(topics)) {
+    const identifier = settingIdentifier(setting);
+    if (SETTINGS_STATE.conflictFiles.includes(setting.file)
+      && sameValue(SETTINGS_STATE.modifs.get(identifier), setting.raw)) SETTINGS_STATE.modifs.delete(identifier);
+  }
   SETTINGS_STATE.conflict = false;
   SETTINGS_STATE.conflictFiles = [];
-  sharedQueryClient?.invalidateQueries({ queryKey: settingsQuery.queryKey });
+  toast?.show({ message: i18next.t("screens.settings.reloaded") });
+  store.touch();
   redraw();
 }
 

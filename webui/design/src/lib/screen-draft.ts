@@ -47,6 +47,15 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
+ * Asks to hear every move of the drafts.
+ *
+ * @param listener What to call.
+ */
+export function onDraftsMoved(listener: () => void): void {
+  listeners.add(listener);
+}
+
+/**
  * Keeps a screen's draft.
  *
  * @param address The screen's address.
@@ -65,7 +74,10 @@ export function keepDraft(address: string, value: unknown): void {
  */
 export function sayDrawn(address: string, screen: Held): void {
   lastDrawn = address;
+  const before = held.get(address)?.waiting ?? 0;
   held.set(address, screen);
+  // A COUNT THAT MOVED IS SAID: the guard of a reload reads it (`app/unload-guard.ts`).
+  if (before !== screen.waiting) moved();
 }
 
 /**
@@ -156,6 +168,15 @@ export function draftSteppedOff(left: string, landed: string): DraftsLeft | null
  */
 export function draftsHeld(drawn: string): DraftsLeft | null {
   return lastDrawn === drawn ? leftAt([...held.keys()]) : null;
+}
+
+/**
+ * Every draft held, drawn or left under another screen: what a sign-out would lose.
+ *
+ * @returns The drafts, or null when none waits.
+ */
+export function everyDraft(): DraftsLeft | null {
+  return leftAt([...held.keys()]);
 }
 
 /** Whether any screen, drawn or left under another, holds a change that is not saved. */

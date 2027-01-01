@@ -217,14 +217,29 @@ def test_the_passes_are_every_job_with_the_environment_cadence(
     assert values["schedules.jobs.seed-purge.enabled"] is False
 
 
+def _edit_rwk_folder(config_dir: Path) -> None:
+    """Set RWK's folder in the files.
+
+    Args:
+        config_dir: The configuration's folder.
+    """
+    target = config_dir / "watch_seed.json5"
+    text = target.read_text(encoding="utf-8")
+    edited = text.replace("// download_dir:", "download_dir:")
+    assert edited != text
+    target.write_text(edited, encoding="utf-8")
+
+
 def test_trackers_view_alone_reads_the_tracker_settings_and_no_path(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """The Trackers page's right answers the tracker file's settings only."""
+    """The Trackers page's right answers the trackers' settings and RWK's two bounds, never RWK's folder."""
+    _edit_rwk_folder(config_dir)
     topics = _topics(config_dir, actor_with(Right.TRACKERS_VIEW))
 
-    assert [(topic.id, topic.file_names) for topic in topics] == [(TopicId.ACQUISITION, ("tracker",))]
-    assert all(setting.key.startswith("tracker.") for setting in topics[0].settings)
+    assert [(topic.id, topic.file_names) for topic in topics] == [(TopicId.ACQUISITION, ("tracker", "watch_seed"))]
+    others = {setting.key for setting in topics[0].settings if not setting.key.startswith("tracker.")}
+    assert others == {"rwk.disk_ceiling_gb", "rwk.free_space_floor_gb"}
     assert not any(setting.type is SettingType.PATH for setting in topics[0].settings)
 
 

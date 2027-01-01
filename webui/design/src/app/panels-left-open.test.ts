@@ -267,6 +267,9 @@ describe("a list read under other rights", () => {
 
 describe("a suggestion's panel left open", () => {
   it("keeps to its own title when the list moves under it", async () => {
+    // ONLY WHO MAY ASK FOR A MEDIUM IS SERVED SUGGESTIONS.
+    server.rights = ["acquisition.request"];
+    await client.fetchQuery(accountQuery);
     await doors.panel.produce("suggestion", "two");
     server.suggestions = [suggestion("three"), suggestion("one"), suggestion("two")];
     tell("SuggestionsChanged");

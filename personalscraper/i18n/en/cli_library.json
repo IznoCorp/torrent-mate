@@ -446,6 +446,7 @@
       "delete": "delete",
       "deleted": "deleted",
       "failed": "deletion failed",
+      "differs": "the contents differ, kept",
       "kept": "kept"
     },
     "copy_line": "{{verdict}}: {{folder}} (score {{score}})",
@@ -471,11 +472,25 @@
       "audio_language_lost": "a copy to delete holds an audio language the best one lacks",
       "french_subtitle_lost": "a copy to delete may hold a French subtitle, and the best one has neither it nor French audio",
       "lesser_heavier": "a copy with a lower score, or one of its episodes, is heavier than the best one: the choice is yours",
-      "seed_owed": "a copy to delete still owes seeding"
+      "seed_owed": "a copy to delete still owes seeding",
+      "ranges_differ": "one file covers several episodes and another does not cover the same ones",
+      "name_unsure": "a name does not say for certain which episodes it holds",
+      "parts": "a name says a part of a work: the files may be the parts of one episode",
+      "titles_differ": "different content under different titles, to look at: they may be two episodes",
+      "title_unknown": "the same content under two titles, and the show's catalogue does not say which is right",
+      "damaged": "the file that would stay is damaged or cut",
+      "unread": "unknown: the file that would stay cannot be read"
     },
     "plex": "Plex: {{outcome}}",
     "summary_dry_run": "Copies to delete: {{copies}}. Groups kept whole: {{kept}}. Nothing was deleted; add --apply to delete.",
-    "summary_applied": "Copies deleted: {{copies}}. Groups kept whole: {{kept}}."
+    "summary_applied": "Copies deleted: {{copies}}. Groups kept whole: {{kept}}.",
+    "in_folder_help": "Look instead for several video files of one episode inside one folder.",
+    "show_help": "With --in-folder: act only on this show, by title or provider id (repeatable).",
+    "show_needs_in_folder": "--show goes with --in-folder.",
+    "why_identical": "The files to delete have the content of the one kept.",
+    "episodes_dry_run": "Files to delete: {{files}}, {{size}}. Episodes kept whole: {{kept}}. Nothing was deleted; add --apply to delete.",
+    "episodes_applied": "Files deleted: {{files}}, {{size}}. Episodes kept whole: {{kept}}.",
+    "left": "Left in the other shows, untouched: {{files}} files that could go, {{size}}."
   },
   "maintenance": {
     "and_more": "… and {{items}} more",

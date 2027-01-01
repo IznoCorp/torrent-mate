@@ -83,7 +83,7 @@ export function identityRoutes(): MockRoute[] {
           via: words(request, "via") === "search_override" ? "search_override" : "pick",
         });
         keepFormer({
-          id: `kept-${medium.folder}`, title: medium.folder.split("/").pop() ?? medium.title, former: true, kept: null,
+          id: `kept-${medium.folder}`, title: medium.folder.split("/").pop() ?? medium.title, former: true, verticalTrailer: false, kept: null,
           origin: medium.folder.replace(`${DISK}/`, "disk1:"), setAsideAt: null, sizeBytes: files.length * FILE_BYTES,
           files: files.length, state: medium.folder,
         });

@@ -11,6 +11,7 @@ import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
 import { onItsWaySaid, seasonStanding } from "../../lib/season-standing";
+import { rungStanding } from "../../lib/download-standing";
 import type { Follow, FollowSubject } from "./types";
 
 // The status of a follow its requesters paused, as the contract names it.
@@ -343,15 +344,33 @@ export function askLine(counts: NonNullable<Follow["askCounts"]>, refusals?: Fol
 }
 
 /**
+ * That a follow is being searched, as the follow itself says it: a pass runs, or the search asked of it waits its turn.
+ *
+ * NEVER DERIVED FROM ANOTHER READ: read off the queue's cards, which land after the follow, its card promised the next
+ * pass's hour to a search under way.
+ *
+ * @param follow The follow.
+ * @returns The sentence, or null where nothing searches it.
+ */
+function searchUnderWaySentence(follow: Pick<Follow, "searchUnderWay">): string | null {
+  if (follow.searchUnderWay === "running") {
+    const word = rungStanding({ rung: "searched", state: "now" });
+    return `${word.charAt(0).toUpperCase()}${word.slice(1)}.`;
+  }
+  return follow.searchUnderWay === "waiting" ? `${i18next.t("screens.media.seasonWaitingOnPipeline")}.` : null;
+}
+
+/**
  * When the follow is searched next, in a sentence: its own date where the pass that fires next skips it, the slot of
- * that fire otherwise, or that none is scheduled.
+ * that fire otherwise, that none is scheduled, or that it is being searched now.
  *
  * @param follow The follow, with the date the engine serves for its waiting rows.
  * @param fire The scheduler's next fire as `nextSearch` carries it: null when none is scheduled, undefined while unread.
  * @returns The sentence, or null while the schedule is unread.
  */
 export function nextSearchSentence(
-  follow: Pick<Follow, "nextSearchAt" | "releaseDate"> & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
+  follow: Pick<Follow, "nextSearchAt" | "releaseDate" | "searchUnderWay">
+    & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
   // NO PASS TAKES A PAUSED FOLLOW: an hour promised there was never kept. A film not out yet says its date, paused or
@@ -366,6 +385,8 @@ export function nextSearchSentence(
   // ONE ANNOUNCED WITH NO DATE NEITHER: the pass leaves it alone until its provider dates it or says it is out.
   if (follow.releaseDate != null || follow.releaseUndated === true)
     return i18next.t("screens.acquisition.noSearchBeforeRelease");
+  const underWay = searchUnderWaySentence(follow);
+  if (underWay !== null) return underWay;
   if (fire === undefined) return null;
   if (!fire) return i18next.t("screens.acquisition.nextSearchNone");
   const own = ownNextSearchAfter(follow, fire);
@@ -383,8 +404,9 @@ export function nextSearchSentence(
  * @returns The sentence, or null where the server counts no ask for the follow.
  */
 export function askSentence(
-  follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate">
-    & Partial<Pick<Follow, "searchRefusals">> & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
+  follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate" | "searchUnderWay">
+    & Partial<Pick<Follow, "searchRefusals">>
+    & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
   // WHILE ITS PASS RUNS, its seasons are searched one after the other: « pas encore cherchées. Prochaine recherche à

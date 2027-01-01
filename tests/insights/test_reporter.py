@@ -435,7 +435,7 @@ class TestGenerateReportExtras:
 
         statuses = [_FakeDiskStatus("disk1", 123.456), _FakeDiskStatus("disk2", 999.99)]
         report = generate_report(disk_statuses=statuses)
-        assert report.disk_free_gb == {"disk1": 123.5, "disk2": 1000.0}
+        assert report.disk_free_gb == {"disk1": 123.456, "disk2": 999.99}
 
     def test_disk_statuses_missing_attributes_skipped(self) -> None:
         """Objects missing ``config``/``free_space_gb`` should be ignored, not raise."""

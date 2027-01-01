@@ -264,11 +264,14 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readAcquisitionQueue",
             "readSecrets",
             "readTrackers",
+            "readRatioKeeper",
         ),
         # The writes made by hand that no engine event names.
         "DecisionsChanged": ("readDecisions",),
         "StagingChanged": (
             "readStaging",
+            "readAcquisitionQueue",
+            "readJourney",
             "readDeletionJournal",
             "readQuarantine",
             "readDisks",
@@ -418,6 +421,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "DownloadStarted": (
             "readAcquisitionQueue",
             "readDownloads",
+            "readRatioKeeper",
             "readJourney",
             "readDisks",
         ),
@@ -431,12 +435,14 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readJourney",
             "readAcquisitionQueue",
             "readDownloads",
+            "readRatioKeeper",
             "readDisks",
         ),
         # Trackers.
         "DownloadRates": ("readDownloads",),
         "TorrentRemoved": (
             "readDownloads",
+            "readRatioKeeper",
             "readObligations",
             "readTrackers",
             "readMediaCrossSeed",

@@ -20,7 +20,7 @@ describe("a maintenance run with no answer from the network", () => {
 
   it("marks the pipeline's reads stale for a real run, and rethrows", async () => {
     const marked: unknown[] = [];
-    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter) };
+    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter), setQueryData: () => undefined };
 
     await expect(sendRun(client as never, "library-clean", false)).rejects.toBeInstanceOf(TypeError);
 
@@ -32,7 +32,7 @@ describe("a maintenance run with no answer from the network", () => {
 
   it("marks nothing for a blank run", async () => {
     const marked: unknown[] = [];
-    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter) };
+    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter), setQueryData: () => undefined };
 
     await expect(sendRun(client as never, "library-clean", true)).rejects.toBeInstanceOf(TypeError);
 
@@ -44,7 +44,7 @@ describe("a maintenance run the server refused", () => {
   it.each([409, 422, 500, 503])("marks nothing stale on a %i answer, and rethrows it as it came", async (status) => {
     failure.value = { status, title: "refused" };
     const marked: unknown[] = [];
-    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter) };
+    const client = { invalidateQueries: async (filter: unknown) => void marked.push(filter), setQueryData: () => undefined };
 
     await expect(sendRun(client as never, "library-clean", false)).rejects.toBe(failure.value);
 

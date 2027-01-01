@@ -418,7 +418,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             missing={catalogue?.missing}
             coming={comingBySeason(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
             comingNumbers={catalogue?.onItsWay}
-            asks={asksOf(followedTitle !== null ? completenessRead.data : undefined, catalogue)}
+            asks={asksOf(followedTitle !== null ? completenessRead.data : undefined, catalogue, seasonsFailed,
+              followsUnread === null ? follow : undefined, completenessRead.isError)}
             offCatalogue={offCatalogueBySeason(catalogue)}
             undated={apart.undated}
             uncounted={apart.uncounted}

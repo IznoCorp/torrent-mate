@@ -4,6 +4,7 @@
 // each entry was shown in, so one that changed since is kept.
 import i18next from "i18next";
 import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
+import { alreadyDoneWords } from "../../lib/already-done";
 import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
@@ -130,7 +131,8 @@ function sayWhatWent(entries: readonly QuarantinedEntry[], ends: readonly Schema
 }
 
 /**
- * Asks before the files of a corrected folder go back to it: what bears their names by now gives its place.
+ * Asks before the files of a corrected folder go back to it: what bears their names by now gives its place,
+ * save for a vertical trailer.
  *
  * @param entry What is kept of the folder.
  * @param control The control tapped.
@@ -141,7 +143,8 @@ export function askToReturn(entry: QuarantinedEntry, control?: Element | null): 
     heading: say("returnConfirm.heading"),
     body: [
       { type: "manifest", entries: [{ text: entry.title, value: sizeOf(entry.sizeBytes) }] },
-      { type: "paragraph", runs: [{ text: say("returnConfirm.text") }] },
+      // A VERTICAL TRAILER TAKES NO PLACE: what is in the folder stays as it is.
+      { type: "paragraph", runs: [{ text: say(entry.verticalTrailer ? "returnConfirm.verticalText" : "returnConfirm.text") }] },
     ],
     actions: [
       { text: say("returnConfirm.act"), tone: "primary", run: () => giveBack(entry, control) },
@@ -179,8 +182,8 @@ async function giveBack(entry: QuarantinedEntry, control?: Element | null): Prom
       ].join(" ") });
     } catch (failure) {
       // A REQUEST WITH NO ANSWER MAY HAVE BEEN DONE: only a refusal says that nothing moved.
-      toast?.show({ message: isDeletionRefused(failure)
-        ? refusalWords(failure, "screens.maintenance.quarantine.returnRefused") : say("returnUnknown") });
+      toast?.show({ message: alreadyDoneWords(failure, "quarantine") ?? (isDeletionRefused(failure)
+        ? refusalWords(failure, "screens.maintenance.quarantine.returnRefused") : say("returnUnknown")) });
     } finally {
       await sharedQueryClient?.invalidateQueries({ queryKey: quarantineQuery.queryKey });
     }

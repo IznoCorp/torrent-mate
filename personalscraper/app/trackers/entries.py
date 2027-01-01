@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.api_config import ClientScope, TorrentConfig
 
-__all__ = ["ClientEntries", "ClientSession", "is_cross_seed", "own_entries", "read_client"]
+__all__ = ["ClientEntries", "ClientSession", "is_cross_seed", "list_client", "own_entries", "read_client"]
 
 log = get_logger("app.trackers.entries")
 
@@ -56,16 +56,28 @@ def read_client(torrent: TorrentConfig, session: ClientSession) -> ClientEntries
         The listing, or ``None`` when no client is configured or the client does not answer
         (a ``TorrentClientError``, a lockout, a connection fault).
     """
+    items = list_client(session)
+    if items is None:
+        return None
+    return ClientEntries(entries=own_entries(items, torrent), held=frozenset(item.hash.lower() for item in items))
+
+
+def list_client(session: ClientSession) -> list[TorrentItem] | None:
+    """List every torrent of the client, whoever's.
+
+    Args:
+        session: Borrows the client.
+
+    Returns:
+        The torrents, or ``None`` when no client is configured or the client does not answer.
+    """
     try:
         with session() as client:
-            if client is None:
-                return None
-            items = client.get_by_hashes(client.get_all_hashes())
+            return None if client is None else client.get_by_hashes(client.get_all_hashes())
     except TORRENT_LISTING_ERRORS as exc:
         # The type only: a connection error's text carries the client's URL.
         log.warning("app.trackers.entries.client_unavailable", error=type(exc).__name__)
         return None
-    return ClientEntries(entries=own_entries(items, torrent), held=frozenset(item.hash.lower() for item in items))
 
 
 def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[TorrentItem, ...]:

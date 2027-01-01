@@ -62,7 +62,8 @@ export function MaintenancePage(): ReactElement | null {
   // the cache's data (`isError` stays true), and that data stays drawn.
   const refused = actions.isError && actions.data === undefined;
   const journalRefused = journal.isError && journal.data === undefined;
-  if (state.phase !== "ready" || refused) {
+  // NOTHING IS COUNTED BEFORE IT IS READ: « 0 → » on six rubrics said an empty catalogue while it was on its way.
+  if (state.phase !== "ready" || actions.data === undefined) {
     return state.phase === "error" || refused ? (
       <SurfaceError subject={t("screens.maintenance.errorSubject")} failure={actions.error ?? journal.error ?? undefined} />
     ) : (

@@ -99,6 +99,8 @@ export async function showWaitingSaves(): Promise<void> {
         if (!listed.has(identifier)) continue;
         write.values.set(identifier, value);
         SETTINGS_STATE.modifs.set(identifier, value);
+        // THE VALUE IT WAS MADE OVER IS NOT KEPT with the write: nothing says who changed the file since.
+        SETTINGS_STATE.bases.delete(identifier);
       }
       if (write.values.size === 0) continue;
       foundWaiting.set(file, write);

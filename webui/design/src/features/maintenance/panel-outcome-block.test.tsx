@@ -6,12 +6,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
-const held = vi.hoisted(() => ({ run: { isError: true, error: undefined as unknown, data: undefined as unknown }, locks: undefined as unknown }));
+const held = vi.hoisted(() => ({
+  run: { isError: true, error: undefined as unknown, data: undefined as unknown }, locks: undefined as unknown, asking: false,
+}));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: (options: { queryKey: readonly unknown[] }) =>
-    options.queryKey[0] === "maintenance/launched"
+    options.queryKey[0] === "maintenance/asking-real" ? { data: held.asking }
+      : options.queryKey[0] === "maintenance/launched"
       ? { data: { uid: "run-42", dry: false } }
       : options.queryKey[0] === "/api/v1/maintenance/locks" ? { data: held.locks }
       : { data: held.run.data, isError: held.run.isError, error: held.run.error },
@@ -57,6 +60,17 @@ describe("the registered block over a failed read of the launched run", () => {
     expect(html).toContain("Terminée sans tout traiter"); // french-ok: the rendered words
     expect(html).not.toContain("Échouée"); // french-ok: the rendered words
     expect(html).not.toContain("maintenance/outcome-error");
+  });
+});
+
+describe("a real run asked, not answered yet", () => {
+  it("is said so, never as the blank run before it", () => {
+    held.run = { isError: false, error: undefined, data: { outcome: "success", dryRun: true, outputTail: "ok" } };
+    held.asking = true;
+    const html = drawn();
+    held.asking = false;
+    expect(html).toContain(i18next.t("panels.maintenance.outcome.askingReal"));
+    expect(html).not.toContain(i18next.t("panels.maintenance.outcome.successDry"));
   });
 });
 

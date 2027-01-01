@@ -15,6 +15,7 @@ import { useParams, useSearch } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
+import { useTakenBelow } from "./taken-below-read";
 import { Icon } from "../../ui/icon";
 import { type Release, type Resolution } from "../../features/releases/types";
 import { useStoreContent } from "../../lib/store-access";
@@ -82,15 +83,18 @@ const NOTHING: ProfileOverride = {};
  * @param before The follow as it stood.
  * @param now The follow the server answered.
  * @param t The catalogue.
+ * @param below Whether something of the show is already taken or held below the floor written (`taken-below.ts`).
  * @returns The sentences.
  */
 export function profileSaved(
   sent: ProfileParts, before: Pick<Schemas["Follow"], "refusedByProfile">, now: Partial<Schemas["Follow"]>, t: TFunction,
+  below = false,
 ): string {
   const changes = overrideWords(now.profileOverride, t);
   return [
     t("screens.profile.saved"),
     sent.floor === undefined ? "" : t("screens.profile.savedFloor", { floor: now.quality ?? t("screens.profile.inForceDefault") }),
+    sent.floor === undefined || !below ? "" : t("screens.profile.takenStays"),
     sent.subtitlesAccepted === undefined ? ""
       : t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException"),
     sent.override === undefined ? ""
@@ -226,6 +230,8 @@ function FollowProfile({ subject }: { subject: string }) {
     title ? [] : null,
   );
   const releases = listed ?? [];
+  // WHAT IS ALREADY TAKEN OR HELD STAYS: a floor raised over it is said not to ask for it again.
+  const keptBelow = useTakenBelow(follow);
   // NO FOLLOW STANDS AT THIS ADDRESS: the screen says so alone — no count of candidates that is never asked, no scope
   // nor rule of a follow that does not exist.
   const unfollowed = followsRead && follow === undefined && !ambiguous;
@@ -257,7 +263,7 @@ function FollowProfile({ subject }: { subject: string }) {
       taken = answered.kind !== "refused";
       if (answered.kind === "held") await rereadWaiting();
       if (taken) setDraft(UNTOUCHED);
-      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t)
+      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t, keptBelow(answered.follow.quality))
         : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     } finally {
       setSaving(false);

@@ -14,8 +14,9 @@ Nothing here deletes: :meth:`LibraryDeletion.delete_lesser_copies
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import product
@@ -32,6 +33,7 @@ from personalscraper.core.media_types import (
     is_sample_path,
     is_trailer_path,
 )
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
@@ -49,6 +51,8 @@ __all__ = [
     "GroupReport",
     "KeptWhole",
     "SubtitleTrack",
+    "companions",
+    "french_subtitle_among",
     "VideoTracks",
     "indexed_videos",
     "is_video",
@@ -97,6 +101,21 @@ class KeptWhole(StrEnum):
     preferred deletes nothing."""
     SEED_OWED = "seed_owed"
     """A lesser copy still owes seeding to a tracker."""
+    # The next ones keep files of one episode inside one folder (``episode_copies.py``).
+    RANGES_DIFFER = "ranges_differ"
+    """One covers several episodes and another does not cover the same ones."""
+    NAME_UNSURE = "name_unsure"
+    """A name does not say for certain which episodes it holds."""
+    PARTS = "parts"
+    """A name says a part of a work, and another does not say the same one."""
+    TITLES_DIFFER = "titles_differ"
+    """Different content under different titles: they may be two episodes."""
+    TITLE_UNKNOWN = "title_unknown"
+    """The same content under two titles, and nothing says which one the show gives."""
+    DAMAGED = "damaged"
+    """The file that would stay is damaged or cut."""
+    UNREAD = "unread"
+    """The file that would stay cannot be read."""
 
 
 class CopyVerdict(StrEnum):
@@ -106,6 +125,8 @@ class CopyVerdict(StrEnum):
     DELETE = "delete"
     DELETED = "deleted"
     FAILED = "failed"
+    DIFFERS = "differs"
+    """It was to go as another file's content, and comparing them byte for byte says otherwise: kept."""
     KEPT = "kept"
     """Its group is kept whole."""
 
@@ -223,6 +244,7 @@ class FolderContent:
         modified: Each video's modification time on disk, in whole seconds.
         others: Every other file a deletion would lose (NFC), sorted.
         files: Every file of the folder but macOS's own (NFC): its size, and its modification time in whole seconds.
+        hints: Those of *others* that only tell Plex who their folder is: nothing is lost with the folder.
     """
 
     videos: Mapping[str, int]
@@ -230,7 +252,13 @@ class FolderContent:
     modified: Mapping[str, int]
     others: tuple[str, ...]
     files: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    hints: frozenset[str] = frozenset()
 
+
+#: The file the application writes in each folder it scrapes, and the lines of it that only say who the folder is. A
+#: line of another kind (an episode placed by hand) is work a deletion would lose.
+_PLEX_HINT: Final[str] = ".plexmatch"
+_PLEX_IDENTITY: Final[frozenset[str]] = frozenset({"title", "show", "year", "tvdbid", "tmdbid", "imdbid", "guid"})
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
 _DURATION_TOLERANCE_PERCENT: Final[int] = 5
@@ -299,6 +327,11 @@ _AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("a_aac/", _AAC),
     ("a_aac-", _AAC),
     ("mp4a-40", _AAC),
+)
+
+#: What may follow a video's name in the name of a file of its own: a language, a flag, a picture's word.
+_COMPANION_TAIL: Final = re.compile(
+    r"(?:[._](?:[a-z]{2,8}(?:-[a-z]{2,4})?|\d))*(?:-(?:thumb|poster|fanart|banner|mediainfo))?", re.IGNORECASE
 )
 
 _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
@@ -391,6 +424,28 @@ def listed(directory: Path) -> Iterator[tuple[str, Path]]:
             yield unicodedata.normalize("NFC", (base / name).relative_to(directory).as_posix()), base / name
 
 
+def _only_says_who_its_folder_is(path: Path) -> bool:
+    """Whether a « .plexmatch » holds nothing but the identity of the folder it is in.
+
+    Args:
+        path: The file.
+
+    Returns:
+        ``True`` when each of its lines is blank, a comment or an identity; ``False`` when one is not, or it cannot
+        be read.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        lines = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()]
+    except (OSError, UnicodeError):
+        return False
+    return all(
+        not line or line.startswith("#") or line.partition(":")[0].strip().casefold() in _PLEX_IDENTITY
+        for line in lines
+    )
+
+
 def read_folder(directory: Path) -> FolderContent | None:
     """Read what a media folder holds on disk: its videos, its subtitles and what else would be lost.
 
@@ -405,6 +460,7 @@ def read_folder(directory: Path) -> FolderContent | None:
     subtitles: list[str] = []
     modified: dict[str, int] = {}
     others: list[str] = []
+    hints: set[str] = set()
     files: dict[str, tuple[int, int]] = {}
     try:
         for relative, path in listed(directory):
@@ -419,6 +475,8 @@ def read_folder(directory: Path) -> FolderContent | None:
                 subtitles.append(relative)
             elif not is_disposable(relative):
                 others.append(relative)
+                if path.name == _PLEX_HINT and _only_says_who_its_folder_is(path):
+                    hints.add(relative)
     except OSError:
         return None
     # A video named as a clip that may be the film is no copy's leftover: said, it keeps the copy whole.
@@ -438,6 +496,7 @@ def read_folder(directory: Path) -> FolderContent | None:
         modified=modified,
         others=tuple(sorted(others)),
         files=files,
+        hints=frozenset(hints),
     )
 
 
@@ -484,9 +543,11 @@ def unaccounted(reports: Sequence[CopyReport], contents: Sequence[FolderContent 
     """
     return next(
         (
-            f"{report.folder}/{content.others[0]}"
+            f"{report.folder}/{name}"
             for index, (report, content) in enumerate(zip(reports, contents, strict=True))
-            if index != best and content is not None and content.others
+            if index != best and content is not None
+            for name in content.others
+            if name not in content.hints
         ),
         None,
     )
@@ -526,7 +587,7 @@ def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
 def _owner(stem: str, videos: Mapping[str, str]) -> str | None:
     """The video stem a subtitle's stem is named after (the longest that fits), ``None`` when none."""
     fitting = [
-        base for base in videos if stem == base or (stem.startswith(base) and stem[len(base) :].startswith((*".-_ ",)))
+        base for base in videos if (after := after_prefix(stem, base)) is not None and (not after or after[0] in ".-_ ")
     ]
     return max(fitting, key=len, default=None)
 
@@ -551,12 +612,82 @@ def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
         stem = str(PurePosixPath(subtitle).with_suffix(""))
         owner = _owner(stem, videos)
         if owner is not None:
-            language, forced = _sidecar(stem[len(owner) :], attached=True)
+            language, forced = _sidecar(after_prefix(stem, owner) or "", attached=True)
             found[videos[owner]].append(_Subtitle(language, forced, certain=True))
         else:
             language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
             strays.append(_Subtitle(language, forced, certain=kind == "movie"))
     return {video: [*own, *strays] for video, own in found.items()}
+
+
+def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -> list[Path]:
+    """The files that go with one video of a folder and with no other: its NFO, subtitles, thumbnail.
+
+    Every other video lying there owns what is named after it, one that goes too included: each takes only its own,
+    and only once it is gone or about to. A file is a video's own when it is named exactly after it, followed by
+    no more than a language, a flag or a picture's word: « S01E01-E02.nfo » is not « S01E01 »'s.
+
+    Args:
+        directory: The folder the video lies in.
+        video: The video's filename, there or just removed.
+        ignoring: Videos that are no owners.
+
+    Returns:
+        Them, sorted; none while another video of the same stem lies there.
+
+    Raises:
+        OSError: The folder cannot be listed.
+    """
+    listing = sorted(directory.iterdir())
+    name = unicodedata.normalize("NFC", video)
+    own = PurePosixPath(name).stem
+    spared = {unicodedata.normalize("NFC", one) for one in (*ignoring, video)}
+    owners: dict[str, str] = {}
+    files: list[tuple[str, Path]] = []
+    for path in listing:
+        if path.is_dir() or path.name.startswith("."):
+            continue
+        found = unicodedata.normalize("NFC", path.name)
+        # No video ever goes unjudged, a trailer or a sample included.
+        video_like = path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
+        if video_like or holds_video(found, path.lstat().st_size):
+            if found not in spared:
+                owners[PurePosixPath(found).stem] = found
+        elif is_disposable(found):
+            files.append((PurePosixPath(found).stem, path))
+    if own in owners:
+        return []
+    return [
+        path
+        for stem, path in files
+        if _owner(stem, {**owners, own: name}) == own and _COMPANION_TAIL.fullmatch(stem[len(own) :])
+    ]
+
+
+def french_subtitle_among(files: Sequence[Path], video: str, kept: Sequence[Path], kept_video: str) -> str | None:
+    """A subtitle of *video* that may be French and has no namesake beside the video kept.
+
+    Args:
+        files: The companions of the video that goes.
+        video: Its filename.
+        kept: The companions of the video that stays.
+        kept_video: That video's filename.
+
+    Returns:
+        The subtitle's filename, or ``None``.
+    """
+
+    def suffix(path: Path, of: str) -> str:
+        after = after_prefix(path.name, PurePosixPath(of).stem) or ""
+        return unicodedata.normalize("NFC", after).casefold()
+
+    there = {suffix(one, kept_video) for one in kept}
+    for one in files:
+        if one.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS and suffix(one, video) not in there:
+            after = str(PurePosixPath(suffix(one, video)).with_suffix(""))
+            if _sidecar(after, attached=True)[0] in ("fr", None):
+                return one.name
+    return None
 
 
 def _episode(file: IndexFile) -> tuple[int, int, int] | None:

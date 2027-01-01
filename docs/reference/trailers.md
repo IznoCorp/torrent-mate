@@ -67,7 +67,7 @@ node, bun or quickjs). The extra `yt-dlp[default]` is not installed: it brings a
 The supervisor says once, when it starts, if the scripts or a runtime are missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
 When fewer than 60 % of the media tried in the last 7 days (8 at least) got their trailer, one ERROR line a day says it,
 `trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors. A vertical trailer already in the library is named in a
-warning when the supervisor starts (`trailers_vertical_in_library`), and left in place.
+warning when the supervisor starts (`trailers_vertical_in_library`); `trailers remove-vertical` moves it out.
 
 ### What the journey says
 
@@ -200,6 +200,27 @@ Discovers and downloads the missing trailers. Options: `--dry-run`, `--disk`, `-
 Audits the trailer files that exist (size, extension, a picture taller than wide, and with `--deep` an ffprobe pass). Options: `--disk`,
 `--category`, `--deep`, `--since`, `--level`, `--season`, `--no-refresh`. Exit codes: 0 (all valid), 2 (a functional check
 failed, or a bad argument), 4 (an ffprobe error).
+
+### trailers remove-vertical
+
+No trailer rather than a vertical one: takes out of their folders the vertical trailers `trailers audit` names. A trial
+that lists each one, unless `--apply` is given. The index names the candidates; each is then read again from its file
+(`ffprobe`: size, pixel shape, rotation), and only one shown taller than wide goes. A doubt keeps it, said « unknown »:
+a shape that cannot be read, a folder that cannot be listed, a video named `…-trailer` that is not proved to be beside
+its film. A file the index reads as wide is not looked at, even one a rotation shows upright.
+
+It is not deleted: it moves to its disk's kept place (`.torrentmate-kept/`), one journal line each, where the
+maintenance page's quarantine gives it back (under its own name
+or a free one: no trailer in place is moved or removed) or deletes it (the space is freed by that deletion only). The
+journal names the command line (`cli`) and « vertical trailer », never a correction. The other
+trailers stay, and so does every other file. The folder is held as by the hourly job: a writer of the library, a journey
+or another act on it leaves it (« folder in use »). The index is told at once, and what the
+hourly job kept of the medium's trailer is forgotten, its tries spent included.
+
+The hourly `owed-retry` job then asks for a trailer where none is left, at its next whole look (once a day). A season is
+owed one while its `Saison NN/Trailers/` folder is there and holds none, whatever `trailers.seasons.enabled` says: the
+command leaves that folder, so deleting it ends the debt. A vertical video found again is refused at download.
+Exit codes: 0, 1 when one that should have gone did not (in use, refused by the sandbox, or not movable).
 
 ### trailers purge
 

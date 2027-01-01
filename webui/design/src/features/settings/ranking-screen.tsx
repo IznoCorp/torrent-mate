@@ -36,6 +36,7 @@ import { configurationStatusQuery, writeConfigurationFile } from "./queries";
 import { rankingCriterion, readAgainAction, weightField, weightInput } from "./variants";
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
 import { SETTINGS_STATE } from "./state";
+import { changedWeight, rankingFileQuery, reloadRanking, weightBaseKey, type TypedByCriterion } from "./ranking-reload";
 import { onceAGesture } from "../../lib/one-gesture";
 import { RANKING_FILE_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
@@ -47,10 +48,7 @@ type Criterion = Schemas["RankingCriterion"];
  * @returns The query, its answer the file's criteria in order.
  */
 function useRankingFile() {
-  return useQuery({
-    queryKey: RANKING_FILE_KEY,
-    queryFn: async () => read<Schemas["ConfigurationFileContent"]>(RANKING_FILE_KEY[0]),
-  });
+  return useQuery(rankingFileQuery);
 }
 
 /**
@@ -104,9 +102,6 @@ function useConfiguredTrackers(): ReadonlySet<string> | undefined {
 function scored(criteria: readonly Criterion[]): Criterion[] {
   return criteria.filter((criterion) => criterion.field !== SIZE_CRITERION);
 }
-
-/** The weights the operator typed, by criterion, as typed. */
-type TypedByCriterion = Record<string, string>;
 
 /** Nothing typed: the file's own weights are drawn. */
 const UNTYPED: TypedByCriterion = {};
@@ -208,6 +203,8 @@ export function RankingScreen(): ReactElement {
       setConflict(true);
       return false;
     }
+    // A WEIGHT RETYPED MEANWHILE is now typed over the one just written: never another writer's.
+    for (const [field, value] of Object.entries(typed)) SETTINGS_STATE.bases.set(weightBaseKey(file.name, field), Number(value));
     // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
     setTyped(Object.fromEntries(Object.entries(nowTyped.current).filter(([field, value]) => typed[field] !== value)));
     // SAID AT THE ANSWER: a page left while the file is read again took the sentence with it.
@@ -217,11 +214,15 @@ export function RankingScreen(): ReactElement {
     return true;
   };
   const save = useDraftSaid(ADDRESS, { nameKey: "screens.ranking.title", waiting: Object.keys(typed).length, save: write });
-  // RE-READING after a conflict is the operator's decision, as in the settings.
-  const readAgain = () => {
+  // RE-READING after a conflict is the operator's decision, as in the settings, and keeps what was typed.
+  const readAgain = async () => {
+    const kept = await reloadRanking(client, nowTyped.current);
+    if (kept === undefined) {
+      toast?.show({ message: t("screens.settings.reloadFailed") });
+      return;
+    }
     setConflict(false);
-    setTyped(UNTYPED);
-    void client.invalidateQueries({ queryKey: RANKING_FILE_KEY });
+    setTyped(kept);
   };
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key="ranking"
@@ -243,7 +244,7 @@ export function RankingScreen(): ReactElement {
             <div className={loadError()} data-part="load-error">
               <b>{t("screens.settings.conflictLead")}</b>
               {t("screens.settings.conflictRest")}{" "}
-              <button className={`${loadErrorAction()} ${readAgainAction()}`} data-part="ranking/read-again" onClick={readAgain}>
+              <button className={`${loadErrorAction()} ${readAgainAction()}`} data-part="ranking/read-again" onClick={() => void readAgain()}>
                 {t("screens.ranking.conflictReload")}
               </button>
             </div>
@@ -272,9 +273,18 @@ export function RankingScreen(): ReactElement {
                       if (Object.keys(typed).length === 0 && file !== undefined) {
                         SETTINGS_STATE.digests.set(file.name, file.digest);
                       }
+                      if (typed[criterion.field] === undefined && file !== undefined) {
+                        SETTINGS_STATE.bases.set(weightBaseKey(file.name, criterion.field), criterion.weight);
+                      }
                       setTyped({ ...typed, [criterion.field]: value });
                     }} />
                 </label>
+                {/* BOTH CHANGED IT: said before « Enregistrer » writes this person's over it. */}
+                {file !== undefined && changedWeight(file.name, criterion, typed[criterion.field]) ? (
+                  <p className={ruleNote()} data-part="ranking/in-place" role="status">
+                    {t("screens.settings.inPlaceNow", { value: String(criterion.weight) })}
+                  </p>
+                ) : null}
                 {/* A WEIGHT NOBODY CAN READ IS SAID WHERE IT IS TYPED: « Enregistrer » only stood greyed, with no word. */}
                 {typed[criterion.field] === undefined || isWeight(typed[criterion.field]) ? null : (
                   <p className={ruleNote()} data-part="ranking/weight-refused" role="status">

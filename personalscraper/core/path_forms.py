@@ -43,6 +43,34 @@ def fold_text(text: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
 
 
+def after_prefix(name: str, prefix: str, *, any_case: bool = False) -> str | None:
+    """Return what follows *prefix* in *name*, as *name* writes it, both read in one spelling.
+
+    THE ONE WAY TO CUT A NAME BY THE LENGTH OF ANOTHER. One accented name is longer decomposed than composed, and a
+    disk lists either: cut by the other's length, a file loses letters of its own. The cut never falls between a
+    letter and its combining mark.
+
+    Args:
+        name: The name to cut, in any spelling.
+        prefix: What it should start with, in any spelling.
+        any_case: Whether the letter case is ignored too.
+
+    Returns:
+        The rest of *name*, untouched; ``None`` when *name* does not start with *prefix*.
+    """
+
+    def read(text: str) -> str:
+        """The one spelling both are compared in."""
+        return fold_text(text) if any_case else unicodedata.normalize("NFC", text)
+
+    wanted = read(prefix)
+    for at in range(len(name) + 1):
+        inside = at < len(name) and unicodedata.category(name[at]).startswith("M")
+        if not inside and read(name[:at]) == wanted:
+            return name[at:]
+    return None
+
+
 def one_spelling(name: str) -> bool:
     """Say whether a name has one Unicode spelling: composed and decomposed, it is the same bytes.
 

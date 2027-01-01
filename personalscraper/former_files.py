@@ -69,6 +69,7 @@ from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_MOVE,
     PUT_BACK_DETAIL,
+    VERTICAL_DETAIL,
 )
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.lock import library_folder_lock
@@ -115,6 +116,8 @@ _PLEX_HINT: Final = ".plexmatch"
 _KEPT_NAME: Final = re.compile(r"^[0-9a-f]{12}-")
 #: What the record of a place says once every file is in it: the next pass moves no more of what was confirmed.
 _DONE: Final = "done"
+#: What the record of a place says when ``trailers remove-vertical`` made it, under ``why``: no correction did.
+_WHY_VERTICAL: Final = "vertical_trailer"
 #: The longest name a kept place takes of its folder: a disk refuses a name of more than 255 bytes.
 _NAMED_BYTES: Final = 120
 
@@ -562,6 +565,7 @@ class FormerAside:
         written: WrittenFiles,
         journal: DestructionPort,
         decision: int,
+        vertical_trailer: bool = False,
     ) -> None:
         """Bind it to its order and to the disk.
 
@@ -573,7 +577,10 @@ class FormerAside:
             written: The record of what the application wrote.
             journal: The destructive journal.
             decision: The decision that holds the choice, which goes on naming the folder whatever it is called after.
+            vertical_trailer: A vertical trailer taken out by hand, no correction: what was ordered moves and nothing
+                else, since no new sheet is written, and the journal and the record say so.
         """
+        self._vertical = vertical_trailer
         self._order = order
         self._title = title
         self._disk = disk
@@ -585,6 +592,11 @@ class FormerAside:
         self._place: Path | None = None
         # What the record says now, when this pass said the place whole: taken back before a file returns.
         self._whole: dict[str, object] | None = None
+
+    @property
+    def _actor(self) -> str:
+        """Who the journal's lines name: the scrape that corrects, or the command run by hand."""
+        return "cli" if self._vertical else "scrape"
 
     @property
     def place(self) -> Path:
@@ -607,7 +619,7 @@ class FormerAside:
         place = self.place_made()
         record = _read_record(place)
         whole = record is not None and bool(record.get(_DONE))
-        since = self._sheets_since(folder, () if whole else self._order.files)
+        since = self._sheets_since(folder, () if whole else self._order.files) if not self._vertical else []
         if not since and (whole or not self._order.files):
             log.info("former_files.nothing_to_keep_aside", place=str(place), whole=whole)
             return
@@ -618,6 +630,7 @@ class FormerAside:
             "decision": self._decision,
             "named": sorted(self._order.named),
             "at": time.time(),
+            **({"why": _WHY_VERTICAL} if self._vertical else {}),
         }
         try:
             if record is None:
@@ -687,8 +700,8 @@ class FormerAside:
             self._journal,
             op=OP_MOVE,
             path=source,
-            actor="scrape",
-            detail=f"{KEPT_DETAIL}{target}",
+            actor=self._actor,
+            detail=f"{VERTICAL_DETAIL if self._vertical else KEPT_DETAIL}{target}",
             act=partial(_move, source, target),
         )
         self._moved.append((source, target))
@@ -716,7 +729,7 @@ class FormerAside:
             except OSError as exc:
                 log.error("former_files.not_put_back", path=str(target), error=str(exc))
                 continue
-            self._journal.record(op=OP_MOVE, path=target, actor="scrape", detail=f"{PUT_BACK_DETAIL}{source}")
+            self._journal.record(op=OP_MOVE, path=target, actor=self._actor, detail=f"{PUT_BACK_DETAIL}{source}")
         self._moved.clear()
         if self._place is not None:
             clear_place(self._place)
@@ -866,6 +879,7 @@ class KeptAside:
         decision: The decision that corrected it.
         named: The medium it was.
         at: When they were moved, epoch seconds.
+        vertical_trailer: Whether they are vertical trailers taken out by hand, no identity corrected.
     """
 
     place: Path
@@ -874,6 +888,7 @@ class KeptAside:
     decision: int
     named: frozenset[str]
     at: float
+    vertical_trailer: bool = False
 
     def files(self) -> tuple[str, ...]:
         """What it holds.
@@ -911,6 +926,8 @@ class KeptAside:
         """
         from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
+        if self.vertical_trailer:
+            return self._give_trailers_back(folder, kind, journal)
         names = self.files()
         try:
             self._end_exchanges(folder, written, journal)
@@ -955,6 +972,47 @@ class KeptAside:
                     self._end_exchanges(folder, written, journal)
                 except OSError as exc:  # what it replaced waits in the place: the next act on it ends the exchange
                     log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
+        clear_place(self.place)
+        log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
+        return GivenBack(tuple(back), tuple(kept))
+
+    def _give_trailers_back(self, folder: Path, kind: str, journal: DestructionPort) -> GivenBack:
+        """Put the vertical trailers back, each under its own name or a free one: nothing in place gives way.
+
+        No correction took them: the trailer that bears a name today is the folder's own, the one that stayed or the
+        one asked for since. So none is renamed to the medium's name, removed or exchanged.
+
+        Args:
+            folder: The media folder now, whose locks the caller holds.
+            kind: ``movie`` or ``tvshow``.
+            journal: The destructive journal.
+
+        Returns:
+            What became of each.
+
+        Raises:
+            OSError: What is kept cannot be listed: nothing moved.
+        """
+        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+        back: list[str] = []
+        kept: list[tuple[str, LeftKept]] = []
+        for name in self.files():
+            free = next(one for one in _other_places(name, name, kind, folder) if not os.path.lexists(folder / one))
+            try:
+                journaled(
+                    journal,
+                    op=OP_MOVE,
+                    path=self.place / name,
+                    actor="web",
+                    detail=f"{GIVEN_BACK_DETAIL}{folder / free}",
+                    act=partial(_move, self.place / name, folder / free),
+                )
+            except OSError as exc:
+                log.error("former_files.not_given_back", path=str(self.place / name), error=str(exc))
+                kept.append((name, LeftKept.NOT_MOVED))
+                continue
+            back.append(free)
         clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))
@@ -1414,4 +1472,5 @@ def _kept(place: Path) -> KeptAside:
         decision=decision,
         named=frozenset(str(one) for one in named) if isinstance(named, list) else frozenset(),
         at=float(at) if isinstance(at, int | float) else 0.0,
+        vertical_trailer=record.get("why") == _WHY_VERTICAL,
     )

@@ -120,6 +120,7 @@
     "escalation": "Le rôle donnerait des droits que votre propre rôle n'a pas.",
     "name_required": "Un rôle demande un nom.",
     "name_taken": "Un autre rôle porte déjà ce nom.",
+    "changed": "Ce rôle a été renommé entre-temps : votre nom n'a pas été enregistré.",
     "in_use": "Un compte tient ce rôle : il ne se supprime pas.",
     "default": "Les nouveaux comptes démarrent sur ce rôle : il ne se supprime pas."
   },

@@ -334,6 +334,12 @@ class WantedSubStore(Protocol):
         """
         ...
 
+    def release_cut_claims(
+        self, claimed_since: int, *, followed_id: int | None, excluded_follows: Collection[int] = ()
+    ) -> int:
+        """Give back to ``pending`` the hashless rows a dead pass claimed since *claimed_since*."""
+        ...
+
     def reclaim_stale_searching(self, wanted_id: int, older_than: int) -> bool:
         """Atomically recover a stale hash-less 'searching' row to 'pending'.
 

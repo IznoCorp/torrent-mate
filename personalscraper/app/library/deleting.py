@@ -30,6 +30,8 @@ are gone: what a process that died half way leaves is settled by :meth:`LibraryD
 
 from __future__ import annotations
 
+import filecmp
+import functools
 import hashlib
 import json
 import os
@@ -46,11 +48,13 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.copies import (
     CopyReport,
     CopyVerdict,
     GroupReport,
     KeptWhole,
+    companions,
     holds_video,
     indexed_videos,
     is_disposable,
@@ -70,6 +74,7 @@ from personalscraper.app.library.deletion import (
     PlexOutcome,
     PreviewVerdict,
 )
+from personalscraper.app.library.episode_copies import EpisodeCopies, EpisodeVideo, episode_copies
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.library.plex_gone import PlexGone
@@ -84,8 +89,17 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import SqliteLockError
-from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
+from personalscraper.core.video_length import each_length_read_once
+from personalscraper.indexer.deletion import (
+    DeleteOutcome,
+    delete_media_folder,
+    forget_copy_files,
+    remove_items,
+    tell_gone,
+)
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.folder_identity import names_another_medium
@@ -544,6 +558,35 @@ def _not_all_its_own(
     if any(holders - {row.item_id} for holders in held.values()):
         return KeptWhole.FOLDER_SHARED, None
     return None
+
+
+def _episodes_refused(
+    reader: LibraryReader,
+    copy: IndexCopy,
+    folder: tuple[Path, Path] | None,
+    item_id: int,
+    ids: Mapping[str, int | str],
+) -> str | None:
+    """Why no video of a show's folder may go.
+
+    Args:
+        reader: The open index.
+        copy: The folder, as the index holds it.
+        folder: ``(mount point, folder)`` resolved, or ``None``.
+        item_id: The show's index row.
+        ids: Its provider ids.
+
+    Returns:
+        The reason, or ``None``.
+    """
+    if not copy.mounted:
+        return KeptWhole.DISK_UNMOUNTED
+    if folder is None:
+        return KeptWhole.FOLDER_UNRESOLVED
+    if names_another_medium(folder[1], "show", ids):
+        return KeptWhole.ANOTHER_MEDIUM
+    held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}"}).values()
+    return KeptWhole.FOLDER_SHARED if any(holders - {item_id} for holders in held) else None
 
 
 def _already_gone(mounted: tuple[str, str]) -> bool:
@@ -1371,6 +1414,312 @@ class LibraryDeletion:
                 report if plan is None else self._applied(report, plan, done[plan.item_id].folders, plex[plan.item_id])
                 for report, plan in judged
             )
+
+    @requires("deleteLibraryItems")
+    def delete_episode_copies(
+        self,
+        actor: Actor,
+        ranking: RankingConfig,
+        *,
+        apply: bool,
+        titles: Callable[[Mapping[str, int | str], str | None], Mapping[tuple[int, int], str]],
+        shows: Sequence[str] = (),
+        run_uid: str | None = None,
+    ) -> tuple[tuple[EpisodeCopies, ...], tuple[EpisodeCopies, ...]]:
+        """Keep the best video of each episode held by several in one folder, and delete the others.
+
+        The choice is ``app/library/episode_copies.py``'s. The same deletion authority, folder locks, writer
+        exclusion, journal and sandbox guard as the other deletions; a show's folder that still owes seeding,
+        or may, keeps every file of it.
+
+        Args:
+            actor: Who deletes; authorised by ``@requires`` (``library.delete``).
+            ranking: The configured acquisition ranking.
+            apply: Delete; ``False`` only reports what would be, taking no lock.
+            titles: Reads a show's catalogue from its ids and canonical provider.
+            shows: Titles or provider ids the deletion is limited to; every show when empty.
+            run_uid: The run written on each journal row.
+
+        Returns:
+            The episodes of the chosen shows, and those of the others, which nothing touches.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when a named show holds no such files.
+            AppConflict: ``media.ambiguous`` when a name is that of two shows.
+            AppInternalError: ``internal`` when no deletion authority is wired.
+            AppConflict: ``library.locked``, as :meth:`delete_lesser_copies`.
+            AppUnavailable: ``library.obligations_unreadable``, ``library.unavailable``.
+        """
+        permit = self._required_permit()
+        chosen, left = self._episodes_judged(ranking, titles, shows)
+        with ExitStack() as held:
+            if apply:
+                # The folders are held, then judged again: only what is still so may go.
+                locked = self._episode_plans(chosen)
+                self._hold(held, locked)
+                first = {one.file_id for entry in chosen for one in entry.files if one.verdict is CopyVerdict.DELETE}
+                chosen, left = self._episodes_judged(ranking, titles, shows)
+                folders = {plan.targets[0][1] for plan in locked}
+                chosen = [
+                    entry.kept_whole(KeptWhole.FILES_DIFFER)
+                    if entry.reason is None
+                    and (
+                        entry.media_folder not in folders
+                        or any(one.verdict is CopyVerdict.DELETE and one.file_id not in first for one in entry.files)
+                    )
+                    else entry
+                    for entry in chosen
+                ]
+            decided = _Decided.read(permit, self._episode_plans(chosen))
+            chosen = [
+                entry.kept_whole(KeptWhole.SEED_OWED)
+                if entry.reason is None
+                and entry.media_folder is not None
+                and decided.may_delete(entry.media_folder) is not ALLOW
+                else entry
+                for entry in chosen
+            ]
+            if apply:
+                chosen = self._delete_episode_files(actor, chosen, run_uid)
+        return tuple(chosen), tuple(left)
+
+    def _episodes_judged(
+        self,
+        ranking: RankingConfig,
+        titles: Callable[[Mapping[str, int | str], str | None], Mapping[tuple[int, int], str]],
+        shows: Sequence[str],
+    ) -> tuple[list[EpisodeCopies], list[EpisodeCopies]]:
+        """Judge every episode held by several videos of one folder, and part the chosen shows' from the rest.
+
+        Args:
+            ranking: The configured acquisition ranking.
+            titles: Reads a show's catalogue.
+            shows: Titles or provider ids chosen; every show when empty.
+
+        Returns:
+            ``(chosen, left)``.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when a named show holds no such files.
+            AppConflict: ``media.ambiguous`` when a name is that of two shows.
+        """
+        wanted = {fold_text(one) for one in shows}
+        named: dict[str, set[int]] = {}
+        chosen: list[EpisodeCopies] = []
+        left: list[EpisodeCopies] = []
+        with open_reader(self._index) as reader, each_length_read_once():
+            for row_id, title, external_ids, canonical in reader.shows_with_files_side_by_side():
+                ids = parse_ids(external_ids)
+                key = catalogue_key(ids, canonical)
+                show_id = key[1] if key else ""
+                entries: list[EpisodeCopies] = []
+                for copy in reader.item_copies(ItemId(row_id)):
+                    folder = _copy_folder(copy) if copy.mounted else None
+                    refused = _episodes_refused(reader, copy, folder, row_id, ids)
+                    entries += episode_copies(
+                        row_id,
+                        title,
+                        show_id,
+                        copy,
+                        folder,
+                        refused,
+                        ranking,
+                        functools.partial(titles, ids, canonical),
+                    )
+                names = {fold_text(title), fold_text(show_id)} & wanted
+                if entries:
+                    for name in names:
+                        named.setdefault(name, set()).add(row_id)
+                (chosen if names or not wanted else left).extend(entries)
+        twice = sorted(name for name, rows in named.items() if len(rows) > 1)
+        if twice:
+            raise AppConflict(
+                "Two shows bear this name.",
+                code=RefusalCode.MEDIA_AMBIGUOUS,
+                params={"providerId": ", ".join(twice)},
+            )
+        if wanted - named.keys():
+            raise AppNotFound(
+                "No show of this name holds such files.",
+                code=RefusalCode.MEDIA_NOT_FOUND,
+                params={"providerId": ", ".join(sorted(wanted - named.keys()))},
+            )
+        return chosen, left
+
+    def _episode_plans(self, entries: Sequence[EpisodeCopies]) -> list[_DeletionPlan]:
+        """One plan a show folder a video is to leave: what is locked and whose seeding is asked.
+
+        Args:
+            entries: The episodes judged.
+
+        Returns:
+            Them.
+        """
+        folders = {
+            entry.media_folder: (entry.item_id, entry.root, entry.spelled)
+            for entry in entries
+            if entry.reason is None and entry.media_folder is not None and entry.root is not None
+        }
+        return [
+            _DeletionPlan(
+                ref=MediaRef(tvdb_id=0),
+                item_id=ItemId(item_id),
+                targets=((root, folder),),
+                unresolved=0,
+                unreachable=0,
+                kind="show",
+                ids={},
+                spelled=spelled,
+            )
+            for folder, (item_id, root, spelled) in folders.items()
+        ]
+
+    def _delete_episode_files(
+        self, actor: Actor, entries: Sequence[EpisodeCopies], run_uid: str | None
+    ) -> list[EpisodeCopies]:
+        """Delete the videos judged to go and their companions, retire their rows, and tell Plex.
+
+        Args:
+            actor: Who deletes.
+            entries: The episodes judged, under their folders' locks.
+            run_uid: The run written on each journal row.
+
+        Returns:
+            The entries, each video to delete now deleted or failed.
+        """
+        done: list[EpisodeCopies] = []
+        gone: list[Path] = []
+        for entry in entries:
+            kept = next((one.path for one in entry.files if one.verdict is CopyVerdict.KEEP), None)
+            outcomes: dict[int, CopyVerdict] = {}
+            # The twins first: each is compared with its file while that file is still there.
+            for one in sorted(entry.files, key=lambda video: video.same_as is None):
+                if one.verdict is not CopyVerdict.DELETE or kept is None:
+                    continue
+                outcomes[one.file_id] = self._unlink_copy(actor, one, kept, run_uid)
+                if outcomes[one.file_id] is CopyVerdict.DELETED:
+                    gone.append(one.path)
+            files = tuple(replace(one, verdict=outcomes.get(one.file_id, one.verdict)) for one in entry.files)
+            done.append(replace(entry, files=files))
+        for item_id in {entry.item_id for entry in done}:
+            ids = [
+                one.file_id
+                for entry in done
+                if entry.item_id == item_id
+                for one in entry.files
+                if one.verdict is CopyVerdict.DELETED
+            ]
+            try:
+                forget_copy_files(self._index_db, ItemId(item_id), ids)
+            except sqlite3.Error:
+                # The files are gone: the outbox event below, or the next scan, retires their rows.
+                log.error("app.library.delete_rows_failed", item_id=item_id, exc_info=True)
+        self._drain_outbox()
+        if gone and self._plex is not None:
+            self._owe_plex(gone)
+            self._plex_gone(self._plex).tell(gone)
+        return done
+
+    def _still_a_copy(self, video: EpisodeVideo, kept: Path) -> bool:
+        """Whether a video may still go, read on the disk just before it would.
+
+        Args:
+            video: It.
+            kept: The file kept.
+
+        Returns:
+            Whether the sandbox's guard passes, and the file kept is there and is another file.
+        """
+        try:
+            if is_sandboxed():
+                if self._config is None:
+                    raise SandboxGuardError(f"cannot delete {video.path}: a sandbox needs the config")
+                assert_within_sandbox(self._config, video.path)
+            # One file under two index rows is no copy: removing « the other » would remove it.
+            if video.path.samefile(kept):
+                return False
+        except (SandboxGuardError, OSError) as exc:
+            log.warning("app.library.episode_copy_refused", path=str(video.path), error=str(exc))
+            return False
+        return True
+
+    def _differs(self, video: EpisodeVideo) -> bool:
+        """Whether a video going as another's content is not that content, byte for byte.
+
+        Args:
+            video: It.
+
+        Returns:
+            Whether the two differ; ``False`` for a video the quality rules judged.
+
+        Raises:
+            OSError: One of the two cannot be read.
+        """
+        if video.same_as is None or filecmp.cmp(video.same_as, video.path, shallow=False):
+            return False
+        log.warning("app.library.episode_copy_not_identical", path=str(video.path))
+        return True
+
+    def _unlink_copy(self, actor: Actor, video: EpisodeVideo, kept: Path, run_uid: str | None) -> CopyVerdict:
+        """Delete one video, then its own companions, each with its journal lines.
+
+        Args:
+            actor: Who deletes.
+            video: It.
+            kept: The file kept, which must still be there.
+            run_uid: The run written on each journal row.
+
+        Returns:
+            ``DELETED`` once the video is gone, ``DIFFERS`` when it is not the content it was to go as, ``FAILED``
+            otherwise. A companion that stays is logged and changes nothing.
+        """
+        who = f"cli:{actor.account_id}"
+        if not self._still_a_copy(video, kept):
+            return CopyVerdict.FAILED
+        try:
+            if self._differs(video):
+                return CopyVerdict.DIFFERS
+        except OSError as exc:
+            log.warning("app.library.episode_copy_refused", path=str(video.path), error=str(exc))
+            return CopyVerdict.FAILED
+        if not self._unlink_journaled(video.path, who, run_uid):
+            return CopyVerdict.FAILED
+        try:
+            # Read once the video is gone: what another video owns, one still to go or one refused, stays.
+            own = companions(video.path.parent, video.path.name)
+        except OSError as exc:
+            log.warning("app.library.episode_companions_unread", path=str(video.path), error=str(exc))
+            own = []
+        for path in own:
+            self._unlink_journaled(path, who, run_uid)
+        tell_gone(video.path, self._index_db)
+        return CopyVerdict.DELETED
+
+    def _unlink_journaled(self, path: Path, who: str, run_uid: str | None) -> bool:
+        """Remove one file between its two journal lines.
+
+        Args:
+            path: The file.
+            who: Who the journal names.
+            run_uid: The run written on each journal row.
+
+        Returns:
+            Whether it went.
+        """
+        if not self._journal.reachable():
+            log.warning("library_clean_journal_unreachable", path=str(path))
+            return False
+        detail = f"{who}: lesser episode copy"
+        self._journal.record(op=OP_DELETE, path=path, actor=who, detail=f"{INTENT_PREFIX}{detail}", run_uid=run_uid)
+        try:
+            path.unlink()
+        except OSError as exc:
+            failed = f"{FAILED_PREFIX}{detail}"
+            self._journal.record(op=OP_DELETE, path=path, actor=who, detail=failed, run_uid=run_uid)
+            log.warning("library_clean_file_delete_failed", path=str(path), error=str(exc))
+            return False
+        self._journal.record(op=OP_DELETE, path=path, actor=who, detail=detail, run_uid=run_uid)
+        return True
 
     def _judge(
         self, reader: LibraryReader, group: DuplicateGroup, ranking: RankingConfig

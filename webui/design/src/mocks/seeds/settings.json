@@ -941,6 +941,24 @@
       },
       {
         "file": "watch_seed",
+        "key": "rwk.disk_ceiling_gb",
+        "type": "number",
+        "raw": 100
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.free_space_floor_gb",
+        "type": "number",
+        "raw": 150
+      },
+      {
+        "file": "watch_seed",
+        "key": "rwk.download_dir",
+        "type": "text",
+        "raw": null
+      },
+      {
+        "file": "watch_seed",
         "key": "watch.enabled",
         "type": "boolean",
         "raw": true

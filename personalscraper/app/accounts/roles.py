@@ -5,9 +5,12 @@ Every method is authorised by ``@requires`` before it reads a row.
 
 from __future__ import annotations
 
+import functools
+import json
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
@@ -23,13 +26,51 @@ from personalscraper.logger import get_logger
 log = get_logger("app.accounts.roles")
 
 
+#: The interface's own catalogues: a seeded role never renamed is shown by their words (``roles.seed.<id>``), which
+#: are kept there alone.
+_INTERFACE_CATALOGUES = Path(__file__).resolve().parents[3] / "webui" / "design" / "src" / "i18n"
+
+
+@functools.cache
+def _seed_words() -> tuple[dict[str, str], ...]:
+    """Read the words the interface shows each seeded role under, in each language it ships.
+
+    Returns:
+        Per catalogue, each seeded role's words by its id; none where the application runs without its
+        interface's sources, which is logged.
+    """
+    words = []
+    for catalogue in sorted(_INTERFACE_CATALOGUES.glob("*.json")):
+        try:
+            words.append(json.loads(catalogue.read_text(encoding="utf-8"))["roles"]["seed"])
+        except (OSError, ValueError, KeyError):
+            log.warning("role_seed_words_unread", catalogue=catalogue.name, exc_info=True)
+    if not words:
+        log.warning("role_seed_words_absent", directory=str(_INTERFACE_CATALOGUES))
+    return tuple(words)
+
+
+def _shown_names(role: Role) -> set[str]:
+    """Name a role as the interface shows it.
+
+    Args:
+        role: The role.
+
+    Returns:
+        The text an Admin gave it; for a seeded role never renamed, its words in each language.
+    """
+    if role.name is not None:
+        return {role.name.strip()}
+    return {words[role.id] for words in _seed_words() if role.id in words}
+
+
 def _refuse_name_taken(store: AppStore, name: str, *, except_id: RoleId | None) -> None:
     """Refuse a role name another role carries, compared trimmed and regardless of case.
 
     Case is folded by ``str.lower`` — Unicode's default lowercase mapping, the very one
     the maquette's ``toLowerCase`` applies — never ``casefold``, which would make
     « STRASSE » and « straße » one name here and two there. A seeded role never renamed
-    carries no name (its words are the interface's), so it takes none.
+    takes the words it is shown under, in each language.
 
     Args:
         store: The ``app`` store.
@@ -41,8 +82,24 @@ def _refuse_name_taken(store: AppStore, name: str, *, except_id: RoleId | None) 
     """
     wanted = name.lower()
     for role in store.roles.roles():
-        if role.id != except_id and role.name is not None and role.name.strip().lower() == wanted:
+        if role.id != except_id and any(shown.lower() == wanted for shown in _shown_names(role)):
             raise AppConflict("Another role already carries this name.", code=RefusalCode.ROLE_NAME_TAKEN)
+
+
+def _refuse_renamed_since(role: Role, new_name: str, seen_name: str | None) -> None:
+    """Refuse a rename made over a name the role no longer bears: the last would win, and neither be told.
+
+    Args:
+        role: The role, as it stands.
+        new_name: The name asked for.
+        seen_name: The name the person had under their eyes; ``None`` asks no check.
+
+    Raises:
+        AppConflict: ``role.changed``.
+    """
+    shown = _shown_names(role)
+    if seen_name is not None and shown and seen_name.strip() not in shown and new_name != role.name:
+        raise AppConflict("The role was renamed meanwhile.", code=RefusalCode.ROLE_CHANGED)
 
 
 def _grantor(store: AppStore, actor: Actor) -> Grantor:
@@ -119,7 +176,13 @@ class RoleService:
 
     @requires("updateRole")
     def update_role(
-        self, actor: Actor, role_id: str, *, name: str | None = None, rights: Sequence[str] | None = None
+        self,
+        actor: Actor,
+        role_id: str,
+        *,
+        name: str | None = None,
+        rights: Sequence[str] | None = None,
+        seen_name: str | None = None,
     ) -> RoleView:
         """Rename a role or set its rights; E8 names its accounts once the change commits.
 
@@ -134,6 +197,8 @@ class RoleService:
             role_id: The role.
             name: Its new name; ``None`` keeps it.
             rights: Its new rights, replacing the list whole; ``None`` keeps them.
+            seen_name: The name the person renaming it had under their eyes; a rename made over another
+                is refused. ``None`` asks no check.
 
         Returns:
             The role as it now stands.
@@ -142,7 +207,8 @@ class RoleService:
             AppBadRequest: ``right.unknown``.
             AppNotFound: ``role.unknown``.
             AppConflict: ``role.system_immutable`` — the Admin role; ``role.name_taken`` —
-                another role carries the new name, compared trimmed and regardless of case.
+                another role carries the new name, compared trimmed and regardless of case;
+                ``role.changed`` — renamed since *seen_name* was read.
             AppForbidden: ``role.own_role``, ``role.escalation``.
         """
         held = rights_named(rights) if rights is not None else None
@@ -160,6 +226,7 @@ class RoleService:
             if name is not None:
                 grantor.check_may_rename(role)
             if new_name is not None:
+                _refuse_renamed_since(role, new_name, seen_name)
                 _refuse_name_taken(store, new_name, except_id=role.id)
             rights_moved = held is not None and held != role.rights
             renamed = new_name is not None and new_name != role.name

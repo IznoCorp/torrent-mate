@@ -25,7 +25,7 @@ import math
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import partial
 from types import MappingProxyType
@@ -143,29 +143,63 @@ def queued_follow_passes(runs: QueueRepository) -> frozenset[int]:
     return frozenset(found)
 
 
-def searches_under_way(runs: QueueRepository) -> dict[int, float]:
-    """The follows a search was asked of and not ended, each with the instant its rows are searched since.
+@dataclass(frozen=True)
+class Searches:
+    """The searches asked and not ended, from one reading of the queue.
 
-    A prime or a search asked of one follow, waiting or running: until the pass reaches it, a row of that
-    follow holds the verdict of an older search.
+    Attributes:
+        since: By ``followed_series`` id, the instant its rows are searched since, as :func:`searches_under_way`.
+        admitted: The follows a running prime or search names; the others of ``since`` wait their turn.
+        whole: A search of every follow runs now: it names none, and the row it holds says whose it is.
+    """
+
+    since: Mapping[int, float] = field(default_factory=dict)
+    admitted: frozenset[int] = frozenset()
+    whole: bool = False
+
+
+def follow_searches(runs: QueueRepository) -> Searches:
+    """Read the searches asked and not ended.
 
     Args:
         runs: The supervisor's queue.
 
     Returns:
-        By ``followed_series`` id, the epoch its pass began; infinite while it only waits; zero for a prime held
-        to rows whose verdict was cleared, so that only a row with no search on record reads as being searched.
+        A prime or a search asked of one follow, waiting or running: until the pass reaches it, a row of that
+        follow holds the verdict of an older search. Its ``since`` is the epoch its pass began, infinite while it
+        only waits, zero for a prime held to rows whose verdict was cleared, so that only a row with no search on
+        record reads as being searched.
     """
-    found: dict[int, float] = {}
-    for request in (*runs.running(Lane.ACQUISITION), *runs.queued(Lane.ACQUISITION)):
+    since: dict[int, float] = {}
+    admitted: set[int] = set()
+    whole = False
+    running = runs.running(Lane.ACQUISITION)
+    for request in (*running, *runs.queued(Lane.ACQUISITION)):
         if request.kind is not RunKind.ACQUISITION:
             continue
         job = request.job
-        if job.kind not in (JobKind.SEARCH, JobKind.PRIME) or job.followed_id is None:
+        if job.kind not in (JobKind.SEARCH, JobKind.PRIME):
             continue
-        since = math.inf if request.admitted_at is None else float(int(request.admitted_at))
-        found[job.followed_id] = max(found.get(job.followed_id, 0.0), 0.0 if job.wanted_ids else since)
-    return found
+        if job.followed_id is None:
+            whole = whole or request.admitted_at is not None
+            continue
+        if request.admitted_at is not None:
+            admitted.add(job.followed_id)
+        start = math.inf if request.admitted_at is None else float(int(request.admitted_at))
+        since[job.followed_id] = max(since.get(job.followed_id, 0.0), 0.0 if job.wanted_ids else start)
+    return Searches(since, frozenset(admitted), whole)
+
+
+def searches_under_way(runs: QueueRepository) -> dict[int, float]:
+    """The follows a search was asked of and not ended, each with the instant its rows are searched since.
+
+    Args:
+        runs: The supervisor's queue.
+
+    Returns:
+        :attr:`Searches.since`.
+    """
+    return dict(follow_searches(runs).since)
 
 
 def next_search_of(

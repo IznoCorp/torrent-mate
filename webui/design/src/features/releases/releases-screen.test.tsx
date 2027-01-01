@@ -26,11 +26,13 @@ const reads = vi.hoisted(() => ({
   follows: [] as unknown[],
   queue: undefined as { inFlight: unknown[]; arrivals: unknown[]; blocked: unknown[] } | undefined,
   followsRead: true,
+  noTracker: false,
   title: "Dune",
   // The key the screen's address carries, and the season asked once the server holds under it.
   key: undefined as string | undefined,
   requests: undefined as unknown[] | undefined,
 }));
+vi.mock("./no-tracker", () => ({ useNoTrackerOn: (asked: boolean) => asked && reads.noTracker }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ title: reads.title }),
   useSearch: () => (reads.key === undefined ? {} : { key: reads.key }),
@@ -74,6 +76,7 @@ const candidate = (name: string): Release =>
 const SOUGHT = { title: "Dune", kind: "movie", status: "pending" };
 
 beforeEach(() => {
+  reads.noTracker = false;
   reads.title = "Dune";
   reads.key = undefined;
   reads.requests = undefined;
@@ -518,5 +521,18 @@ describe("the release list of a medium nothing was searched for yet", () => {
   it("goes on counting the candidates of a search that ran", async () => {
     reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 2 }];
     expect(await screenText()).toContain(i18next.t("screens.releases.rescount", { count: 0 }));
+  });
+});
+
+describe("a search that concluded nothing with no tracker switched on", () => {
+  it("says no tracker is enabled, in place of « sans conclusion »", async () => {
+    await i18next.changeLanguage("fr");
+    const { ReleasesScreen } = await import("./releases-screen");
+    reads.releases = [];
+    reads.follows = [{ ...SOUGHT, searches: 1, searchInconclusive: true }];
+    reads.noTracker = true;
+    const html = renderToStaticMarkup(createElement(ReleasesScreen)).replaceAll("&#x27;", "'");
+    expect(html).toContain(i18next.t("screens.releases.noTrackerOn"));
+    expect(html).not.toContain(i18next.t("screens.acquisition.searchInconclusive"));
   });
 });

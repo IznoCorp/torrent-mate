@@ -1,7 +1,7 @@
 // « Rejeter » and its « Annuler » (K3-G7): a rejection is the signed-in account's alone (O-9 A).
 //
 // THE CARD LEAVES IN THE TAP'S OWN TASK and the words wait for the answer: a rejection done, or held
-// by the outbox, is said « écarté » with its « Annuler »; one the server refused puts the card back
+// by the outbox, is said done or kept, each with its « Annuler »; one the server refused puts the card back
 // and says why. How the card leaves the view is the caller's: a row collapses, a deck card flies.
 //
 // A CARD IS TOLD BY ITS ID past the tap: the reserve may be read again while an answer is awaited,
@@ -87,7 +87,7 @@ export async function rejectSuggestion(position: number, redraw: () => void): Pr
     return;
   }
   toast?.show(undoable({
-    said: i18next.t("discover.dismissed", { title: card.title }),
+    said: sent.kind === "held" ? i18next.t("verbs.acquisition.held") : i18next.t("discover.dismissed", { title: card.title }),
     undo: () => undoRejection(card.id, redraw),
     undone: i18next.t("verbs.deck.restored", { title: card.title }),
   }));

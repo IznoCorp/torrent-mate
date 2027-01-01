@@ -1694,7 +1694,7 @@ export interface paths {
         };
         /**
          * What is kept apart: the staging's quarantine, and the files of corrected folders
-         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.
+         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of what was moved out of its folders (`former`): the folders whose identity was corrected, and the vertical trailers taken out by hand (`verticalTrailer`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.
          */
         get: operations["readQuarantine"];
         put?: never;
@@ -1872,6 +1872,26 @@ export interface paths {
          * @description The counted download of the grabs this environment made, each fixed at the instant of the take. Never the account's volume. Nothing is decided on it.
          */
         get: operations["readRatioCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trackers/ratio-keeper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The room the ratio torrents take (RWK), and its bounds
+         * @description Every torrent tagged `rwk-…` in the shared client, whichever environment added it, against ONE ceiling. A read: nothing is searched, downloaded or removed by it.
+         */
+        get: operations["readRatioKeeper"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3022,6 +3042,11 @@ export interface components {
             searches: number;
             /** @description the search pass that takes one of its WAITING rows again, epoch seconds: the first fire of the search job's schedule at or after the soonest of their own cadence tiers' dates (the follow's override, else the global policy). The queue's card gives the same date. Left out when no row waits on a search, one was never searched (the next pass takes it), the follow is paused, or no scheduled pass will run (the job or the scheduler off) (row 611) */
             nextSearchAt?: number;
+            /**
+             * @description a pass searches it now (`running`), or the search asked of it waits its turn (`waiting`): the card and the panel say so and name no hour, and no season's take is offered over it. `nextSearchAt` is then left out. Left out when nothing searches it, and for a paused follow or a film not out yet.
+             * @enum {string}
+             */
+            searchUnderWay?: "running" | "waiting";
             /** @description a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise */
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
@@ -3346,10 +3371,10 @@ export interface components {
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
             /**
-             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation
+             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a medium's folder, a season's folder, something inside one of those (`library-leftover`: a residue folder, its medium stays) or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation
              * @enum {string|null}
              */
-            removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | "quarantined" | null;
+            removed?: "download" | "library-folder" | "library-season" | "library-leftover" | "library-file" | "index" | "index-duplicate" | "work" | "quarantined" | null;
             /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
             partial?: boolean;
             /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
@@ -3357,10 +3382,10 @@ export interface components {
             /** @description the name a `move` gave; null for another operation, or when the row does not say */
             renamedTo?: string | null;
             /**
-             * @description what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of
+             * @description what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, taken out by hand as a vertical trailer (`vertical-trailer`, no folder corrected), put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of
              * @enum {string|null}
              */
-            kept?: "kept-apart" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
+            kept?: "kept-apart" | "vertical-trailer" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
             /** @description what the rows of one act on one medium share, opaque: a correction writes a row for each file it keeps apart, their return one for each file given back or exchanged, a renumbering one for each file renamed. Rows that follow each other within moments and share it are one act; the same act done again another day bears the same value. Null for a row that stands alone */
             act?: string | null;
         };
@@ -4212,10 +4237,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `ratio`, a torrent RWK keeps for the ratio alone (its `rwk-` tag): never a medium, never filed; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "seedOnly" | "published" | "draft";
+            provenance: "downloaded" | "crossSeed" | "seedOnly" | "ratio" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -4419,6 +4444,27 @@ export interface components {
             since: number | null;
             /** @description the periods, the shortest first, the last everything recorded; none when `since` is null */
             periods: components["schemas"]["CountedPeriod"][];
+        };
+        /** @description THE ROOM THE RATIO TORRENTS TAKE (RWK), every environment's together; what cannot be read is null, never 0 */
+        RatioKeeper: {
+            /** @description whether the download client answered; false leaves `usedBytes` and `othersBytes` null */
+            clientAvailable: boolean;
+            /** @description whether the client is switched off rather than silent */
+            clientOff: boolean;
+            /** @description the tag of this environment's ratio torrents (`rwk-…`), null when none is set */
+            tag: string | null;
+            /** @description `rwk.disk_ceiling_gb` in bytes: the most they may take, all trackers and all environments together */
+            ceilingBytes: number;
+            /** @description what they take, the unfinished ones at their full size; null when it is not known */
+            usedBytes: number | null;
+            /** @description the part of `usedBytes` the other environments' torrents take; null when it is not known */
+            othersBytes: number | null;
+            /** @description `rwk.free_space_floor_gb` in bytes: the free space their disk must keep */
+            freeSpaceFloorBytes: number;
+            /** @description the free space of the disk of `rwk.download_dir` now; null with no folder set or when it cannot be read */
+            freeSpaceBytes: number | null;
+            /** @description whether `rwk.download_dir` is set */
+            folderSet: boolean;
         };
         /** @description a torrent's yield over its last days */
         RecentYield: {
@@ -5163,7 +5209,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5511,7 +5557,7 @@ export interface components {
          * @description why a step did what it did (K8-G8); the interface words each, with its parameters
          * @enum {string}
          */
-        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.ratio" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
         /** @description One reason of a step: a code and its facts. */
         StepReason: {
             code: components["schemas"]["StepReasonCode"];
@@ -5622,7 +5668,7 @@ export interface components {
             id: string;
             /** @description the staged folder it was; its name in the quarantine when the deletion journal does not say */
             title: string;
-            /** @description where it was: relative to the staging, or `<disk>:<category>/<folder>` for a corrected folder's files; null when nothing says */
+            /** @description where it was: relative to the staging, or for a corrected folder's files the name the folder had when they left it, then its category and disk in parentheses; null when nothing says */
             origin: string | null;
             /** @description when it was set aside, Unix-epoch seconds; null when the journal does not say */
             setAsideAt: number | null;
@@ -5641,8 +5687,10 @@ export interface components {
             deletionQueued: boolean;
             /** @description whether its return to its folder is asked already and waits its turn, or runs */
             returnQueued: boolean;
-            /** @description whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete` */
+            /** @description whether it is what was moved out of a library folder and kept on its disk: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete` */
             former: boolean;
+            /** @description whether what was moved out is a vertical trailer taken out by hand: no identity was corrected */
+            verticalTrailer: boolean;
         };
         /** @description What became of one entry whose deletion was asked. */
         QuarantinedDeletion: {
@@ -10115,6 +10163,32 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readRatioKeeper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the room and its bounds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioKeeper"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     readTorrentYields: {
         parameters: {
             query?: never;
@@ -10884,6 +10958,8 @@ export interface operations {
                 "application/json": {
                     /** @description refused on a system role; a name another role already carries — compared trimmed and regardless of case, the role's own excepted — refused 409 `role.name_taken`, as at creation */
                     name?: string;
+                    /** @description the name the person had under their eyes when they typed the new one: a role renamed since is refused 409 `role.changed`, and keeps the name it was given. Absent, nothing is checked */
+                    seenName?: string;
                     /** @description refused on the Admin role, which holds no list */
                     rights?: components["schemas"]["Right"][];
                 };

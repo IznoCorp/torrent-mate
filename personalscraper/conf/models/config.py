@@ -33,6 +33,7 @@ from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.pipeline import PipelineConfig
 from personalscraper.conf.models.preferences import LibraryPrefs
 from personalscraper.conf.models.providers import ProvidersConfig
+from personalscraper.conf.models.rwk import RwkConfig
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.conf.models.scraper import (
     IngestConfig,
@@ -75,6 +76,7 @@ class Config(_StrictModel):
             Disabled by default (enabled=False).
         watch: Watcher daemon configuration (watch-seed feature).
             Disabled by default (enabled=False).
+        rwk: RWK's settings, the room its ratio torrents may take. Nothing downloads yet.
         web: TorrentMate web UI server configuration (tm-shell feature).
         pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
         schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).
@@ -127,6 +129,7 @@ class Config(_StrictModel):
 
     cross_seed: CrossSeedConfig = Field(default_factory=CrossSeedConfig)
     watch: WatchConfig = Field(default_factory=WatchConfig)
+    rwk: RwkConfig = Field(default_factory=RwkConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     schedules: SchedulesConfig = Field(default_factory=SchedulesConfig)
@@ -160,6 +163,26 @@ class Config(_StrictModel):
                 f"acquire.freeleech_only_trackers names {unknown}, not configured under tracker.providers "
                 f"(known: {sorted(self.tracker.providers)}).",
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_rwk_folder(self) -> "Config":
+        """Refuse an RWK folder the ingest or the sort reads, or one that holds what they read.
+
+        The folder is the second protection of a ratio torrent, beside its tag: without it, a torrent that
+        lost its tag would be filed as a medium.
+
+        Returns:
+            self after validation.
+
+        Raises:
+            ValueError: The folder is the completed downloads' or the staging area, is under one of them,
+                or holds one of them.
+        """
+        folder = self.rwk.download_dir
+        for read in (self.paths.torrent_complete_dir, self.paths.staging_dir):
+            if folder is not None and (folder.is_relative_to(read) or read.is_relative_to(folder)):
+                raise refused_value("folder_shared", f"rwk.download_dir: {folder} meets {read}, which is filed from")
         return self
 
     @model_validator(mode="after")

@@ -70,6 +70,7 @@ from personalscraper.api.tracker._quality import after_title, parse_title_qualit
 from personalscraper.core.letters import SPELT, without_accents
 from personalscraper.core.whole_work import EXTRAS_WORDS, MAKING_OF_WORDS, WITH_EXTRAS_RE
 from personalscraper.logger import get_logger
+from personalscraper.namesakes import one_year_named
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -2433,8 +2434,12 @@ def _parse_release_identity(release_title: str, *, film: bool = False) -> tuple[
     try:
         from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
 
-        info = _read_as_a_film(release_title) if film else guessit(release_title, _COUNTRY_KEPT)
+        # A show's run of years is read as its first year, as the sorter reads it.
+        info = _read_as_a_film(release_title) if film else guessit(one_year_named(release_title), _COUNTRY_KEPT)
         raw_year = info.get("year")
+        # Any other run comes as a list: its last year, never « no year », which no year guard refutes.
+        if isinstance(raw_year, list):
+            raw_year = max(raw_year)
         parsed_year = int(raw_year) if isinstance(raw_year, int) else None
         fallback = str(parsed_year) if parsed_year is not None else release_title
         parsed_title = str(info.get("title") or fallback)

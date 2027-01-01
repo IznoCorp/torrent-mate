@@ -253,6 +253,15 @@ function reloadOnce(
  */
 function reloadAsked(served: string): void {
   rememberReload(served);
+  reloadOnTheirWord();
+}
+
+/**
+ * Reloads on the person's word, the update offered again: with something unsaved the browser asks first
+ * (`app/unload-guard.ts`), and a person who stays is told nothing of it to the page.
+ */
+function reloadOnTheirWord(): void {
+  setUpdateWaiting(reloadOnTheirWord);
   reloading = true;
   keepOverReload();
   globalThis.location.reload();
@@ -404,7 +413,7 @@ export function installUpdateDiscipline(): void {
       // No served build to latch on: a swap under a live page is a one-off
       // event and not a state that could repeat on the next boot.
       // Asked by the person, the reload is awaited; otherwise it waits for a calm moment.
-      if (updateAsked) reloadOnce(registration, null);
+      if (updateAsked) reloadOnTheirWord();
       else whenCalm("reload", () => reloadOnce(registration, null));
     });
   });

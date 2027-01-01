@@ -19,6 +19,7 @@ import { identityAttributes, providerAddress, type MediaKind } from "../../lib/h
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { askedOf, asksOf, comingBySeason, completenessHeld, completenessQuery, heldOverTotal, seasonsHeld, type FollowCompleteness, type SeasonAsks } from "../../lib/season-rows";
+import { FOLLOWS_KEY } from "../../lib/query-keys";
 import { episodeInSeason, seasonStanding, type SeasonStanding } from "../../lib/season-standing";
 import { notAiredState, servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -283,9 +284,8 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {/* « VÉRIFICATION EN COURS »: the pass asked for the show is finding out which seasons to ask. */}
       {complete || (!standing.takeable && !standing.searchedOnly) || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null
-        : !standing.takeable || follow.status === "verifying" ? <SeasonGrabPlace season={num} /> : (
+        : !standing.takeable ? <SeasonGrabPlace season={num} /> : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
@@ -366,7 +366,13 @@ function SeasonsAt({
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;
   // THE FOLLOW'S COMPLETENESS, which the panel waits for before it draws a followed show's seasons
   // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
-  const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey);
+  const client = useQueryClient();
+  const completenessKey = completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey;
+  const completeness = client.getQueryData<FollowCompleteness>(completenessKey);
+  // A READ THAT FAILED keeps its answer of before, which is then waited for no longer.
+  const completenessFailed = client.getQueryState(completenessKey)?.status === "error";
+  const followsFailed = client.getQueryCache().findAll({ queryKey: FOLLOWS_KEY })
+    .some((query) => query.queryKey.length === FOLLOWS_KEY.length + 1 && query.state.status === "error");
   const served: Served = {
     states: servedEpisodeStates(completeness),
     onlyListed: sheetRead.isSuccess && !owns && block.follow.requesters === undefined,
@@ -376,7 +382,8 @@ function SeasonsAt({
     missing: seasonsRead.data?.missing,
     coming: comingBySeason(completeness, seasonsRead.data),
     comingNumbers: seasonsRead.data?.onItsWay,
-    asks: asksOf(completeness, seasonsRead.data),
+    asks: asksOf(completeness, seasonsRead.data, seasonsRead.isError,
+      followsFailed ? undefined : block.follow, completenessFailed),
     status: (sheetRead.data as MediaSheetFields | null | undefined)?.status,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
     undated: apartOf(seasonsRead.data).undated,

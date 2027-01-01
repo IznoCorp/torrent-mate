@@ -7301,7 +7301,7 @@
         "tags": [
           "staging"
         ],
-        "description": "The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.",
+        "description": "The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of what was moved out of its folders (`former`): the folders whose identity was corrected, and the vertical trailers taken out by hand (`verticalTrailer`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.",
         "responses": {
           "200": {
             "description": "what the quarantine holds, the heaviest first",
@@ -8100,6 +8100,48 @@
           }
         },
         "x-unseeded": "invented figures: no real account's may be written in a public repository."
+      }
+    },
+    "/trackers/ratio-keeper": {
+      "get": {
+        "operationId": "readRatioKeeper",
+        "x-rights": "trackers.view",
+        "summary": "The room the ratio torrents take (RWK), and its bounds",
+        "description": "Every torrent tagged `rwk-…` in the shared client, whichever environment added it, against ONE ceiling. A read: nothing is searched, downloaded or removed by it.",
+        "tags": [
+          "trackers"
+        ],
+        "responses": {
+          "200": {
+            "description": "the room and its bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioKeeper"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "derived from the layer's own downloads, with invented figures."
       }
     },
     "/trackers/yields": {
@@ -9498,6 +9540,10 @@
                   "name": {
                     "type": "string",
                     "description": "refused on a system role; a name another role already carries — compared trimmed and regardless of case, the role's own excepted — refused 409 `role.name_taken`, as at creation"
+                  },
+                  "seenName": {
+                    "type": "string",
+                    "description": "the name the person had under their eyes when they typed the new one: a role renamed since is refused 409 `role.changed`, and keeps the name it was given. Absent, nothing is checked"
                   },
                   "rights": {
                     "type": "array",
@@ -13220,6 +13266,14 @@
             "type": "number",
             "description": "the search pass that takes one of its WAITING rows again, epoch seconds: the first fire of the search job's schedule at or after the soonest of their own cadence tiers' dates (the follow's override, else the global policy). The queue's card gives the same date. Left out when no row waits on a search, one was never searched (the next pass takes it), the follow is paused, or no scheduled pass will run (the job or the scheduler off) (row 611)"
           },
+          "searchUnderWay": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting"
+            ],
+            "description": "a pass searches it now (`running`), or the search asked of it waits its turn (`waiting`): the card and the panel say so and name no hour, and no season's take is offered over it. `nextSearchAt` is then left out. Left out when nothing searches it, and for a paused follow or a film not out yet."
+          },
           "allFiltered": {
             "type": "boolean",
             "description": "a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise"
@@ -14211,6 +14265,8 @@
             "enum": [
               "download",
               "library-folder",
+              "library-season",
+              "library-leftover",
               "library-file",
               "index",
               "index-duplicate",
@@ -14218,7 +14274,7 @@
               "quarantined",
               null
             ],
-            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a medium's folder, a season's folder, something inside one of those (`library-leftover`: a residue folder, its medium stays) or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
           },
           "partial": {
             "type": "boolean",
@@ -14242,13 +14298,14 @@
             ],
             "enum": [
               "kept-apart",
+              "vertical-trailer",
               "put-back",
               "given-back",
               "exchanged",
               "discarded",
               null
             ],
-            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
+            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, taken out by hand as a vertical trailer (`vertical-trailer`, no folder corrected), put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
           },
           "act": {
             "type": [
@@ -17010,10 +17067,11 @@
               "downloaded",
               "crossSeed",
               "seedOnly",
+              "ratio",
               "published",
               "draft"
             ],
-            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
+            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `ratio`, a torrent RWK keeps for the ratio alone (its `rwk-` tag): never a medium, never filed; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
           },
           "ratio": {
             "type": "number",
@@ -17705,6 +17763,71 @@
         "required": [
           "periods",
           "since"
+        ]
+      },
+      "RatioKeeper": {
+        "type": "object",
+        "description": "THE ROOM THE RATIO TORRENTS TAKE (RWK), every environment's together; what cannot be read is null, never 0",
+        "properties": {
+          "clientAvailable": {
+            "type": "boolean",
+            "description": "whether the download client answered; false leaves `usedBytes` and `othersBytes` null"
+          },
+          "clientOff": {
+            "type": "boolean",
+            "description": "whether the client is switched off rather than silent"
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tag of this environment's ratio torrents (`rwk-…`), null when none is set"
+          },
+          "ceilingBytes": {
+            "type": "integer",
+            "description": "`rwk.disk_ceiling_gb` in bytes: the most they may take, all trackers and all environments together"
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "what they take, the unfinished ones at their full size; null when it is not known"
+          },
+          "othersBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the part of `usedBytes` the other environments' torrents take; null when it is not known"
+          },
+          "freeSpaceFloorBytes": {
+            "type": "integer",
+            "description": "`rwk.free_space_floor_gb` in bytes: the free space their disk must keep"
+          },
+          "freeSpaceBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the free space of the disk of `rwk.download_dir` now; null with no folder set or when it cannot be read"
+          },
+          "folderSet": {
+            "type": "boolean",
+            "description": "whether `rwk.download_dir` is set"
+          }
+        },
+        "required": [
+          "ceilingBytes",
+          "clientAvailable",
+          "clientOff",
+          "folderSet",
+          "freeSpaceBytes",
+          "freeSpaceFloorBytes",
+          "othersBytes",
+          "tag",
+          "usedBytes"
         ]
       },
       "RecentYield": {
@@ -20067,6 +20190,7 @@
           "role.escalation",
           "role.name_required",
           "role.name_taken",
+          "role.changed",
           "role.in_use",
           "role.default",
           "right.unknown",
@@ -21343,6 +21467,7 @@
           "step.sort.seed_pure",
           "step.sort.not_own",
           "step.sort.seed_only",
+          "step.sort.ratio",
           "step.sort.destination_refused",
           "step.sort.already_exists",
           "step.sort.merge_landing_kept",
@@ -21839,7 +21964,7 @@
               "string",
               "null"
             ],
-            "description": "where it was: relative to the staging, or `<disk>:<category>/<folder>` for a corrected folder's files; null when nothing says"
+            "description": "where it was: relative to the staging, or for a corrected folder's files the name the folder had when they left it, then its category and disk in parentheses; null when nothing says"
           },
           "setAsideAt": {
             "type": [
@@ -21888,7 +22013,11 @@
           },
           "former": {
             "type": "boolean",
-            "description": "whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete`"
+            "description": "whether it is what was moved out of a library folder and kept on its disk: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete`"
+          },
+          "verticalTrailer": {
+            "type": "boolean",
+            "description": "whether what was moved out is a vertical trailer taken out by hand: no identity was corrected"
           }
         },
         "required": [
@@ -21902,7 +22031,8 @@
           "kept",
           "deletionQueued",
           "returnQueued",
-          "former"
+          "former",
+          "verticalTrailer"
         ]
       },
       "QuarantinedDeletion": {

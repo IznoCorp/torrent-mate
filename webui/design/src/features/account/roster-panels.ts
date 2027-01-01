@@ -490,13 +490,13 @@ export function installRosterVerbs(client: QueryClient): void {
     // THE ROLE, NOT THE RIGHT: a right given moves up among those held, and another stands under the finger.
   }, (value) => `role-rights:${value.split(PART)[0]}`);
   registerVerb("role-rename", (id) => {
-    const name = typedRoleName(id);
+    const { name, seenName } = typedRoleName(id);
     // A ROLE IS NEVER NAMELESS: said before anything is asked.
     if (!name) {
       toast?.show({ message: i18next.t("screens.accounts.nameRequired") });
       return;
     }
-    void change(client, variantOf("role-rename", id), () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { name }));
+    void change(client, variantOf("role-rename", id), () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { name, seenName }));
   });
   // A CREATION OPENS ITS OWN PAGE (the operator, 2026-10-04): the tap creates
   // nothing, and nothing is made up for it.

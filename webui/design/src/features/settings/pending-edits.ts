@@ -65,7 +65,8 @@ export function draftSetting(identifier: string, value: unknown): void {
   const held = SETTINGS_STATE.draft;
   // THE VERSION OF THE FIRST CHANGE, as a file's first pending edit keeps its own (`changeSetting`).
   const digest = held?.identifier === identifier ? held.digest : heldDigest(setting.file);
-  SETTINGS_STATE.draft = sameValue(value, rawValue(setting)) ? null : { identifier, value, digest };
+  const base = held?.identifier === identifier ? held.base : setting.raw;
+  SETTINGS_STATE.draft = sameValue(value, rawValue(setting)) ? null : { identifier, value, digest, base };
 }
 
 /**
@@ -81,7 +82,7 @@ export function fileDraft(identifier: string): boolean {
   const draft = SETTINGS_STATE.draft;
   if (draft?.identifier !== identifier) return false;
   SETTINGS_STATE.draft = null;
-  changeSetting(identifier, draft.value, false, draft.digest);
+  changeSetting(identifier, draft.value, false, draft);
   return true;
 }
 
@@ -107,6 +108,24 @@ export function sameValue(first: unknown, second: unknown): boolean {
   return Array.isArray(first) || Array.isArray(second)
     ? JSON.stringify(first) === JSON.stringify(second)
     : first === second;
+}
+
+/**
+ * The pending edits of settings another writer changed since they were made: each with the value now in place.
+ *
+ * THE SAVE WOULD WRITE OVER IT, so it is said wherever the edit is: never a silent overwrite.
+ *
+ * Returns:
+ *     One entry per such setting.
+ */
+export function changedElsewhere(): Setting[] {
+  const { modifs, bases } = SETTINGS_STATE;
+  if (bases.size === 0 || modifs.size === 0) return [];
+  return heldSettings().filter((setting) => {
+    const identifier = settingIdentifier(setting);
+    return modifs.has(identifier) && bases.has(identifier)
+      && !sameValue(setting.raw, bases.get(identifier)) && !sameValue(setting.raw, modifs.get(identifier));
+  });
 }
 
 /**
@@ -166,9 +185,12 @@ export function addListItem(identifier: string, text: string): boolean {
  *     identifier: `<file>:<key>`, as the row and the address spell it.
  *     value: The value to file.
  *     kept: Whether the edit stays pending although the file reads that value.
- *     over: The version of the file the value was chosen over; the one read now when left out.
+ *     over: The version of the file the value was chosen over, and the value it held then; the ones read now when
+ *         left out.
  */
-export function changeSetting(identifier: string, value: unknown, kept = false, over?: string): void {
+export function changeSetting(
+  identifier: string, value: unknown, kept = false, over?: { digest: string; base: unknown },
+): void {
   const setting = heldSettings().find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
   const pending = SETTINGS_STATE.modifs;
@@ -176,8 +198,9 @@ export function changeSetting(identifier: string, value: unknown, kept = false, 
   // read that lands meanwhile moves what is shown, never what the save compares
   // against, or another operator's write would be overwritten unseen.
   if (![...pending.keys()].some((one) => one.startsWith(`${setting.file}:`))) {
-    SETTINGS_STATE.digests.set(setting.file, over ?? heldDigest(setting.file));
+    SETTINGS_STATE.digests.set(setting.file, over?.digest ?? heldDigest(setting.file));
   }
+  if (!pending.has(identifier)) SETTINGS_STATE.bases.set(identifier, over === undefined ? setting.raw : over.base);
   SETTINGS_STATE.refused.delete(identifier);
   SETTINGS_STATE.refused.delete(`${setting.file}:`);
   // WHILE A WRITE CARRIES THIS SETTING, the file's value is a change: it undoes what is on its way.

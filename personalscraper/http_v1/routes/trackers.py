@@ -17,6 +17,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
+from personalscraper.http_v1.models.ratio_keeper import RatioKeeperModel
 from personalscraper.http_v1.models.ratio_measures import RatioCostsModel, TorrentYieldModel
 from personalscraper.http_v1.models.trackers import BrokenObligationModel, TrackerLedgerModel, TrackerModel
 
@@ -127,6 +128,29 @@ def read_torrent_yields(
         One per torrent a seed sweep has read.
     """
     return [TorrentYieldModel.from_yield(one) for one in app_services.trackers.measures.read_yields(signed_in)]
+
+
+@router.get(
+    "/trackers/ratio-keeper",
+    operation_id="readRatioKeeper",
+    response_model=RatioKeeperModel,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_ratio_keeper(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RatioKeeperModel:
+    """The room the ratio torrents take (RWK), every environment's together, and its bounds.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The room; what cannot be read is unknown, never 0.
+    """
+    return RatioKeeperModel.from_keeper(app_services.trackers.keeper.read(signed_in))
 
 
 @router.post(

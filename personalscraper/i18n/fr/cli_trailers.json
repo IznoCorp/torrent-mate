@@ -22,6 +22,19 @@
     "issues_title": "Problèmes de bandes-annonces ({{found}} trouvés)",
     "all_ok": "Les {{existing}} bandes-annonces sont toutes conformes."
   },
+  "vertical": {
+    "help": "Sort de leurs dossiers les bandes-annonces verticales : pas de bande-annonce plutôt qu'une verticale.\n\nSimple essai sans --apply. Chacune de celles que l'index lit verticales est relue dans son fichier, rotation comprise ; au moindre doute elle reste. Une bande-annonce sortie est gardée sur son disque, d'où on peut la rendre ou la supprimer. La tâche horaire en redemande une là où il n'en reste aucune.",
+    "apply_help": "Les sort ; sans cette option rien n'est écrit.",
+    "would_remove": "serait retirée",
+    "removed": "retirée",
+    "upright": "gardée, pas verticale",
+    "unknown": "gardée, inconnue",
+    "outside": "gardée, hors du bac à sable",
+    "busy": "gardée, dossier occupé",
+    "failed": "gardée, impossible à déplacer",
+    "would_total": "{{gone}} sur {{found}} seraient retirées. Rien n'a été changé : --apply les retire.",
+    "removed_total": "{{gone}} sur {{found}} retirées."
+  },
   "purge": {
     "help": "Supprime les bandes-annonces orphelines dont la vidéo du média a disparu ; répare les trous de l'index.\n\nUne bande-annonce n'est orpheline que lorsque le répertoire de son média ne contient aucune\nvraie vidéo (vérité du système de fichiers) — un média présent, même absent de l'index, n'est jamais touché,\net une vidéo qui peut être le média lui-même reste et est listée.\nUn répertoire de média présent mais non indexé est à la place réindexé (via l'étape\nmono-répertoire du scanner), si bien que ``purge`` écrit dans ``library.db`` lors d'une vraie exécution.\n\nQuand --include-state est donné, une fois la purge du système de fichiers terminée, appelle\nstate_store.purge_orphans() et journalise le nombre dans la sortie CLI.\n\nArguments :\n    ctx : contexte Typer portant AppCtx (configuration disponible via ctx.obj.config).\n    disk : filtre facultatif sur l'identifiant de disque.\n    since : borne basse facultative (date ISO) sur l'âge de l'élément.\n    dry_run : si True, montre les orphelines sans supprimer.\n    include_state : si True, appelle aussi state_store.purge_orphans().\n    level : filtre du niveau de bande-annonce (show / season / both).\n    season : numéro de saison précis ; implique --level=season.",
     "would_purge": "Purgerait {{orphans}} bande(s)-annonce(s) orpheline(s).",

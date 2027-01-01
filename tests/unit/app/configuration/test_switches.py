@@ -83,6 +83,16 @@ def test_a_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Confi
     assert read.tracker.priority == ["c411", "draupnirr", "v3x", "digitalcore"]
 
 
+def test_rwks_ceiling_written_shows_at_the_next_read(config_dir: Path, loaded: Config) -> None:
+    """The page that sets it shows it at once."""
+    live = LiveSwitches(config_dir, loaded)
+    assert live.read().rwk.disk_ceiling_gb == 100
+
+    _edit(config_dir / "watch_seed.json5", "disk_ceiling_gb: 100", "disk_ceiling_gb: 80")
+
+    assert live.read().rwk.disk_ceiling_gb == 80
+
+
 def test_a_tracker_taken_out_of_the_files_reads_switched_off(config_dir: Path, loaded: Config) -> None:
     """A process still holds it: nothing more runs towards it."""
     provider = loaded.tracker.providers["c411"].model_copy(update={"cross_seed": True})
@@ -118,6 +128,7 @@ def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config
     [
         ("watch_seed", "enabled: false", "enabled: true", False),
         ("tracker", "cross_seed: false", "cross_seed: true", False),
+        ("watch_seed", "disk_ceiling_gb: 100", "disk_ceiling_gb: 80", False),
         ("watch_seed", "// max_searches_per_day: 250", "max_searches_per_day: 100", True),
         ("watch_seed", "watch: {\n    enabled: false", "watch: {\n    enabled: true", True),
         ("tracker", 'priority: ["c411", "draupnirr"', 'priority: ["draupnirr", "c411"', True),

@@ -164,11 +164,12 @@ describe("the line of what a correction did to a folder's files", () => {
 
   it.each([
     ["kept-apart", {}, "« tvshow.nfo » mis de côté : son dossier est devenu celui d'un autre média"], // french-ok: rendered
-    ["put-back", {}, "« tvshow.nfo » remis à sa place : la correction n'a pas abouti"], // french-ok: rendered
+    ["put-back", {}, "« tvshow.nfo » remis à sa place : la mise de côté n'a pas abouti"], // french-ok: rendered
     ["given-back", {}, "« tvshow.nfo » rendu à son dossier"], // french-ok: rendered
     ["exchanged", {}, "« tvshow.nfo » mis de côté : le fichier rendu au dossier a pris sa place"], // french-ok: rendered
     ["exchanged", { op: "delete" }, "« tvshow.nfo » supprimé : le fichier rendu au dossier a pris sa place"], // french-ok: rendered
-    ["discarded", { op: "delete" }, "fichiers mis de côté lors d'une correction, supprimés définitivement"], // french-ok: rendered
+    ["discarded", { op: "delete" }, "fichiers mis de côté, supprimés définitivement"], // french-ok: rendered
+    ["vertical-trailer", {}, "« tvshow.nfo » mis de côté : bande-annonce verticale"], // french-ok: rendered
   ])("names the medium and says what happened: %s %o", (act, extra, sentence) => {
     const line = kept(act, extra);
     expect(line.label).toBe("Friends (1994)");
@@ -192,6 +193,12 @@ describe("one act on a show's files", () => {
     expect(plain(drawn[1].secondaryLine)).toBe("150 fichiers mis de côté : leur dossier est devenu celui d'un autre média · depuis l'interface");
     expect(drawn[1].each).toHaveLength(150);
     expect(drawn[1].each?.[0]).toContain("S01E0.jpg");
+  });
+
+  it("counts the vertical trailers taken out of one medium", () => {
+    const [line] = journalLines(lines(3, () => ({ kept: "vertical-trailer", act: "v" })), false);
+    // french-ok: the rendered line
+    expect(plain(line.secondaryLine)).toBe("3 bandes-annonces verticales mises de côté · depuis l'interface");
   });
 
   it("tells a return by the files given back, named by their medium", () => {

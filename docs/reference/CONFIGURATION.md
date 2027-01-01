@@ -111,7 +111,7 @@ absolute in a deployed environment.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `custom_categories` | list of string | `[]` | Category ids beyond the built-in ones. |
-| `categories.<id>.folder_name` | string | required | The category's folder name on disk. |
+| `categories.<id>.folder_name` | string | required | The category's folder name on disk. Categories of one kind may share one; the settings refuse a folder shared between films, shows and audiobooks. |
 | `categories.<id>.aliases` | list of string | `[]` | Other labels the CLI accepts for `--category`. |
 | `category_rules[]` | list | the template's | Classification rules, evaluated in order; the first that matches wins. |
 | `category_rules[].category` | string | required | The category the rule gives. |
@@ -255,8 +255,8 @@ served only by a provider that owns the match's id.
 | `torrent.clients.<name>.enabled` | bool | true | Whether the client is configured. |
 | `torrent.clients.<name>.host` | string | `localhost` | The client's host. |
 | `torrent.clients.<name>.port` | int | 8080 | The client's port. |
-| `torrent.clients.<name>.scope` | object | none | The part of a **shared** client this instance owns (a sandbox environment): `category`, `download_root`, `instance_tags` (default `["tm-preprod"]`; `seed-pure` and `seed-only` are refused there) and the deprecated `v0_seed_pure` (default true). |
-| `torrent.clients.<name>.production_scope` | object | none | Production's share of a client it shares with sandboxes: the whole client less their categories. `sandbox_categories` (required) and `instance_tags` (default `["tm-prod"]`). Refused in `staging` and `dev`, and beside `scope`. v1's processes refuse to start in `prod` on a client without it. |
+| `torrent.clients.<name>.scope` | object | none | The part of a **shared** client this instance owns (a sandbox environment): `category`, `download_root`, `instance_tags` (default `["tm-preprod"]`; `seed-pure` and `seed-only` are refused there), `ratio_tag` (default none: the tag of the torrents kept for the ratio alone, `rwk-` and the environment's name) and the deprecated `v0_seed_pure` (default true). |
+| `torrent.clients.<name>.production_scope` | object | none | Production's share of a client it shares with sandboxes: the whole client less their categories. `sandbox_categories` (required), `instance_tags` (default `["tm-prod"]`) and `ratio_tag` (default none, as in `scope`). Refused in `staging` and `dev`, and beside `scope`. v1's processes refuse to start in `prod` on a client without it. |
 | `torrent.clients.<name>.sandbox_categories` | list | `()` | On an unscoped instance only: the sandboxes' categories, whose hashes it refuses to grab. Refused on a scoped instance. |
 
 How the scopes keep the environments apart is [`operations.md`](operations.md#the-three-environments).
@@ -300,6 +300,9 @@ The seeding obligations the economy block carries, and how the application reads
 | `cross_seed.min_delay_between_searches_s` | seconds | 30 | The throttle between two searches, shared by every process. |
 | `cross_seed.exclude_recent_search_days` | int | 3 | A torrent searched within this many days is skipped. |
 | `cross_seed.verify_timeout_s` | seconds | 900 | How long to wait for the client to recheck an injected cross-seed; a check still running at the deadline rejects it (`verify_timeout`), one finished under 100 % is rejected at once (`recheck_failed`). |
+| `rwk.disk_ceiling_gb` | GiB | 100 | The most RWK's ratio torrents may take, every tracker and every environment of the shared client together. Read live. |
+| `rwk.free_space_floor_gb` | GiB | 150 | The free space RWK must leave on its disk. Read live. |
+| `rwk.download_dir` | path | none | Where the ratio torrents arrive; absolute, and refused when it meets the completed downloads or the staging area. Read live. |
 | `watch.enabled` | bool | false | The supervisor's watcher: fires a run when downloads complete. |
 | `watch.poll_interval_s` | seconds | 60 | The seconds between two watcher polls. |
 | `watch.debounce_s` | seconds | 60 | The grace delay, counted only while nothing is downloading; a new download resets it. |

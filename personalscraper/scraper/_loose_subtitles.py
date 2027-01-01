@@ -26,6 +26,7 @@ from personalscraper.core.media_types import (
     is_sample_filename,
     is_trailer_filename,
 )
+from personalscraper.core.path_forms import after_prefix
 from personalscraper.episode_names import covered_episodes, episode_span, episodes_said
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
@@ -697,7 +698,7 @@ def attach_episode_subtitles(
     # Those beside their video first: they keep the first names.
     for group in sorted(tree.groups, key=lambda one: episodes.beside(one) is None):
         if (video := episodes.beside(group)) is not None:
-            suffix = group.stem[len(video.stem) :]
+            suffix = after_prefix(group.stem, video.stem, any_case=True) or ""
             if not (_is_named(group.stem, video.stem) and _read_marks(_words(suffix))[1].languages):
                 attaching.attach(group, video, _plain_marks(suffix))
             continue
@@ -725,7 +726,8 @@ def _says_its_language(group: _Group, videos: Iterable[Path]) -> bool:
         Whether it is.
     """
     return any(
-        _is_named(group.stem, video.stem) and _read_marks(_words(group.stem[len(video.stem) :]))[1].languages
+        _is_named(group.stem, video.stem)
+        and _read_marks(_words(after_prefix(group.stem, video.stem, any_case=True) or ""))[1].languages
         for video in videos
         if video.parent.parts == group.parts
     )
@@ -764,12 +766,13 @@ def plan_filed_subtitles(media_dir: Path, *, is_show: bool) -> SubtitlePlan:
         if video is None or film is None:
             attaching.leave(group.said)
         elif group.folder == video.parent and _begins_by(group.stem, video.stem):
-            suffix = _words(group.stem[len(video.stem) :])
+            after = after_prefix(group.stem, video.stem, any_case=True) or ""
+            suffix = _words(after)
             if any(_YEAR.fullmatch(word) or _TECHNICAL.fullmatch(_fold(word)) for word in suffix):
                 # A release's name beside it: « Alien.Resurrection.1997.1080p » begins by « Alien » and is another film.
                 attaching.leave(group.said)
             else:
-                attaching.attach(group, video, _plain_marks(group.stem[len(video.stem) :]))
+                attaching.attach(group, video, _plain_marks(after))
         elif group.parts and _is_subtitles_folder(group.parts) and (marks := _film_marks(group, film)) is not None:
             attaching.attach(group, video, marks)
         else:

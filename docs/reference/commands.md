@@ -120,7 +120,7 @@ Each repair prints what it would change and writes only with `--apply`.
 | `library-remove-phantom-rows` | The index rows that hold no file beside a row of the same provider id that holds some. |
 | `library-idless` | Lists the media with no provider id; with `--apply` repairs the rows from their NFO. |
 | `library-duplicates-by-id` | Reports the provider ids held by two or more rows, or by one row over two folders (read-only). |
-| `library-keep-best-copy` | Prints, and with `--apply` deletes, the lesser copy of each medium duplicated across rows; it keeps all of them when a lesser one, or one of its episodes, is heavier than the best. Refused while a run holds the pipeline lock or a seed obligation cannot be read. |
+| `library-keep-best-copy` | Prints, and with `--apply` deletes, the lesser copy of each medium duplicated across rows; it keeps all of them when a lesser one, or one of its episodes, is heavier than the best. Refused while a run holds the pipeline lock or a seed obligation cannot be read. With `--in-folder`: several videos of one episode inside one folder (`--show` limits it); `--in-folder --apply` is refused while a supervisor runs, so stop the environment's first (`pm2 stop <supervisor>`, then `pm2 start` it again). Exit 1 when a file that should have gone with `--apply` did not, in either mode; see maintenance.md. |
 
 ## Library: the files and the metadata
 
@@ -148,8 +148,8 @@ is busy (the caller may retry).
 
 ## Trailers
 
-`personalscraper trailers scan|download|audit|purge`: the options, the exit codes and the state file are in
-[`trailers.md`](trailers.md).
+`personalscraper trailers scan|download|audit|purge|remove-vertical`: the options, the exit codes and the state file are
+in [`trailers.md`](trailers.md). `remove-vertical` is a preview unless `--apply` is given (FS, DB).
 
 ## Acquisition
 

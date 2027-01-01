@@ -37,6 +37,9 @@ export type SettingsState = {
    * renewed only by a write this interface made over that same version. The ranking
    * screen pins its typed weights here too, under the file's whole name. */
   digests: Map<string, string>;
+  /** Per pending edit, the value its file held when the edit was made: what tells a setting another writer changed
+   * since. The ranking screen keeps its typed weights' here too, under `<file>#<field>`. */
+  bases: Map<string, unknown>;
   /** Per file, the write that carries its edits and is not answered: in flight, or held offline. */
   sent: Map<string, SentWrite>;
   /** The save under way, if any: there is one at a time. */
@@ -58,7 +61,7 @@ export type SettingsState = {
 };
 
 /** A change made in a setting's panel: the setting, its value, and the version of its file it was made over. */
-export type SettingDraft = { identifier: string; value: unknown; digest: string };
+export type SettingDraft = { identifier: string; value: unknown; digest: string; base: unknown };
 
 /** One file's write as it left: the version it was made over, and each setting's value. */
 export type SentWrite = { digest: string; values: Map<string, unknown> };

@@ -28,7 +28,7 @@ import { dialog, panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
 import { watchCommand } from "./command-end";
 import { actionWords } from "./compose";
-import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
+import { askingRealQuery, launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 import { maintenanceActionsQuery } from "./queries";
 import type { MaintenanceAction } from "./types";
 import { LOCKS_KEY, PIPELINE_KEY } from "../../lib/query-keys";
@@ -79,6 +79,8 @@ export async function sendRun(
 ): Promise<string | null> {
   const say = (key: string) => i18next.t(`verbs.maintenance.${key}`);
   let answered: { uid: string | null } | typeof HELD | undefined;
+  // SAID FROM THE TAP: the blank run's outcome must not stand over a real run on its way.
+  if (!dry) client.setQueryData(askingRealQuery(identifier), true);
   try {
     answered = await send<{ uid: string | null }>(
       "POST",
@@ -93,6 +95,7 @@ export async function sendRun(
         await client.invalidateQueries({ queryKey, refetchType: "none" });
       }
     }
+    client.setQueryData(askingRealQuery(identifier), false);
     throw failure;
   }
   if (answered === HELD) {
@@ -102,6 +105,8 @@ export async function sendRun(
   // THE RUN THE SERVER NAMED IS KEPT under the command, so the panel follows it and says how it ended (row 536 D19).
   const uid = answered?.uid ?? null;
   if (uid !== null) client.setQueryData(launchedRunQuery(identifier), { uid, dry } satisfies LaunchedRun);
+  // ONLY AFTER THE RUN NAMED IS KEPT, so the old outcome never shows between the two.
+  if (!dry) client.setQueryData(askingRealQuery(identifier), false);
   toast?.show({ message: say(dry ? "dryQueued" : "queued") });
   // ITS END IS SAID WHEREVER ITS READER IS, the page loaded again meanwhile or not.
   if (uid !== null) watchCommand(uid, identifier, dry);

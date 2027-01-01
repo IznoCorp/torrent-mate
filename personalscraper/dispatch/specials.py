@@ -11,13 +11,12 @@ holds the special of that title and nothing says the two are one.
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Collection, Iterable, Iterator
 from itertools import count
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
-from personalscraper.core.path_forms import fold_text
+from personalscraper.core.path_forms import after_prefix, fold_text
 from personalscraper.episode_names import covered_episodes, episode_span
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
@@ -301,17 +300,17 @@ def _own_name(
 
     listed = [one for one in video.parent.iterdir() if one.is_file()]
     videos = videos_of(listed)
-    former = len(unicodedata.normalize("NFC", video.stem))
     # « The Bride (2).fr.srt » continues « The Bride » and is another one's: its own go on with « . » or « - ».
-    own = [
-        one
+    own = {
+        one: after
         for one in listed
         if goes_with(one.name, videos) == video.name
-        and unicodedata.normalize("NFC", one.name)[former:].startswith((".", "-"))
-    ]
+        and (after := after_prefix(one.name, video.stem, any_case=True)) is not None
+        and after.startswith((".", "-"))
+    }
     for stem in names():
         name = f"{stem}{video.suffix}"
-        moves = [(one, one.with_name(stem + unicodedata.normalize("NFC", one.name)[former:])) for one in own]
+        moves = [(one, one.with_name(stem + after)) for one, after in own.items()]
         if not any(new.exists() for _, new in moves) and all(
             _is_known_same(name, released, one) for one in filed if _is_copy(name, one.name)
         ):

@@ -31,6 +31,7 @@ _TAKERS: Final[dict[str, frozenset[str]]] = {
     "app/tunnels/kernels.py": frozenset({"_library_held", "_correcting"}),
     "app/tunnels/quarantine.py": frozenset({"_held"}),
     "dispatch/_item.py": frozenset({"hold_folder"}),
+    "trailers/vertical.py": frozenset({"_held"}),
 }
 
 type _Told = tuple[str, str]
@@ -107,11 +108,18 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
     "app/library/refiling.py::Refiling._hold": (
         ("personalscraper.app.library.refiling:Refiling._carry_out", "rebase_folder"),
     ),
+    # A vertical trailer moved out: the folder is owed a reading.
+    "trailers/vertical.py::_remove": (("personalscraper.trailers.vertical:_remove", "owe_written"),),
     # A deletion.
     **{
         f"app/library/deleting.py::LibraryDeletion.{act}": ((f"{_DELETION}.{act}", "_drain_outbox"),)
         for act in ("delete_media", "delete_confirmed", "delete_lesser_copies")
     },
+    # One file of an episode held twice: its rows are forgotten with it.
+    "app/library/deleting.py::LibraryDeletion.delete_episode_copies": (
+        (f"{_DELETION}._delete_episode_files", "forget_copy_files"),
+        (f"{_DELETION}._delete_episode_files", "_drain_outbox"),
+    ),
 }
 
 #: What takes a folder's lock and changes no file of it.

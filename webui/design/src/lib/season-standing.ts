@@ -31,6 +31,13 @@ export type SeasonFacts = {
   onlyAsked?: number;
   /** Whether a search or a take waits or runs now, for the season or for one of its episodes. */
   searching?: boolean;
+  /** Whether the reads that say it asked and searched still disagree: no take is offered until they agree. */
+  unsettled?: boolean;
+  /**
+   * Whether the follow says it is being verified or searched: no take is offered, unless the season is known to have
+   * found nothing and nothing searches it.
+   */
+  followSearched?: boolean;
   /** The numbers of its aired episodes not held, where the surface lists them. */
   lacking?: readonly number[];
   /** Of `lacking`, the numbers something brings. */
@@ -59,7 +66,7 @@ export type SeasonStanding = {
   searching: boolean;
   /** Whether « Récupérer la saison » has something to do: something missing, or asked with no search under way. */
   takeable: boolean;
-  /** Whether a search pass alone withholds the act, the season neither requested nor on its way: it comes back. */
+  /** Whether a search pass, or a read still to catch up, alone withholds the act: it comes back. */
   searchedOnly: boolean;
 };
 
@@ -81,7 +88,14 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
   const onItsWay = Math.min(season.onItsWay ?? 0, lacks);
   const onlyAsked = Math.min(season.onlyAsked ?? 0, onItsWay);
   const coming = new Set(season.coming ?? []);
-  const takeable = !underWay && (waits || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0);
+  const unsettled = season.unsettled === true;
+  // ITS REQUEST STANDING IS SEARCHED AGAIN like any other: a seasons read that still says a search under way over a
+  // season asked and taken since offered it for a moment.
+  const waitsIdle = waits && season.searching !== true;
+  const foundNothing = (waits || onlyAsked > 0) && season.searching !== true;
+  const followHolds = season.followSearched === true && !foundNothing;
+  const offered = waitsIdle || ((lacks > onItsWay || onlyAsked > 0) && season.searching !== true) || season.aired === null || lacks === 0;
+  const takeable = !underWay && !unsettled && !followHolds && offered;
   return {
     onItsWay,
     onlyAsked,
@@ -92,7 +106,8 @@ export function seasonStanding(season: SeasonFacts): SeasonStanding {
     searching: season.searching === true,
     said: season.recovery !== undefined && (underWay || counted || ((waits || removed) && (season.aired === null || lacks > 0))),
     takeable,
-    searchedOnly: !takeable && !underWay && season.searching === true && onlyAsked === 0 && lacks > onItsWay,
+    searchedOnly: !takeable && !underWay
+      && (unsettled || (followHolds && offered) || (season.searching === true && onlyAsked === 0 && lacks > onItsWay)),
   };
 }
 

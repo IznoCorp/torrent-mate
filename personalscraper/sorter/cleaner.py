@@ -460,6 +460,9 @@ def _guess_cached(name: str) -> dict[str, Any]:
     name = one_year_named(name)
     result = dict(guess(name))
     result["title"] = unicodedata.normalize("NFC", str(result.get("title", "")))
+    # A run of years (« 1999-2003 ») comes as a list: its last is the one year a folder can carry.
+    if isinstance(result.get("year"), list):
+        result["year"] = max(result["year"])
 
     if result.get("year") is not None:
         result["title"], result["year"] = _title_before_year(name, result, dict(guess(name, {"advanced": True})))

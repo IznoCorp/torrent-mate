@@ -77,6 +77,14 @@ describe("updateRole", () => {
     expect(ask("GET", "/accounts").roles?.find((one) => one.id === other.id)).toMatchObject({ name: "Voisins" });
   });
 
+  it("refuses a rename made over a name the role no longer bears: the second person is told", () => {
+    const created = ask("POST", "/roles", { name: "Amis", rights: [] });
+    ask("PATCH", `/roles/${created.id}`, { name: "Cousins", seenName: "Amis" });
+    const answer = ask("PATCH", `/roles/${created.id}`, { name: "Voisins", seenName: "Amis" });
+    expect([answer.status, answer.coded?.code]).toEqual([409, "role.changed"]);
+    expect(ask("GET", "/accounts").roles?.find((one) => one.id === created.id)).toMatchObject({ name: "Cousins" });
+  });
+
   it("lets a role keep its own name, in another case", () => {
     const created = ask("POST", "/roles", { name: "Amis", rights: [] });
     expect(ask("PATCH", `/roles/${created.id}`, { name: "AMIS" }).name).toBe("AMIS");

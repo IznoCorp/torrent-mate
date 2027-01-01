@@ -26,8 +26,10 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.library import deleting
+from personalscraper.app.library.copies import GroupReport, KeptWhole
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.commands.library.keep_best_copy import _group_lines
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
@@ -170,9 +172,12 @@ class Shelf:
     def payload(self, *args: str) -> dict[str, Any]:
         """Run the command with ``--format json`` and decode what it printed."""
         result = self.run("--format", "json", "library-keep-best-copy", *args)
-        assert result.exit_code == 0, result.output
         raw = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
-        return json.loads(raw[raw.find("{\n") :])
+        assert "{\n" in raw, result.output
+        answer: dict[str, Any] = json.loads(raw[raw.find("{\n") :])
+        # Exit 1 when a file that should have gone did not, and on no other run.
+        assert result.exit_code == int(bool(answer["apply"] and answer["failed"])), result.output
+        return answer
 
     def journal(self) -> list[str]:
         """The paths the destruction journal holds."""
@@ -266,6 +271,24 @@ def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
     attributes = dict(shelf.conn.execute("SELECT key, value FROM item_attribute").fetchall())
     assert attributes == {"dispatch_path": str(best.parent), "dispatch_disk": "Disk1"}
     assert shelf.payload("--apply")["groups"] == []
+
+
+def test_the_page_is_given_each_copys_exact_bytes(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run asked from the interface words no size: it sends the bytes, and a small copy is never « 0 »."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "run-1")
+
+    printed = shelf.run("library-keep-best-copy")
+
+    assert printed.exit_code == 0, printed.output
+    raw = re.sub(r"\x1b\[[0-9;]*m", "", printed.stdout)
+    [line] = [one for one in raw.splitlines() if one.startswith('{"apply"')]
+    [group] = json.loads(line)["copy_groups"]
+    copies = [note for note in group["notes"] if isinstance(note, dict)]
+    assert [note["size_bytes"] for note in copies] == [best.stat().st_size, lesser.stat().st_size]
+    assert all("%size%" in note["text"] for note in copies)
 
 
 def _tie(shelf: Shelf) -> None:
@@ -603,6 +626,30 @@ def test_a_file_the_deletion_would_lose_keeps_the_group_whole(shelf: Shelf) -> N
     assert not lesser.parent.exists()
 
 
+def test_the_hint_plex_reads_goes_with_the_copy_it_describes(shelf: Shelf) -> None:
+    """The application writes « .plexmatch » in every folder it scrapes: it held every lesser copy back."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name(".plexmatch").write_text("# written by the scrape\ntitle: Film\ntmdbid: 12\n")
+
+    assert shelf.payload("--apply")["deleted"] == 1
+    assert not lesser.parent.exists()
+
+
+def test_a_hint_that_says_more_than_who_the_folder_is_keeps_the_copy(shelf: Shelf) -> None:
+    """A line placing a file as an episode was written by hand: lost with it, so the copy stays and it is named."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name(".plexmatch").write_text("title: Film\nep: S01E01: Film.mkv\n")
+
+    [group] = shelf.payload("--apply")["groups"]
+
+    assert (group["reason"], group["detail"]) == ("other_files", f"Disk2:{_FOLDER}/.plexmatch")
+    assert lesser.exists()
+
+
 def test_a_half_failed_deletion_points_nothing_at_the_emptied_folder(
     shelf: Shelf, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -900,3 +947,11 @@ def test_what_a_title_says_of_a_track_deletes_no_copy(shelf: Shelf, title: str, 
 
     assert (done["deleted"], lesser.is_file()) == (0, True)
     assert done["groups"][0]["detail"].endswith("audio language not named")
+
+
+def test_the_page_names_the_file_that_holds_a_copy_back() -> None:
+    """The maintenance page's lines said a file would be lost, and not which."""
+    held = f"Disk2:{_FOLDER}/Film.eng.mka"
+    group = GroupReport("tmdb", "1", 1, "Film", KeptWhole.OTHER_FILES, held, ())
+
+    assert held in "\n".join(_group_lines(group))

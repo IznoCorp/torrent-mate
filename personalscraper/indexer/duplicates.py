@@ -238,6 +238,37 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
     ]
 
 
+# The shows with two live files or more in one directory, where several videos of one episode can lie.
+_SIDE_BY_SIDE_SQL = """
+SELECT DISTINCT i.id, {title}, i.external_ids_json, i.canonical_provider
+FROM media_item i
+JOIN (
+    SELECT COALESCE(r.item_id, s.item_id) AS item_id
+    FROM media_file f
+    JOIN media_release r ON r.id = f.release_id
+    LEFT JOIN episode e ON e.id = r.episode_id
+    LEFT JOIN season s ON s.id = e.season_id
+    WHERE f.deleted_at IS NULL
+    GROUP BY 1, f.path_id
+    HAVING COUNT(*) > 1
+) held ON held.item_id = i.id
+WHERE i.kind = 'show'
+ORDER BY 2, 1
+"""
+
+
+def shows_with_files_side_by_side(conn: sqlite3.Connection) -> list[tuple[int, str, str | None, str | None]]:
+    """The shows holding two live files or more in one directory.
+
+    Args:
+        conn: Open connection on the indexer database (read only use).
+
+    Returns:
+        ``(item_id, shown title, external_ids_json, canonical_provider)``, by title.
+    """
+    return conn.execute(_SIDE_BY_SIDE_SQL.format(title=item_repo.shown_title_sql("i"))).fetchall()
+
+
 def _media_folder(disk: str, rel_path: str) -> str:
     """Return the media folder a file's directory lies in, qualified by its disk.
 

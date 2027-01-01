@@ -58,6 +58,7 @@ _TRIAGE_SKIP_CODES = {
     "seed_pure": StepReasonCode.SORT_SEED_PURE,
     "not_own": StepReasonCode.SORT_NOT_OWN,
     "seed_only": StepReasonCode.SORT_SEED_ONLY,
+    "ratio": StepReasonCode.SORT_RATIO,
 }
 
 

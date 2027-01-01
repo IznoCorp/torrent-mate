@@ -341,12 +341,21 @@ class JournalRow(ContractModel):
     run_uid: str | None
     rewritten: list[Literal["nfo", "artwork", "trailer", "subtitles", "other"]] | None = None
     removed: Literal[
-        "download", "library-folder", "library-file", "index", "index-duplicate", "work", "quarantined", None
+        "download",
+        "library-folder",
+        "library-season",
+        "library-leftover",
+        "library-file",
+        "index",
+        "index-duplicate",
+        "work",
+        "quarantined",
+        None,
     ] = None
     partial: bool = False
     unconfirmed: bool = False
     renamed_to: str | None = None
-    kept: Literal["kept-apart", "put-back", "given-back", "exchanged", "discarded", None] = None
+    kept: Literal["kept-apart", "vertical-trailer", "put-back", "given-back", "exchanged", "discarded", None] = None
     act: str | None = None
 
 

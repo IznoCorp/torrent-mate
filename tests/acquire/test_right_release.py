@@ -382,3 +382,16 @@ def test_a_choice_made_without_every_tracker_is_said(down: bool, logged_events: 
     assert verdict.outcome == "available"
     assert any(one["event"] == "acquire.search.chosen_without_every_tracker" for one in events) is down
     assert verdict.unanswered_on == (("v3x",) if down else ())
+
+
+@pytest.mark.parametrize(
+    "name,film,expected",
+    [
+        ("Breaking.Bad.2008-2013.S01-S05.1080p.BluRay-GRP", False, ("Breaking Bad", 2008)),
+        ("Doctor.Who.2005-2014.S01-S08.COMPLETE", False, ("Doctor Who", 2005)),
+        ("Matrix.1999-2003.Trilogy.1080p.BluRay-GRP", True, ("Matrix", 2003)),
+    ],
+)
+def test_a_run_of_years_is_still_a_stated_year(name: str, film: bool, expected: tuple[str, int]) -> None:
+    """A run of years is never read as no year: a show's is its first (as the sorter reads it), a film's its last."""
+    assert _parse_release_identity(name, film=film) == expected

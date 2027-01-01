@@ -184,7 +184,8 @@ class QuarantinedModel(ContractModel):
     Attributes:
         id: What names it.
         title: The staged folder it was; its name in the quarantine when nothing says.
-        origin: Where it was, relative to the staging; ``None`` when nothing says.
+        origin: Where it was: relative to the staging, or for a library folder's files the name the folder had when
+            they left it, with its category and disk; ``None`` when nothing says.
         set_aside_at: When it was put aside; ``None`` when nothing says.
         size_bytes: What its files weigh.
         files: How many they are.
@@ -192,6 +193,7 @@ class QuarantinedModel(ContractModel):
         kept: Why it would not be deleted; ``None`` when it would.
         deletion_queued: Whether its deletion is asked already, and waits its turn or runs.
         former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.
+        vertical_trailer: Whether what was moved out is a vertical trailer taken out by hand, no identity corrected.
     """
 
     id: str
@@ -205,6 +207,7 @@ class QuarantinedModel(ContractModel):
     deletion_queued: bool
     return_queued: bool
     former: bool
+    vertical_trailer: bool
 
     @classmethod
     def from_entry(cls, entry: Quarantined, *, deletion_queued: bool, return_queued: bool) -> QuarantinedModel:
@@ -230,6 +233,7 @@ class QuarantinedModel(ContractModel):
             deletion_queued=deletion_queued,
             return_queued=return_queued,
             former=entry.former,
+            vertical_trailer=entry.vertical_trailer,
         )
 
 

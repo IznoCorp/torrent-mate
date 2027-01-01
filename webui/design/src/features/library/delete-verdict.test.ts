@@ -19,6 +19,11 @@ let preview: unknown[] | undefined = [];
 let rows = 2;
 /** What the delete answers. */
 let deleted: unknown[] = [];
+/** What the delete is refused with, where it is; and what the follows and the words then do. */
+let refusal: unknown;
+const stopped: string[] = [];
+
+let followedNow: string[] = [];
 
 const PREVIEW = "/api/v1/library/deletion-preview";
 
@@ -44,9 +49,11 @@ vi.mock("../../lib/membership", () => ({
 vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
 vi.mock("./queries", () => ({
   libraryIncompleteQuery: { queryKey: ["incomplete"] },
-  deleteLibraryItems: async (doomed: unknown[]) => {
+  deleteLibraryItems: async (doomed: unknown[], refusedSays?: (failure: unknown) => string) => {
     sent.push(...doomed);
-    return deleted;
+    if (refusal === undefined) return deleted;
+    toasts.push(refusedSays?.(refusal) ?? "");
+    return null;
   },
 }));
 vi.mock("../../lib/shell-doors", () => ({
@@ -54,8 +61,9 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => toasts.push(message) },
   broughtTitles: undefined,
-  followedTitles: () => [], readFollowedTitles: undefined,
-  stopFollow: () => undefined,
+  followedTitles: () => followedNow, readFollowedTitles: undefined,
+  stopFollow: (title: string) => stopped.push(title),
+  othersFollowing: () => null,
   searchScheduled: () => undefined,
 }));
 vi.mock("../../lib/navigate", () => ({ currentPathname: () => "/library", currentSearch: () => "", go: () => undefined }));
@@ -108,6 +116,9 @@ describe("the delete dialog over the server's verdict", () => {
     toasts.length = 0;
     sent.length = 0;
     deleted = [];
+    refusal = undefined;
+    stopped.length = 0;
+    followedNow = [];
     rows = 2;
     preview = [verdict(YANNICK)];
   });
@@ -191,6 +202,22 @@ describe("the delete dialog over the server's verdict", () => {
     await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
 
     expect(toasts.join(" ")).toContain(ROW_ONLY);
+  });
+
+  // TWO PEOPLE DELETE ONE FOLLOWED SHOW (2026-12-31): the second, refused because it had gone, lost their « stop ».
+  it.each([
+    ["had already gone: the follow is stopped, and said so", "media.not_found", ["Sambre"], "Le suivi est arrêté."], // french-ok: rendered
+    ["is refused for another reason: the follow is said to go on", "library.locked", [], "Le suivi n'a pas été arrêté : il continue."], // french-ok: rendered
+  ])("when the medium %s", async (_case, code, expected, said) => {
+    followedNow = ["Sambre"];
+    preview = [verdict(SAMBRE)];
+    refusal = { status: code === "media.not_found" ? 404 : 409, code, params: { provider: "tvdb", providerId: "421555" } };
+
+    await openDeleteDialog([SAMBRE]);
+    await opened[0].actions.find((action) => action.text === i18next.t("verbs.library.delete.deleteAndStop"))?.run?.();
+
+    expect(stopped).toEqual(expected);
+    expect(toasts.join(" ").replace(/\u00a0/g, " ")).toContain(said);
   });
 
   it("says a medium whose removal failed part way lost files, never that it stays whole", async () => {

@@ -255,7 +255,10 @@ def update_role(
     Returns:
         The role.
     """
-    return RoleModel.from_view(app_services.roles.update_role(signed_in, role_id, name=body.name, rights=body.rights))
+    role = app_services.roles.update_role(
+        signed_in, role_id, name=body.name, rights=body.rights, seen_name=body.seen_name
+    )
+    return RoleModel.from_view(role)
 
 
 @router.delete(

@@ -37,6 +37,8 @@ function RoleNameBlock({ block }: { block: { type: "roleName" } & PanelBlockMap[
           data-part="accounts/role-name"
           data-role-name={block.role}
           defaultValue={block.name}
+          // THE NAME THE READER TYPED OVER: a panel read again under their hands shows another's.
+          onFocus={(event) => { event.currentTarget.dataset.seenName = block.name; }}
           autoComplete="off"
         />
       </label>
@@ -47,13 +49,18 @@ function RoleNameBlock({ block }: { block: { type: "roleName" } & PanelBlockMap[
 registerBlock("roleName", (block) => <RoleNameBlock block={block} />);
 
 /**
- * What the reader has typed as a role's name.
+ * What the reader has typed as a role's name, and the name they typed it over.
+ *
+ * READ ONCE: a second tap after a refusal is made over the name the panel shows by then.
  *
  * @param role The role's key.
- * @returns The name typed, trimmed, or the empty string.
+ * @returns The name typed, trimmed, or the empty string; and the name seen, absent with no field.
  */
-export function typedRoleName(role: string): string {
+export function typedRoleName(role: string): { name: string; seenName?: string } {
   const field = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="accounts/role-name"][data-role-name="${CSS.escape(role)}"]`);
-  return field?.value.trim() ?? "";
+  if (field === null) return { name: "" };
+  const seenName = field.dataset.seenName ?? field.defaultValue;
+  delete field.dataset.seenName;
+  return { name: field.value.trim(), seenName };
 }
