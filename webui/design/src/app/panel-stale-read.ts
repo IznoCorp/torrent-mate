@@ -5,8 +5,9 @@
 // what is held, the stale read is asked, and the panel is drawn again when it lands.
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
-import { accountQuery } from "../lib/account";
+import { accountQuery, heldRights, type Account } from "../lib/account";
 import { isRequestFailure } from "../lib/query-client";
+import { mayRead, rightsOf } from "../lib/rights";
 import { followsEvents, furtherReadsOf, namedBy, needsFor, producerFor, type PanelNeed } from "../ui/panel/contract";
 
 /** How long a read that failed is left alone by a panel drawn again, in milliseconds. */
@@ -62,7 +63,7 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
 
   function readStaleNeeds(kind: string, subject: string, asked = false): void {
     const stale = drawn(kind, subject)
-      .filter(({ queryKey }) => isStale(queryKey) && (asked || !justFailed(queryKey)));
+      .filter((need) => mayRead(need, heldRights) && isStale(need.queryKey) && (asked || !justFailed(need.queryKey)));
     if (stale.length === 0) return;
     void Promise.all(stale.map((required) => queryClient.prefetchQuery(required))).then(() => {
       // A READ THAT FAILED IS STILL STALE: the panel keeps what it says, and is not asked again in a loop.
@@ -136,18 +137,31 @@ export async function standAgain(queryClient: QueryClient, host: OpenPanel, clos
     (refused.has(hashKey(key)) ? undefined : queryClient.getQueryData<Result>(key as unknown[]));
   // WHAT IS ON SCREEN, not what the cache would draw: the account may have been read again before the event came.
   const offered = actsOf(asked.drawn);
+  const forget = (required: PanelNeed) => {
+    refused.add(hashKey(required.queryKey));
+    queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
+  };
   // Whether each was answered, a refusal being an answer.
   const askAgain = (reads: readonly PanelNeed[]) => Promise.all(reads.map(async (required) => {
+    // A READ THE ACCOUNT MAY MAKE NO MORE is refused without being asked: what it answered before is forgotten.
+    const account = queryClient.getQueryData<Account>(accountQuery.queryKey);
+    if (!mayRead(required, () => rightsOf(account))) {
+      forget(required);
+      return true;
+    }
     try {
       await queryClient.fetchQuery({ ...required, staleTime: 0 } as Parameters<QueryClient["fetchQuery"]>[0]);
     } catch (failure) {
       if (!isRequestFailure(failure) || failure.status >= SERVER_FAILURE) return false;
-      refused.add(hashKey(required.queryKey));
-      queryClient.removeQueries({ queryKey: required.queryKey, exact: true, type: "inactive" });
+      forget(required);
     }
     return true;
   }));
-  const unknown = (await askAgain([accountQuery, ...needsFor(asked.kind, asked.subject)])).includes(false);
+  // THE ACCOUNT FIRST: what it may read now says which of the panel's needs are asked at all.
+  const unknown = [
+    ...(await askAgain([accountQuery])),
+    ...(await askAgain(needsFor(asked.kind, asked.subject))),
+  ].includes(false);
   // WHAT IT DRAWS BEYOND ITS NEEDS is known from them, so asked after: one that failed is a line kept as it was, and
   // never what decides whether the panel stands.
   await askAgain(furtherReadsOf(asked.kind, asked.subject, { held }));

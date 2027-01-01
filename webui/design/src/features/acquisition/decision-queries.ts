@@ -11,6 +11,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { unreadOf } from "../../lib/unread";
 import type { Right } from "../../lib/rights";
+import { useRights } from "../../lib/account";
 import type { FiledDecision, Subject } from "../../lib/decision-resolution";
 import { openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
@@ -28,7 +29,7 @@ export type Decisions = {
  * @returns The query, its decisions already in the engine's names.
  */
 export function useDecisions() {
-  return useQuery(DECISIONS_QUERY);
+  return useQuery({ ...DECISIONS_QUERY, enabled: useRights().holdsAny(DECISIONS_RIGHTS) });
 }
 
 /** The rights the decisions are read under, any of them (`readDecisions`). */
@@ -43,12 +44,16 @@ export const DECISIONS_RIGHTS: readonly Right[] = ["acquisition.request", "acqui
  */
 export function useDecisionsAwaited(): boolean {
   const read = useDecisions();
+  const rights = useRights();
+  // NOT FOR AN ACCOUNT THAT DOES NOT READ THEM: nothing is coming.
+  if (rights.known && !rights.holdsAny(DECISIONS_RIGHTS)) return false;
   return read.isPending && read.failureCount === 0 && unreadOf(read) === null;
 }
 
 /** The decisions read as a query definition, for a panel that needs it before it draws. */
 export const DECISIONS_QUERY = {
   queryKey: DECISIONS_KEY,
+  right: DECISIONS_RIGHTS,
   queryFn: async () => {
     const answer = await read<{ pending: PendingDecision[]; settled: SettledDecision[] }>("/api/v1/decisions/");
     return {

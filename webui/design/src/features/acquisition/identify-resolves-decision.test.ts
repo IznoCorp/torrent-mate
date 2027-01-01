@@ -49,6 +49,8 @@ vi.mock("../../lib/query-client", () => {
   onReplayed: (listener: (left: Record<string, unknown>) => unknown) => void outbox.heard.push(listener),
   };
 });
+// The decisions are read by rights (`decision-queries.ts`): the account is not this file's subject.
+vi.mock("../../lib/account", () => ({ useRights: () => ({ known: true, holds: () => true, holdsAny: () => true }) }));
 vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async () => "tvdb:1", followSegment: encodeURIComponent }));
 vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: state.current }), touch: () => undefined, write: () => undefined },

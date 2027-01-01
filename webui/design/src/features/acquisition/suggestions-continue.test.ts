@@ -45,6 +45,8 @@ describe("the deck's pages", () => {
   beforeEach(async () => {
     refuse = false;
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // THE DECK IS ASKED FOR BY AN ACCOUNT THAT MAY.
+    client.setQueryData(["/api/v1/auth/me"], { id: "a", forbiddenWrites: [], role: { kind: "admin", rights: [] } });
     installSuggestionsLookup(client);
     await vi.waitFor(() => expect(held()).toBe(PAGE));
     asked.length = 0;

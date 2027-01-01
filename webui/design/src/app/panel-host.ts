@@ -19,6 +19,7 @@ import {
   type PanelNeed,
 } from "../ui/panel/contract";
 import { accountQuery, heldRights } from "../lib/account";
+import { mayRead } from "../lib/rights";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
@@ -250,7 +251,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   /* AND IT IS HANDED BACK: the verb tapped holds its control until the panel opens (`lib/verbs.ts`), so the tap is
      seen taken while its read is out. */
   return Promise.all(
-    needsFor(kind, subject).filter(mayRead).map((required) => queryClient.prefetchQuery(required)),
+    needsFor(kind, subject).filter((required) => mayRead(required, heldRights)).map((required) => queryClient.prefetchQuery(required)),
   ).then(() => {
     /* THE INTERFACE MOVED WHILE THE READ WAS OUT — a landing, a close, a newer
        ask — so what was asked for is no longer what is shown (`panel-moves.ts`). */
@@ -337,14 +338,9 @@ refillProducers = () => {
     // WHO IS ASKING IS READ FIRST: before the account has landed, nothing says it may (a member was refused 403 on
     // every page it opened). Nobody signed in: nothing is asked.
     else void queryClient.ensureQueryData(accountQuery).then(
-      () => (mayRead(required) ? queryClient.prefetchQuery(required) : undefined), () => undefined);
+      () => (mayRead(required, heldRights) ? queryClient.prefetchQuery(required) : undefined), () => undefined);
   }
 };
-
-/* WHETHER THE ACCOUNT MAY MAKE A NEED'S READ. */
-function mayRead(required: PanelNeed): boolean {
-  return required.right === undefined || heldRights().holds(required.right);
-}
 
 /* DOES A FEATURE HOLD THIS SUBJECT — asked by the engine's addressed-panel
    table before it opens anything from a typed address. A kind that declares no
