@@ -83,8 +83,7 @@ shards' seconds (`docs/reference/testing.md` « The nightly run »).
   host). Test the frontend on the preprod (`tm-staging`) or `tm-design`.
 - A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget`
   prints it); a run waits and lasts an hour at most, and a check identical to one ahead takes its green
-  result; while a Parsec session is active it keeps three cores for the operator and suspends the latest
-  runs that no longer fit; every run starts at a low priority; vitest holds two workers; `make test` defaults to half the processors. Kill what you start,
+  result; every run starts at a low priority; vitest holds two workers; `make test` defaults to half the processors. Kill what you start,
   delete what you build. The machine reboots every Monday at 05:00.
 - NEVER deliberate real load on this machine (the operator, 2026-10-05: « ça doit plus jamais se
   reproduire ! »): no parallel runs to « reproduce under load », no CPU burners. A slowness is

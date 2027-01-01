@@ -289,7 +289,7 @@ def test_an_older_waiter_goes_before_a_newer_one(tmp_path: Path) -> None:
 def test_a_reserve_counts_only_while_its_service_serves(tmp_path: Path) -> None:
     """A fixed ceiling reserved Plex's share even with nobody watching.
 
-    Plex holds 1 core per transcoded session and 0.3 per direct play, Parsec 3
+    Plex holds 1 core per transcoded session and 0.3 per direct play, Parsec 1
     while a session is open, qBittorrent 0.5 while it downloads, macOS 1 always.
     """
     status = tmp_path / "sessions.xml"
@@ -316,9 +316,9 @@ def test_a_reserve_counts_only_while_its_service_serves(tmp_path: Path) -> None:
 
     assert busy.returncode == 0, busy.stderr
     assert "plex 1.3 (1 transcoded, 1 direct)" in busy.stdout, busy.stdout
-    assert "parsec 3" in busy.stdout, busy.stdout
+    assert "parsec 1" in busy.stdout, busy.stdout
     assert "qbittorrent 0.5" in busy.stdout, busy.stdout
-    assert "free 2.2 of 8" in busy.stdout, busy.stdout
+    assert "free 4.2 of 8" in busy.stdout, busy.stdout
     assert "plex 0 (" in quiet.stdout, quiet.stdout
     assert "free 7 of 8" in quiet.stdout, quiet.stdout
 
