@@ -454,3 +454,80 @@ def test_the_panel_of_a_follow_opens_at_its_height(app_server: AppServer, signed
     expect(page.locator("[data-part=season]")).to_have_count(5)
     expect(awaited).to_have_count(0)
     assert page.evaluate(height) == before
+
+
+#: The steps the sheet's show goes through while it is left open: none, then each a season's card says.
+SHEET_STEPS: tuple[str | None, ...] = (
+    None,
+    "asked",
+    "tracker silent",
+    "download running",
+    "download paused",
+    "disk wait",
+    "copying",
+    "plex",
+    None,
+)
+
+
+def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, signed_in_page: Page) -> None:
+    """A season moves from step to step on the open sheet: no season's line grows, and no button moves."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, streams, numbers = signed_in_page, [], list(range(1, 9))
+    seasons = [{"number": one, "episodes": 8, "airDate": "2021-01-01", "offCatalogue": []} for one in (1, 2, 3)]
+    follow = {
+        **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "poster": None, "status": "acquiring"},
+        **{"showStatus": "ended", "addedAt": SINCE, "nextAirDate": None, "searches": 1, "owned": 8, "aired": 24},
+        "requesters": [{"id": "a", "name": "Camille", "via": "follow"}],
+    }
+    queue: dict[str, Any] = {"takeable": [], "arrivals": [], "blocked": [], "outages": [], "lostSeeds": []}
+    queue["inFlight"] = []
+    held: dict[str, Any] = {
+        **{"seasons": seasons, "owned": {"1": numbers}, "aired": {"1": 8, "2": 8, "3": 8}},
+        **{"tally": {"aired": 24, "owned": 8}, "heldAired": {"1": 8}, "offCatalogue": {}},
+        **{"missing": {"2": numbers, "3": numbers}, "onItsWay": {}},
+    }
+    _answer(
+        page,
+        {
+            "/acquisition/to-handle": queue,
+            "/acquisition/followed": [follow],
+            "/media/tvdb/9001": {
+                **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
+                **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
+                **{"trailer": None, "poster": None, "episodes": {}, "seasons": seasons, "lacks": [], "owed": []},
+                "overview": "A kitchen, three seasons, and all that keeps them apart. " * 9,
+                "cast": [{"name": f"Actor {one}", "character": f"Role {one}"} for one in range(8)],
+            },
+            "/seasons": held,
+        },
+    )
+
+    def stream(socket: WebSocketRoute) -> None:
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    page.goto(f"{app_server.origin}/media/tvdb/9001?kind=show")
+    expect(page.locator("[data-part=season]")).to_have_count(3)
+    button = page.locator("[data-part='sheet/actions'] button[data-del]")
+    expect(button).to_be_visible()
+    # WHERE A FINGER IS: the button in the lower half of the screen.
+    button.evaluate(
+        "(one) => { document.querySelector('#port').scrollTop += one.getBoundingClientRect().top - 600; }"
+    )
+    lines = "() => [...document.querySelectorAll('[data-part=season] > summary')].map((one) => one.offsetHeight)"
+    tops, heights = {}, {}
+    for at, name in enumerate(SHEET_STEPS):
+        if name is None:
+            queue["inFlight"], held["onItsWay"] = [], {}
+        else:
+            rung, state, stage = STEPS[name]
+            queue["inFlight"], held["onItsWay"] = [_card(3, rung, state, stage)], {"3": numbers}
+        streams[-1].send(json.dumps({"type": "TunnelProgressed", "id": f"1-{at + 1}", "data": {}}))
+        page.wait_for_timeout(2600)  # past the figures' spacing, and the read
+        tops[f"{at} {name}"] = round(button.bounding_box()["y"])
+        heights[f"{at} {name}"] = page.evaluate(lines)
+    assert len({tuple(all_) for all_ in heights.values()}) == 1, heights
+    assert max(tops.values()) - min(tops.values()) <= 1, tops
