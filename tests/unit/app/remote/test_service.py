@@ -274,6 +274,21 @@ def test_a_command_is_sent_once_the_screen_and_the_television_agree(server: Fake
     assert act is not None and (act.verb, act.mine) == ("audio", True)
 
 
+@pytest.mark.parametrize(
+    ("verb", "value", "sent"), [("seek", 5000, "seekTo"), ("audio", 2, "setStreams"), ("next", None, "skipNext")]
+)
+def test_a_command_that_expects_no_state_is_sent(
+    server: FakePlex, store: AppStore, verb: str, value: int | None, sent: str
+) -> None:
+    """Play and pause alone say the state they saw: another remote's pause refuses no other command."""
+    service, actor = _remote(server, store), _actor(*_ALL)
+    item = service.read_remote(actor, _device(store)).now.item
+
+    service.command(actor, _device(store), verb, value=value, expects=(item, None))
+
+    assert len(server.asked(f"{_PLAYER}/{sent}")) == 1
+
+
 def test_two_next_at_once_send_one(server: FakePlex, store: AppStore) -> None:
     """The television has not moved yet when the second is looked at."""
     service, actor = _remote(server, store), _actor(*_ALL)

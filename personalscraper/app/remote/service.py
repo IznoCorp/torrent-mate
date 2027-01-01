@@ -340,7 +340,7 @@ class RemoteService:
             actor: Who commands.
             device_id: The device.
             verb: The command.
-            expects: The item and the state the person was looking at.
+            expects: The item the person was looking at, and its state for play and pause.
             value: The position in milliseconds, the volume, or the track's number.
             item: The queue's place to jump to.
 
@@ -355,7 +355,8 @@ class RemoteService:
             player = self._player(row)
             line = self._line(remote, row)
             current = (None, None) if line is None else (self._screen.name_of(line), _state(line.state))
-            if current != (expects[0], None if expects[1] is None else _state(expects[1])):
+            # The state is compared only where it is expected: play and pause say it, no other command does.
+            if current[0] != expects[0] or (expects[1] is not None and current[1] != _state(expects[1])):
                 raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device plays something else.")
             moved = self._moved.get(device_id)
             just = moved is not None and moved[0] == current[0] and self._clock() - moved[1] < _MOVING_S
