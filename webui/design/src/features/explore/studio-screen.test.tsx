@@ -21,7 +21,7 @@ vi.mock("../../lib/account", () => ({
 }));
 
 /** The page drawn over what the server answered. */
-function drawn(of: StudioOf, view: ExploreView = {}, shows = 2): string {
+function drawn(of: StudioOf, view: ExploreView = {}, shows = 2, refused?: "undated"): string {
   const client = new QueryClient();
   client.setQueryData(studioQuery("4", of).queryKey,
     { id: 4, of, name: "Grand Large", logo: null, country: "FR", headquarters: "", parent: null, movies: 3000, shows } as never);
@@ -42,6 +42,12 @@ function drawn(of: StudioOf, view: ExploreView = {}, shows = 2): string {
       client.setQueryData(studioTitlesQuery({ id: "4", of, kind, section, all: false, year: null }).queryKey,
         { pageParams: [1], pages: [{ kind, section, items, page: 1, pageCount: items.length, total: items.length, complete: true }] } as never);
     }
+  }
+  if (refused) {
+    const { queryKey } = studioTitlesQuery({ id: "4", of, kind: "movie", section: refused, all: false, year: null });
+    // Its second page was refused: the query keeps the first beside its error.
+    client.setQueryData(queryKey, { pageParams: [1], pages: [{ kind: "movie", section: refused, items: [], page: 1, pageCount: 2, total: 2 }] } as never);
+    client.getQueryCache().find({ queryKey })?.setState({ status: "error", error: new Error("refused") });
   }
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
     createElement(StudioScreen, { id: "4", of, view, onView: () => {}, onOpen: () => {}, follows: [] })));
@@ -79,6 +85,18 @@ describe("a studio and a network", () => {
     expect([...ahead.matchAll(/data-panel="media:\w+:tmdb:(\d+)"/g)].map((found) => found[1])).toEqual(["8", "9"]);
     expect(ahead).toContain("exploreq");
     expect(ahead).not.toContain("explore/more");
+  });
+
+  it("says what is to come could not be read, where one part of it was refused", () => {
+    const html = drawn("studio", {}, 2, "undated");
+    expect(html).toContain(i18next.t("screens.explore.aheadSubject"));
+    expect(html).toContain("Les Marées 1");
+  });
+
+  it("asks no year of what is to come: an undated title has none", () => {
+    const ahead = drawn("studio", { part: "upcoming", year: 2019 });
+    expect(ahead).not.toContain("2019");
+    expect([...ahead.matchAll(/data-panel="media:\w+:tmdb:(\d+)"/g)].map((found) => found[1])).toEqual(["8", "9"]);
   });
 
   it("a network is called a channel, and holds shows alone", () => {

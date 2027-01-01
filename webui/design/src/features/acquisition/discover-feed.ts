@@ -423,6 +423,9 @@ export function fillSug(): void {
  */
 export function redrawOnSourcesLanded(): void {
   if (uiState().phase !== "ready") return;
+  // A PILE THAT STANDS SAYS NOTHING OF THE SOURCES, its end mark alone does: rebuilt, it took the card out of the
+  // finger that held it.
+  if (uiState().sugMode === "deck" && document.querySelector("#deckpile .dcard")) return;
   redrawFeed();
 }
 

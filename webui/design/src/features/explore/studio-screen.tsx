@@ -69,12 +69,16 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
   const asked = (section: Section) => (kind: Kind) =>
     studioTitlesQuery({ id, of, kind, section, all: view.all === true, year: view.year ?? null });
   const read = useBothKinds(asked("released"), drawnKinds, known && !isAhead, whole);
-  const ahead = useAhead(asked, kinds, { upcoming: known && canAsk, undated: known && canAsk });
+  // NO YEAR ON WHAT IS TO COME: an undated title has none, and the years offered stop at today's.
+  const askedAhead = (section: Section) => (kind: Kind) =>
+    studioTitlesQuery({ id, of, kind, section, all: view.all === true, year: null });
+  const ahead = useAhead(askedAhead, kinds, { upcoming: known && canAsk, undated: known && canAsk });
   // THE RELEASED LIST'S TOTAL HOLDS NOTHING TO COME: the server asks the catalogue for what is dated up to today.
   const released = isAhead ? { ...ahead, total: 0, isReadingMore: false, readMore: () => undefined } : read;
   const all = canAsk ? released.titles : kept(released.titles, "held", followed);
   // WHAT ONLY A WHOLE LIST CAN ANSWER is left aside where it is not one: an address kept from a smaller reading.
-  const asks: ExploreView = whole ? view : { ...view, sort: undefined, q: undefined };
+  const narrowed: ExploreView = isAhead ? { ...view, year: undefined } : view;
+  const asks: ExploreView = whole ? narrowed : { ...narrowed, sort: undefined, q: undefined };
   const keptBy = (one: ExploreView) => viewed(all, one, followed);
   const drawn = keptBy(asks);
   // THE ROW OVER THE LIST IS KNOWN BEFORE THE LIST IS DRAWN, or it would push it down.
@@ -104,7 +108,7 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
       </Head>
     )}>
       <ExploreZone count={count} page={{
-        view: asks, onView, whole, kinds, possession: canAsk, years: canAsk, width: canAsk && !isAhead, ahead: isAhead,
+        view: asks, onView, whole, kinds, possession: canAsk, years: canAsk && !isAhead, width: canAsk && !isAhead, ahead: isAhead,
         count: whole && released.isComplete ? (one) => keptBy(one).length : undefined,
       }} />
       {keptFrom ? <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(keptFrom) ?? keptFrom })}</Note> : null}
@@ -113,9 +117,12 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
       ) : null}
       {isCut && view.only === "held" ? <Note part="explore/incomplete">{t("screens.explore.incomplete")}</Note> : null}
       {/* WITH THE LIST, in one drawing: before it, the row would push the places being read. */}
-      {isAhead || !(isReady || released.error) ? null : (
+      {isAhead || !(isReady || released.error) ? null : canAsk && ahead.error !== null ? (
+        // HALF READ, it has no count to say: it says it could not be read, never nothing.
+        <SurfaceError subject={t("screens.explore.aheadSubject")} failure={ahead.error} onRetry={ahead.retry} />
+      ) : (
         <AheadRow count={toCome.length} nearest={toCome[0]}
-          onOpen={() => onOpen(changed({}, { part: "upcoming", kind: view.kind, year: view.year, mode: view.mode }))} />
+          onOpen={() => onOpen(changed({}, { part: "upcoming", kind: view.kind, mode: view.mode }))} />
       )}
       {released.error ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={released.error} onRetry={released.retry} />
