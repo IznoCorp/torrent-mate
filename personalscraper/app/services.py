@@ -41,6 +41,7 @@ from personalscraper.app.system import (
 from personalscraper.core.event_bus import EventBus
 
 if TYPE_CHECKING:
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.acquisition.completeness import FollowCompleteness
     from personalscraper.app.acquisition.follow_rules import FollowRules
     from personalscraper.app.acquisition.follows import FollowService
@@ -82,7 +83,7 @@ if TYPE_CHECKING:
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.quarantine import Quarantine
-    from personalscraper.app.tunnels.read_model import CardReads
+    from personalscraper.app.tunnels.read_model import CardReads, Queue
     from personalscraper.app.tunnels.service import TunnelService
     from personalscraper.app.tunnels.staging import StagedMedia
 
@@ -125,6 +126,7 @@ class TunnelServices:
         staged: The staged medium's verbs.
         quarantine: What the staging's quarantine holds, and its deletion.
         cards: Builds the card reads for one call (the owner is named, and the stores read, then).
+        queue: Reads the acquisition queue for an account, identical readings asked together sharing one.
         levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
             automatic trigger.
         decisions: The decisions on the tunnel path: read, resolve, unresolve, reopen, dismiss and search.
@@ -136,6 +138,7 @@ class TunnelServices:
     staged: StagedMedia
     quarantine: Quarantine
     cards: Callable[[], CardReads]
+    queue: Callable[[Actor], Queue]
     levers: PipelineLevers
     decisions: DecisionService
     decision_media: Callable[[], DecisionMedia]
