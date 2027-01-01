@@ -134,12 +134,18 @@ export function playbackRoutes(): MockRoute[] {
     route("readViewingPoster", GET, "/playback/viewings/{viewingId}/poster",
       () => refused(404, "No picture is held of this viewing.", "media.not_found")),
     route("readMediumViewings", GET, "/media/{provider}/{providerId}/viewings", viewers),
-    // The remote is off until its trial: no device, and every act refused as the server refuses it.
-    route("readRemoteDevices", GET, "/remote/devices", () => ({ devices: [] as Schemas["RemoteDevice"][] })),
+    route("readEpisodeStill", GET, "/media/{provider}/{providerId}/episodes/{season}/{episode}/still",
+      () => refused(404, "No picture is held of this episode.", "media.not_found")),
+    // The layer commands no device: none is listed, and every act is refused as by a server whose remote is off.
+    route("readRemoteDevices", GET, "/remote/devices", () => ({
+      devices: [] as Schemas["RemoteDevice"][], everReady: false,
+    })),
     // A device that says nothing: no control is drawn.
     route("readRemote", GET, "/remote/devices/{deviceId}", () => ({
       device: { id: 1, name: "Apple TV", kind: "appleTv" }, state: "silent", controls: [], audio: [], subtitles: [],
+      chapters: [], markers: [],
     })),
+    route("readRemoteResume", GET, "/remote/devices/{deviceId}/resume", () => ({})),
     route("commandRemote", POST, "/remote/devices/{deviceId}/commands", off),
     route("playOnDevice", POST, "/remote/devices/{deviceId}/play", off),
     route("changeRemoteQueue", POST, "/remote/devices/{deviceId}/queue", off),
