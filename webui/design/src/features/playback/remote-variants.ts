@@ -148,6 +148,12 @@ export const textAct = cva(
 
 export const note = cva("px-2 py-8 text-4 leading-[1.5] text-muted-foreground [&_b]:block [&_b]:text-5 [&_b]:text-foreground");
 
+/**
+ * One of the remote's panels, ABOVE THE SHEET'S DRAG BAND: they are short, and the band's 88 px lay over their first
+ * choice, which no tap reached on a phone. The sheet is still dragged by its handle and its title.
+ */
+export const remotePanel = cva("relative z-[2]");
+
 /** Around a list's pill: a finger's height for its tap, the pill keeping its own. */
 export const pillReach = cva("inline-flex min-h-[44px] items-center");
 

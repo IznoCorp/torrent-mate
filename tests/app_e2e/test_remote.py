@@ -30,7 +30,7 @@ pytestmark = pytest.mark.app_e2e
 _FILM = "/media/tmdb/949?kind=movie"
 _SHOW = "/media/tvdb/404040?kind=show"
 _TELEVISIONS = {"tv-1": "Living room", "tv-2": "Bedroom"}
-#: How long a tap is refused where the last one closed a panel (`CHAIN_MILLISECONDS`, lib/tap-guard.ts), and a little more.
+#: A little more than a tap is refused for where the last one closed a panel (`CHAIN_MILLISECONDS`, lib/tap-guard.ts).
 _SETTLE_MS = 1_200
 _CONTROLS = "playPause,stop,seekTo,skipNext,skipPrevious,audioStream,subtitleStream"
 

@@ -19,6 +19,7 @@ import {
   chooseDevice, chooseSeason, command, describe, followingItems, passage, play, queueAct, seekTo, tell, useRemoteState,
 } from "./remote-session";
 import { addAfter, decodeOffer, encodeOffer, launch, openRemote, startOn, type Offer } from "./remote-start";
+import { remotePanel } from "./remote-variants";
 import { useRemote, useTelevisions } from "./use-remote";
 import { codeOf, titleOf } from "./words";
 
@@ -422,10 +423,8 @@ function RemoteBlock({ view, deviceId, argument }: { view: string; deviceId: num
   return <MoreChoices remote={remote} />;
 }
 
-// ABOVE THE SHEET'S DRAG BAND: these panels are short, and the band's 88 px lay over their first choice, which no tap
-// reached on a phone. The sheet is still dragged by its handle and its title.
 registerBlock("remote", (block) => (
-  <div className="relative z-[2]"><RemoteBlock view={block.view} deviceId={block.deviceId} argument={block.argument} /></div>
+  <div className={remotePanel()}><RemoteBlock view={block.view} deviceId={block.deviceId} argument={block.argument} /></div>
 ));
 
 registerProducer("remote", {
