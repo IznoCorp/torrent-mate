@@ -23,6 +23,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.duplicates import item_copies
 from personalscraper.indexer.scanner._modes import (
     _purge_non_video_stream_rows,
     _scan_disk_enrich,
@@ -650,3 +651,42 @@ def test_purge_non_video_stream_rows_is_idempotent(conn: sqlite3.Connection) -> 
     )
     assert _purge_non_video_stream_rows(conn) == 1
     assert _purge_non_video_stream_rows(conn) == 0
+
+
+def test_a_video_renamed_since_it_was_read_is_read_again(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """What holds a medium's copies whole as out of date is what the pass reads again.
+
+    A rename moves the change time alone. The duplicates ask streams read since that time, so a pass that
+    looked at the modification time alone never read the video again. Nothing but a video is read for it.
+    """
+    mount = tmp_path / "TestDisk"
+    mount.mkdir()
+    disk = _seed_disk(conn, str(mount))
+    conn.execute(
+        "INSERT INTO media_item (id, kind, title, title_sort, category_id, date_created, date_modified) "
+        "VALUES (1, 'movie', 'Film', 'film', 'movies', 1, 1)"
+    )
+    conn.execute("INSERT INTO media_release (id, item_id) VALUES (1, 1)")
+    read_at = int(time.time()) - 100
+    for name in ("Film.mkv", "Film.fr.srt"):
+        (mount / name).write_bytes(b"X" * 200)
+        file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename=name)
+        conn.execute(
+            "UPDATE media_file SET release_id = 1, enriched_at = ?, mtime_ns = ?, ctime_ns = ? WHERE id = ?",
+            (read_at, (read_at - 100) * 1_000_000_000, (read_at + 50) * 1_000_000_000, file_id),
+        )
+    conn.execute(
+        "INSERT INTO media_stream (file_id, idx, kind, codec, title) "
+        "SELECT id, 0, 'video', 'V_MPEG4/ISO/AVC', '' FROM media_file WHERE filename = 'Film.mkv'"
+    )
+    [before] = item_copies(conn, 1)
+    assert {one.name: one.stale for one in before.files}["Film.mkv"]
+    wrapper = MagicMock()
+    wrapper.extract_streams.return_value = [_stream("video")]
+
+    with patch("personalscraper.indexer.scanner._modes.MediaInfoWrapper", return_value=wrapper):
+        _scan_disk_enrich(conn, disk, None, time.monotonic(), [False], 0)
+
+    assert [call.args[0] for call in wrapper.extract_streams.call_args_list] == [mount / "Film.mkv"]
+    [after] = item_copies(conn, 1)
+    assert not {one.name: one.stale for one in after.files}["Film.mkv"]

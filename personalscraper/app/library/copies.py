@@ -37,6 +37,7 @@ from personalscraper.core.path_forms import after_prefix
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
+from personalscraper.i18n import t
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from personalscraper.indexer.library_view import audio_language, shown_language
 from personalscraper.indexer.release_linker import parse_episode_span
@@ -265,6 +266,18 @@ _DURATION_TOLERANCE_PERCENT: Final[int] = 5
 
 #: What is missing of a file one of whose audio tracks names no language.
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
+_STALE: Final[str] = "streams read since the file changed"
+
+#: Each fact a file may lack, and the key of the words a person reads of it. A codec's is followed by its id.
+_FACT_WORDS: Final[dict[str, str]] = {
+    "video": "video",
+    "audio": "audio",
+    "duration": "duration",
+    "episode": "episode",
+    _UNNAMED_AUDIO: "audio_language",
+    _STALE: "outdated",
+}
+_CODEC_FACTS: Final[dict[str, str]] = {"video codec ": "video_codec", "audio codec ": "audio_codec"}
 
 #: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
 #: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
@@ -821,7 +834,7 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     duration = next((one.duration_ms for one in file.streams if one.kind == "video"), None) or None
     missing = missing_video + missing_audio + ([] if duration else ["duration"])
     missing += ["episode"] if kind == "show" and episode is None else []
-    missing += ["streams read since the file changed"] if file.stale else []
+    missing += [_STALE] if file.stale else []
     extension = PurePosixPath(file.name).suffix.lstrip(".").casefold()
     score = None
     if not missing and resolution is not None and language_token is not None:
@@ -1017,13 +1030,28 @@ def unplaced_subtitles(content: FolderContent, kind: str) -> tuple[SubtitleTrack
     return tuple(SubtitleTrack(language, forced, external=True) for language, forced in read)
 
 
+def _said(fact: str) -> str:
+    """The words a person reads of a fact a file lacks.
+
+    Args:
+        fact: The fact, as :attr:`FileFacts.missing` names it.
+
+    Returns:
+        Them, in the person's language.
+    """
+    for start, key in _CODEC_FACTS.items():
+        if fact.startswith(start):
+            return t(f"cli_library.keep_best_copy.fact.{key}", codec=fact.removeprefix(start))
+    return t(f"cli_library.keep_best_copy.fact.{_FACT_WORDS[fact]}")
+
+
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
     """Why one copy's videos cannot be paired with another's, ``None`` when they can."""
     if not copy.files:
-        return KeptWhole.FACTS_MISSING, f"{copy.folder}: video"
+        return KeptWhole.FACTS_MISSING, f"{copy.folder}: {_said('video')}"
     unplaced = [one for one in copy.files if kind == "show" and one.episode is None]
     if unplaced:
-        return KeptWhole.FACTS_MISSING, f"{copy.folder}/{unplaced[0].name}: episode"
+        return KeptWhole.FACTS_MISSING, f"{copy.folder}/{unplaced[0].name}: {_said('episode')}"
     if len({one.episode for one in copy.files}) != len(copy.files):
         return KeptWhole.SEVERAL_VIDEOS, copy.folder
     return None
@@ -1089,7 +1117,7 @@ def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole,
     for copy in copies:
         for one in copy.files:
             if one.missing is not None:
-                return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {one.missing}"
+                return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {_said(one.missing)}"
     apart = _durations_apart(copies)
     return None if apart is None else (KeptWhole.DURATIONS_DIFFER, apart)
 

@@ -955,3 +955,18 @@ def test_the_page_names_the_file_that_holds_a_copy_back() -> None:
     group = GroupReport("tmdb", "1", 1, "Film", KeptWhole.OTHER_FILES, held, ())
 
     assert held in "\n".join(_group_lines(group))
+
+
+@pytest.mark.parametrize("seed", [_replaced_since_the_last_scan, _duration_not_held, _unknown_codec])
+def test_the_missing_fact_is_said_in_the_persons_language(shelf: Shelf, seed: Callable[[Shelf], None]) -> None:
+    """A French page never carries the English words of the fact it lacks."""
+    seed(shelf)
+    said = []
+
+    for language in (Language.FR, Language.EN):
+        with use_language(language):
+            [group] = shelf.payload()["groups"]
+        assert group["reason"] == "facts_missing"
+        said.append(group["detail"].rsplit(": ", 1)[1])
+
+    assert said[0] != said[1], said

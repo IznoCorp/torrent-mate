@@ -452,6 +452,16 @@
     "copy_line": "{{verdict}} : {{folder}} (note {{score}})",
     "copy_told": "{{verdict}} : {{folder}} ({{facts}})",
     "file_line": "{{file}} : {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} octets, {{duration}} ; audio {{audio_languages}} ; sous-titres {{subtitle_languages}} ; note {{score}}",
+    "fact": {
+      "video": "piste vidéo",
+      "video_codec": "codec vidéo {{codec}} non reconnu",
+      "audio": "piste audio",
+      "audio_codec": "codec audio {{codec}} non reconnu",
+      "audio_language": "langue d’une piste audio non précisée",
+      "duration": "durée",
+      "episode": "numéro d’épisode",
+      "outdated": "pistes lues avant le dernier changement du fichier : analyser et enrichir la médiathèque, puis recommencer"
+    },
     "unnamed": "langue non précisée",
     "why_deleted": "Les copies à supprimer sont moins bien notées que celle gardée.",
     "kept_whole": "Gardé entier : {{reason}}",
