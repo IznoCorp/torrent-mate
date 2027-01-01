@@ -1,0 +1,38 @@
+// In the dark theme, the muted word reads at 4.5:1 on a tinted chip's ground.
+//
+// WHAT MAKES THIS NON-VACUOUS. The tokens are read from `theme.css` itself and mixed as the chip mixes them (a fifth
+// of the tone over the card). A media sheet's fact value paints its chip's word muted, whatever the chip's tone: on
+// the success and warning grounds it read 4.46 and 4.22.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
+const dark = css.slice(0, css.indexOf(':root[data-theme="light"] {'));
+
+/** A dark token, as linear sRGB. */
+function token(name: string): number[] {
+  const [L, C, H] = new RegExp(`--color-${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(dark)!.slice(1).map(Number);
+  const a = C * Math.cos((H * Math.PI) / 180);
+  const b = C * Math.sin((H * Math.PI) / 180);
+  const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b, L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.6996226760 * s,
+  ].map((v) => Math.min(1, Math.max(0, v)));
+}
+
+const encoded = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const luminance = (rgb: number[]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+
+describe("the dark theme's muted word on a chip", () => {
+  it.each(["success", "warning", "danger", "info", "waiting", "upcoming"])("reads at 4.5:1 on the %s ground", (tone) => {
+    // The browser mixes the two in their encoded values.
+    const ground = token(tone).map((v, at) => linear(0.2 * encoded(v) + 0.8 * encoded(token("card")[at])));
+
+    const contrast = (luminance(token("muted-foreground")) + 0.05) / (luminance(ground) + 0.05);
+
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  });
+});
