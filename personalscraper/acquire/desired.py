@@ -313,7 +313,8 @@ class SourceCriteria:
             download goes on to its end; once filed, the film is asked again above it, once
             (:mod:`personalscraper.app.acquisition.replacement`).
         by_episodes: On a season's closed row, a person took its episodes: the season is never asked whole again by
-            the engine, whose pack would bring them a second time.
+            the engine, whose pack would bring them a second time. Read only: rows written while that gesture
+            existed hold it.
     """
 
     preferred_resolution: Resolution | None = None

@@ -7,6 +7,7 @@ answer that carries none. Every title below is invented.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -140,3 +141,13 @@ def test_the_original_language_is_kept_by_an_answer_without_one(store: ConcreteA
     row = store.follow.get(fid)
     assert row is not None
     assert row.original_language == "en"
+
+
+def test_a_row_written_with_the_episodes_offered_alone_is_read_and_the_key_ignored() -> None:
+    """Rows of the store still hold ``alone``, the proposal of the removed gesture: read, and left out."""
+    blob = '{"raw": 3, "causes": {}, "accepted_audio": ["VF"], "alone": {"found": [1], "until": 1}}'
+
+    read = SearchRefusals.from_json(blob)
+
+    assert read == SearchRefusals(raw=3, accepted_audio=("VF",))
+    assert "alone" not in json.loads(read.to_json())

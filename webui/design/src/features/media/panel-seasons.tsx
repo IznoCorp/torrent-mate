@@ -28,7 +28,6 @@ import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFrac
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
 import { askForSeason } from "./season-grab";
-import { SeasonAlone } from "./season-alone";
 import { SeasonGrabPlace } from "./season-grab-place";
 import { resumeSeason } from "./season-resume";
 import { runVerb } from "../../lib/verbs";
@@ -286,9 +285,7 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {/* NO PACK, AND EPISODES FOUND ONE BY ONE: that proposal stands in the place of asking the season again. */}
-      <SeasonAlone title={follow.title} season={num} recovery={recovery} mediumKey={followKey} offered={takeOffered} />
-      {recovery?.searchRefusals?.episodesAlone !== undefined || complete || (!standing.takeable && !standing.searchedOnly) || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null
+      {complete || (!standing.takeable && !standing.searchedOnly) || requestUnread || !takeOffered || followKey === null || served.onlyListed === true ? null
         : !standing.takeable ? <SeasonGrabPlace season={num} /> : (
         <button
           type="button"

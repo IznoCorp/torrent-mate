@@ -388,7 +388,6 @@ class _SearchChainResult:
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
         unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
         unanswered_on: The trackers that did not answer the search that chose ``top``, sorted.
-        answers: On a season's search, every release the trackers answered, its episodes among them.
     """
 
     exit_path: str
@@ -404,7 +403,6 @@ class _SearchChainResult:
     sure: int = 0
     unread_cause: UnreadCause | None = None
     unanswered_on: tuple[str, ...] = ()
-    answers: tuple[TrackerResult, ...] = ()
 
 
 #: How many of the releases a search set aside whole are named in the log.
@@ -571,8 +569,6 @@ class SearchVerdict:
     """What stopped the search, when it did not conclude; ``None`` when it did."""
     unanswered_on: tuple[str, ...] = ()
     """The trackers that did not answer the search that found a release to take, sorted; empty when all did."""
-    answers: tuple[TrackerResult, ...] = ()
-    """On a season's search, every release the trackers answered, its episodes among them."""
 
 
 def _with_ratio_standing(results: list[TrackerResult], standing_of: Callable[[str], str | None]) -> list[TrackerResult]:
@@ -1372,7 +1368,6 @@ class GrabOrchestrator:
         year: int | None,
         *,
         only: frozenset[str] | None = None,
-        answers: tuple[TrackerResult, ...] | None = None,
     ) -> _QueryAttempt:
         """Run ONE tracker query and the kind-specific identity narrowing.
 
@@ -1398,7 +1393,6 @@ class GrabOrchestrator:
             original_title: The follow's original-language title (idem).
             year: The follow's release year.
             only: The trackers to ask, or ``None`` for every one.
-            answers: Releases already read, narrowed in place of asking any tracker.
 
         Returns:
             The :class:`_QueryAttempt` for this query.
@@ -1411,9 +1405,7 @@ class GrabOrchestrator:
         # failures come back as taxa on the outcome — see _search_chain.
         try:
             outcome: SearchOutcome = (
-                SearchOutcome(results=list(answers), trackers_queried=1)
-                if answers is not None
-                else self._tracker_registry.search_candidates(query, media_type, year)
+                self._tracker_registry.search_candidates(query, media_type, year)
                 if only is None
                 else self._tracker_registry.search_candidates(query, media_type, year, only=only)
             )
@@ -1580,7 +1572,6 @@ class GrabOrchestrator:
         *,
         exclude_hashes: frozenset[str] = frozenset(),
         picked: bool = False,
-        answers: tuple[TrackerResult, ...] | None = None,
     ) -> _SearchChainResult:
         """Run the chain, and never conclude « nothing » from a search read in part (row 709).
 
@@ -1595,15 +1586,12 @@ class GrabOrchestrator:
             profile: The effective :class:`QualityProfile`.
             exclude_hashes: Lowercase info-hashes to drop from ranking.
             picked: Whether a person named the release: a name that states no year is then theirs to judge.
-            answers: Releases already read, chosen from in place of asking any tracker.
 
         Returns:
-            The chain's result, or the inconclusive verdict of what could not be read. A season's carries what the
-            trackers answered, its episodes among them.
+            The chain's result, or the inconclusive verdict of what could not be read.
         """
         unread: list[_SearchChainResult] = []
         unanswered: set[str] = set()
-        seen: list[TrackerResult] = []
         result = self._search_chain_read(
             item,
             profile,
@@ -1611,11 +1599,7 @@ class GrabOrchestrator:
             unread=unread,
             unanswered=unanswered,
             picked=picked,
-            answers=answers,
-            seen=seen,
         )
-        if item.kind == "season":
-            result = replace(result, answers=tuple({_release_key(one): one for one in seen}.values()))
         if result.top is not None and unread:
             # The best of what was READ: a better release may be at the tracker that did not answer. The release is
             # taken at once, and the verdict names the trackers for the screens to say.
@@ -1647,8 +1631,6 @@ class GrabOrchestrator:
         unread: list[_SearchChainResult],
         unanswered: set[str],
         picked: bool = False,
-        answers: tuple[TrackerResult, ...] | None = None,
-        seen: list[TrackerResult],
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
 
@@ -1732,8 +1714,6 @@ class GrabOrchestrator:
                 in error or held off beside a healthy one) or not at all (a retry's outage).
             unanswered: Receives the names of the trackers those queries were not answered by.
             picked: Whether a person named the release (:meth:`grab`).
-            answers: Releases already read, chosen from in place of asking any tracker.
-            seen: Receives every release the trackers answered, before any narrowing.
 
         Returns:
             A :class:`_SearchChainResult` whose ``exit_path`` is one of the
@@ -1761,8 +1741,7 @@ class GrabOrchestrator:
         judge = self._judge_of(item, title, original_title)
         spellings = search_spellings(item, title, original_title, year, other_titles=self._other_titles_of(item))
         first_query = spellings[0][1]
-        first = self._query_and_narrow(item, first_query, title, original_title, year, answers=answers)
-        seen.extend(first.raw)
+        first = self._query_and_narrow(item, first_query, title, original_title, year)
         if first.hard_stop is not None:
             return first.hard_stop
         if first.partly_unread:
@@ -1821,7 +1800,7 @@ class GrabOrchestrator:
         chosen = first
         served = _served(first)
         answered = first.answered
-        for kind, retry_query in spellings[1:] if answers is None else []:
+        for kind, retry_query in spellings[1:]:
             waiting = answered - served
             if served and not waiting:
                 break
@@ -1838,7 +1817,6 @@ class GrabOrchestrator:
             retried = self._query_and_narrow(
                 item, retry_query, title, original_title, year, only=waiting if served else None
             )
-            seen.extend(retried.raw)
             if retried.hard_stop is not None:
                 # The retry could not be read: the first attempt's verdict is not overwritten, and
                 # what this spelling holds is not known either (row 709).
@@ -2314,27 +2292,6 @@ class GrabOrchestrator:
         """
         return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes))
 
-    def search_among(
-        self,
-        item: WantedItem,
-        profile: QualityProfile,
-        answers: tuple[TrackerResult, ...],
-        *,
-        exclude_hashes: frozenset[str] = frozenset(),
-    ) -> SearchVerdict:
-        """State what :meth:`search` would take for a want among releases already read. Asks no tracker.
-
-        Args:
-            item: The wanted item.
-            profile: The effective quality profile.
-            answers: The releases read, by another search.
-            exclude_hashes: Lowercase info-hashes to drop from ranking.
-
-        Returns:
-            The verdict, by the chain :meth:`search` runs.
-        """
-        return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes, answers=answers))
-
     @staticmethod
     def _verdict_of(item: WantedItem, result: _SearchChainResult) -> SearchVerdict:
         """State what a run of the shared chain concluded, by the table of :meth:`search`.
@@ -2385,7 +2342,6 @@ class GrabOrchestrator:
             not_freeleech_on=result.not_freeleech_on,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
             unanswered_on=result.unanswered_on,
-            answers=result.answers,
         )
 
     def grab(

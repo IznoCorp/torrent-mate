@@ -62,6 +62,10 @@ class _HoldsNothing:
         return False
 
 
+#: The trackers did not answer: the request stands as it is, where a season nothing is found of goes by its episodes.
+_UNANSWERED = SearchVerdict(disposition="retryable", outcome="trackers_unavailable", found=None)
+
+
 @dataclass
 class World:
     """Both databases, and the engine as the composition root wires it.
@@ -266,6 +270,7 @@ def test_a_season_one_episode_of_which_nothing_brings_is_searched(world: World) 
     """Half a season added by hand refuses no season asked whole."""
     world.ask("season")
     world.by_hand("episode")
+    world.trackers.search.return_value = _UNANSWERED
     world.engine().run_search()
     world.trackers.search.assert_called_once()
 
@@ -331,6 +336,7 @@ def test_a_journey_that_brings_nothing_holds_nothing_back(
     """Ended without filing, or carrying no medium: the request is searched, and its release taken."""
     row = world.ask(kind)
     world.by_hand(kind, state, **facts)
+    world.trackers.search.return_value = _UNANSWERED
     world.engine().run_search()
     world.trackers.search.assert_called_once()
     world.acquire.wanted.set_status(row, "available")
@@ -375,6 +381,7 @@ def test_journeys_nobody_can_read_open_search_and_take_nothing(
         assert world.detect() == []
     assert "acquire.arriving.unread" in caplog.text
     row = world.acquire.wanted.add(_request(kind, followed))
+    world.trackers.search.return_value = _UNANSWERED
     world.engine().run_search()
     world.trackers.search.assert_not_called()
     file.write_bytes(whole)

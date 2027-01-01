@@ -309,9 +309,6 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   grabSeasonForFollow: {
     method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",
   },
-  takeSeasonEpisodes: {
-    method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/episodes", holding: "held",
-  },
   grabForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/grab", holding: "held" },
   // « NE PLUS ATTENDRE CET ÉPISODE » writes a mark and closes requests that hold nothing to file; no file, no
   // torrent goes, and `resumeSeason` takes the mark back: held like the unfollow it is the episode's twin of.

@@ -81,7 +81,6 @@ _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
         "restoreFollow",
         "updateFollow",
         "grabSeasonForFollow",
-        "takeSeasonEpisodes",
         "setAcquisitionPause",
         "resumeSeason",
         "setAcquisitionProfile",

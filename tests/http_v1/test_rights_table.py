@@ -162,13 +162,13 @@ def test_a_write_names_exactly_one_right() -> None:
 
 
 def test_own_scoped_equals_the_maquette() -> None:
-    """The operations whose target decides « own or any » are the maquette's twelve."""
+    """The operations whose target decides « own or any » are the maquette's eleven."""
     match = _OWN_SCOPED.search(_MAQUETTE_TABLE.read_text(encoding="utf-8"))
     assert match is not None
 
     # The TypeScript list ends with a trailing comma, which JSON refuses.
     assert frozenset(json.loads(re.sub(r",\s*\]", "]", match.group(1)))) == OWN_SCOPED
-    assert len(OWN_SCOPED) == 12
+    assert len(OWN_SCOPED) == 11
 
 
 def test_right_is_the_contract_enum() -> None:

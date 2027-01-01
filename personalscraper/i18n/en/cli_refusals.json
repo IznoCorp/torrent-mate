@@ -67,8 +67,6 @@
     "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
     "held": "“{{title}}” is already in your library: nothing was downloaded again.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
-    "season_pack_found": "A pack of this season was found: its episodes are not taken one by one.",
-    "nothing_to_take": "No episode of this season is left to take one by one.",
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
     "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
     "still_arriving": "Its download is still awaited: nothing has changed.",

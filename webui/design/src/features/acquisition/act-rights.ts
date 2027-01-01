@@ -74,8 +74,6 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "request-drop": { rights: ["acquisition.follow"] },
   // « NE PLUS ATTENDRE CET ÉPISODE » acts on ONE acquisition: piloting, on one's own follow or on every one.
   "episode-set-aside": PILOT,
-  // « PRENDRE LES ÉPISODES » of a season with no pack: whoever may ask the season.
-  "season-episodes": PILOT,
   rescrape: { rights: ["library.rescrape"] },
   // A SETTING'S PANEL, where a cost limit refused every release: read by whoever may read Réglages.
   "open-setting": { rights: ["configuration.view"] },
