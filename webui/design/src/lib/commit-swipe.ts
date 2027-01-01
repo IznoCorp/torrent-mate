@@ -93,8 +93,8 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
     if (released.axis !== "x") return;
     released.card.classList.remove(DRAG_MARK);
     click.end(released.offset);
-    // A GESTURE THE BROWSER TOOK BACK decides nothing, as on a pile's card.
-    if (!taken && Math.abs(released.offset) > COMMIT_TRAVEL_PIXELS) {
+    // A GESTURE THE BROWSER TOOK BACK, or whose row has left, decides nothing: another row bears its place by then.
+    if (!taken && released.row.isConnected && Math.abs(released.offset) > COMMIT_TRAVEL_PIXELS) {
       const left = released.offset < 0;
       released.card.style.transform = `translateX(${left ? -FLIGHT_PIXELS : FLIGHT_PIXELS}px)`;
       (left ? swipe.onLeft : swipe.onRight)(released.row);

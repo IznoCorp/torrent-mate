@@ -473,6 +473,37 @@ def test_a_card_that_leaves_the_pile_in_the_hand_decides_for_no_other(
     assert [url for url in told if "/suggestions/" in url] == []
 
 
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_row_that_leaves_the_list_in_the_hand_decides_for_no_other(
+    app_server: AppServer, signed_in_page: Page, side: int
+) -> None:
+    """Released to a side, it decided for the next row, which had taken its place."""
+    page = signed_in_page
+    rows = _serve(page)
+    told: list[str] = []
+    page.on("request", lambda request: told.append(request.url) if request.method != "GET" else None)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=list]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.wait_for_timeout(400)
+    drawn = "() => [...document.querySelectorAll('#sugitems [data-panel]')].map((one) => one.dataset.panel)"
+    before = page.evaluate(drawn)
+    room = page.locator("#sugitems [data-panel]").nth(1).bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] / 2
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle + side * 60, height, steps=4)
+
+    del rows[1]
+    _read_again(page, "**/api/v1/acquisition/suggestions*")
+    page.mouse.move(middle + side * 130, height, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(800)
+    assert [url for url in told if "/suggestions/" in url] == []
+    assert page.evaluate(drawn)[:9] == [before[0], *before[2:10]]
+
+
 def test_a_fold_half_under_the_head_opens_where_it_is(app_server: AppServer, signed_in_page: Page) -> None:
     """What the reader opens pushes down what is under it, and its heading stays under the finger."""
     page = signed_in_page

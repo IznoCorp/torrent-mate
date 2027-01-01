@@ -22,7 +22,7 @@ keepPicturesInPlace(frame);
 const card = Object.assign(new heard.Element_(), {
   style: {} as Record<string, string>, classList: { add: () => undefined, remove: () => undefined },
 });
-const row = Object.assign(new heard.Element_(), { dataset: {} as Record<string, string>, querySelector: () => card });
+const row = Object.assign(new heard.Element_(), { dataset: {} as Record<string, string>, isConnected: true, querySelector: () => card });
 const tell = (name: string, event: unknown) => (heard.listeners[name] ?? []).forEach((listener) => listener(event));
 
 /**
