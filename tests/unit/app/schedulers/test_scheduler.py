@@ -37,7 +37,12 @@ _ADMIN = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), a
 _READ_ONLY = Actor.system(InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True), account_id=_ACCOUNT, name="admin")
 
 #: The acquisition passes, by the job's id.
-_PASSES = {JobKind.DETECT: JobId.FOLLOW_DETECT, JobKind.SEARCH: JobId.SEARCH, JobKind.GRAB: JobId.GRAB}
+_PASSES = {
+    JobKind.DETECT: JobId.FOLLOW_DETECT,
+    JobKind.SEARCH: JobId.SEARCH,
+    JobKind.GRAB: JobId.GRAB,
+    JobKind.RATIO: JobId.RWK,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -581,3 +586,26 @@ def test_a_refused_ask_is_not_retried_at_every_tick(world: _World) -> None:
     state = world.store.schedules.get(JobId.HEALTH_CHECK)
     assert state is not None
     assert (state.last_boundary, state.last_asked_at) == (_at(2026, 11, 27, 4, 20), None)
+
+
+def test_a_gated_job_is_asked_only_while_its_gate_is_open(world: _World) -> None:
+    """RWK's pass is not even asked while it is off; turned on, what passed while it was off is not asked."""
+    open_ = [False]
+    world.write({"enabled": True})
+    scheduler = Scheduler(
+        store=world.store,
+        runs=world.runs,
+        system_actor=lambda: world.actor,
+        schedules=LiveSchedules(world.config_dir, SchedulesConfig(), clock=lambda: world.now),
+        environment=Environment.PROD,
+        gates={JobId.RWK: lambda: open_[0]},
+    )
+    world.scheduler = scheduler
+    start = datetime(2027, 1, 4, 0, 0).timestamp()
+
+    asked = [job for hour in range(9) for job in world.jobs(start + hour * 3600)]
+    assert JobId.RWK not in asked
+
+    open_[0] = True
+    asked = [job for hour in range(9, 14) for job in world.jobs(start + hour * 3600 + 2700)]
+    assert asked.count(JobId.RWK) == 1

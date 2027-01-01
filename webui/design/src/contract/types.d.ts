@@ -5565,7 +5565,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "rwk";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;

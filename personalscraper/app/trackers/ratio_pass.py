@@ -17,7 +17,7 @@ import os
 import shutil
 import sqlite3
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -80,7 +80,7 @@ class RatioClient(Protocol):
         source: TorrentSource,
         *,
         category: str | None = None,
-        tags: list[str] | None = None,
+        tags: Sequence[str] = (),
         paused: bool = False,
         limits: TorrentLimits | None = None,
         save_path: Path | None = None,

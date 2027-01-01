@@ -85,6 +85,8 @@ _SPECS: Final = (
     JobSpec(JobId.OWED_RETRY, "35 * * * *", "55 * * * *", quiet=True),
     # Hourly: one read per account and hundred titles of its Plex watchlist, which publishes no limit.
     JobSpec(JobId.PLEX_WATCHLIST, "5 * * * *", "55 * * * *", quiet=True),
+    # RWK's pass: every four hours, and asked only while ``rwk.mode`` is not off and a tracker is on.
+    JobSpec(JobId.RWK, "30 */4 * * *", "45 */4 * * *"),
 )
 
 #: Every scheduled job, by id.
@@ -92,7 +94,7 @@ JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec 
 
 
 #: The jobs asked as acquisition passes: they have no job body.
-PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB})
+PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB, JobId.RWK})
 
 
 def cadence(job: JobId, environment: Environment, schedules: SchedulesConfig) -> Cadence:

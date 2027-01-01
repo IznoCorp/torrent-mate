@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -15,6 +15,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api._contracts import ApiError, ProviderName
 from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource
+from personalscraper.api.torrent.qbittorrent import _limit_kwargs
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.trackers.ratio_pass import RatioDeps, RatioRunner, last_pass
 from personalscraper.app.trackers.ratio_rules import Titles
@@ -106,7 +107,7 @@ class Client:
         source: TorrentSource,
         *,
         category: str | None = None,
-        tags: list[str] | None = None,
+        tags: Sequence[str] = (),
         paused: bool = False,
         limits: TorrentLimits | None = None,
         save_path: Path | None = None,
@@ -116,9 +117,15 @@ class Client:
         if self.fails is not None:
             raise self.fails
         self.added.append(
-            {"hash": source.info_hash, "category": category, "tags": tags, "limits": limits, "save_path": save_path}
+            {
+                "hash": source.info_hash,
+                "category": category,
+                "tags": list(tags),
+                "limits": limits,
+                "save_path": save_path,
+            }
         )
-        self.hold(source.info_hash, self.sizes.get(source.info_hash, GIB), tags or [], category)
+        self.hold(source.info_hash, self.sizes.get(source.info_hash, GIB), list(tags), category)
         return source.info_hash
 
     def hold(self, info_hash: str, size: int, tags: list[str], category: str | None = None, name: str = "held") -> None:
@@ -505,3 +512,12 @@ def test_only_the_last_passes_are_kept(world: World) -> None:
         world.runner().run(f"r{number:02d}", by_hand=False)
     rows = world.store._ensure_open().execute("SELECT COUNT(*) FROM ratio_pass").fetchone()[0]
     assert rows == 20 and last_pass(world.store).run_uid == "r24"  # type: ignore[union-attr]
+
+
+def test_a_ratio_torrent_is_added_outside_every_limit_of_the_client() -> None:
+    """No global ratio, time or idle limit may pause or remove it while it owes its seeding."""
+    assert _limit_kwargs(TorrentLimits(ratio=-1, seed_time_minutes=-1)) == {
+        "ratio_limit": -1,
+        "seeding_time_limit": -1,
+        "inactive_seeding_time_limit": -1,
+    }

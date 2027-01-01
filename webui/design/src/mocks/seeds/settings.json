@@ -1594,6 +1594,19 @@
         "type": "schedule",
         "raw": "5 * * * *",
         "fallback": "5 * * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.rwk.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.rwk.cron",
+        "type": "schedule",
+        "raw": "30 */4 * * *",
+        "fallback": "30 */4 * * *"
       }
     ]
   }

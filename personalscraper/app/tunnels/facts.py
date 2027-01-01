@@ -294,7 +294,7 @@ def coming_by_itself(runs: QueueRepository, item: WantedItem) -> bool:
     running = [one for one in runs.running(Lane.ACQUISITION) if one.kind is RunKind.ACQUISITION]
     if item.status == _SEARCHING_ROW:
         # A PASS OVER THE WHOLE QUEUE holds it too; with no pass running, its claim is one a crash left.
-        return any(one.job.kind is not JobKind.DETECT for one in running)
+        return any(one.job.kind not in (JobKind.DETECT, JobKind.RATIO) for one in running)
     return _being_taken(item, takes_under_way(runs))
 
 

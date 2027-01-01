@@ -529,7 +529,8 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé."
+      "schedules.jobs.plex-watchlist-refresh.cron": "La liste de lecture Plex de chaque compte est relue : ses titres sont proposés, rien n'est téléchargé.",
+      "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -1903,12 +1904,14 @@
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed",
         "owed-retry": "Rattrapage de ce qui manque aux médias",
-        "plex-watchlist-refresh": "Lecture des listes Plex"
+        "plex-watchlist-refresh": "Lecture des listes Plex",
+        "rwk": "Recherche pour le ratio (RWK)"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
+        "rwk": "Recherche pour le ratio",
         "dispatch": "Rangement sur les disques",
         "scrape-resolve": "Reprise d'identification",
         "library-search": "Recherche dans la médiathèque",

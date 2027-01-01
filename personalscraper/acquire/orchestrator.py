@@ -111,7 +111,14 @@ from personalscraper.acquire.profile_override import language_scored, ranking_fo
 from personalscraper.acquire.refusals import TAKEN_CAUSES, RefusalCause, WantedKind
 from personalscraper.acquire.show_length import SeasonLength, longest_held
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
+from personalscraper.api.torrent._base import (
+    TorrentLimits,
+    category_refusal,
+    in_sandbox,
+    is_ratio,
+    lookup_scoped,
+    whole_hashes,
+)
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
@@ -969,6 +976,26 @@ def _payload_tried(source: TorrentSource, exclude_hashes: frozenset[str]) -> boo
         log.info("acquire.grab.tried_hash", info_hash=info_hash)
         return True
     return False
+
+
+def _ratio_held(client: object, source: TorrentSource) -> bool:
+    """Say whether the client already holds a release's payload as one of RWK's ratio torrents.
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+
+    Returns:
+        ``True`` when a torrent of that hash carries a ``rwk-`` tag; ``False`` when none does, or when the
+        client cannot be asked (the scope checks and the add then answer).
+    """
+    if not isinstance(client, TorrentLister):
+        return False
+    try:
+        info_hash = source.info_hash.lower()
+    except ValueError:
+        return False
+    return any(item.hash.lower() == info_hash and is_ratio(item) for item in client.get_by_hashes({info_hash}))
 
 
 def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
@@ -2523,6 +2550,9 @@ class GrabOrchestrator:
                     break
                 if _payload_tried(attempt.source, exclude_hashes):
                     refusal: str | None = "tried_hash"
+                elif _ratio_held(self._torrent_client, attempt.source):
+                    # RWK's torrent is never filed: taken as this request's, it would wait for ever.
+                    refusal = "ratio_hash"
                 elif isinstance(self._scope, TorrentScope):
                     refusal = _scope_refusal(self._torrent_client, attempt.source, self._scope)
                 elif self._sandbox_categories:
@@ -2531,7 +2561,7 @@ class GrabOrchestrator:
                     break
                 if refusal is None:
                     break
-                if refusal not in ("shared_hash", "sandbox_hash", "tried_hash"):
+                if refusal not in ("shared_hash", "sandbox_hash", "tried_hash", "ratio_hash"):
                     return self._retryable(media_ref, refusal, chosen=attempt.chosen)
                 remaining = [pair for pair in remaining if pair[0] is not attempt.chosen]
                 if not remaining:

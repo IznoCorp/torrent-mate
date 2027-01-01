@@ -84,6 +84,7 @@ from personalscraper.acquire.download_readings import READ_EVERY_S
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
+from personalscraper.app.configuration.switches import LiveSwitches
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.history.passages import record_left_passages, record_passage
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
@@ -525,6 +526,7 @@ class Supervisor:
             service=services.tunnels.tunnels,
             actor=services.credentials.system_actor,
         )
+        switches = LiveSwitches(resolve_config_path(), config)
         scheduler = Scheduler(
             store=services.app_store,
             runs=services.runs,
@@ -534,6 +536,8 @@ class Supervisor:
             # The library's lists read English until the job has run once, and a card whose title waits names its
             # medium otherwise than its sheet: a deployment asks the job at its start.
             first_fills={JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config)},
+            # RWK is not even asked while it is off: nothing is queued, nothing is recorded.
+            gates={JobId.RWK: lambda: bool(switches.read().rwk.active_trackers())},
         )
         return cls(
             store=services.app_store,
@@ -1343,7 +1347,7 @@ class Supervisor:
         Args:
             request: The settled request, whose worker is gone.
         """
-        if request.kind is not RunKind.ACQUISITION or request.job.kind is JobKind.DETECT:
+        if request.kind is not RunKind.ACQUISITION or request.job.kind in (JobKind.DETECT, JobKind.RATIO):
             return
         db_path = self._config.acquire.db_path
         if db_path is None or request.admitted_at is None:
@@ -1622,6 +1626,10 @@ class Supervisor:
             return min(runs.queued(lane), key=lambda request: request.cross_seed_rank, default=None)
         if lane is Lane.ACTS:
             return next((request for request in runs.queued(lane) if request.uid not in held), None)
+        if lane is Lane.ACQUISITION:
+            # RWK's pass waits for every ordinary one: what a person follows comes before the ratio.
+            queued = runs.queued(lane)
+            return next((one for one in queued if one.job.kind is not JobKind.RATIO), next(iter(queued), None))
         if lane is not Lane.TUNNEL:
             return runs.first_queued(lane)
         return next(iter(self._lanes.tunnel_turns(held)), None)

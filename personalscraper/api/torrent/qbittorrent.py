@@ -1609,6 +1609,9 @@ def _limit_kwargs(limits: TorrentLimits | None) -> dict[str, object]:
         out["ratio_limit"] = limits.ratio
     if limits.seed_time_minutes is not None:
         out["seeding_time_limit"] = limits.seed_time_minutes
+        if limits.seed_time_minutes == -1:
+            # « No time limit » holds for an idle torrent too, or the client's global one would stop it.
+            out["inactive_seeding_time_limit"] = -1
     if limits.up_bytes_per_s is not None:
         out["upload_limit"] = limits.up_bytes_per_s
     if limits.down_bytes_per_s is not None:

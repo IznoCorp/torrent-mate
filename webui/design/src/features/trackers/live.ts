@@ -22,6 +22,13 @@ export const trackersLiveRules: readonly LiveRule[] = [
     because: "a pass of RWK, or a take, moves its candidates, what it took today and the torrents it holds",
   },
   {
+    types: ["RunQueued", "RunSettled"],
+    keys: [RATIO_PASS_KEY],
+    when: (data) => data.kind === "acquisition",
+    sample: { kind: "acquisition" },
+    because: "« look now » and « take » are queued requests: the page says one is pending until it settles",
+  },
+  {
     types: ["TunnelResumed"],
     keys: [TRACKERS_KEY],
     because:

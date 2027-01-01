@@ -17,7 +17,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
-from personalscraper.http_v1.models.ratio_keeper import RatioKeeperModel
+from personalscraper.http_v1.models.ratio_keeper import RatioKeeperModel, RatioPassStateModel, RatioRunQueuedModel
 from personalscraper.http_v1.models.ratio_measures import RatioCostsModel, TorrentYieldModel
 from personalscraper.http_v1.models.trackers import BrokenObligationModel, TrackerLedgerModel, TrackerModel
 
@@ -151,6 +151,84 @@ def read_ratio_keeper(
         The room; what cannot be read is unknown, never 0.
     """
     return RatioKeeperModel.from_keeper(app_services.trackers.keeper.read(signed_in))
+
+
+#: The refusals of RWK's read and of « look now ».
+_RATIO_RESPONSES: Final = PROBLEM_RESPONSES
+
+#: « Take »'s: 404 for a candidate the last pass does not list.
+_TAKE_RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
+
+
+@router.get(
+    "/trackers/ratio-keeper/pass",
+    operation_id="readRatioPass",
+    response_model=RatioPassStateModel,
+    status_code=200,
+    responses=_RATIO_RESPONSES,
+)
+def read_ratio_pass(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RatioPassStateModel:
+    """RWK's latest pass and what is pending.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Both.
+    """
+    return RatioPassStateModel.from_state(app_services.trackers.ratio.read(signed_in))
+
+
+@router.post(
+    "/trackers/ratio-keeper/pass",
+    operation_id="runRatioPass",
+    response_model=RatioRunQueuedModel,
+    status_code=202,
+    responses=_RATIO_RESPONSES,
+)
+def run_ratio_pass(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RatioRunQueuedModel:
+    """Ask a pass of RWK now.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The queued request's uid.
+    """
+    return RatioRunQueuedModel(run_uid=app_services.trackers.ratio.run(signed_in))
+
+
+@router.post(
+    "/trackers/ratio-keeper/candidates/{candidateId}/take",
+    operation_id="takeRatioCandidate",
+    response_model=RatioRunQueuedModel,
+    status_code=202,
+    responses=_TAKE_RESPONSES,
+)
+def take_ratio_candidate(
+    candidate_id: Annotated[str, Path(alias="candidateId", description="the candidate of the last pass")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RatioRunQueuedModel:
+    """Ask the take of one candidate.
+
+    Args:
+        candidate_id: The candidate.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The queued request's uid.
+    """
+    return RatioRunQueuedModel(run_uid=app_services.trackers.ratio.take(signed_in, candidate_id))
 
 
 @router.post(

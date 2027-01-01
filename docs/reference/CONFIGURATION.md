@@ -300,6 +300,9 @@ The seeding obligations the economy block carries, and how the application reads
 | `cross_seed.min_delay_between_searches_s` | seconds | 30 | The throttle between two searches, shared by every process. |
 | `cross_seed.exclude_recent_search_days` | int | 3 | A torrent searched within this many days is skipped. |
 | `cross_seed.verify_timeout_s` | seconds | 900 | How long to wait for the client to recheck an injected cross-seed; a check still running at the deadline rejects it (`verify_timeout`), one finished under 100 % is rejected at once (`recheck_failed`). |
+| `rwk.mode` | string | `off` | RWK (`docs/features/rwk/DESIGN.md`): `off` searches and downloads nothing, `trial` says what it would take, `on` takes. Read live. |
+| `rwk.trackers.<name>.enabled` | bool | false | Whether RWK searches and takes on `c411`, `v3x` or `draupnirr`. Read live. |
+| `rwk.trackers.<name>.batch` | int | 10 | The most torrents RWK takes from that tracker in 24 hours (1 to 50). Read live. |
 | `rwk.disk_ceiling_gb` | GiB | 100 | The most RWK's ratio torrents may take, every tracker and every environment of the shared client together. Read live. |
 | `rwk.free_space_floor_gb` | GiB | 150 | The free space RWK must leave on its disk. Read live. |
 | `rwk.download_dir` | path | none | Where the ratio torrents arrive; absolute, and refused when it meets the completed downloads or the staging area. Read live. |

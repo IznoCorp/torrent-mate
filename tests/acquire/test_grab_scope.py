@@ -22,7 +22,7 @@ import qbittorrentapi
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import WantedItem, grab_failure_of
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import build_acquire_store
@@ -670,3 +670,32 @@ def test_a_hash_the_production_instance_holds_is_refused_by_a_sandbox_whose_clie
     assert outcome.disposition != "success"
     assert outcome.reason == "shared_hash"
     qbit.torrents_add.assert_not_called()
+
+
+@pytest.mark.parametrize("scope", [None, SCOPE])
+def test_a_release_rwk_holds_gives_way_to_the_next_one(scope: TorrentScope | None) -> None:
+    """A payload RWK keeps for the ratio is never filed: the follow takes the next release, never that one."""
+    client = _SharedClient()
+    held = SimpleNamespace(hash=INFO_HASH, category=None, tags=["c411", "rwk-prod"])
+    client.get_by_hashes = lambda hashes: [held] if INFO_HASH in hashes else []  # type: ignore[method-assign]
+    orch = _orchestrator(client, scope=scope, candidates=[_candidate("t1", None, 50), _candidate("t2", None, 40)])
+    added: list[str] = []
+    client.add = lambda source, **kwargs: added.append(source.info_hash) or source.info_hash  # type: ignore[method-assign]
+
+    outcome = _grab(orch, _source(), _source("beef5678"))
+
+    assert outcome.disposition == "success"
+    assert added == ["beef5678"]
+
+
+def test_a_release_rwk_holds_with_no_other_is_said_already_in_the_client() -> None:
+    """With nothing else to take, nothing is added and the row says the torrent is in the client for another use."""
+    client = _SharedClient()
+    held = SimpleNamespace(hash=INFO_HASH, category=None, tags=["rwk-prod"])
+    client.get_by_hashes = lambda hashes: [held]  # type: ignore[method-assign]
+
+    outcome = _grab(_orchestrator(client, scope=None))
+
+    assert client.add_calls == []
+    assert (outcome.disposition, outcome.reason) == ("retryable", "ratio_hash")
+    assert grab_failure_of("ratio_hash") == "already_in_client"

@@ -150,7 +150,12 @@ _ORPHAN_PREFIXES: Final = (
 _DISPATCH_STAGES: Final = (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX, MERGE_TMP_PREFIX)
 
 #: The command each acquisition job records, as its pass records it.
-_PASS_KINDS: Final = {JobId.FOLLOW_DETECT: JobKind.DETECT, JobId.SEARCH: JobKind.SEARCH, JobId.GRAB: JobKind.GRAB}
+_PASS_KINDS: Final = {
+    JobId.FOLLOW_DETECT: JobKind.DETECT,
+    JobId.SEARCH: JobKind.SEARCH,
+    JobId.GRAB: JobKind.GRAB,
+    JobId.RWK: JobKind.RATIO,
+}
 
 #: The two jobs that record one command: each told by the scan mode it runs.
 _SCAN_MODES: Final = {JobId.INDEX_FULL: "full", JobId.INDEX_ENRICH: "enrich"}

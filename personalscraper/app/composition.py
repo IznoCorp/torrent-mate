@@ -1413,6 +1413,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.ratio_control import RatioControlService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ratio_keeper import RatioKeeperService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ratio_measures import RatioMeasureService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
@@ -1528,7 +1529,13 @@ def _build_tracker_services(
         cross_seed=cross_seed,
         uploads=uploads,
         measures=RatioMeasureService(open_store),
-        keeper=RatioKeeperService(session, switches=switches),
+        keeper=RatioKeeperService(
+            session,
+            switches=switches,
+            open_store=open_store,
+            engine_running=lambda: runs.queue_view().lease_live,
+        ),
+        ratio=RatioControlService(open_store, runs, switches=switches),
     )
 
 
