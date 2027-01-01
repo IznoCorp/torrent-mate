@@ -660,6 +660,9 @@
   },
   "screens": {
     "playback": {
+      "devicesSubject": "the devices",
+      "noDevice": "No device can be controlled right now.",
+      "deviceIdle": "Nothing playing",
       "tabNow": "Now playing",
       "tabHistory": "History",
       "nowSubject": "what is playing",
@@ -6452,6 +6455,7 @@
     "standing": {"held": "In the library", "followed": "Followed", "requested": "Requested"},
     "notInterested": "Not interested",
     "skip": "Skip",
+    "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
     "noSeedRest": "A suggestion resembles a title of your library or a followed one: the library is empty and nothing is followed.",
@@ -6517,13 +6521,9 @@
   "access": {
     "rights": {
       "playback": {
-        "command": "command the televisions",
+        "command": "control playback",
         "stop": "stop anybody's playback",
-        "view": "see playbacks and one's own history",
-        "see": {
-          "home": "see what the home is watching",
-          "all": "see everybody's viewings"
-        }
+        "view": "see who watches what"
       },
       "library": {
         "read": "view the library",

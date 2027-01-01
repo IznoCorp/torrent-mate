@@ -417,6 +417,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # O4/D5: re-assert global transfer caps at every run start — idempotent,
         # self-healing (a client restart that lost the limits gets them back here).
         self._orchestrator.apply_global_caps()
+        if wanted_ids is not None:
+            wanted_ids = self._with_split_episodes(wanted_ids)
         # A scoped instance whose category cannot receive adds skips the whole pass
         # (one logged cause) rather than searching trackers for every item to refuse each.
         if not self._orchestrator.scope_allows_grab():
@@ -934,6 +936,25 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         ]
         rows.sort(key=lambda row: row.episode or 0)
         return rows if limit is None else rows[: max(0, limit + 1 - len(queue))]
+
+    def _with_split_episodes(self, wanted_ids: frozenset[int]) -> frozenset[int]:
+        """Add to the rows a pass is held to the episodes of each season among them that fell back to them.
+
+        Args:
+            wanted_ids: The rows the pass is held to.
+
+        Returns:
+            Them, and those episode rows: a season tapped that has no pack is its episodes, taken by the same pass.
+        """
+        found = set(wanted_ids)
+        for row in (self._store.wanted.get(one) for one in wanted_ids):
+            if row is not None and row.kind == "season" and row.status == "fallback_episodes":
+                found.update(
+                    one.id
+                    for one in self._store.wanted.list_for_followed(row.followed_id, kind="episode")
+                    if one.season == row.season and one.id is not None
+                )
+        return frozenset(found)
 
     def _without_unreleased_films(
         self, head: list[WantedItem], today: date, *, lead_days: int

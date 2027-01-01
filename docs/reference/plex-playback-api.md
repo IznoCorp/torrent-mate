@@ -29,11 +29,16 @@ no poster of, and what the remote asks (below).
 
 ## Who sees what
 
-Who watches what, now and before, is the Admin's by default: no seeded role holds `playback.view`,
-`playback.see.home` nor `playback.see.all` (the operator, 2027-01-01). An account given `playback.view` sees its own,
-the plex.tv identity it is linked to; the two others widen it. `playback.command`, held by the household and the
-Admin by default and not by guests, opens the remote, which names nobody. `playback.stop` ends anybody's playback
-and is held by no role. Neither Plex's identifiers, session ids nor tokens are served.
+`playback.view` sees who watches what: what plays now, the history, its filters and pictures, a sheet's « Vu par »,
+everybody's; without it none of it is read nor its events relayed. It is the Admin's alone by default, and
+everybody's history is recorded whoever may read it. `playback.command` is the remote, the home role's by default:
+the devices it may command and what is on the one commanded, through the remote's own reads, which name nobody (no
+watcher, no author of the last act, only whether it was the reader's) and list no screen playing away from home, nor
+a device never ready here (save one whose application is too old). Own viewings are those of the plex.tv identity
+the account is linked to; without `playback.view`, « next episode » is offered only on a device whose last watcher
+is the account. `playback.stop` ends a playback, and means nothing without `playback.view`. The account says
+`remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on. Neither
+Plex's identifiers, session ids nor tokens are served.
 
 ## The remote
 

@@ -1,5 +1,5 @@
 // « Vu par », on a medium's sheet: who watched it, where they stand, and when. Composed by the sheet's route, as the
-// trackers' block is; drawn to whoever has « Lecture », each seeing only the people their rights name.
+// trackers' block is; drawn to whoever may see who watches what, and to nobody else.
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -26,7 +26,7 @@ function whereOf(one: Schemas["MediumPerson"], film: boolean, t: ReturnType<type
  * @param props.id Its id there.
  * @param props.kind Film or show, once known.
  * @param props.total How many episodes of the show have aired, once the sheet knows.
- * @returns The block, or nothing for an account with no « Lecture ».
+ * @returns The block, or nothing for an account without « playback.view ».
  */
 export function SeenBy({ provider, id, kind, total }: {
   provider: string;

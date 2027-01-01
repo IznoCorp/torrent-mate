@@ -45,12 +45,13 @@ function sameIdentity(left: Follow["ids"], right: Follow["ids"]): boolean {
  * @param follows The follows the stores hold.
  * @param title The sheet's title.
  * @param ids The sheet's provider ids.
+ * @param year The sheet's year, once read.
  * @returns The follow, or undefined when nothing follows the medium.
  */
-export function followOf(follows: readonly Follow[], title: string, ids: Follow["ids"]): Follow | undefined {
+export function followOf(follows: readonly Follow[], title: string, ids: Follow["ids"], year?: number | null): Follow | undefined {
   const byIdentity = follows.find((follow) => sameIdentity(follow.ids, ids));
   if (byIdentity !== undefined) return byIdentity;
-  const possible = follows.filter((follow) => !differentMedia({ ids: follow.ids }, { ids }));
+  const possible = follows.filter((follow) => !differentMedia({ ids: follow.ids, year: follow.year }, { ids, year }));
   const named = followedAs(possible.map((follow) => follow.title), title);
   return named === undefined ? undefined : possible.find((follow) => follow.title === named);
 }

@@ -11,7 +11,7 @@ from typing import Literal
 from personalscraper.api.plex_playback import PlexMedium
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.playback.history import medium_ref
-from personalscraper.app.playback.model import DeviceRow, ViewingRow
+from personalscraper.app.playback.model import ViewingRow
 from personalscraper.app.playback.shelf import PlexShelf
 from personalscraper.app.remote.model import Resume
 from personalscraper.app.store.store import AppStore
@@ -37,7 +37,7 @@ class Chooser:
 
     def chosen(
         self,
-        row: DeviceRow,
+        profile: int | None,
         ref: MediaRef,
         *,
         kind: Literal["movie", "show"],
@@ -48,7 +48,7 @@ class Chooser:
         """Find in Plex the items a person chose, in the order aired.
 
         Args:
-            row: The device.
+            profile: Whose history is read; ``None`` when not known.
             ref: The film or the show.
             kind: Which of the two.
             scope: What of it.
@@ -74,10 +74,10 @@ class Chooser:
             chosen = [one for one in aired if one.season == season and season is not None]
         elif scope == "episode":
             chosen = [one for one in aired if one.season == season and one.episode == episode]
-        elif self._store.playback.last_person_on(row.id) is None:
+        elif profile is None:
             raise AppConflict("Who watches is not known.", code=RefusalCode.REMOTE_EPISODE_NEEDED)
         else:
-            chosen = self._next(row, found, ref, aired)
+            chosen = self._next(profile, found, ref, aired)
         if not chosen:
             raise AppNotFound("Plex holds none of what was chosen.", code=RefusalCode.MEDIA_NOT_FOUND)
         return found, chosen
@@ -98,11 +98,11 @@ class Chooser:
         later = [one for one in self.episodes(show.rating_key) if (one.season or 0, one.episode or 0) > after]
         return [first, *later]
 
-    def resume(self, row: DeviceRow, ref: MediaRef, kind: Literal["movie", "show"]) -> Resume:
+    def resume(self, profile: int | None, ref: MediaRef, kind: Literal["movie", "show"]) -> Resume:
         """Say what « continue » would start on a device.
 
         Args:
-            row: The device.
+            profile: Whose history is read; ``None`` when not known.
             ref: The film or the show.
             kind: Which of the two.
 
@@ -112,16 +112,16 @@ class Chooser:
         Raises:
             AppRefusal: ``media.not_found``, ``playback.plex_away``.
         """
-        if self._store.playback.last_person_on(row.id) is None:
+        if profile is None:
             return Resume()
         found = self.held(ref, kind)
         if kind == "movie":
-            return Resume(position_ms=self.left_at(row, ref, found, found))
-        following = self._next(row, found, ref, self.episodes(found.rating_key))
+            return Resume(position_ms=self.left_at(profile, ref, found, found))
+        following = self._next(profile, found, ref, self.episodes(found.rating_key))
         if not following:
             return Resume()
         first = following[0]
-        return Resume(first.season, first.episode, self.left_at(row, ref, found, first))
+        return Resume(first.season, first.episode, self.left_at(profile, ref, found, first))
 
     def held(self, ref: MediaRef, kind: str) -> PlexMedium:
         """Find a film or a show in Plex by its provider ids.
@@ -160,11 +160,11 @@ class Chooser:
             raise AppUnavailable("Plex did not list the episodes.", code=RefusalCode.PLAYBACK_PLEX_AWAY)
         return found
 
-    def _viewings(self, row: DeviceRow, ref: MediaRef, item: PlexMedium, kind: str) -> list[ViewingRow]:
+    def _viewings(self, profile: int | None, ref: MediaRef, item: PlexMedium, kind: str) -> list[ViewingRow]:
         """Read what the profile of a device did with a film or a show, latest first.
 
         Args:
-            row: The device.
+            profile: Whose history is read; ``None`` when not known.
             ref: The film or show, as asked.
             item: It in Plex.
             kind: ``movie`` or ``episode``.
@@ -172,8 +172,7 @@ class Chooser:
         Returns:
             Them; none when the profile is not known.
         """
-        last = self._store.playback.last_person_on(row.id)
-        if last is None:
+        if profile is None:
             return []
         asked = next(
             (provider, str(one))
@@ -181,13 +180,13 @@ class Chooser:
             if one
         )
         provider, provider_id = medium_ref(kind, item.guids) or asked
-        return self._store.playback.of_medium(provider, provider_id, kind, [last])
+        return self._store.playback.of_medium(provider, provider_id, kind, [profile])
 
-    def left_at(self, row: DeviceRow, ref: MediaRef, found: PlexMedium, item: PlexMedium) -> int | None:
+    def left_at(self, profile: int | None, ref: MediaRef, found: PlexMedium, item: PlexMedium) -> int | None:
         """Say where the profile of a device left an item unfinished.
 
         Args:
-            row: The device.
+            profile: Whose history is read; ``None`` when not known.
             ref: The film or show, as asked.
             found: It in Plex.
             item: The film, or one of the show's episodes.
@@ -199,7 +198,7 @@ class Chooser:
         latest = next(
             (
                 one
-                for one in self._viewings(row, ref, found, kind)
+                for one in self._viewings(profile, ref, found, kind)
                 if kind == "movie" or (one.season, one.episode) == (item.season, item.episode)
             ),
             None,
@@ -208,11 +207,11 @@ class Chooser:
             return None
         return latest.last_position_s * 1000
 
-    def _next(self, row: DeviceRow, show: PlexMedium, ref: MediaRef, aired: list[PlexMedium]) -> list[PlexMedium]:
+    def _next(self, profile: int | None, show: PlexMedium, ref: MediaRef, aired: list[PlexMedium]) -> list[PlexMedium]:
         """Choose the first episode the profile of the television has not finished.
 
         Args:
-            row: The device.
+            profile: Whose history is read; ``None`` when not known.
             show: The show in Plex.
             ref: The show, as asked.
             aired: Its episodes in order.
@@ -220,5 +219,5 @@ class Chooser:
         Returns:
             The one, or none when all are finished.
         """
-        finished = {(one.season, one.episode) for one in self._viewings(row, ref, show, "episode") if one.finished}
+        finished = {(one.season, one.episode) for one in self._viewings(profile, ref, show, "episode") if one.finished}
         return [one for one in aired if one.season and (one.season, one.episode) not in finished][:1]

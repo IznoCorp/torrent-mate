@@ -68,6 +68,7 @@ class AccountModel(ContractModel):
         sign_in_kind: How it signs in.
         forbidden_writes: The instance's forbidden writes.
         language: The language it is spoken to in.
+        remote_on: Whether this environment commands its players.
     """
 
     name: str
@@ -78,13 +79,15 @@ class AccountModel(ContractModel):
     sign_in_kind: SignInKind
     forbidden_writes: list[Right]
     language: Language
+    remote_on: bool = False
 
     @classmethod
-    def from_view(cls, view: AccountView) -> AccountModel:
+    def from_view(cls, view: AccountView, *, remote_on: bool) -> AccountModel:
         """Map an account view.
 
         Args:
             view: The service's view.
+            remote_on: Whether this environment commands its players.
 
         Returns:
             The body.
@@ -98,6 +101,7 @@ class AccountModel(ContractModel):
             sign_in_kind=view.sign_in_kind,
             forbidden_writes=list(view.forbidden_writes),
             language=view.language,
+            remote_on=remote_on,
         )
 
 

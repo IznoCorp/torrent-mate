@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.app_e2e
 
 
-def test_each_index_stays_beside_the_section_named_and_retour_leaves_the_page(
+def test_each_index_stays_beside_the_section_named_and_back_leaves_the_page(
     app_server: AppServer, signed_in_page: Page
 ) -> None:
     """The default section is named, choosing replaces the address, Retour leaves the page."""

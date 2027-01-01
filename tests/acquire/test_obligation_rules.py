@@ -43,6 +43,7 @@ from personalscraper.core.sqlite import apply_migrations
 from personalscraper.ingest.ingest import IngestContext, ingest_one
 from personalscraper.ingest.outcome import OutcomeKind
 from personalscraper.ingest.tracker import IngestTracker
+from tests.acquire.test_migrations import _LATEST_VERSION
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _NOW = 1_800_000_000
@@ -741,7 +742,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
 
     conn = sqlite3.connect(db)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 66  # 041, then 042 to 066 (the latest)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == _LATEST_VERSION
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
@@ -767,7 +768,7 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
     try:
         columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert columns.count("seed_rule") == 1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 66  # the latest, 066 (RWK's passes)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == _LATEST_VERSION
     finally:
         conn.close()
 

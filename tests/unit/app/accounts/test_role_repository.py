@@ -26,10 +26,9 @@ _OWN = frozenset(
         Right.ACQUISITION_TODO_VIEW,
         Right.ACQUISITION_PILOT_OWN,
         Right.ACQUISITION_PAUSE_OWN,
-        Right.PLAYBACK_VIEW,
     }
 )
-_HOME = _OWN | {Right.PLAYBACK_SEE_HOME, Right.PLAYBACK_COMMAND}
+_HOME = _OWN | {Right.PLAYBACK_COMMAND}
 
 
 @pytest.fixture
@@ -74,7 +73,7 @@ class TestRoles:
                 id="plex-guest",
                 name=None,
                 kind=RoleKind.ORDINARY,
-                rights=frozenset({Right.LIBRARY_READ, Right.PLAYBACK_VIEW}),
+                rights=frozenset({Right.LIBRARY_READ}),
                 default_for=frozenset({"plexGuest"}),
             ),
             Role(id="requester", name=None, kind=RoleKind.ORDINARY, rights=_OWN, default_for=frozenset()),
@@ -82,7 +81,7 @@ class TestRoles:
                 id="local-guest",
                 name=None,
                 kind=RoleKind.ORDINARY,
-                rights=frozenset({Right.LIBRARY_READ, Right.PLAYBACK_VIEW}),
+                rights=frozenset({Right.LIBRARY_READ}),
                 default_for=frozenset(),
             ),
         ]

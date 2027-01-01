@@ -13,5 +13,6 @@ export const playbackRoute = createRoute({
 export const playbackDeviceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playback/$deviceId",
-  component: gatedScreen(() => "play", DeviceScreen),
+  // A PLAYBACK'S DETAIL NAMES WHO WATCHES: the remote's right alone does not open it.
+  component: gatedScreen(() => "play", DeviceScreen, ["playback.view"]),
 });

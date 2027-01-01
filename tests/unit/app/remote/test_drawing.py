@@ -180,6 +180,20 @@ def test_resume_is_empty_when_nobody_was_heard_there(server: FakePlex, store: Ap
     assert (found.season, found.episode, found.position_ms) == (None, None, None)
 
 
+def test_somebody_else_s_profile_is_not_told_to_one_who_may_not_see_who_watches(
+    server: FakePlex, store: AppStore
+) -> None:
+    """« Continue » on a television another watched: nothing of their history."""
+    service = _remote(server, store)
+    service._reads._link_of = lambda account: None  # noqa: SLF001 — the reader is nobody Plex knows
+    _alex_left(store, episode=2, position_s=120, finished=False)
+
+    found = service.read_resume(_actor(*_HOUSEHOLD), _device(store), _SHOW, kind="show")
+
+    assert (found.season, found.episode, found.position_ms) == (None, None, None)
+    assert service.read_resume(_actor(*_ALL), _device(store), _SHOW, kind="show").season == 1
+
+
 # -- Gap 3: names -------------------------------------------------------------------
 
 
@@ -201,19 +215,21 @@ def test_the_household_sees_what_plays_and_nobody(server: FakePlex, store: AppSt
     remote = service.read_remote(_actor(*_HOUSEHOLD), _device(store))
     [listed] = service.read_devices(_actor(*_HOUSEHOLD))
 
-    assert remote.now is not None and remote.now.played is not None
-    assert (remote.now.played.season, remote.now.played.episode) == (1, 2)
+    assert remote.played is not None
+    assert (remote.played.season, remote.played.episode) == (1, 2)
     assert listed.playing is not None
     assert not hasattr(remote, "playback") and not hasattr(listed, "profile")
 
 
 def test_a_playback_away_from_home_is_not_shown(server: FakePlex, store: AppStore) -> None:
-    """A friend's screen is neither listed nor read."""
+    """A friend's screen is no television to command: shown to who sees who watches, without a control."""
     store.playback.update_viewing(store.playback.now()[0].viewing.id, {"at_home": False})
     service = _remote(server, store)
 
-    assert service.read_devices(_actor(*_ALL)) == []
-    assert _refused(lambda: service.read_remote(_actor(*_ALL), _device(store))) is RefusalCode.REMOTE_NOT_LISTED
+    assert service.read_devices(_actor(*_HOUSEHOLD)) == []
+    assert [one.state for one in service.read_devices(_actor(*_ALL))] == ["seen"]
+    assert service.read_remote(_actor(*_ALL), _device(store)).controls == ()
+    assert _refused(lambda: service.read_remote(_actor(*_HOUSEHOLD), _device(store))) is RefusalCode.REMOTE_NOT_LISTED
 
 
 # -- Gap 4 and the states ------------------------------------------------------------
@@ -505,7 +521,7 @@ def test_answers_and_abilities_are_logged_without_a_title_or_a_name(server: Fake
         service.command(_actor(*_HOUSEHOLD), _device(store), "pause", expects=(_item_now(service, store), "playing"))
 
     events = {one["event"]: one for one in logged}
-    assert {"remote.device_abilities", "remote.command_answer", "plex.remote_answer"} <= set(events)
+    assert {"remote.device_abilities", "remote.command_answer"} <= set(events)
     assert events["remote.command_answer"]["answer"] == "accepted"
     assert "controllable" in events["remote.device_abilities"]
     written = repr(logged)

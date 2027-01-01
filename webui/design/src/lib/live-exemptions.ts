@@ -12,6 +12,7 @@ export const READS_WITHOUT_EVENTS: Readonly<Record<string, string>> = {
   "/api/v1/acquisition/search/by-id": QUESTION,
   "/api/v1/acquisition/rules/subjects": QUESTION,
   "/api/v1/acquisition/rules/preview": QUESTION,
+  "/api/v1/acquisition/followed/estimate": "what the follows asked about would download, said as their confirmation opens: moved under it, it would change what is being confirmed",
   "/api/v1/acquisition/followed/{followedId}/profile": "what an add would join, asked as its form opens: moved under them, it would change the choices being made",
   "/api/v1/library/identity": "it searches the providers, and what it showed is what the correction is checked against",
   "/api/v1/library/deletion-preview": "what it listed is what the deletion is checked against: a changed folder is refused, never swapped under the confirmation",

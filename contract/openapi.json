@@ -12771,7 +12771,7 @@
         "operationId": "readViewings",
         "x-rights": "playback.view",
         "summary": "The history of viewings, newest first",
-        "description": "A page of the viewings the reader may see: their own; everybody's with `playback.see.all`. A total counts only those. Refreshed on `ViewingRecorded`.",
+        "description": "A page of the viewings, everybody's. Refreshed on `ViewingRecorded`.",
         "tags": [
           "playback"
         ],
@@ -12909,7 +12909,7 @@
         "operationId": "readViewingChoices",
         "x-rights": "playback.view",
         "summary": "What the history's filters may offer",
-        "description": "The people and devices this reader may filter the history by, and the first instant it holds. Somebody the reader may not see is not offered.",
+        "description": "The people and devices the history may be filtered by, and the first instant it holds.",
         "tags": [
           "playback"
         ],
@@ -12976,7 +12976,7 @@
         "operationId": "readViewingPoster",
         "x-rights": "playback.view",
         "summary": "Plex's picture of what a viewing is of",
-        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing the reader may not see, as for one that does not exist.",
+        "description": "The picture relayed from Plex for a medium the library holds no poster of: `MediumPlayed.poster` points here then. Refused 404 `media.not_found` for a viewing that does not exist.",
         "tags": [
           "playback"
         ],
@@ -13612,7 +13612,7 @@
         "operationId": "readRemote",
         "x-rights": "playback.command",
         "summary": "One device's remote",
-        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. Nobody is named. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
+        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
         "tags": [
           "remote"
         ],
@@ -13655,6 +13655,10 @@
                     },
                     "now": {
                       "$ref": "#/components/schemas/RemoteNow"
+                    },
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
                     },
                     "queue": {
                       "$ref": "#/components/schemas/RemoteQueue"
@@ -13955,6 +13959,10 @@
                     },
                     "now": {
                       "$ref": "#/components/schemas/RemoteNow"
+                    },
+                    "played": {
+                      "$ref": "#/components/schemas/MediumPlayed",
+                      "description": "What is on it, with nobody named."
                     },
                     "queue": {
                       "$ref": "#/components/schemas/RemoteQueue"
@@ -16595,6 +16603,10 @@
               "$ref": "#/components/schemas/Right"
             },
             "description": "THE INSTANCE'S forbidden writes (ruling 23): every write right on today's read-only instance, `library.delete` alone on the future preprod, empty on production. Read from the server, never guessed from an address."
+          },
+          "remoteOn": {
+            "type": "boolean",
+            "description": "Whether this environment commands its players."
           }
         },
         "required": [
@@ -20703,8 +20715,6 @@
           "configuration.write",
           "accounts.manage",
           "playback.view",
-          "playback.see.home",
-          "playback.see.all",
           "playback.command",
           "playback.stop"
         ],
@@ -26910,9 +26920,6 @@
               "buffering"
             ],
             "type": "string"
-          },
-          "played": {
-            "$ref": "#/components/schemas/MediumPlayed"
           }
         },
         "required": [

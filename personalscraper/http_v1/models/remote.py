@@ -88,14 +88,12 @@ class RemoteNowModel(ContractModel):
         state: Playing, paused or buffering.
         position_ms: Where it is.
         duration_ms: How long it is.
-        played: What it is.
     """
 
     item: str
     state: PlayState
     position_ms: int
     duration_ms: int | None = None
-    played: MediumPlayedModel | None = None
 
 
 class RemoteChapterModel(ContractModel):
@@ -192,6 +190,7 @@ class RemoteAnswer(ContractModel):
     Attributes:
         device: It.
         state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
+        played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: The commands that may be offered, and no other.
         audio: The audio tracks.
@@ -207,6 +206,7 @@ class RemoteAnswer(ContractModel):
 
     device: PlaybackDeviceModel
     state: Literal["ready", "silent", "outdated"]
+    played: MediumPlayedModel | None = None
     now: RemoteNowModel | None = None
     controls: list[Verb]
     audio: list[RemoteTrackModel]
@@ -233,6 +233,7 @@ class RemoteAnswer(ContractModel):
         return cls(
             device=PlaybackDeviceModel.of(remote.device),
             state=remote.state,
+            played=None if remote.played is None else MediumPlayedModel.of(remote.played),
             now=None
             if now is None
             else RemoteNowModel.model_validate(
@@ -241,7 +242,6 @@ class RemoteAnswer(ContractModel):
                     "state": now.state,
                     "position_ms": now.position_ms,
                     "duration_ms": now.duration_ms,
-                    "played": None if now.played is None else MediumPlayedModel.of(now.played),
                 }
             ),
             controls=list(remote.controls),

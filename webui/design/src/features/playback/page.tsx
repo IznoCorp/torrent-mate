@@ -2,19 +2,17 @@
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import { useUiState } from "../../lib/store-access";
 import { Tabs } from "../../ui/tabs";
 import { body } from "../../ui/variants";
 import { HistoryTab } from "./history-tab";
 import { PlayingTab } from "./now-tab";
+import { RemoteDevices } from "./remote-devices";
 import { playbacksQuery } from "./queries";
 
-/**
- * The « Lecture » page.
- *
- * @returns The page's body.
- */
-export function PlaybackPage(): ReactElement {
+/** Who watches what: what plays now, and the history. */
+function Watched(): ReactElement {
   const { t } = useTranslation();
   const history = useUiState().playTab === "history";
   // THE ONE FIGURE OF WHAT PLAYS, the same read the list draws.
@@ -29,5 +27,19 @@ export function PlaybackPage(): ReactElement {
         {history ? <HistoryTab /> : <PlayingTab />}
       </div>
     </>
+  );
+}
+
+/**
+ * The « Lecture » page: who watches what to who holds the right, else the remote's devices alone, with no segment
+ * and nobody named.
+ *
+ * @returns The page's body.
+ */
+export function PlaybackPage(): ReactElement {
+  return useRights().holds("playback.view") ? <Watched /> : (
+    <div className={body({ bounded: true })} data-part="playback">
+      <RemoteDevices />
+    </div>
   );
 }

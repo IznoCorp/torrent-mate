@@ -693,9 +693,9 @@ def _medium(entry: dict[str, Any]) -> PlexMedium:
             if (start := _number(one, "startTimeOffset")) is not None
         ),
         markers=tuple(
-            (kind, start, end)
+            (marked, start, end)
             for one in _entries(entry, "Marker")
-            if (kind := _text(one, "type")) in _MARKERS
+            if (marked := _text(one, "type")) in _MARKERS
             and (start := _number(one, "startTimeOffset")) is not None
             and (end := _number(one, "endTimeOffset")) is not None
         ),

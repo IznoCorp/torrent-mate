@@ -513,6 +513,7 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
     expect(page.locator("[data-part=season]")).to_have_count(3)
     button = page.locator("[data-part='sheet/actions'] button[data-del]")
     expect(button).to_be_visible()
+    page.wait_for_timeout(1500)  # the screen has landed: its parts still arriving move what is measured
     # WHERE A FINGER IS: the button in the lower half of the screen.
     button.evaluate("(one) => one.scrollIntoView({ block: 'center' })")
     parts = """() => [...document.querySelectorAll("[data-part='media/held'] > *, [data-part='media/held'] > div > *")]
@@ -532,6 +533,57 @@ def test_the_buttons_of_a_sheet_stay_under_the_finger(app_server: AppServer, sig
         drawn[f"{at} {name}"] = page.evaluate(parts)
     assert len({tuple(all_) for all_ in heights.values()}) == 1, heights
     assert max(tops.values()) - min(tops.values()) <= 1, (tops, drawn)
+
+
+def test_the_identification_of_a_sheet_comes_in_below_what_is_read(app_server: AppServer, signed_in_page: Page) -> None:
+    """The engine settles who the show is while its sheet is open: neither the facts nor a button moves.
+
+    The block « Identification » came in above « Informations » and the actions, and the sheet jumped 245 px under a
+    reader who touched nothing.
+    """
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page, streams = signed_in_page, []
+    decisions: dict[str, Any] = {"pending": [], "settled": []}
+    decided = {
+        **{"id": 7, "folder": "Kestrel", "title": "Kestrel", "kind": "show", "mediaId": None, "state": "resolved"},
+        **{"settledBy": "engine", "at": SINCE, "candidates": []},
+        "choice": {"provider": "tvdb", "id": 9001, "title": "Kestrel", "via": "pick"},
+    }
+    _answer(
+        page,
+        {
+            "/decisions/": decisions,
+            "/media/tvdb/9001": {
+                **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
+                **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
+                **{"trailer": None, "poster": None, "episodes": {}, "seasons": [], "lacks": [], "owed": []},
+                "overview": "A kitchen, and all that keeps it apart. " * 9,
+                "cast": [{"name": f"Actor {one}", "character": f"Role {one}"} for one in range(8)],
+            },
+        },
+    )
+
+    def stream(socket: WebSocketRoute) -> None:
+        streams.append(socket)
+        socket.send(json.dumps({"type": "ws.hello", "data": {}}))
+
+    page.context.route_web_socket("**/api/v1/events*", stream)
+    page.goto(f"{app_server.origin}/media/tvdb/9001?kind=show")
+    button = page.locator("[data-part='sheet/actions'] button[data-del]")
+    expect(button).to_be_visible()
+    expect(page.locator("[data-part='decision/none']")).to_be_attached()
+    page.wait_for_timeout(1500)  # the screen has landed
+    button.evaluate("(one) => one.scrollIntoView({ block: 'center' })")
+    places = """() => [...document.querySelectorAll("[data-part='sheet/actions'] button, [data-part='key-value']")]
+        .filter((one) => one.closest("[data-part^='decision']") === null)
+        .map((one) => Math.round(one.getBoundingClientRect().y))"""
+    before = page.evaluate(places)
+    decisions["settled"] = [decided]
+    streams[-1].send(json.dumps({"type": "DecisionsChanged", "id": "1-1", "data": {}}))
+    expect(page.locator("[data-part=decision]")).to_be_attached()
+    page.wait_for_timeout(500)
+    assert page.evaluate(places) == before
 
 
 def _playback(at: int, **said: object) -> dict[str, Any]:
@@ -604,3 +656,30 @@ def test_the_rows_of_what_plays_hold_still(app_server: AppServer, signed_in_page
     page.get_by_role("tab", name="Historique").or_(page.get_by_role("tab", name="History")).click()
     page.locator("[data-playback-filter=person]").click()
     expect(page.get_by_role("radio")).to_have_count(3)
+
+
+def test_a_cut_link_freezes_the_bars_of_what_plays(app_server: AppServer, signed_in_page: Page) -> None:
+    """A bar that went on would claim a place nobody reports; one that went back would unsay what was read."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page = signed_in_page
+    _answer(page, {"/playback/now": {"plex": "heard", "heardAt": SINCE, "playbacks": [_playback(1)]}})
+    page.goto(f"{app_server.origin}/playback")
+    bar = page.locator("[data-play] progress")
+    expect(bar).to_have_count(1)
+    expect(page.locator("[data-part='shell/connection-mark'][data-connection=connected]")).to_be_attached()
+    place = "() => document.querySelector('[data-play] progress').value"
+    page.wait_for_timeout(3000)
+    played = page.evaluate(place)
+    assert played > 61_000, played
+    # THE BROWSER SAYS IT HAS NO NETWORK, and the app lets its stream go itself: no socket stub, no handler that
+    # closes one, which left a sync call waiting for ever on a page that had closed.
+    page.context.set_offline(True)
+    try:
+        expect(page.locator("[data-part='shell/connection-notice']")).to_be_visible()
+        frozen = page.evaluate(place)
+        assert frozen >= played, (played, frozen)
+        page.wait_for_timeout(3000)
+        assert page.evaluate(place) == frozen
+    finally:
+        page.context.set_offline(False)

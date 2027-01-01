@@ -58,7 +58,7 @@
       },
       "AccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.",
+        "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.\n    remote_on: Whether this environment commands its players.",
         "properties": {
           "avatar": {
             "anyOf": [
@@ -92,6 +92,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "remoteOn": {
+            "default": false,
+            "title": "Remoteon",
+            "type": "boolean"
           },
           "role": {
             "$ref": "#/components/schemas/RoleModel"
@@ -13067,7 +13072,7 @@
       },
       "RemoteAnswer": {
         "additionalProperties": false,
-        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.",
+        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.",
         "properties": {
           "audio": {
             "items": {
@@ -13114,6 +13119,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RemoteNowModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediumPlayedModel"
               },
               {
                 "type": "null"
@@ -13447,7 +13462,7 @@
       },
       "RemoteNowModel": {
         "additionalProperties": false,
-        "description": "What the device says it plays: what a command expects.\n\nAttributes:\n    item: Names the item, for ``expects``.\n    state: Playing, paused or buffering.\n    position_ms: Where it is.\n    duration_ms: How long it is.\n    played: What it is.",
+        "description": "What the device says it plays: what a command expects.\n\nAttributes:\n    item: Names the item, for ``expects``.\n    state: Playing, paused or buffering.\n    position_ms: Where it is.\n    duration_ms: How long it is.",
         "properties": {
           "durationMs": {
             "anyOf": [
@@ -13463,16 +13478,6 @@
           "item": {
             "title": "Item",
             "type": "string"
-          },
-          "played": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MediumPlayedModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "positionMs": {
             "title": "Positionms",
@@ -14360,8 +14365,6 @@
           "configuration.write",
           "accounts.manage",
           "playback.view",
-          "playback.see.home",
-          "playback.see.all",
           "playback.command",
           "playback.stop"
         ],

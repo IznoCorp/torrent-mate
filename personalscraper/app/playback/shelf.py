@@ -8,6 +8,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Final, TypeVar
 
 from personalscraper.api.plex_playback import PlexMedium, PlexPlayback
@@ -77,7 +78,7 @@ class PlexShelf:
         if not sections:
             raise AppUnavailable("Plex did not list its sections.", code=RefusalCode.PLAYBACK_PLEX_AWAY)
         for section in sections:
-            listed = self._read("ids", section.key, lambda key=section.key: self._plex.library_ids(key))
+            listed = self._read("ids", section.key, partial(self._plex.library_ids, section.key))
             for key, guids in (listed or {}).items():
                 if wanted.isdisjoint(guids):
                     continue

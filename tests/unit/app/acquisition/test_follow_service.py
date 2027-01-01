@@ -551,12 +551,17 @@ class TestReads:
         row = _create(world, ALICE)
         world.settle_all()
         held = world.searched_row(row, 1, last_search_at=NOW - 3_600)
-        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held,)))
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held + 1,)))
 
         (view,) = world.follows.read_follows(actor(ALICE))
+        world.settle_all()
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held,)))
+        (theirs,) = world.follows.read_follows(actor(ALICE))
 
         assert view.status != "verifying"
         assert view.next_search_at is not None
+        # The row a pass is held to waits its turn, whatever its last search said.
+        assert (theirs.status, theirs.search_under_way) == ("verifying", "waiting")
 
     def test_a_release_being_taken_reads_on_its_way(self, world: FollowWorld) -> None:
         """« Suivis » said « À récupérer » for two seconds while « En cours » named the release being taken."""

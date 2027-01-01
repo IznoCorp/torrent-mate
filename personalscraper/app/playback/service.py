@@ -1,8 +1,7 @@
-"""The reads of the playback, cut by what the reader may see.
+"""The reads of the playback: who watches what, on what.
 
-Everybody sees their own viewings, « own » being the plex.tv identity their account here is linked to.
-``playback.see.home`` adds what plays now for the owner and the members of the home; ``playback.see.all`` adds
-everybody, now and in the history. Somebody else's title is never in an answer, a total nor a filter's choices.
+One right, ``playback.view``, sees all of it and without it nothing of it is answered (the operator, 2027-01-01).
+The player's remote (``playback.command``) has its own reads, which name nobody (``app/remote``).
 """
 
 from __future__ import annotations
@@ -106,7 +105,7 @@ class PlaybackView:
         Returns:
             Them, each with what the reader may do to it.
         """
-        people = self.visible(actor, now=True)
+        people = self.visible(actor)
         devices = {one.id: one for one in self._store.playback.devices()}
         book = self.titles()
         found = []
@@ -124,33 +123,45 @@ class PlaybackView:
             )
         return found
 
-    def visible(self, actor: Actor, *, now: bool) -> dict[int, Person]:
-        """Say whose playbacks the reader may see.
+    def visible(self, actor: Actor) -> dict[int, Person]:
+        """Say whose playbacks the reader may see: everybody's with ``playback.view``, nobody's without.
 
         Args:
             actor: Who reads.
-            now: For what plays now, not for the history.
 
         Returns:
             TorrentMate's number → the person.
         """
+        if not actor.holds(Right.PLAYBACK_VIEW):
+            return {}
         link = self._link_of(actor.account_id)
-        everybody = actor.holds(Right.PLAYBACK_SEE_ALL)
-        home = now and actor.holds(Right.PLAYBACK_SEE_HOME)
         found: dict[int, Person] = {}
         for row in self._store.playback.people():
             me = link is not None and _is(row, link)
-            if me or everybody or (home and row.circle is not Circle.FRIEND):
-                avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
-                found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
+            avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
+            found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
         return found
 
-    def played(self, row: ViewingRow, book: TitleBook) -> Played:
+    def own(self, actor: Actor) -> set[int]:
+        """Say which of those who watch is the reader.
+
+        Args:
+            actor: Who asks.
+
+        Returns:
+            Their numbers; none for an account with no Plex identity.
+        """
+        link = self._link_of(actor.account_id)
+        return set() if link is None else {row.id for row in self._store.playback.people() if _is(row, link)}
+
+    def played(self, row: ViewingRow, book: TitleBook, *, relayed: bool = True) -> Played:
         """Say what a viewing is of, with the library's title and poster when it holds the medium.
 
         Args:
             row: The viewing.
             book: The library's titles.
+            relayed: Point at Plex's picture when the library holds none; a reader without ``playback.view``
+                may not be served it.
 
         Returns:
             It.
@@ -159,7 +170,12 @@ class PlaybackView:
         kind: Literal["movie", "show"] = "show" if row.kind == "episode" else "movie"
         held = book.held(ref, kind)
         poster = book.poster(ref, kind)
-        if poster is None and self.picture is not None and (row.show_key if kind == "show" else row.rating_key):
+        if (
+            poster is None
+            and relayed
+            and self.picture is not None
+            and (row.show_key if kind == "show" else row.rating_key)
+        ):
             poster = _POSTER_ROUTE.format(viewing=row.id)
         return Played(
             provider=row.provider,
@@ -234,7 +250,7 @@ class PlaybackService:
         heard_at = None if stored is None else float(stored)
         if heard_at is None or settings.setting(PLEX_SETTING) == "away" or self._clock() - heard_at > _AWAY_S:
             return heard_at, "away", []
-        people = self.view.visible(actor, now=True)
+        people = self.view.visible(actor)
         there = [one for one in self._store.playback.now() if one.viewing.person_id in people]
         return heard_at, "heard", self.view.playbacks(actor, there)
 
@@ -268,7 +284,7 @@ class PlaybackService:
         Returns:
             How many match among what the reader may see, and the page's.
         """
-        people = self.view.visible(actor, now=False)
+        people = self.view.visible(actor)
         wanted = frozenset(people) if person is None else frozenset(people) & {person}
         total, rows = self._store.playback.page(
             ViewingQuery(
@@ -304,7 +320,7 @@ class PlaybackService:
         Returns:
             The people and devices it may filter by, and since when there are viewings.
         """
-        people = self.view.visible(actor, now=False)
+        people = self.view.visible(actor)
         seen, devices, since = self._store.playback.seen_by(frozenset(people))
         return (
             [person for number, person in people.items() if number in seen],
@@ -325,7 +341,7 @@ class PlaybackService:
         Returns:
             One entry per person the reader may see who watched it, the latest first.
         """
-        people = self.view.visible(actor, now=False)
+        people = self.view.visible(actor)
         watched = "episode" if kind == "show" else "movie"
         rows = self._store.playback.of_medium(provider, provider_id, watched, frozenset(people))
         playing = {now.viewing.id for now in self._store.playback.now()}
@@ -387,13 +403,12 @@ class PlaybackService:
             The image and its type.
 
         Raises:
-            AppNotFound: ``media.not_found`` for a viewing the reader may not see, or one Plex has no picture of.
+            AppNotFound: ``media.not_found`` for a viewing that does not exist, or one Plex has no picture of.
         """
         row = self._store.playback.viewing(viewing_id)
         found = None
         if row is not None and self.view.picture is not None:
-            playing = any(now.viewing.id == viewing_id for now in self._store.playback.now())
-            if row.person_id in self.view.visible(actor, now=playing):
+            if row.person_id in self.view.visible(actor):
                 key = row.show_key if row.kind == "episode" else row.rating_key
                 found = None if not key else self.view.picture(key)
         if found is None:

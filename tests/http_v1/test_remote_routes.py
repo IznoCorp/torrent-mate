@@ -63,3 +63,18 @@ def test_resume_and_a_still_need_their_rights(
     client = v1_client(rights=frozenset({right}))
 
     assert (client.get(_RESUME).status_code, client.get(_STILL).status_code) == (resume, still)
+
+
+@pytest.mark.parametrize(
+    ("role", "status"), [("admin", 200), ("household", 200), ("plex-guest", 403), ("local-guest", 403)]
+)
+def test_the_remote_is_the_household_s_and_the_admin_s_by_default(
+    v1_client: Callable[..., TestClient], role: str, status: int
+) -> None:
+    """No guest commands a television."""
+    assert v1_client(role=role, server_access="shared").get("/remote/devices").status_code == status
+
+
+def test_the_account_says_whether_the_remote_is_on(v1_client: Callable[..., TestClient]) -> None:
+    """The entry « Lecture » is drawn for the remote's right only once it is switched on."""
+    assert v1_client().get("/auth/me").json()["remoteOn"] is False

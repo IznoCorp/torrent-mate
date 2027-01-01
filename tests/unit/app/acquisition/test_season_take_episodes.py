@@ -14,6 +14,7 @@ import pytest
 from personalscraper.acquire.desired import source_criteria_from_json
 from personalscraper.acquire.refusals import EpisodesAlone, RefusalCause, SearchRefusals
 from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
+from personalscraper.app.supervisor.model import Lane
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, FollowWorld, actor
 from tests.unit.app.acquisition.test_season_ask import SHOW, _followed
 
@@ -68,6 +69,18 @@ def test_the_seasons_request_becomes_its_episodes(world: FollowWorld) -> None:
     assert written is not None and written.status == "fallback_episodes"
     assert source_criteria_from_json(written.criteria_json).by_episodes
     assert world.primes() == [row]
+
+
+def test_the_search_is_of_that_season_alone(world: FollowWorld) -> None:
+    """Another season still missing keeps its own turn: the pass asked holds the episodes' rows and no other."""
+    row, _season = _searched(world)
+    other = world.searched_row(row, 2, last_search_at=NOW - 60, status="pending", outcome="no_candidate")
+
+    world.seasons.take_episodes(actor(ALICE), SHOW, 1)
+
+    episodes = {one.id for one in world.store.wanted.list_for_followed(row, kind="episode")}
+    [asked] = [request.job.wanted_ids for request in world.app_store.runs.queued(Lane.ACQUISITION)]
+    assert set(asked) == episodes and other not in asked
 
 
 def test_a_second_tap_asks_nothing_more(world: FollowWorld) -> None:

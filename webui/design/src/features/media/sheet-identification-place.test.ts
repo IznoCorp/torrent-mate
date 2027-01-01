@@ -1,7 +1,7 @@
-// The sheet keeps the place of « Identification » while it is read, and offers its buttons only once they stand still.
+// The sheet keeps the place of « Identification » while it is read, below its facts and its acts.
 //
 // WHAT MAKES THIS NON-VACUOUS. The real screen and the real block, over a cache that holds the decisions or does not
-// yet: the block came after the buttons and pushed them down under the finger (dev, 2026-12-29).
+// yet: the block, standing above the buttons, came after them and pushed them down under the finger.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider, type UseQueryResult } from "@tanstack/react-query";
@@ -60,15 +60,19 @@ const DECISION = {
 };
 
 describe("« Identification » on a sheet", () => {
-  it("has its place, as high as it will be, while it is read, and no button to tap by mistake", async () => {
+  it("has its place, as high as it will be, while it is read, below the facts and the acts", async () => {
     const html = await sheet(undefined);
-    expect(html).not.toContain("data-del=");
     expect(rows(html, "decision/awaited")).toBe(4);
     expect(rows(await sheet({ pending: [], settled: [DECISION] }), "decision")).toBe(4);
+    // THE ENGINE SETTLES IT ON AN OPEN SHEET: above them, it pushed what was being read or tapped.
+    for (const drawn of [html, await sheet({ pending: [], settled: [DECISION] })]) {
+      expect(drawn.indexOf("data-del=")).toBeGreaterThan(-1);
+      expect(drawn.search(/data-part="decision(\/awaited)?"/)).toBeGreaterThan(drawn.indexOf("data-del="));
+    }
   });
 
   // A MEDIUM AN EARLIER VERSION FILED HAS NO DECISION: its sheet told to correct it and offered no way to.
-  it("is drawn with the buttons under it once read, and offers « Corriger » where no decision is recorded", async () => {
+  it("is drawn with its buttons once read, and offers « Corriger » where no decision is recorded", async () => {
     expect(await sheet({ pending: [], settled: [DECISION] })).toContain("data-del=");
     const none = await sheet({ pending: [], settled: [] });
     expect(none).toContain("data-del=");

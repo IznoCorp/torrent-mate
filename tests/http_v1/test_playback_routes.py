@@ -22,7 +22,7 @@ _READS = (
 
 
 def _seed(client: TestClient) -> None:
-    """The reader's own viewing, ended and playing: account 1 is linked to plex.tv id 1."""
+    """One person's viewing, ended and playing: account 1 is linked to plex.tv id 1."""
     store = client.app.state.services.app_store  # type: ignore[attr-defined]
     now = time.time()
     person = store.playback.put_person(770001, plex_id=1, name="Reader", circle=Circle.HOME, now=now)
@@ -59,6 +59,28 @@ def test_each_read_needs_the_module_s_right(v1_client: Callable[..., TestClient]
     """Without it, refused; without a session, unauthenticated."""
     assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get(path).status_code == 403
     assert v1_client(role=None).get(path).status_code == 401
+
+
+@pytest.mark.parametrize("role", ["household", "plex-guest", "requester", "local-guest"])
+def test_no_default_role_but_the_admin_s_sees_who_watches_what(v1_client: Callable[..., TestClient], role: str) -> None:
+    """The operator, 2027-01-01: every read of who watches what is the Admin's alone by default."""
+    client = v1_client(role=role, server_access="shared")
+
+    assert [client.get(path).status_code for path in _READS] == [403] * len(_READS)
+
+
+def test_the_admin_sees_who_watches_what(v1_client: Callable[..., TestClient]) -> None:
+    """The Admin bypasses the list."""
+    client = v1_client(role="admin", server_access="owner")
+
+    assert [client.get(path).status_code for path in _READS[:4]] == [200] * 4
+
+
+def test_the_remote_s_right_reads_none_of_it(v1_client: Callable[..., TestClient]) -> None:
+    """Commanding is not seeing."""
+    client = v1_client(rights=frozenset({Right.PLAYBACK_COMMAND}))
+
+    assert [client.get(path).status_code for path in _READS] == [403] * len(_READS)
 
 
 def test_the_reads_answer_the_reader_s_own_without_any_plex_identifier(

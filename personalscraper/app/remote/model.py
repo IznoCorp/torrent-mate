@@ -70,14 +70,12 @@ class NowPlaying:
         state: ``playing``, ``paused`` or ``buffering``.
         position_ms: Where it is.
         duration_ms: How long it is.
-        played: What it is, when Plex says.
     """
 
     item: str
     state: str
     position_ms: int
     duration_ms: int | None
-    played: Played | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +179,7 @@ class Remote:
     Attributes:
         device: It.
         state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
+        played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: What it takes now.
         audio: The audio tracks.
@@ -196,6 +195,7 @@ class Remote:
 
     device: Device
     state: Literal["ready", "silent", "outdated"]
+    played: Played | None
     now: NowPlaying | None
     controls: tuple[Verb, ...]
     audio: tuple[Track, ...]
