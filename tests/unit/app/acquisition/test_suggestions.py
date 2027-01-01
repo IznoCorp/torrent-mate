@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -137,7 +138,11 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _service(
-    tmp_path: Path, library: _Library | None = None, rejections: _Rejections | None = None, key: bytes = b"k" * 32
+    tmp_path: Path,
+    library: _Library | None = None,
+    rejections: _Rejections | None = None,
+    key: bytes = b"k" * 32,
+    watchlist: Sequence[SuggestionRow] | None = None,
 ) -> tuple[Suggestions, _Library]:
     """The service over the test's acquire store path and a fake library."""
     held = library if library is not None else _Library()
@@ -149,6 +154,7 @@ def _service(
         rejections=rejections if rejections is not None else _Rejections({}),
         owner=lambda: "account-owner",
         bus=EventBus(),
+        watchlist=None if watchlist is None else lambda actor: watchlist,
     )
     return service, held
 
@@ -786,3 +792,38 @@ class TestOtherSuggestions:
 
         with pytest.raises(AppForbidden):
             service.show_others(_actor(rights=frozenset()), [], None)
+
+    def test_a_long_watchlist_moves_behind_what_was_not_shown(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """More than a page of watchlist titles: each gesture brings another hand, then the deck starts again."""
+        watched = [replace(_row("tmdb", f"w{n:02d}"), id=n) for n in range(1, 26)]
+        store.suggestions.replace_deck([_row("tmdb", f"d{n:02d}") for n in range(30)])
+        service, _ = _service(tmp_path, watchlist=watched)
+        every = {row.provider_id for row in watched} | {f"d{n:02d}" for n in range(30)}
+
+        pages, restarted = [], []
+        for _ in range(3):
+            pages.append(_titles(service.read(_actor(), None, limit=20).items))
+            restarted.append(service.show_others(_actor(), [f"show:tmdb:{one}" for one in pages[-1]], None))
+
+        assert pages[0] == [f"w{n:02d}" for n in range(1, 21)]
+        assert pages[1] == [f"w{n:02d}" for n in range(21, 26)] + [f"d{n:02d}" for n in range(15)]
+        assert pages[2][:15] == [f"d{n:02d}" for n in range(15, 30)]
+        assert set().union(*pages) == every
+        assert restarted == [False, False, True]
+        assert _titles(service.read(_actor(), None, limit=20).items) == pages[0]
+
+    @pytest.mark.parametrize("limit", [1, 7, 20])
+    def test_paging_serves_each_title_once_whatever_was_shown(
+        self, store: ConcreteAcquireStore, tmp_path: Path, limit: int
+    ) -> None:
+        """The cursor crosses from the watchlist to the deck and back to what was shown without a gap."""
+        watched = [replace(_row("tmdb", f"w{n}"), id=n) for n in range(1, 6)]
+        store.suggestions.replace_deck([_row("tmdb", f"d{n}") for n in range(6)])
+        service, _ = _service(tmp_path, watchlist=watched)
+        service.show_others(_actor(), ["show:tmdb:w1", "show:tmdb:w2", "show:tmdb:d0", "show:tmdb:d1"], None)
+
+        assert _walk(service, limit) == [
+            "w3", "w4", "w5", "d2", "d3", "d4", "d5", "w1", "w2", "d0", "d1",
+        ]  # fmt: skip
