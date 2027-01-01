@@ -1713,7 +1713,7 @@
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
       "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
-      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que la vôtre : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
+      "replacing": "Un remplacement est demandé : seule une version meilleure que celle en place sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que celle en place : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
     },
     "add": {
       "back": "Retour",
@@ -2654,6 +2654,7 @@
       },
       "followFoot": "Suivre",
       "pillAll": "Tout",
+      "pillNewSeasons": "Nouvelles saisons",
       "pillPlexList": "Ma liste Plex",
       "pillSeries": "Séries",
       "pillMovies": "Films",
@@ -2967,6 +2968,8 @@
       "headerFilms_one": "{{count}} film",
       "headerFilms_other": "{{count}} films",
       "headerCount": "{{series}} et {{films}} à découvrir",
+      "headerNewSeasons_one": "{{count}} série à reprendre",
+      "headerNewSeasons_other": "{{count}} séries à reprendre",
       "headerPlexList_one": "{{count}} titre mis de côté sur Plex",
       "headerPlexList_other": "{{count}} titres mis de côté sur Plex",
       "headerLoading": "Suggestions en cours de lecture…",
@@ -6458,6 +6461,7 @@
     "noneOf": {
       "movie": "Aucun film à découvrir pour le moment.",
       "show": "Aucune série à découvrir pour le moment.",
+      "seasons": "Aucune nouvelle saison à proposer.",
       "plex": "Aucun titre mis de côté sur Plex."
     },
     "noneOfRest": "Vous n'affichez qu'une partie des titres.",
@@ -6482,6 +6486,7 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
+      "seasons": "Ce sont les séries de la médiathèque dont une nouvelle saison est annoncée ou sortie depuis peu, et que vous ne suivez pas. Suivez-en une, et la saison arrivera. Touchez « Pas intéressé », et la série ne sera plus proposée ici : vous pourrez toujours la suivre depuis sa fiche.",
       "watchlist": "Ce sont les titres que vous avez ajoutés sur Plex à votre liste « à regarder plus tard ». Elle est relue régulièrement, et elle n'est montrée qu'à vous. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
       "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient la médiathèque.",
       "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient la médiathèque.",
@@ -6505,6 +6510,10 @@
       "show": "Série"
     },
     "reason": {
+      "new_season": {
+        "ahead": "La saison {{season}} arrive le {{date}}.",
+        "out": "La saison {{season}} est sortie le {{date}}."
+      },
       "popular_now": {
         "unnamed": "Populaire en ce moment."
       },
