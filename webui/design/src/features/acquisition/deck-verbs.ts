@@ -13,7 +13,7 @@
 // possible shape for a verb whose body never belonged to the engine.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dismissSug, retryMoreSug, throwDeckCard } from "./discover-feed";
+import { dismissSug, passSug, retryMoreSug, throwDeckCard } from "./discover-feed";
 import { loadMoreSuggestions, suggestions } from "./queries";
 import { store } from "../../lib/store-access";
 import { panel, toast } from "../../lib/shell-doors";
@@ -33,6 +33,11 @@ import { panel, toast } from "../../lib/shell-doors";
 registerVerb("dropsug", (id) => {
   panel.close();
   dismissSug((suggestions?.() ?? []).findIndex((one) => one.id === id));
+});
+
+registerVerb("passsug", (id) => {
+  panel.close();
+  passSug((suggestions?.() ?? []).findIndex((one) => one.id === id));
 });
 
 /**

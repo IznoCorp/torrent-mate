@@ -14,6 +14,10 @@ import { installSuggestionsLookup, suggestionsQuery } from "./queries";
 // THE PHASE AND THE VIEW are the test's to set: the redraw on landing waits for a ready deck.
 const ui = vi.hoisted(() => ({ phase: "ready", sugMode: "list", sugCount: 0 }));
 
+// THE ROWS ARE DRAWN IN A REAL BROWSER'S TEST (`tests/app_e2e/test_lists_hold_still.py`): what matters here is what is asked.
+const drawRows = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/keyed-rows", () => ({ drawKeyedRows: drawRows, LEAVING: "gone" }));
+
 vi.mock("../../lib/store-access", () => ({
   store: {
     read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], ...ui } }),
@@ -63,6 +67,9 @@ afterEach(() => {
 describe("an empty mark already drawn before the outcome landed", () => {
   it("is cleared, with the sample's foot, once the refusal lands", () => {
     const list = { innerHTML: "" };
+    drawRows.mockImplementation((box: { innerHTML: string }, rows: { markup: string }[]) => {
+      box.innerHTML = rows.map((row) => row.markup).join("");
+    });
     const foot = { innerHTML: "" };
     vi.stubGlobal("fetch", () => new Promise(() => undefined));
     vi.stubGlobal("document", { querySelector: (selector: string) => (selector === "#sugitems" ? list : selector === "#sugload" ? foot : null) });
