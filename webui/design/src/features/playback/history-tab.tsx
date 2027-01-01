@@ -3,7 +3,6 @@ import { useEffect, useRef, type ReactElement } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useEngineDrawing } from "../../lib/engine-drawing";
-import { holdPlace } from "../../lib/hold-place";
 import { useUiState, writeUiState } from "../../lib/store-access";
 import { Icon } from "../../ui/icon";
 import { PillSelect } from "../../ui/pill-select";
@@ -88,12 +87,6 @@ export function HistoryTab(): ReactElement {
   const filters = filtersOf(state);
   const choices = useQuery(choicesQuery);
   const read = useInfiniteQuery(viewingsQuery(filters));
-  const list = useRef<HTMLDivElement>(null);
-  // A VIEWING WRITTEN WHILE THE LIST IS SCROLLED must not push the row under a finger.
-  useEffect(() => {
-    const port = list.current?.closest<HTMLElement>("#port");
-    return port ? holdPlace(port, "[data-playback-viewing]") : undefined;
-  }, []);
   const total = read.data?.pages[0]?.total;
   const viewings = read.data?.pages.flatMap((page) => page.viewings) ?? [];
   const filtered = Object.values(filters).some((value) => value !== "");
@@ -103,7 +96,7 @@ export function HistoryTab(): ReactElement {
   const shown = viewings.find((one) => one.id === state.playViewing);
   const first = days[0]?.rows[0]?.viewings[0];
   return (
-    <div ref={list} className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <HistoryFilters filters={filters} choices={choices.data} />
       {read.isError && !read.data ? (
         <SurfaceError subject={t("screens.playback.historySubject")} failure={read.error} onRetry={() => void read.refetch()} />

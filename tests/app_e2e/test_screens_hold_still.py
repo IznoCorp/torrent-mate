@@ -17,6 +17,7 @@ import pytest
 
 from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import PAGE_TIMEOUT_MS, AppServer
+from tests.app_e2e.test_lists_hold_still import SEEN
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Route, WebSocketRoute
@@ -676,3 +677,73 @@ def test_a_cut_link_freezes_the_bars_of_what_plays(app_server: AppServer, signed
         assert page.evaluate(place) == frozen
     finally:
         page.context.set_offline(False)
+
+
+@pytest.mark.parametrize("step", [0, -15], ids=["at rest", "during a scroll"])
+def test_a_synopsis_that_grows_above_moves_nothing_read(app_server: AppServer, signed_in_page: Page, step: int) -> None:
+    """One hand holds the place: a second one, for the acts alone, gave the move back on a desktop."""
+    from playwright.sync_api import expect  # noqa: PLC0415 — absent from the jobs that run no browser
+
+    page = signed_in_page
+    sentence = "A kitchen, and all that keeps it apart. "
+    medium: dict[str, Any] = {
+        **{"title": "Kestrel", "kind": "show", "ids": IDS, "year": 2022, "owned": True, "runtime": 35},
+        **{"rating": None, "genres": [], "directors": [], "creators": ["Jane Maker"], "status": None},
+        **{"trailer": None, "poster": None, "episodes": {}, "seasons": [], "lacks": [], "owed": []},
+        "overview": sentence * 60,
+        "cast": [{"name": f"Actor {one}", "character": f"Role {one}"} for one in range(60)],
+    }
+    held: dict[str, Any] = {
+        **{"seasons": [], "owned": {}, "aired": {}, "tally": {"aired": 0, "owned": 0}, "heldAired": {}},
+        **{"offCatalogue": {}, "missing": {}, "onItsWay": {}},
+    }
+    _answer(page, {"/media/tvdb/9001": medium, "/seasons": held})
+    page.clock.install()
+    page.goto(f"{app_server.origin}/media/tvdb/9001?kind=show")
+    act = page.locator("[data-part='sheet/actions'] button[data-del]")
+    expect(act).to_be_visible()
+    page.wait_for_timeout(1500)  # the screen has landed
+    # THE SYNOPSIS STARTS ABOVE THE SCREEN, and an act is on it: what is read on a phone, beside it on a desktop.
+    size = page.viewport_size
+    assert size is not None
+    is_phone = size["width"] < 768  # noqa: PLR2004 — where the desktop's frame starts
+    read = act if is_phone else page.get_by_text("Jane Maker")
+    read.evaluate(
+        """(one, top) => {
+          one.closest("[data-part='viewport']").scrollTop += one.getBoundingClientRect().top - top;
+        }""",
+        500 if is_phone else 300,
+    )
+    page.wait_for_timeout(400)
+    before = read.bounding_box()
+    assert before is not None
+
+    medium["overview"] = sentence * 90
+    page.evaluate(SEEN, "hidden")
+    page.clock.fast_forward("02:00")
+    page.mouse.move(size["width"] / 2, 400)
+    page.evaluate(SEEN, "visible")
+    steps = 12
+    for _ in range(steps):
+        if step:
+            page.mouse.wheel(0, step)
+        page.wait_for_timeout(40)
+    page.wait_for_timeout(800)
+    after = read.bounding_box()
+    assert after is not None
+    assert page.content().count(sentence.strip()) == 90  # noqa: PLR2004 — the longer synopsis is drawn
+    assert abs(after["y"] - before["y"] + step * steps) <= 1
+
+    # A STEP OF THE WHEEL NOT ANNOUNCED YET when the synopsis grows once more: the second hand took it back.
+    moved = read.evaluate(
+        """async (one, sentence) => {
+          const from = one.getBoundingClientRect().top;
+          const said = [...document.querySelectorAll("p")].find((text) => text.textContent.startsWith(sentence));
+          one.closest("[data-part='viewport']").scrollTop -= 30;
+          said.textContent += said.textContent;
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          return one.getBoundingClientRect().top - from;
+        }""",
+        sentence.strip(),
+    )
+    assert abs(moved - 30) <= 1
