@@ -1,0 +1,178 @@
+"""A list stays where the reader put it (operator, 2027-01-01: « les listes doivent rester immobiles »).
+
+Découvrir was written whole again at every answer of the server: each row was replaced under the finger, and the list
+went back up by itself. Played on invented suggestions, in a real browser, at a phone's width.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from tests.app_e2e.conftest import AppServer
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Route
+
+pytestmark = pytest.mark.app_e2e
+
+#: The page one read brings.
+PAGE = 20
+#: How far the browser may round a place on screen, in pixels.
+ROUNDING = 1
+#: The rows on screen: each one's title and its top, those leaving aside.
+ROWS = """() => Object.fromEntries([...document.querySelectorAll('#sugitems > :not(.gone)')]
+  .map((row) => [row.textContent.match(/Kestrel \\d+/)[0], row.getBoundingClientRect().top]))"""
+
+
+def _suggestion(number: int) -> dict[str, Any]:
+    """An invented suggestion.
+
+    Args:
+        number: What tells it from the others.
+
+    Returns:
+        The suggestion, as the contract shapes it.
+    """
+    return {
+        "id": f"s{number}",
+        "title": f"Kestrel {number}",
+        "year": 2001,
+        "kind": "movie",
+        "rating": 7.1,
+        "why": {"code": "popular_now", "count": None, "titles": []},
+        "ids": {"tmdb": 9000 + number},
+        "poster": None,
+        "posterHighDefinition": None,
+        "standing": None,
+    }
+
+
+@pytest.fixture
+def context(browser: Browser) -> Iterator[BrowserContext]:
+    """A French context at a phone's width.
+
+    Args:
+        browser: The browser.
+
+    Yields:
+        The context.
+    """
+    opened = browser.new_context(locale="fr-FR", viewport={"width": 390, "height": 844})
+    opened.set_default_timeout(5_000)
+    yield opened
+    opened.close()
+
+
+def _serve(page: Page) -> list[dict[str, Any]]:
+    """Answer the suggestions, page by page, a rejected one leaving the next read.
+
+    Args:
+        page: The page.
+
+    Returns:
+        What is served, as it stands.
+    """
+    deck = [_suggestion(number) for number in range(1, 61)]
+
+    def answer(route: Route) -> None:
+        request = route.request
+        if request.method == "POST":
+            gone = request.url.split("/")[-2]
+            deck[:] = [one for one in deck if one["id"] != gone]
+            route.fulfill(status=204)
+            return
+        start = int(request.url.split("cursor=")[1].split("&")[0]) if "cursor=" in request.url else 0
+        after = start + PAGE
+        body = {"suggestions": deck[start:after], "nextCursor": str(after) if after < len(deck) else None}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    page.route("**/api/v1/acquisition/suggestions**", answer)
+    return deck
+
+
+def _open(app_server: AppServer, page: Page, mode: str) -> None:
+    """Open Découvrir in one of its views, scrolled well into its second page.
+
+    Args:
+        app_server: The server.
+        page: The page.
+        mode: The view.
+    """
+    page.goto(f"{app_server.origin}/discover")
+    page.locator(f"[data-sugmode={mode}]").click()
+    page.locator("#sugitems > :nth-child(20)").wait_for()
+    page.evaluate("document.querySelector('#port').scrollTop = 1e6")
+    page.locator("#sugitems > :nth-child(40)").wait_for()
+    page.evaluate("document.querySelector('#port').scrollTop = 700")
+    page.wait_for_timeout(400)
+
+
+@pytest.mark.parametrize("mode", ["list", "poster"])
+def test_an_answer_of_the_server_touches_no_row(app_server: AppServer, signed_in_page: Page, mode: str) -> None:
+    """A page read at the end, and reads of something else: every row on screen is the same one, at the same place."""
+    page = signed_in_page
+    _serve(page)
+    _open(app_server, page, mode)
+    before = page.evaluate(ROWS)
+    page.evaluate("document.querySelectorAll('#sugitems > *').forEach((row) => { row.sameOne = true; })")
+    # A LINK CUT AND BACK has the page read again what it holds: as many answers landing.
+    page.evaluate("window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online'))")
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    with page.expect_response(lambda response: "cursor=40" in response.url):
+        page.evaluate("document.querySelector('#port').scrollTop = 1e6")
+    page.locator("#sugitems > :nth-child(60)").wait_for()
+    page.evaluate("document.querySelector('#port').scrollTop = 700")
+    page.wait_for_timeout(300)
+    after = page.evaluate(ROWS)
+    assert {title: abs(after[title] - top) for title, top in before.items() if abs(after[title] - top) > ROUNDING} == {}
+    replaced = "[...document.querySelectorAll('#sugitems > *')].slice(0, 40).filter((row) => !row.sameOne).length"
+    assert page.evaluate(replaced) == 0
+
+
+@pytest.mark.parametrize("side", [-1, 1], ids=["passed", "rejected"])
+def test_a_row_swiped_away_moves_nothing_above_it(app_server: AppServer, signed_in_page: Page, side: int) -> None:
+    """The row leaves, the ones above stay put, and the next one takes its place."""
+    page = signed_in_page
+    _serve(page)
+    _open(app_server, page, "list")
+    before = page.evaluate(ROWS)
+    shown = [title for title, top in before.items() if top > 150]  # noqa: PLR2004 — under the page's own head
+    above, left, below = shown[0], shown[1], shown[2]
+    room = page.locator("#sugitems > *", has_text=left).first.bounding_box()
+    assert room is not None
+    middle = room["y"] + room["height"] / 2
+    page.mouse.move(195, middle)
+    page.mouse.down()
+    page.mouse.move(195 + side * 60, middle, steps=4)
+    page.mouse.move(195 + side * 170, middle, steps=4)
+    page.mouse.up()
+    page.wait_for_function(
+        f"() => document.querySelector('#sugitems > .gone') === null && !({ROWS})()['{left}']"
+        if side > 0
+        else "() => document.querySelector('#sugitems > .gone') === null"
+    )
+    page.wait_for_timeout(600)
+    after = page.evaluate(ROWS)
+    assert abs(after[above] - before[above]) <= ROUNDING
+    assert abs(after[below] - before[left]) <= ROUNDING
+
+
+def test_a_poster_is_passed_from_its_panel(app_server: AppServer, signed_in_page: Page) -> None:
+    """The gallery has no swipe: its panel offers both answers, and the list stays where it is."""
+    page = signed_in_page
+    _serve(page)
+    _open(app_server, page, "poster")
+    before = page.evaluate(ROWS)
+    shown = [title for title, top in before.items() if top > 150]  # noqa: PLR2004 — under the page's own head
+    page.locator("#sugitems > *", has_text=shown[1]).first.click(button="right")
+    page.locator("[data-dropsug]").wait_for()
+    page.locator("[data-passsug]").click()
+    page.wait_for_timeout(700)
+    after = page.evaluate(ROWS)
+    assert abs(after[shown[0]] - before[shown[0]]) <= ROUNDING
+    assert abs(after[shown[2]] - before[shown[1]]) <= ROUNDING
+    assert after[shown[1]] > after[shown[2]]

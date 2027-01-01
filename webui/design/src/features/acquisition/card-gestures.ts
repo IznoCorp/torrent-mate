@@ -13,7 +13,7 @@
 // which is what keeps the browser from taking the gesture and cancelling it at
 // the first pixel — the reason the pull gesture, inside the scrollport, cannot
 // use the pointer path at all.
-import { dismissSug, fillSug, forgetDrawnFeed, passerSug, redrawFeed, sugFoot, throwDeckCard } from "./discover-feed";
+import { dismissSug, passSug, redrawFeed, throwDeckCard } from "./discover-feed";
 import { installCommitSwipe } from "../../lib/commit-swipe";
 import { PRESS_TOLERANCE_PIXELS } from "../../lib/press-arbitration";
 
@@ -70,19 +70,6 @@ function takesTheAxis(drag: Drag, deltaX: number, deltaY: number): boolean {
 }
 
 /**
- * « Passer », from the list: the suggestion goes to the back of the one order,
- * and the list is drawn again from it — no notification, it comes round again.
- *
- * @param row The row thrown to the left.
- */
-function passListRow(row: HTMLElement): void {
-  passerSug(Number(row.dataset.dismissable));
-  forgetDrawnFeed();
-  fillSug();
-  sugFoot();
-}
-
-/**
  * Binds the two swipes Découvrir offers, inside one element.
  *
  * @param frame The element the surfaces are drawn inside.
@@ -95,7 +82,7 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
   // THE LIST: the design system's commit row, each side meaning what it means here.
   installCommitSwipe(frame, {
     rows: WRAP,
-    onLeft: passListRow,
+    onLeft: (row) => passSug(Number(row.dataset.dismissable)),
     onRight: (row) => dismissSug(Number(row.dataset.dismissable)),
   });
 

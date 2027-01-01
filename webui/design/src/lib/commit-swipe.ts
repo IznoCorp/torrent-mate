@@ -28,12 +28,6 @@ const COMMIT_TRAVEL_PIXELS = 92;
 /** How far it flies out once it does. */
 const FLIGHT_PIXELS = 420;
 
-/** How faint a dragged row is allowed to become. */
-const MIN_OPACITY = 0.35;
-
-/** Over how many pixels of travel it fades to that floor. */
-const OPACITY_OVER_PIXELS = 260;
-
 /** The class a card being dragged carries — `ui/variants/card.ts` reads it. */
 const DRAG_MARK = "dragging";
 
@@ -84,10 +78,6 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
       drag.offset = deltaX;
       drag.row.dataset.travel = deltaX < 0 ? "left" : "right";
       drag.card.style.transform = `translateX(${deltaX}px)`;
-      // IT FADES AS IT GOES, so the gesture says « this is leaving » before the
-      // finger has decided it is — never past the floor, because a row one can
-      // no longer see is a row one cannot put back.
-      drag.card.style.opacity = String(Math.max(MIN_OPACITY, 1 - Math.abs(deltaX) / OPACITY_OVER_PIXELS));
     },
     { passive: true },
   );
@@ -105,7 +95,6 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
       return;
     }
     released.card.style.transform = "";
-    released.card.style.opacity = "";
     delete released.row.dataset.travel;
   };
 
