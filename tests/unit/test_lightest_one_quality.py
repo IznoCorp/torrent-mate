@@ -128,6 +128,24 @@ def test_a_5_1_still_goes_before_a_lighter_one_that_states_none(sound: str) -> N
     ]
 
 
+@pytest.mark.parametrize("sound", ["", ".AC3"])
+def test_a_sound_not_written_never_goes_before_a_lighter_stereo(sound: str) -> None:
+    """Nothing says it is better than a stereo: the 4.65 GB one was taken over the 1.30 GB one."""
+    unsaid = _release(f"MULTi.1080p.WEB{sound}.H264", 4.65, 100)
+    stereo = _release("MULTi.1080p.WEB.AAC.2.0.x265", 1.3, 2)
+
+    assert _order(unsaid, stereo) == ["1.3", "4.65"]
+    assert _order(unsaid, stereo, _release("MULTi.1080p.WEB.AC3.5.1.x264", 6, 1)) == ["6", "1.3", "4.65"]
+
+
+def test_a_sound_not_written_goes_before_a_heavier_stereo() -> None:
+    """The two are one quality, so the weight decides both ways."""
+    assert _order(_release("MULTi.1080p.WEB.AAC.2.0.x264", 3, 100), _release("MULTi.1080p.WEB.x265", 2, 1)) == [
+        "2",
+        "3",
+    ]
+
+
 @pytest.mark.parametrize("dynamic", ["HDR", "HDR10Plus", "DV", "DoVi.HDR10"])
 def test_high_dynamic_range_is_another_quality(dynamic: str) -> None:
     """A lighter SDR is no lighter copy of an HDR one: the ranking says which goes first."""
