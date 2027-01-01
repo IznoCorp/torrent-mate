@@ -8,7 +8,7 @@ plays, by the clock between two ticks, :data:`GAP_S` at most.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from personalscraper.api.plex_playback import PlexSession
@@ -78,6 +78,22 @@ class Recorder:
         """
         self.threshold_pct = threshold_pct or _THRESHOLD_PCT
         self.live: dict[str, Live] = {}
+
+    def snapshot(self) -> dict[str, Live]:
+        """Copy what is being recorded, to come back to it if what a tick says cannot be written.
+
+        Returns:
+            The playbacks by session, each a copy.
+        """
+        return {key: replace(live) for key, live in self.live.items()}
+
+    def restore(self, snapshot: dict[str, Live]) -> None:
+        """Forget what was taken in since a :meth:`snapshot`.
+
+        Args:
+            snapshot: What it returned.
+        """
+        self.live = snapshot
 
     def tick(self, now: float, sessions: Sequence[PlexSession]) -> Tick:
         """Take in what plays at an instant.

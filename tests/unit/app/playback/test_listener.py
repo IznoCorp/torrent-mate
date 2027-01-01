@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from typing import Any
 
@@ -174,3 +175,58 @@ def test_the_thread_reads_at_start_and_at_each_notification_and_stops(store: App
     assert server.asked("/status/sessions/history/all")
     assert {one.method for one in server.requests} == {"GET"}
     assert len(store.playback.now()) == 1
+
+
+def _failing_once(monkeypatch: pytest.MonkeyPatch, owner: object, name: str) -> None:
+    """Make one method raise at its next call, and work again after."""
+    real = getattr(owner, name)
+    left = [1]
+
+    def once(*args: Any, **kwargs: Any) -> Any:
+        if left:
+            left.pop()
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, once)
+
+
+def test_a_write_that_fails_leaves_the_next_reading_as_if_it_had_not_been(
+    store: AppStore, server: FakePlex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was rolled back is forgotten too, else every later reading points at a row that is not there."""
+    listener = _listener(store, server, [])
+    listener.start_state()
+    server.json("/status/sessions", {"Metadata": [_playing()]})
+    _failing_once(monkeypatch, store.playback, "put_now")
+
+    with pytest.raises(sqlite3.OperationalError):
+        listener.read(1000.0)
+    listener.read(1010.0)
+    listener.read(1020.0)
+
+    [row] = store.playback.now()
+    assert [one.id for one in _viewings(store)] == [row.viewing.id]
+
+
+def test_a_playback_that_ended_during_a_failed_write_ends_at_the_next(
+    store: AppStore, server: FakePlex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end is not lost with the transaction: nothing stays « en cours » until a restart."""
+    told: list[Event] = []
+    listener = _listener(store, server, told)
+    listener.start_state()
+    server.json("/status/sessions", {"Metadata": [_playing()]})
+    listener.read(1000.0)
+    listener.read(1010.0)
+    server.json("/status/sessions", {})
+    _failing_once(monkeypatch, store, "immediate")
+
+    with pytest.raises(sqlite3.OperationalError):
+        listener.read(1020.0)
+    assert listener.read(1030.0) is False
+
+    assert store.playback.now() == []
+    [done] = _viewings(store)
+    assert done.ended_at == 1010.0
+    assert type(told[-1]) is ViewingRecorded
