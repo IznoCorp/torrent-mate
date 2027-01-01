@@ -219,3 +219,33 @@ describe("the open panel of a show that has just left the follows", () => {
     expect(cells).toEqual(expected);
   });
 });
+
+// ANOTHER WORLD'S LIST, READ ONCE AS THE PAGE OPENED AND NEVER AGAIN, knows nothing of a show followed since.
+describe("the panel of a show just followed, one season of it on its way", () => {
+  it.each([
+    ["its own list alone", undefined, ["pending", "pending", "acquiring", "acquiring"]],
+    ["another world's list beside it, of before", [], ["pending", "pending", "acquiring", "acquiring"]],
+  ])("keeps the states the server derived, and offers what found nothing: %s", async (_case, other, expected) => {
+    await import("./panel-seasons");
+    const client = new QueryClient();
+    const follow = { title: TITLE, kind: "show", status: "acquiring", ids: { tvdb: 77041 }, onItsWay: 2, requesters: [] };
+    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    client.setQueryData([...FOLLOWS_KEY, ""], [follow]);
+    if (other !== undefined) client.setQueryData([...FOLLOWS_KEY, "loaded"], other);
+    const episodes = (state: "pending" | "acquiring") => [1, 2].map((episode) => ({ episode, state }));
+    client.setQueryData(completenessQuery("tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [
+      { season: 2, total: 2, owned: 0, queued: 0, announced: 0, episodes: episodes("pending") },
+      { season: 1, total: 2, owned: 0, queued: 2, announced: 0, onItsWay: 2, episodes: episodes("acquiring") },
+    ] });
+    client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, {
+      seasons: [], owned: {}, aired: { "1": 2, "2": 2 }, tally: null, heldAired: {}, missing: { "1": [1, 2], "2": [1, 2] },
+      onItsWay: { "1": [1, 2] }, asked: [], searching: [], onlyAsked: {},
+    } as never);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons", follow, seasons: [[2, 2, 0], [1, 2, 0]],
+    } as never)));
+    const cells = [...html.matchAll(/data-part="episode"[^>]*data-state="([^"]*)"/g)].map((match) => match[1]);
+    expect(cells).toEqual(expected);
+    expect([...html.matchAll(/data-grab-season="[^"|]*\|(\d+)"/g)].map((match) => match[1])).toEqual(["2"]);
+  });
+});
