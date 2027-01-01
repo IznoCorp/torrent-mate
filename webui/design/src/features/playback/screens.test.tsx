@@ -64,7 +64,7 @@ beforeEach(async () => {
 describe("a playback", () => {
   it("says who, on what, where it stands and how it is sent, in plain words", () => {
     const html = now({ playbacks: [PLAYBACK] });
-    for (const said of ["Minuit à Port-Clair", "2024 · film", "Théo · Télé de la chambre<",
+    for (const said of ["Minuit à Port-Clair", "2024 · Film", "Théo · Télé de la chambre<",
       "1:18:40 / 1:50:55", "En pause", "Converti", "7,6\u00a0Mb/s"]) expect(html).toContain(said);
     expect(html).not.toContain('data-part="playback/empty"');
   });
