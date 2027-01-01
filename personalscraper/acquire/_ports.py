@@ -431,6 +431,10 @@ class WantedSubStore(Protocol):
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
         ...
 
+    def asked_at_of(self, wanted_id: int) -> int | None:
+        """Say when a row whose cadence clock was restarted had been asked; ``None`` while none was."""
+        ...
+
     def standing(self, wanted_id: int) -> dict[str, Any] | None:
         """Read what :meth:`requeue_for_reswitch` writes over of a row."""
         ...
@@ -1616,6 +1620,10 @@ class ProvenanceSubStore(Protocol):
 
     def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
         """Delete rows whose ``current_path`` no longer exists, save those still owed or *carried* by a journey."""
+        ...
+
+    def prune_gone(self, held: frozenset[str], exists_fn: Callable[[str], bool], *, carried: frozenset[str]) -> int:
+        """Delete the in-flight rows of torrents the client no longer holds, that nothing else carries."""
         ...
 
 

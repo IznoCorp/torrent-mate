@@ -551,12 +551,17 @@ class TestReads:
         row = _create(world, ALICE)
         world.settle_all()
         held = world.searched_row(row, 1, last_search_at=NOW - 3_600)
-        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held,)))
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held + 1,)))
 
         (view,) = world.follows.read_follows(actor(ALICE))
+        world.settle_all()
+        world.runs.ask_acquisition(SYSTEM, AcquisitionJob(JobKind.PRIME, followed_id=row, wanted_ids=(held,)))
+        (theirs,) = world.follows.read_follows(actor(ALICE))
 
         assert view.status != "verifying"
         assert view.next_search_at is not None
+        # The row a pass is held to waits its turn, whatever its last search said.
+        assert (theirs.status, theirs.search_under_way) == ("verifying", "waiting")
 
     def test_a_release_being_taken_reads_on_its_way(self, world: FollowWorld) -> None:
         """« Suivis » said « À récupérer » for two seconds while « En cours » named the release being taken."""
@@ -1455,6 +1460,19 @@ class TestProjectionAfterEachWrite:
         (bob,) = world.follows.read_follows(actor(BOB))
         assert bob.added_at == NOW + 86_400
         assert world.row(row).added_at != bob.added_at
+
+    def test_a_reader_who_does_not_follow_is_told_when_the_followers_asked(self, world: FollowWorld) -> None:
+        """A follow revived kept its first date for who only sees it, beside the follower's own later one."""
+        row = _create(world, ALICE)
+        world.follows.remove(actor(ALICE), SHOW)
+        world.clock += 86_400
+        _create(world, BOB)
+
+        (seen,) = world.follows.read_follows(actor(DAVE, role=SEER))
+        (bob,) = world.follows.read_follows(actor(BOB))
+
+        assert seen.added_at == bob.added_at == NOW + 86_400
+        assert world.row(row).added_at == NOW
 
 
 class TestOneTransaction:

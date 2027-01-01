@@ -35,7 +35,7 @@ export function ExploreFrame({ screenKey, head, children, selecting = false }: {
   const { icons } = useEngineDrawing();
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={screenKey}>
-      <div className={screenBar()} data-part="screen/bar">
+      <div className={screenBar({ over: "page" })} data-part="screen/bar">
         <button className={backAction({ floor: true })} data-part="screen/back" onClick={() => bridge.back()}>
           <Icon paths={icons.left} />
           {t("screens.explore.back")}
@@ -127,7 +127,7 @@ export function KindTabs({ kind, movies, shows, onKind }: {
       const tapped = (event.target as Element).closest("[data-explore-tab]")?.getAttribute("data-explore-tab");
       if (tapped === "movie" || tapped === "show") onKind(tapped);
     }}>
-      <Tabs selected={kind} attribute="data-explore-tab"
+      <Tabs inPlace selected={kind} attribute="data-explore-tab"
         tabs={kinds.map(([id, count]) => ({ id, label: t(`screens.explore.tab.${id}`), count }))} />
     </div>
   );

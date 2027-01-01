@@ -6,12 +6,17 @@ Public for ``app/``, which may not import a private engine module: the read of t
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._cross_seed_support import _media_type_for
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerConfig
+
+#: A NAME SAYS THE SAME AT EVERY READING, and parsing one costs milliseconds: a polled list of several hundred
+#: torrents spent most of each reading parsing the names it had parsed at the one before.
+_medium_of = lru_cache(maxsize=8192)(_media_type_for)
 
 
 def trackers_for_release(tracker: TrackerConfig, release_name: str) -> frozenset[str]:
@@ -28,7 +33,7 @@ def trackers_for_release(tracker: TrackerConfig, release_name: str) -> frozenset
     Returns:
         The tracker names.
     """
-    order = tracker.priority_by_media_type.get(str(_media_type_for(release_name)), tracker.priority)
+    order = tracker.priority_by_media_type.get(str(_medium_of(release_name)), tracker.priority)
     return frozenset(tracker.priority) & frozenset(order)
 
 

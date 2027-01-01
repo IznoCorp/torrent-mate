@@ -21,7 +21,7 @@ const BACKDROP = "/api/v1/media/tvdb/333801/hero";
 function hero(backdrop: string | null, poster: string | null): string {
   return renderToStaticMarkup(
     createElement(MediaHero, {
-      title: "Godless", sheet: null, isFilm: false, backdrop, poster, trailer: null, inFlight: false, failed: false,
+      title: "Godless", sheet: null, isFilm: false, backdrop, poster, inFlight: false, failed: false,
     }),
   );
 }

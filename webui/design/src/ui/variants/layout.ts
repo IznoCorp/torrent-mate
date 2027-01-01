@@ -67,10 +67,19 @@ export const screen = cva(
  * reads the same everywhere.
  */
 export const screenBar = cva(
-  "screenbar flex-none flex items-center gap-3 py-5 px-6 bg-background " +
-    // ITS CONTROLS ON THE READING COLUMN'S EDGES on a desktop (DECIDED 1): « Retour » above the
-    // column it leaves, never at the window's far left.
-    "desk:px-[max(var(--spacing-6),calc((100%-var(--tm-column-w))/2+var(--spacing-6)))]",
+  "screenbar flex-none flex items-center gap-3 py-5 px-6 bg-background",
+  {
+    variants: {
+      // ITS CONTROLS ON THE EDGES OF WHAT IT LEAVES on a desktop (DECIDED 1): « Retour » above the reading column,
+      // never at the window's far left; above the wide sheet's own edge, or the page's, where the screen is one.
+      over: {
+        column: "desk:px-[max(var(--spacing-6),calc((100%-var(--tm-column-w))/2+var(--spacing-6)))]",
+        sheet: "desk:px-[max(var(--spacing-9),calc((100%-1680px)/2+var(--spacing-9)))]",
+        page: "desk:px-7",
+      },
+    },
+    defaultVariants: { over: "column" },
+  },
 );
 
 /** What a screen's bar says at its right end — the sheet's address, the profile's name. */

@@ -59,6 +59,7 @@ _RESWITCHED_COLUMNS = (
     "last_search_found",
     "last_search_refusals_json",
     "outage_streak",
+    "asked_at",
 )
 
 #: An episode absorbed by a season row that is open no more, or gone: the ask it points at has ended.
@@ -921,13 +922,25 @@ class _WantedSubStore:
             merged = existing if (not normalized or normalized in existing) else (*existing, normalized)
             cur = self._conn.execute(
                 f"UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "  # noqa: S608
-                f"enqueued_at = ?, attempts = 0, last_search_at = NULL, "
+                f"asked_at = COALESCE(asked_at, enqueued_at), enqueued_at = ?, attempts = 0, last_search_at = NULL, "
                 f"last_search_outcome = NULL, last_search_found = NULL, last_search_refusals_json = NULL, "
                 f"outage_streak = 0 "
                 f"WHERE id = ? AND status IN ({placeholders}) AND grabbed_hash IS NOT NULL",
                 (json.dumps(list(merged)), now, wanted_id, *open_statuses),
             )
             return cur.rowcount == 1
+
+    def asked_at_of(self, wanted_id: int) -> int | None:
+        """Say when a row whose cadence clock was restarted had been asked.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+
+        Returns:
+            The instant asked, epoch seconds; ``None`` when ``enqueued_at`` still says it.
+        """
+        row = self._conn.execute("SELECT asked_at FROM wanted WHERE id = ?", (wanted_id,)).fetchone()
+        return None if row is None else row[0]
 
     def standing(self, wanted_id: int) -> dict[str, Any] | None:
         """Read what :meth:`requeue_for_reswitch` writes over of a row, so :meth:`stand_again` can undo it.
@@ -1250,7 +1263,7 @@ class _WantedSubStore:
             kept = list(dict.fromkeys(one.strip().lower() for one in known))
             cur = self._conn.execute(
                 "UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "
-                "enqueued_at = ?, attempts = 0, last_search_at = NULL, last_search_outcome = NULL, "
+                "enqueued_at = ?, asked_at = NULL, attempts = 0, last_search_at = NULL, last_search_outcome = NULL, "
                 "last_search_found = NULL, last_search_refusals_json = NULL, outage_streak = 0, "
                 "last_grab_reason = NULL, last_grab_at = NULL, season_reason_json = ? "
                 "WHERE id = ? AND kind = 'season' AND status = 'fallback_episodes'",
@@ -1295,7 +1308,7 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 """
                 UPDATE wanted
-                SET status = 'pending', attempts = 0, enqueued_at = ?,
+                SET status = 'pending', attempts = 0, enqueued_at = ?, asked_at = NULL,
                     last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0,
                     season_reason_json = NULL,
                     criteria_json = CASE WHEN EXISTS (

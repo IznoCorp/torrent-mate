@@ -1176,6 +1176,7 @@ def _build_tunnel_services(
         ReadingStore,
         SharedTorrentClient,
         WatchedDownloads,
+        held_searches_under_way,
         queued_follow_passes,
         searches_under_way,
         takes_under_way,
@@ -1257,6 +1258,7 @@ def _build_tunnel_services(
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 searches=lambda: searches_under_way(app_store.runs),
+                searched_rows=lambda: held_searches_under_way(app_store.runs),
                 takes=lambda: takes_under_way(app_store.runs),
                 titles=titles,
                 on_its_way=_way_of(config, acquire_db),
@@ -1449,7 +1451,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.held_poster import held_poster_of, media_in  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_posters, media_in  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
@@ -1523,7 +1525,7 @@ def _build_tracker_services(
             session,
             pairs=pairs,
             switches=switches,
-            held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
+            held_posters=lambda: held_posters(LibraryIndex(index_db), acquire_db),
             corrected=corrected,
             media_in=lambda folders: media_in(LibraryIndex(index_db), folders),
         ),
@@ -2173,6 +2175,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         AcquireTrackers,
+        held_searches_under_way,
         searches_under_way,
         takes_under_way,
     )
@@ -2186,6 +2189,7 @@ def _on_its_way(config: Config, app_store: AppStore, credentials: CredentialServ
         name_of=partial(requester_name, app_store),
         owner=lambda: credentials.system_actor().account_id,
         searches=lambda: searches_under_way(app_store.runs),
+        searched_rows=lambda: held_searches_under_way(app_store.runs),
         takes=lambda: takes_under_way(app_store.runs),
         down=AcquireTrackers(
             open_store=open_store,

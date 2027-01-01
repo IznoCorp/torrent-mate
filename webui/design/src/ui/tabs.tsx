@@ -27,9 +27,11 @@ export type Tab = {
  * @param props.selected The id of the tab drawn selected.
  * @param props.attribute The `data-*` attribute a tap writes, carrying the tab's id.
  * @param props.trailing A control after the tabs — a « more » button.
+ * @param props.inPlace Whether they stay where they are written on a desktop too: those of a screen over the page,
+ *   which hides the top bar's words while it is open.
  * @returns The tab bar.
  */
-export function Tabs({ tabs, selected, attribute, trailing }: {
+export function Tabs({ tabs, selected, attribute, trailing, inPlace = false }: {
   /** The tabs, in the order the page reads them. */
   tabs: readonly Tab[];
   /** The id of the tab drawn selected. */
@@ -38,26 +40,27 @@ export function Tabs({ tabs, selected, attribute, trailing }: {
   attribute: `data-${string}`;
   /** A control after the tabs. */
   trailing?: ReactNode;
+  /** Whether they stay where they are written on a desktop too. */
+  inPlace?: boolean;
 }): ReactElement {
-  return (
-    <InTopBar slot="tabs">
-      <div className={viewTabs()} data-part="view/tabs">
-        <div className={segment()} data-part="segment" role="tablist">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              className={segmentTab()}
-              role="tab"
-              aria-selected={selected === tab.id}
-              {...{ [attribute]: tab.id }}
-            >
-              {tab.label}
-              {tab.count ? <span className={segmentCount()} data-part="segment/count">{tab.count}</span> : null}
-            </button>
-          ))}
-        </div>
-        {trailing}
+  const bar = (
+    <div className={viewTabs()} data-part="view/tabs">
+      <div className={segment()} data-part="segment" role="tablist">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            className={segmentTab()}
+            role="tab"
+            aria-selected={selected === tab.id}
+            {...{ [attribute]: tab.id }}
+          >
+            {tab.label}
+            {tab.count ? <span className={segmentCount()} data-part="segment/count">{tab.count}</span> : null}
+          </button>
+        ))}
       </div>
-    </InTopBar>
+      {trailing}
+    </div>
   );
+  return inPlace ? bar : <InTopBar slot="tabs">{bar}</InTopBar>;
 }

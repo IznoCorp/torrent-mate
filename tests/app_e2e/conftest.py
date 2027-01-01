@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 import uvicorn
+from _pytest.faulthandler import fault_handler_stderr_fd_key
 from fastapi import FastAPI
 
 from personalscraper.api.metadata._base import MediaDetails, SearchResult
@@ -41,6 +42,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
+from tests._hang_guard import BROWSER_TEST_S, ended_when_stuck
 from tests.unit.app.library.world import FakeClient, FixtureIndex
 
 if TYPE_CHECKING:
@@ -92,6 +94,25 @@ class AppServer:
     origin: str
     owner_session: str
     library: SeededLibrary
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
+    """Give each test of the lane a limit that ends its process, its fixtures included.
+
+    Args:
+        item: The test.
+
+    Yields:
+        To the test.
+
+    Returns:
+        What the run of the test answers.
+    """
+    # Past pytest's capture, whose own file goes with the process.
+    stacks_to = item.config.stash.get(fault_handler_stderr_fd_key, 2)
+    with ended_when_stuck(BROWSER_TEST_S, stacks_to=stacks_to):
+        return (yield)
 
 
 class SearchableClient(FakeClient):

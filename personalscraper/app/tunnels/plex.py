@@ -140,7 +140,6 @@ CAUSE_NO_SECTION: Final = "no_section"
 CAUSE_UNRECOGNISED: Final = "unrecognised"
 
 _GUID_MISMATCH: Final = "guid_mismatch"
-_TITLE_SUSPECT: Final = "title_suspect"
 
 
 class _Right(Enum):
@@ -594,7 +593,8 @@ class PlexMatchRung:
         within = waited < PLEX_WAIT_S
         if finding.state == STATE_NOT_FOUND:
             cause: str | None = self._absent(folder, within=within)
-        elif finding.state == STATE_ALIGNED and not finding.title_suspect:
+        elif finding.state == STATE_ALIGNED:
+            self._under_another_title(tunnel, finding, within=within)
             cause = None
         else:
             cause = self._disagreeing(tunnel, folder, finding, waited)
@@ -605,6 +605,25 @@ class PlexMatchRung:
         if under_own_root(folder):
             self._client.read_again(folder)
         log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
+
+    def _under_another_title(self, tunnel: Tunnel, finding: PlexGuardFinding, *, within: bool) -> None:
+        """Let an item of the id held through under whatever title Plex shows: the id is the identity.
+
+        One series named two ways stopped its journey and asked a person whether it was itself (2027-01-01).
+
+        Args:
+            tunnel: The tunnel, on the rung.
+            finding: The comparison, of an item Plex shows under the id held.
+            within: Whether the rung still waits for Plex.
+
+        Raises:
+            RungWaiting: A corrected folder whose former title Plex still shows: it has not read it again yet.
+        """
+        if not finding.title_suspect:
+            return
+        if within and tunnel.corrected_in_place and not self._read_again(tunnel, finding):
+            raise RungWaiting("Plex has not read the corrected folder again yet")
+        log.info("tunnel.plex_other_title", rating_key=finding.rating_key, shown=finding.plex_title)
 
     def _disagreeing(self, tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, waited: int) -> str | None:
         """Put right an item Plex does not show as the medium held, and say what is left to ask of a person.
@@ -630,11 +649,7 @@ class PlexMatchRung:
             return None
         if waited >= (RECHECK_WAIT_S if self._answered_already(tunnel, finding) else PLEX_WAIT_S):
             return cause
-        right = (
-            _Right.ASK
-            if cause == _TITLE_SUSPECT
-            else self._put_right(folder, finding, send=_may_put_right(tunnel, finding, cause))
-        )
+        right = self._put_right(folder, finding, send=_may_put_right(tunnel, finding, cause))
         if right is _Right.HELD:
             return None
         unread = tunnel.corrected_in_place and not self._read_again(tunnel, finding)
@@ -741,8 +756,6 @@ def _disagreement(finding: PlexGuardFinding) -> str:
     Returns:
         The cause.
     """
-    if finding.state == STATE_ALIGNED:
-        return _TITLE_SUSPECT
     return _GUID_MISMATCH if is_recognised(finding) else CAUSE_UNRECOGNISED
 
 

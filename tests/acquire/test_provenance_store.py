@@ -17,6 +17,7 @@ from personalscraper.acquire.domain import FollowedSeries, SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, _write_tx, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.acquire.test_migrations import _LATEST_VERSION
 from tests.fixtures.acquire_rows import file_journey
 
 
@@ -348,7 +349,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 66  # latest: 066 RWK's passes
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == _LATEST_VERSION
 
 
 class TestRunLinkage:

@@ -24,7 +24,7 @@ type Props = ComponentProps<typeof MediaDetails>;
 function sheet(): string {
   const props: Partial<Props> = {
     title: "The Quiet Tin Orchard", isFilm: true, owns: true, followed: false, standing: "inactive",
-    prov: { tmdb: 424242 }, inFlight: false, settling: false, identified: true, pauses: [], journeys: null,
+    prov: { tmdb: 424242 }, inFlight: false, identified: true, pauses: [], journeys: null,
     metadataRefreshedAt: null,
   };
   return renderToStaticMarkup(createElement(MediaDetails, props as Props));

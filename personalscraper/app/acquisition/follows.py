@@ -2507,23 +2507,26 @@ class FollowService:
             return Searches(), frozenset()
         return searches, claimed
 
-    def _searched_now(self, store: AcquireStore, row: FollowedSeries, since: float | None) -> bool:
+    def _searched_now(self, store: AcquireStore, row: FollowedSeries, searches: Searches) -> bool:
         """Whether a follow is being searched: one of its waiting rows is, or it has none yet for its pass to take.
 
         Args:
             store: The open acquire store.
             row: The follow's row.
-            since: The instant its rows are searched since; ``None`` for no search.
+            searches: The searches asked and not ended.
 
         Returns:
             Whether it is. A search held to rows a changed profile made due speaks of those alone.
         """
-        if since is None:
+        since = searches.since.get(row.id) if row.id is not None else None
+        if since is None and not searches.rows:
             return False
         rows = [
             item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status in OPEN_WANTED_STATUSES
         ]
-        return any(searched_since(item, since) for item in rows) if rows else since > 0
+        if rows:
+            return any(searched_since(item, searches.of(item)) for item in rows)
+        return since is not None and since > 0
 
     def _taken_now(self, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether a pass asked of a follow takes a release found for it: « En cours » says « choix de la release ».
@@ -2610,7 +2613,7 @@ class FollowService:
             store, ownership, row, card, awaited, coming
         )
         asked_of_queue, claimed = searches
-        searched_now = self._searched_now(store, row, asked_of_queue.since.get(int(follow.id)))
+        searched_now = self._searched_now(store, row, asked_of_queue)
         under_way: SearchUnderWay | None = None
         # NO PASS TAKES A PAUSED FOLLOW, nor a film not out yet: whatever is queued for them searches nothing.
         if row.active and awaited is None:
@@ -2627,7 +2630,9 @@ class FollowService:
         # the library holds is done whatever row it left behind: its status is the film's own derivation.
         if row.kind == "show" and asks is not None and status in _SETTLED_STATUSES:
             status = _PENDING_STATUS if asks.found_nothing + asks.all_filtered > 0 else _UNVERIFIED_STATUS
-        added_at = own.since if own is not None and own.since > 0 else row.added_at
+        # THE READER'S OWN ASK DATES ITS FOLLOW (row 586). Who sees a follow it does not hold is told when those
+        # who hold it asked: the row keeps the date of a first follow left long ago.
+        added_at = own.since if own is not None and own.since > 0 else asked_since
         # SAID ONLY WHILE THE CARD READS « ANNONCÉ » (row 813): a release a person's own search found or took
         # before the date is on its way, and the card then says that. A PAUSE CHANGES NOTHING OF THE FILM: its
         # date is said wherever the same follow, not paused, would read « annoncé ».
