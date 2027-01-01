@@ -79,7 +79,7 @@ def grab(
 
     settings = cli_helpers.get_settings()
     with (
-        cli_run_row(config, "grab", dry_run=dry_run) as run_rec,
+        cli_run_row(config, "grab", dry_run=dry_run, followed_id=followed_id) as run_rec,
         per_step_boundary(config, settings, build_torrent_client=not dry_run, trial=dry_run) as app_context,
     ):
         redis_publisher = None if dry_run else build_redis_publisher(app_context.event_bus, config.web, origin="cli")

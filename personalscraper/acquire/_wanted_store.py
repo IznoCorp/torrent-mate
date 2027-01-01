@@ -463,6 +463,42 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
+    def release_cut_claims(
+        self, claimed_since: int, *, followed_id: int | None, excluded_follows: Collection[int] = ()
+    ) -> int:
+        """Give back to ``pending`` the rows a pass that died was holding, in one ``UPDATE``.
+
+        A row carrying a hash is never touched: a torrent may have been added for it, which the
+        reconciliation settles (:meth:`reclaim_stale_searching` says why). The search date the claim stamped is
+        emptied, so the next pass takes the row (a verdict kept from an earlier search still says it was
+        searched), and the attempt a search claim counted is given back. A row whose last verdict is
+        ``available`` was claimed by a grab, which counts none.
+
+        Args:
+            claimed_since: Only the rows claimed at or after this epoch second.
+            followed_id: Only this follow's rows; ``None`` for any follow.
+            excluded_follows: Follows another live pass searches, whose rows it may hold.
+
+        Returns:
+            How many rows were given back.
+        """
+        where = ["status = 'searching'", "grabbed_hash IS NULL", "last_search_at >= ?"]
+        values: list[int] = [claimed_since]
+        if followed_id is not None:
+            where.append("followed_id = ?")
+            values.append(followed_id)
+        if excluded_follows:
+            where.append(f"followed_id NOT IN ({', '.join('?' * len(excluded_follows))})")
+            values.extend(excluded_follows)
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE wanted SET status = 'pending', last_search_at = NULL, "
+                "attempts = CASE WHEN last_search_outcome = 'available' THEN attempts ELSE MAX(attempts - 1, 0) END "
+                f"WHERE {' AND '.join(where)}",  # noqa: S608 — constant predicates and placeholders
+                values,
+            )
+            return cur.rowcount
+
     def record_grab_intent(self, wanted_id: int, info_hash: str) -> bool:
         """Reserve the chosen hash on a claimed row BEFORE the torrent is added (D2).
 
