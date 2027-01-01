@@ -2,8 +2,9 @@
 //
 // An item that leaves or arrives ABOVE the reader moved every row under their eyes: a list written as one string and a
 // windowed one both lose the node the browser was holding, and an older iPhone holds none. So the place is kept here,
-// once, for every scrolling view, and the browser's own anchoring is off (`styles/base.css`): what is on screen is noted while nothing changes, and when the page changes, before
-// it is painted, the view is scrolled by what its rows moved.
+// once, for every scrolling view, and the browser's own anchoring is off (`styles/base.css`): what is on screen is
+// noted while nothing changes, and when the page changes, before it is painted, the view is scrolled by what its rows
+// moved.
 //
 // IT KNOWS NO LIST: what it holds by is what can be tapped, named by the identifiers it carries, and the headings,
 // folds and rows that bear none, each for as long as it is the same element saying the same thing.
