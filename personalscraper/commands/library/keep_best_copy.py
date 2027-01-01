@@ -33,8 +33,9 @@ import typer
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_helpers.output import emit, for_interface, print_payload
+from personalscraper.cli_helpers.volume import volume
 from personalscraper.commands.library._trial import echo_trial
-from personalscraper.i18n import format_decimal, t, t_code
+from personalscraper.i18n import t, t_code
 
 if TYPE_CHECKING:
     from personalscraper.app.library.copies import FileFacts, GroupReport
@@ -219,7 +220,7 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
                         "cli_library.keep_best_copy.copy_told",
                         verdict=label,
                         folder=one.path.name,
-                        facts=_gigabytes(one.size_bytes),
+                        facts=volume(one.size_bytes),
                     )
                 )
             if any(one.verdict == "differs" for one in entry.files):
@@ -232,20 +233,15 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
                 detail = f" ({entry.detail})" if entry.detail else ""
                 typer.echo("  " + t("cli_library.keep_best_copy.kept_whole", reason=reason) + detail)
         if apply:
-            typer.echo(t("cli_library.keep_best_copy.episodes_applied", files=count, size=_gigabytes(size), kept=kept))
+            typer.echo(t("cli_library.keep_best_copy.episodes_applied", files=count, size=volume(size), kept=kept))
         else:
-            typer.echo(t("cli_library.keep_best_copy.episodes_dry_run", files=count, size=_gigabytes(size), kept=kept))
+            typer.echo(t("cli_library.keep_best_copy.episodes_dry_run", files=count, size=volume(size), kept=kept))
         if shows:
-            typer.echo(t("cli_library.keep_best_copy.left", files=left_count, size=_gigabytes(left_size)))
+            typer.echo(t("cli_library.keep_best_copy.left", files=left_count, size=volume(left_size)))
 
     emit(payload, rich_renderer=_render)
     if apply and payload["failed"]:
         raise typer.Exit(code=1)
-
-
-def _gigabytes(size: int) -> str:
-    """A size as a person reads it."""
-    return f"{format_decimal(size / 1024**3)} {t('units.gb')}"
 
 
 def _group_lines(group: GroupReport, *, for_page: bool = False) -> list[str | dict[str, Any]]:
@@ -262,7 +258,7 @@ def _group_lines(group: GroupReport, *, for_page: bool = False) -> list[str | di
     lines: list[str | dict[str, Any]] = []
     for copy in group.copies:
         held = sum(one.size_bytes or 0 for one in copy.files)
-        size = "%size%" if for_page else f"{format_decimal(held / 1024**3)} {t('units.gb')}"
+        size = "%size%" if for_page else volume(held)
         seen = sorted({" ".join(filter(None, (one.resolution, one.codec))) for one in copy.files} - {""})
         facts = ", ".join([*seen, size])
         label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)

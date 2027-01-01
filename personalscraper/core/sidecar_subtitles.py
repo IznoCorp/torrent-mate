@@ -15,7 +15,7 @@ from personalscraper.core.languages import FRENCH_SUBTITLE_WORDS, LANGUAGE_ALIAS
 from personalscraper.core.path_forms import after_prefix
 
 #: The folders beside a video that hold its subtitle files.
-_SUBTITLE_FOLDERS: Final[frozenset[str]] = frozenset({"subs", "subtitles"})
+SUBTITLE_FOLDERS: Final[frozenset[str]] = frozenset({"subs", "subtitles"})
 
 _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
 
@@ -69,7 +69,7 @@ def _named_after(subtitle: str, stems: Mapping[str, str]) -> tuple[str, str] | N
     """The video a subtitle file is named after, beside it or in its ``Subs/`` folder, and what follows its name."""
     path = PurePosixPath(subtitle).with_suffix("")
     for stem in (str(path), str(path.parent.parent / path.name)):
-        if stem != str(path) and path.parent.name.casefold() not in _SUBTITLE_FOLDERS:
+        if stem != str(path) and path.parent.name.casefold() not in SUBTITLE_FOLDERS:
             break
         if (owner := owner_of(stem, stems)) is not None:
             return stems[owner], after_prefix(stem, owner) or ""

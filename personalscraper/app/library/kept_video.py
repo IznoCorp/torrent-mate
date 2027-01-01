@@ -9,8 +9,9 @@ WHAT ONE VIDEO COSTS IN READING, on a library disk, one file after the other, an
 copy (:func:`~personalscraper.core.video_length.damage_of`): its header; up to 200 blocks of 4 KiB spread over it
 (800 KiB), and about 1 MiB around each block of zeros met; for a Matroska or an MP4, the packets of its last 30
 seconds (30 s of its bit rate: about 40 MB at 10 Mbit/s, 300 MB at 80 Mbit/s). A video whose pictures stop before
-its announced end is read near that end once more. It is never read whole, so a small hole between two blocks
-sampled is not seen.
+its announced end is read near that end once more. It is never read whole. A hole of zeros small enough to fall between
+two blocks sampled is not seen, and bytes overwritten by others than zeros are not seen either, however many, unless
+they stop the header or the last pictures from being read.
 """
 
 from __future__ import annotations

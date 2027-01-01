@@ -474,7 +474,7 @@
       "files_differ": "the videos on disk are not those the index holds",
       "other_files": "a copy to delete holds a file that would be lost with it",
       "episodes_differ": "the copies hold different episodes",
-      "durations_differ": "the copies' durations differ by more than 5 %",
+      "durations_differ": "the copies' durations are too far apart: one may be truncated",
       "several_videos": "a copy holds several videos of the same film or episode",
       "facts_missing": "a fact needed to score a copy is missing",
       "tie": "the best copies score the same",

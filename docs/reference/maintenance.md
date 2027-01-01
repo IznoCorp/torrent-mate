@@ -236,7 +236,13 @@ says the same. A video whose change time moved is read again first and judged on
 
 Per file it reads its header, up to 200 blocks of 4 KiB spread over it (about 1 MiB more around each block of zeros),
 and for a Matroska or an MP4 the packets of its last 30 seconds, about 40 MB at 10 Mbit/s. It is never read whole: a
-hole that falls between two sampled blocks, and before the last 30 seconds, is not seen.
+hole of zeros that falls between two sampled blocks is not seen, and bytes overwritten by others than zeros are not seen
+either, however many, unless they stop the header or the last pictures from being read.
+
+Any other container (`.ts`, `.m2ts`, `.avi`) announces only what it holds, so a file of it cut short is only said
+shorter: when the video that would stay is one and runs more than 30 s under one that would go, `library-keep-best-copy`
+keeps every copy (`durations_differ`), in both forms and in the trial. « Keep this folder » does not compare durations:
+the person chooses.
 
 ## Several videos of one episode inside one folder
 
@@ -376,8 +382,8 @@ folders, or several library entries, hold. The screen draws them above the listi
   take, the scrape is refused (`library_folder_taken`) and no file moves. The act asks `pipeline.control`, `library.delete`
   and `acquisition.see.others`, so that only an account able to settle the decision opens it.
 
-Both acts carry the fingerprint of the folders as they were shown (each video's name and size, on the disk and in the
-index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
+Both acts carry the fingerprint of the folders as they were shown (every file on the disk, and what the page says of each
+video: picture, codec, sound, subtitles, duration, episodes) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
 is not mounted, that cannot be read, whose videos are not the index's, or that another entry shares, refuses « keep this
 one » (`library.folder_unreadable`).
 

@@ -474,7 +474,7 @@
       "files_differ": "les vidéos sur le disque ne sont pas celles de l'index",
       "other_files": "une copie à supprimer contient un fichier qui serait perdu avec elle",
       "episodes_differ": "les copies ne contiennent pas les mêmes épisodes",
-      "durations_differ": "les durées des copies s'écartent de plus de 5 %",
+      "durations_differ": "les durées des copies diffèrent trop : l'une est peut-être tronquée",
       "several_videos": "une copie contient plusieurs vidéos du même film ou épisode",
       "facts_missing": "il manque un fait nécessaire pour noter une copie",
       "tie": "les meilleures copies ont la même note",

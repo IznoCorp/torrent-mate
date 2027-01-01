@@ -34,13 +34,14 @@ from personalscraper.core.media_types import (
     is_trailer_path,
 )
 from personalscraper.core.path_forms import after_prefix
+from personalscraper.core.sidecar_subtitles import SUBTITLE_FOLDERS, subtitles_of, unplaced
 from personalscraper.core.sidecar_subtitles import Subtitle as _Subtitle
 from personalscraper.core.sidecar_subtitles import owner_of as _owner
 from personalscraper.core.sidecar_subtitles import read_name as _sidecar
-from personalscraper.core.sidecar_subtitles import subtitles_of, unplaced
 from personalscraper.core.track_titles import SaidLanguage
 from personalscraper.core.units import ByteSize
 from personalscraper.core.video_codecs import written_codec
+from personalscraper.core.video_length import end_is_read
 from personalscraper.i18n import t_code
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from personalscraper.indexer.library_view import audio_language, shown_language
@@ -89,7 +90,8 @@ class KeptWhole(StrEnum):
     EPISODES_DIFFER = "episodes_differ"
     """A show's copies hold different episodes."""
     DURATIONS_DIFFER = "durations_differ"
-    """Two copies of one video differ in duration by more than 5 %: one may be truncated."""
+    """Two copies of one video differ in duration by more than 5 %, or the one to keep, whose end cannot be read on the
+    disk, runs more than 30 s shorter: one may be truncated."""
     SEVERAL_VIDEOS = "several_videos"
     """A copy holds more than one video of the film, or of one episode."""
     FACTS_MISSING = "facts_missing"
@@ -270,6 +272,8 @@ _PLEX_IDENTITY: Final[frozenset[str]] = frozenset({"title", "show", "year", "tvd
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
 _DURATION_TOLERANCE_PERCENT: Final[int] = 5
+#: How much shorter than a copy that would go a kept video may run when its end is not read on the disk.
+_UNREAD_END_MS: Final[int] = 30_000
 
 #: What is missing of a file one of whose audio tracks names no language.
 _UNNAMED_AUDIO: Final[str] = "audio language not named"
@@ -605,6 +609,9 @@ def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
 def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -> list[Path]:
     """The files that go with one video of a folder and with no other: its NFO, subtitles, thumbnail.
 
+    A subtitle in the folder's ``Subs/`` or ``Subtitles/`` folder goes likewise, named as one lying beside the video
+    would be (:mod:`~personalscraper.core.sidecar_subtitles`); none of a folder there that holds a video.
+
     Every other video lying there owns what is named after it, one that goes too included: each takes only its own,
     and only once it is gone or about to. A file is a video's own when it is named exactly after it, followed by
     no more than a language, a flag or a picture's word: « S01E01-E02.nfo » is not « S01E01 »'s.
@@ -627,6 +634,8 @@ def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -
     owners: dict[str, str] = {}
     files: list[tuple[str, Path]] = []
     for path in listing:
+        if path.is_dir() and not path.is_symlink() and path.name.casefold() in SUBTITLE_FOLDERS:
+            files += _subtitle_files(path)
         if path.is_dir() or path.name.startswith("."):
             continue
         found = unicodedata.normalize("NFC", path.name)
@@ -643,6 +652,22 @@ def companions(directory: Path, video: str, *, ignoring: Collection[str] = ()) -
         path
         for stem, path in files
         if _owner(stem, {**owners, own: name}) == own and _COMPANION_TAIL.fullmatch(stem[len(own) :])
+    ]
+
+
+def _subtitle_files(folder: Path) -> list[tuple[str, Path]]:
+    """The subtitle files of a subtitles folder with their stems; none when a video lies among them.
+
+    Raises:
+        OSError: The folder cannot be listed.
+    """
+    held = [path for path in sorted(folder.iterdir()) if not path.is_dir() and not path.name.startswith(".")]
+    if any(path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS for path in held):
+        return []
+    return [
+        (PurePosixPath(unicodedata.normalize("NFC", path.name)).stem, path)
+        for path in held
+        if path.suffix.lstrip(".").casefold() in SUBTITLE_EXTENSIONS
     ]
 
 
@@ -1052,6 +1077,29 @@ def _durations_apart(copies: Sequence[CopyReport]) -> str | None:
     return None
 
 
+def _short_unseen(best: CopyReport, copies: Sequence[CopyReport]) -> str | None:
+    """A video to keep that may be cut without it showing: its end is not read, and it runs shorter than one to go.
+
+    Args:
+        best: The copy that would stay.
+        copies: The group's copies, each file's duration known.
+
+    Returns:
+        ``"<folder>/<file>"`` of that video, or ``None``.
+    """
+    kept = {one.episode: one for one in best.files}
+    return next(
+        (
+            _at(best, stays.name)
+            for copy in copies
+            for one in copy.files
+            if not end_is_read((stays := kept[one.episode]).name)
+            and (one.duration_ms or 0) - (stays.duration_ms or 0) > _UNREAD_END_MS
+        ),
+        None,
+    )
+
+
 def _specials_apart(copies: Sequence[CopyReport]) -> str | None:
     """The first special whose copies are not known to be one: they share a number, not their words.
 
@@ -1134,6 +1182,9 @@ def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWho
     if totals.count(max(totals)) > 1:
         return None, KeptWhole.TIE, None
     best = totals.index(max(totals))
+    cut = _short_unseen(copies[best], copies)
+    if cut is not None:
+        return None, KeptWhole.DURATIONS_DIFFER, cut
     for index, other in enumerate(copies):
         loss = None if index == best else _would_lose(copies[best], other)
         if loss is not None:
