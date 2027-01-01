@@ -4505,6 +4505,7 @@
         "queued": "En attente dans la file : elle démarrera à son tour.",
         "running": "En cours…",
         "success": "Terminée.",
+        "askingReal": "Lancement pour de vrai demandé…",
         "successDry": "Terminée à blanc : rien n'a été modifié.",
         "error": "Échouée.",
         "incomplete": "Terminée sans tout traiter : une partie a été reportée. Relancez-la pour la suite.",

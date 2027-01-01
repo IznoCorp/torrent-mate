@@ -42,7 +42,7 @@ const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-action");
 const { installMaintenanceVerbs } = await import("./action-verbs");
 const { forgetFlights } = await import("../../lib/acts-in-flight");
-const { launchedRunQuery } = await import("./panel-outcome");
+const { askingRealQuery, launchedRunQuery } = await import("./panel-outcome");
 const { maintenanceActionsQuery } = await import("./queries");
 
 await i18next.changeLanguage("fr");
@@ -122,6 +122,27 @@ describe("« Lancer », while its ask is out", () => {
 
     expect(net.toasts).toHaveLength(1);
     expect(buttons().map((one) => one.desactive)).toEqual([undefined, undefined]);
+  });
+});
+
+// Played on a copy, 2027-01-01: « Terminée à blanc : rien n'a été modifié » stayed while the real run was asked.
+describe("a real run, while its ask is out", () => {
+  it("is said asked from the tap, over what the blank run left, and no longer once answered", async () => {
+    confirmed();
+    expect(client.getQueryData(askingRealQuery("library-gc"))).toBe(true);
+    net.open[0].resolve({ uid: "run-1" });
+    await settled();
+    expect(client.getQueryData(askingRealQuery("library-gc"))).toBe(false);
+  });
+
+  it("is no longer said asked once refused, and a blank run never says it", async () => {
+    confirmed();
+    net.open[0].reject({ status: 409, body: { code: "maintenance.duplicate" } });
+    await settled();
+    expect(client.getQueryData(askingRealQuery("library-gc"))).toBe(false);
+    forgetFlights();
+    press(true);
+    expect(client.getQueryData(askingRealQuery("library-gc"))).not.toBe(true);
   });
 });
 

@@ -43,6 +43,15 @@ const HISTORY = "/api/v1/pipeline/history";
  */
 export const launchedRunQuery = (action: string) => ["maintenance/launched", action];
 
+/**
+ * Where the interface keeps that a command's real run was asked and not answered: from the tap, what the last run
+ * left (« Terminée à blanc : rien n'a été modifié ») is no longer what stands.
+ *
+ * @param action The command's id.
+ * @returns The query key.
+ */
+export const askingRealQuery = (action: string) => ["maintenance/asking-real", action];
+
 /** The HTTP status a run nobody holds is answered with. */
 const NOT_FOUND = 404;
 
@@ -103,13 +112,24 @@ function ended(run: RunDetail | undefined): boolean {
  * @param props.failure Why the run could not be read, when its read failed.
  * @param props.waiting Why a queued run has not started, once known.
  * @param props.outputAbove Whether the run's output is already drawn above, as the open trial's.
+ * @param props.asking Whether a real run is asked and not answered.
  * @returns The block; before an ask, where its outcome will stand.
  */
 export function CommandOutcomeView(
-  { uid, run, failure, waiting, outputAbove = false }:
-  { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null; waiting?: string; outputAbove?: boolean },
+  { uid, run, failure, waiting, outputAbove = false, asking = false }:
+  {
+    uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null; waiting?: string; outputAbove?: boolean;
+    asking?: boolean;
+  },
 ): ReactElement {
   const say = (key: string) => i18next.t(`panels.maintenance.outcome.${key}`);
+  if (asking) {
+    return (
+      <div className={outcomePlace()} data-part="maintenance/outcome" data-state="asking" role="status">
+        <p className={ruleNote()} data-part="maintenance/outcome-said">{say("askingReal")}</p>
+      </div>
+    );
+  }
   if (uid === null) {
     return (
       <div className={outcomePlace()} data-part="maintenance/outcome" data-state="none">
@@ -170,6 +190,11 @@ function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"]
     staleTime: Infinity,
   });
   const uid = launched?.uid ?? null;
+  const { data: asking } = useQuery({
+    queryKey: askingRealQuery(block.action),
+    queryFn: async () => false,
+    staleTime: Infinity,
+  });
   const { data: run, isError, error } = useQuery({
     queryKey: [HISTORY, uid],
     queryFn: async () => (await read(`${HISTORY}/${uid}`)) as RunDetail,
@@ -197,7 +222,8 @@ function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"]
   const { data: trial } = useQuery({ ...trialQuery(block.action), enabled: false });
   const outputAbove = block.underTrial === true && trialDrawnAbove(trial, uid, Date.now());
   return (
-    <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} waiting={waiting} outputAbove={outputAbove} />
+    <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} waiting={waiting} outputAbove={outputAbove}
+      asking={asking === true} />
   );
 }
 

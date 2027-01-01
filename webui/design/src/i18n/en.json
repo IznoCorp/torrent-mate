@@ -4505,6 +4505,7 @@
         "queued": "Waiting in the queue: it will start in its turn.",
         "running": "Running…",
         "success": "Done.",
+        "askingReal": "Real run asked…",
         "successDry": "Done as a blank run: nothing was modified.",
         "error": "Failed.",
         "incomplete": "Ended without handling everything: part of it was deferred. Run it again for the rest.",
