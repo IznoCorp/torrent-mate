@@ -1,0 +1,154 @@
+// What the remote's surfaces draw: nothing while it is off or without the right, only what a television announces,
+// nobody's name, and the same places whatever television is chosen.
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import i18next from "../../i18n";
+import type { Remote, Schemas } from "../../lib/contract-schemas";
+import { PlaybackPage } from "./page";
+import { PlayingTab } from "./now-tab";
+import { latestQuery, playbacksQuery } from "./queries";
+import { remoteDevicesQuery, remoteQuery, type Devices } from "./remote-queries";
+import { resetRemoteSession } from "./remote-session";
+import { PlayOnTelevision } from "./remote-start-button";
+import { RemoteStrip } from "./remote-strip";
+import { RemoteView } from "./remote-view";
+
+const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false }));
+
+vi.mock("../../lib/beside", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/beside")>()),
+  useBeside: () => ui.beside,
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => ({ playChosen: undefined, playTab: "now" }), writeUiState: () => undefined,
+}));
+vi.mock("../../lib/account", () => ({
+  useRights: () => ({
+    known: true, holds: (right: string) => ui.rights.includes(right),
+    holdsAny: (rights: string[]) => rights.some((right) => ui.rights.includes(right)),
+  }),
+}));
+
+const EPISODE: Schemas["MediumPlayed"] = {
+  kind: "episode", showTitle: "Les Veilleurs de brume", season: 2, episode: 5, title: "La Maison sur pilotis",
+  medium: { provider: "tvdb", providerId: "990101" },
+};
+const LIVING: Schemas["RemoteDevice"] = {
+  device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", seenAt: 0, playing: EPISODE,
+};
+const ALL: Schemas["RemoteVerb"][] = ["play", "pause", "stop", "seek", "next", "previous", "jump", "audio", "subtitles", "volume"];
+const remote = (patch: Partial<Remote> = {}): Remote => ({
+  device: LIVING.device, state: "ready", controls: ALL, chapters: [], markers: [],
+  audio: [{ id: 1, label: "Français", selected: true }], subtitles: [{ id: 1, label: "Anglais", selected: false }], volume: 40,
+  now: { item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_000_000, played: EPISODE },
+  ...patch,
+});
+const OFF: Devices = { devices: [], everReady: false };
+const ON: Devices = { devices: [LIVING], everReady: true };
+const PLAYBACK: Schemas["Playback"] = {
+  playId: "a", person: { id: 5, name: "Théo", circle: "home", me: false }, device: LIVING.device, played: EPISODE,
+  state: "playing", positionMs: 0, positionAt: 0, startedAt: 0, atHome: true, delivery: "direct", commandable: false,
+  stoppable: false,
+};
+
+function drawn(node: ReactElement, answers: [readonly unknown[], unknown][] = []): string {
+  const client = new QueryClient();
+  for (const [key, data] of answers) client.setQueryData(key, data as never);
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
+}
+
+const read = (devices: Devices, one: Remote = remote()): [readonly unknown[], unknown][] => [
+  [remoteDevicesQuery.queryKey, devices],
+  [remoteQuery(1).queryKey, one],
+  [playbacksQuery.queryKey, { plex: "heard", playbacks: [PLAYBACK] }],
+  [latestQuery.queryKey, { total: 0, viewings: [] }],
+];
+
+const SHEET = createElement(PlayOnTelevision, { provider: "tvdb", providerId: "990101", kind: "show", title: "Les Veilleurs de brume" });
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  resetRemoteSession();
+  ui.rights = ["playback.view", "playback.command"];
+  ui.beside = false;
+});
+
+describe("while the remote is off", () => {
+  it("draws nothing of it: no card, no strip, no start button, and « Lecture » is the page without it", () => {
+    ui.rights = ["playback.view"];
+    const without = drawn(createElement(PlayingTab), read(OFF));
+    ui.rights = ["playback.view", "playback.command"];
+    expect(drawn(createElement(PlayingTab), read(OFF))).toBe(without);
+    expect(drawn(createElement(RemoteStrip), read(OFF))).toBe("");
+    expect(drawn(SHEET, read(OFF))).toBe("");
+    ui.beside = true;
+    expect(drawn(createElement(PlayingTab), read(OFF))).not.toContain('data-part="remote');
+  });
+
+  it("draws nothing either for an account without the right, whatever the server lists", () => {
+    ui.rights = ["playback.view"];
+    for (const node of [createElement(PlayingTab), createElement(RemoteStrip), SHEET]) {
+      const html = drawn(node, read(ON));
+      expect(html).not.toContain('data-part="remote');
+      expect(html).not.toContain("réservé");
+    }
+  });
+});
+
+describe("while a television is ready", () => {
+  it("draws its card, its strip and its start button", () => {
+    expect(drawn(createElement(PlayingTab), read(ON))).toContain('data-part="remote/card"');
+    expect(drawn(createElement(RemoteStrip), read(ON))).toContain('data-part="remote/strip"');
+    const sheet = drawn(SHEET, read(ON));
+    expect(sheet).toContain('data-part="remote/start"');
+    expect(sheet).toContain("Apple TV du salon");
+  });
+
+  it("names nobody on the remote, on the cards alone or for an account that only commands", () => {
+    ui.rights = ["playback.command"];
+    const page = drawn(createElement(PlaybackPage), read(ON));
+    expect(page).toContain('data-part="remote/card"');
+    for (const absent of ["Théo", "Historique", 'data-part="playback/list"']) expect(page).not.toContain(absent);
+    expect(drawn(createElement(RemoteView, { device: LIVING, layout: "screen" }), read(ON))).not.toContain("Théo");
+  });
+
+  it("draws no start button where the television's application is too old, and says it in words", () => {
+    const old: Schemas["RemoteDevice"] = {
+      device: LIVING.device, state: "outdated", seenAt: 0, version: "2026.24.1", requiredVersion: "2027.0",
+    };
+    const devices: Devices = { devices: [old], everReady: false };
+    // Nothing was ever ready here: the sheet offers nothing.
+    expect(drawn(SHEET, read(devices))).toBe("");
+    const html = drawn(createElement(RemoteView, { device: old, layout: "screen" }), read(devices));
+    for (const said of ["2026.24.1", "2027.0", "elle apparaîtra d&#x27;elle-même"]) expect(html).toContain(said);
+    expect(html).not.toContain('data-part="remote/transport"');
+  });
+});
+
+describe("what a television takes", () => {
+  const view = (one: Remote) => drawn(createElement(RemoteView, { device: LIVING, layout: "screen" }), read(ON, one));
+  const parts = (html: string) => [...html.matchAll(/data-part="(remote\/[a-z-]+)"/g)].map((match) => match[1]);
+
+  it("is all it draws: one ability missing removes its button and nothing else", () => {
+    const whole = parts(view(remote()));
+    for (const part of ["remote/previous", "remote/back", "remote/toggle", "remote/forward", "remote/next", "remote/audio",
+      "remote/subtitles", "remote/volume"]) expect(whole).toContain(part);
+    const silent = parts(view(remote({ controls: ALL.filter((verb) => verb !== "volume") })));
+    expect(silent).toEqual(whole.filter((part) => part !== "remote/volume"));
+  });
+
+  it("keeps five places in the line of buttons, however few it takes", () => {
+    const few = view(remote({ controls: ["play", "pause"] }));
+    const line = few.slice(few.indexOf('data-part="remote/transport"'), few.indexOf('data-part="remote/tracks"'));
+    expect(line.match(/w-\[(48|52|76)px\]/g)).toHaveLength(5);
+  });
+
+  it("disables everything while the television is silent, and offers another", () => {
+    const html = view(remote({ state: "silent", now: undefined, controls: [] }));
+    expect(html).toContain('data-part="remote/silent"');
+    expect(html).not.toContain('data-part="remote/transport"');
+  });
+});

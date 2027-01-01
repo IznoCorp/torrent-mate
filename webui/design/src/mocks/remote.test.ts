@@ -1,0 +1,54 @@
+// The remote's mock plays the television: a command comes true on the next read, and every failure a screen draws can
+// be asked for.
+import { beforeEach, describe, expect, it } from "vitest";
+import { remoteRoutes } from "./handlers/remote";
+import { remoteDials, resetRemoteMock } from "./remote-state";
+import { settled } from "./router";
+
+const ask = (operation: string, body?: unknown, deviceId = "1") => {
+  const route = remoteRoutes().find((one) => one.operationId === operation)!;
+  return settled(200, route.handle({ path: "", parameters: { deviceId }, query: new URLSearchParams(), body })) as {
+    status: number; payload: Record<string, any>;
+  };
+};
+const pause = { verb: "pause", expects: { item: "q5", state: "playing" } };
+
+beforeEach(resetRemoteMock);
+
+describe("the mocked televisions", () => {
+  it("are four of unlike abilities", () => {
+    const listed = ask("readRemoteDevices").payload.devices;
+    expect(listed.map((one: any) => one.device.id).sort()).toEqual([1, 2, 5, 6]);
+    expect(ask("readRemote", undefined, "5").payload.controls).toContain("volume");
+    expect(ask("readRemote", undefined, "2").payload.controls).toEqual(["play", "pause", "stop", "seek"]);
+  });
+
+  it("show a command come true, and who asked", () => {
+    ask("commandRemote", pause);
+    const read = ask("readRemote").payload;
+    expect(read.now.state).toBe("paused");
+    expect(read.lastAct).toMatchObject({ verb: "pause", mine: true });
+  });
+
+  it.each([
+    ["refuses", "remote.not_accepted"], ["unanswered", "remote.no_answer"], ["moved", "remote.moved"], ["off", "remote.off"],
+  ] as const)("say « %s » with its code", (dial, code) => {
+    remoteDials[dial] = true;
+    expect(JSON.stringify(ask("commandRemote", pause).payload)).toContain(code);
+  });
+
+  it("list nothing while off, and an old application as old", () => {
+    remoteDials.off = true;
+    expect(ask("readRemoteDevices").payload).toEqual({ devices: [], everReady: false });
+    remoteDials.off = false;
+    remoteDials.outdated = true;
+    expect(ask("readRemote").payload).toMatchObject({ state: "outdated", requiredVersion: "2027.0", controls: [] });
+  });
+
+  it("refuse to replace what plays unless it is named", () => {
+    const body = { medium: { provider: "tvdb", providerId: "990101" }, kind: "show", scope: "episode", season: 1, episode: 2 };
+    expect(ask("playOnDevice", body).status).toBe(409);
+    expect(ask("playOnDevice", { ...body, replaces: "q5" }).status).toBe(200);
+    expect(ask("readRemote").payload.now.played).toMatchObject({ season: 1, episode: 2 });
+  });
+});
