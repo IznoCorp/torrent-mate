@@ -406,9 +406,9 @@ class TestOpen:
             folder.chmod(0o700)
         assert not path.exists()
 
-    def test_the_lock_timeout_is_the_acquire_stores(self) -> None:
-        """One migration-lock timeout for every opener of acquire.db."""
-        assert catalogue_module._MIGRATION_LOCK_TIMEOUT_S == acquire_store._MIGRATION_LOCK_TIMEOUT_S
+    def test_the_opener_is_the_acquire_stores(self) -> None:
+        """One opening of acquire.db for every store over it: one lock, one check, one quarantine refusal."""
+        assert catalogue_module.open_acquire_db is acquire_store.open_acquire_db
 
     def test_a_show_without_client_does_not_consume_a_max_slot(self, store: CatalogueStore) -> None:
         """An unconfigured provider makes no call, so it cannot starve the registered one under --max 1."""

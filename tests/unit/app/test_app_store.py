@@ -5,14 +5,15 @@ from __future__ import annotations
 import sqlite3
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.sessions import SessionService
-from personalscraper.app.store import store as store_module
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.conf.models.config import Config
+from personalscraper.core.sqlite import _checked as checked_module
 
 
 def _config(test_config: Config, data_dir: Path) -> Config:
@@ -122,22 +123,23 @@ def test_concurrent_first_accesses_open_one_connection(tmp_path: Path, monkeypat
     """Threads racing on a fresh store's first access open exactly one connection, closed by ``close``."""
     threads_count = 12
     opened: list[sqlite3.Connection] = []
-    real_open_db = store_module.open_db
+    real_open_db = checked_module.open_db
 
-    def counting_open_db(db_path: Path) -> sqlite3.Connection:
+    def counting_open_db(db_path: Path, **kwargs: Any) -> sqlite3.Connection:
         """Open through the real ``open_db`` and record the connection.
 
         Args:
             db_path: The file to open.
+            **kwargs: The opener's own.
 
         Returns:
             The open connection.
         """
-        conn = real_open_db(db_path)
+        conn = real_open_db(db_path, **kwargs)
         opened.append(conn)
         return conn
 
-    monkeypatch.setattr(store_module, "open_db", counting_open_db)
+    monkeypatch.setattr(checked_module, "open_db", counting_open_db)
     store = AppStore(tmp_path / "app.db")
     barrier = threading.Barrier(threads_count)
     errors: list[BaseException] = []
