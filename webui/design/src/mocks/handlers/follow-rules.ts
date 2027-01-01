@@ -59,6 +59,9 @@ const SUBJECTS: Record<string, Omit<Schemas["RuleSubject"], "image">[]> = {
     { value: "137427", name: "Denis Villeneuve", detail: "Premier Contact · Dune" },
     { value: "608", name: "Hayao Miyazaki", detail: "Le Voyage de Chihiro" },
   ],
+  actor: [
+    { value: "900001", name: "Léonie Marchetti", detail: "Les Marées de verre · La Lanterne" },
+  ],
   collection: [
     { value: "468552", name: "Wonder Woman — Saga", detail: "" },
     { value: "8091", name: "Alien — Saga", detail: "" },

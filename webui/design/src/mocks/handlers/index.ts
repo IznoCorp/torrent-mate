@@ -13,6 +13,7 @@ import { completenessRoutes } from "./completeness";
 import { configurationRoutes } from "./configuration";
 import { crossSeedRoutes } from "./cross-seed";
 import { decisionRoutes } from "./decisions";
+import { exploreRoutes } from "./explore";
 import { followRuleRoutes } from "./follow-rules";
 import { libraryRoutes } from "./library";
 import { offCatalogueRoutes } from "./off-catalogue";
@@ -47,6 +48,7 @@ export function routes(): MockRoute[] {
     ...membershipRoutes(),
     ...mediaRoutes(),
     ...mediaFilesRoutes(),
+    ...exploreRoutes(),
     ...acquisitionRoutes(),
     ...followRuleRoutes(),
     ...acquisitionVerbRoutes(),
