@@ -366,6 +366,25 @@ class QBitClient(
             _raise_neutral_torrent_error(op, exc)
         return [_torrent_item(t) for t in raw if not (self._hidden(t) if own_only else self._hidden_category(t))]
 
+    def every_torrent(self) -> list[TorrentItem]:
+        """List every torrent of the client, whichever environment added it.
+
+        Neither the scope nor the hidden categories apply: RWK's one ceiling counts every environment's ratio
+        torrents. For reading, never for acting on.
+
+        Returns:
+            Every torrent, any state.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            raw = self._client.torrents_info()
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("every_torrent", exc)
+        return [_torrent_item(torrent) for torrent in raw]
+
     def held_category(self, info_hash: str) -> str | None:
         """Return the category under which qBittorrent holds *info_hash*, hidden categories included.
 
@@ -705,6 +724,7 @@ class QBitClient(
         tags: Sequence[str] = (),
         paused: bool = False,
         limits: TorrentLimits | None = None,
+        save_path: Path | None = None,
     ) -> str:
         """Add a torrent to qBittorrent (D1/D6/D7/D8).
 
@@ -720,7 +740,8 @@ class QBitClient(
         raised as typed exceptions before the result is read. 401/403 and
         corrupt-payload (415 / torrent-file) errors also surface as ApiError.
 
-        D10: qBit uses its own default save path; no savepath arg needed.
+        D10: qBit uses its own default save path; only a torrent that has a folder of its own (a ratio
+        torrent) names one, with automatic management off so the category does not move it.
 
         Args:
             source: TorrentSource — magnet or file bytes.
@@ -729,6 +750,7 @@ class QBitClient(
             paused: Add in paused state if True.
             limits: Optional transfer limits applied inline (D8 — qBit
                 composes TorrentLimiter, so limits are always honored).
+            save_path: The folder the torrent's data goes to; ``None`` = the client's own.
 
         Returns:
             info_hash of the added (or already-present) torrent.
@@ -746,6 +768,9 @@ class QBitClient(
             "is_paused": paused,
             **_limit_kwargs(limits),
         }
+        if save_path is not None:
+            kwargs["save_path"] = str(save_path)
+            kwargs["use_auto_torrent_management"] = False
         if source.magnet is not None:
             kwargs["urls"] = source.magnet
         else:
