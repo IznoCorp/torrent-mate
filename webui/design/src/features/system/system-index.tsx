@@ -5,6 +5,7 @@
 //
 // A LINE OF A PAGE THE ACCOUNT MAY NOT OPEN IS NOT DRAWN (operator, 2026-12-30): Maintenance and Réglages have their
 // own rights; the sections are Système's, which opened this page.
+import { Reading } from "../../ui/state-surfaces";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useRights } from "../../lib/account";
@@ -47,7 +48,11 @@ function useSaysActs(): boolean {
  */
 export function NothingQueued(): ReactElement | null {
   const { t } = useTranslation();
-  return useSaysActs() ? null : <p className={emptyNote()} data-part="empty-state">{t("screens.system.noActs")}</p>;
+  const queue = useQueuedActs();
+  if (useSaysActs()) return null;
+  // « NONE » IS AN ANSWER: never said while the queue is on its way.
+  return queue.data === undefined ? <Reading />
+    : <p className={emptyNote()} data-part="empty-state">{t("screens.system.noActs")}</p>;
 }
 
 /**
