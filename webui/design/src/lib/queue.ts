@@ -359,7 +359,7 @@ export function stagedMediumOf(element: HTMLElement | undefined): string | null 
  *
  * @param queryClient The cache.
  * @param scenario Which world.
- * @param subject The acquisition's key, or a title.
+ * @param subject The acquisition's key.
  * @returns The one `mediaId` its cards serve, or null.
  */
 export function heldMediaIdOf(
@@ -373,19 +373,17 @@ export function heldMediaIdOf(
 }
 
 /**
- * Every held card a subject answers to: by its acquisition's key, else by its title.
+ * Every held card an acquisition's key answers to. A TITLE NAMES NONE: two media may share it.
  *
  * @param queryClient The cache.
  * @param scenario Which world.
- * @param subject The acquisition's key, or a title.
+ * @param subject The acquisition's key.
  * @returns The cards, none when no held card answers to it.
  */
 function heldCardsOf(queryClient: QueryClient, scenario: string, subject: string): QueueCard[] {
   const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
   const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
-  const cards = everyCard(queue, staging);
-  const keyed = cards.filter((card) => acquisitionKey(card) === subject);
-  return keyed.length > 0 ? keyed : cards.filter((card) => card.title === subject);
+  return everyCard(queue, staging).filter((card) => acquisitionKey(card) === subject);
 }
 
 /**

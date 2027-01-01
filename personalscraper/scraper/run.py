@@ -228,7 +228,7 @@ def _build_follow_tvdb_resolver(config: Config) -> "Callable[[Path], int | None]
         store = build_acquire_store(config.acquire)
         try:
             grabbed = store.wanted.list_grabbed()
-            follow_titles = {f.id: f.title for f in store.follow.list_all() if f.id is not None}
+            follow_titles = {f.id: f.title for f in store.follow.list_all() if f.id is not None and f.kind == "show"}
             follow_years = _read_follow_years(db_path)
             # Provenance (#30): {current_path: media_ref} snapshot — the DETERMINISTIC
             # identity seed recorded at grab, kept live through sort. Read once here,

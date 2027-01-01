@@ -37,7 +37,7 @@ await import("./panel-follow");
 const { followFacts } = await import("./follow-facts");
 const { followsQuery, incompleteShowsQuery } = await import("./queries");
 const { queueKey } = await import("../../lib/queue");
-const { membershipByRefQuery, membershipQuery } = await import("../../lib/membership");
+const { membershipByRefQuery } = await import("../../lib/membership");
 const { completenessQuery, seasonsQuery } = await import("../../lib/season-rows");
 const { mediaSheetQuery } = await import("../../lib/media-sheet");
 
@@ -57,11 +57,11 @@ const RETIRED = "pas encore été récupéré"; // french-ok: the words the pane
 function served(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(followsQuery().queryKey, [FOLLOW]);
-  client.setQueryData(membershipQuery(SERIES).queryKey, { inLibrary: false, kind: "show" });
+  client.setQueryData(membershipByRefQuery({ provider: "tvdb", providerId: TVDB }).queryKey, { inLibrary: false, kind: "show" });
   client.setQueryData(incompleteShowsQuery.queryKey, []);
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
   client.setQueryData(seasonsQuery("tvdb", TVDB, "show").queryKey, { seasons: [], owned: {}, aired: {} });
-  client.setQueryData(completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey, { seasons: [] });
+  client.setQueryData(completenessQuery(`tvdb:${TVDB}`).queryKey, { seasons: [] });
   return client;
 }
 
@@ -72,7 +72,10 @@ function cacheOf(client: QueryClient): PanelCache {
 
 /** Every word the panel draws about the series, as one string. */
 function words(client: QueryClient): string {
-  const descriptor = producerFor("media")?.(SERIES, cacheOf(client));
+  // A series' panel by its follow's key; a film's, set in its place, by its own.
+  const key = client.getQueryData<{ ids: { tvdb?: number; tmdb?: number } }[]>(followsQuery().queryKey)?.[0]?.ids.tmdb === 8195
+    ? "tmdb:8195" : `tvdb:${TVDB}`;
+  const descriptor = producerFor("follow")?.(key, cacheOf(client));
   if (!descriptor) throw new Error("the follow panel has no descriptor");
   // THE PANEL ON SCREEN IS THIS ONE: a redraw is owed only to the address the shell shows.
   held.shown = { address: descriptor.address };
@@ -91,11 +94,11 @@ describe("the facts of a series whose season reads list no season", () => {
   it("hold what its sheet's catalogue lists, the specials left out", () => {
     const client = held.client as QueryClient;
     client.setQueryData(SHEET_KEY, SHEET);
-    expect(followFacts(SERIES, cacheOf(client))?.catalogue).toEqual({ seasons: 2, episodes: 16 });
+    expect(followFacts({ title: SERIES, own: () => true, identity: { ids: { tvdb: Number(TVDB) }, kind: "show" } }, cacheOf(client))?.catalogue).toEqual({ seasons: 2, episodes: 16 });
   });
 
   it("hold no catalogue while no sheet is held", () => {
-    expect(followFacts(SERIES, cacheOf(held.client as QueryClient))?.catalogue).toBeNull();
+    expect(followFacts({ title: SERIES, own: () => true, identity: { ids: { tvdb: Number(TVDB) }, kind: "show" } }, cacheOf(held.client as QueryClient))?.catalogue).toBeNull();
   });
 });
 
@@ -157,7 +160,7 @@ describe("the follow panel of that series", () => {
   });
 
   describe("whose follow is taken away while the panel is open", () => {
-    const COMPLETENESS = completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey;
+    const COMPLETENESS = completenessQuery(`tvdb:${TVDB}`).queryKey;
     const asks = () => vi.mocked(held.read).mock.calls.filter(([path]) => path.endsWith("/completeness")).length;
     /** What any other read of the screen does to the cache, several times a minute. */
     const others = async (client: QueryClient) => {
@@ -198,7 +201,7 @@ describe("the follow panel of that series", () => {
 
   it("asks for no sheet of a series whose seasons are listed", () => {
     const client = held.client as QueryClient;
-    client.setQueryData(completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey, { seasons: [{ season: 1, total: 8, owned: 3 }] });
+    client.setQueryData(completenessQuery(`tvdb:${TVDB}`).queryKey, { seasons: [{ season: 1, total: 8, owned: 3 }] });
     words(client);
     expect(held.read).not.toHaveBeenCalled();
   });
@@ -208,11 +211,11 @@ describe("the follow panel of a film", () => {
   it("asks for no season and no completeness, however often it is drawn", async () => {
     const client = held.client as QueryClient;
     client.setQueryData(followsQuery().queryKey, [{ ...FOLLOW, kind: "movie", ids: { tmdb: 8195 } }]);
-    client.setQueryData(membershipQuery(SERIES).queryKey, { inLibrary: false, kind: "movie" });
+    client.setQueryData(membershipByRefQuery({ provider: "tmdb", providerId: "8195" }).queryKey, { inLibrary: false, kind: "movie" });
     words(client);
     words(client);
     await Promise.resolve();
     expect(held.read).not.toHaveBeenCalled();
-    expect(followFacts(SERIES, cacheOf(client))?.seasonsPending).toBe(false);
+    expect(followFacts({ title: SERIES, own: () => true, identity: { ids: { tvdb: Number(TVDB) }, kind: "show" } }, cacheOf(client))?.seasonsPending).toBe(false);
   });
 });

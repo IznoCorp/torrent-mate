@@ -26,26 +26,22 @@ from personalscraper.api._helpers import ProviderFeatureUnavailable
 from personalscraper.api.metadata._base import MediaDetails, Notations
 from personalscraper.api.metadata._contracts import IDValidator, RatingProvider
 from personalscraper.api.metadata.omdb import OmdbQuotaExhausted
+from personalscraper.core.letters import title_letters
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.omdb import OMDbAdapter
 
 
 def _normalize_title(value: str) -> str:
-    """Lowercase + strip surrounding whitespace + collapse internal whitespace.
-
-    Used by :meth:`IMDbClient.validate_id` to compare an OMDb-reported
-    title against the scraper's expected title. Both sides go through
-    the same normaliser so trivial differences (trailing whitespace,
-    double spaces, casing) do not poison the validation.
+    """Write a title as :meth:`IMDbClient.validate_id` compares it: its letters and digits alone.
 
     Args:
         value: Raw title string from either side of the comparison.
 
     Returns:
-        Normalised title — lowercased, whitespace-collapsed, stripped.
+        :func:`~personalscraper.core.letters.title_letters`; the lowercased text for a title of signs alone.
     """
-    return " ".join(value.lower().split())
+    return title_letters(value) or " ".join(value.lower().split())
 
 
 class IMDbClient(IDValidator, RatingProvider):

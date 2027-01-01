@@ -37,3 +37,17 @@ export function mediumOfSubject(subject: string): NamedMedium | null {
   const named = BY_ID.exec(subject);
   return named === null ? null : { kind: named[1] as MediaKind, provider: named[2], id: named[3] };
 }
+
+/**
+ * The address of the panel of a library folder no sheet stands for: its kind and an identifier of it, else — a
+ * folder nothing numbers — its kind, year and title together, which the panel reads only where one row bears them.
+ *
+ * @param row The folder, as its listing row serves it.
+ * @returns `<kind>:<provider>:<providerId>`, or `<kind>:<year>:<title>`.
+ */
+export function folderSubject(
+  row: { title: string; ids?: Record<string, string | number> | null; kind?: string | null; year?: number | null },
+): string {
+  const key = followKeyOf(row);
+  return key === null ? `${row.kind ?? ""}:${row.year ?? ""}:${row.title}` : `${row.kind}:${key}`;
+}

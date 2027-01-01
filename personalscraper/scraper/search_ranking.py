@@ -813,6 +813,13 @@ def _correlated(tvdb_results: list[SearchResult], tmdb_results: list[SearchResul
         match, *more = of_tmdb.get(key, [None])
         if match is None or others or more or tvdb_row.provider_id in found or match.provider_id in taken:
             continue
+        # A provider naming another id on each row says two shows, whatever their name and year.
+        named = {"tmdb": match.provider_id, **(match.external_ids or {})}
+        if any(
+            value and named.get(provider) not in (None, "", value)
+            for provider, value in (tvdb_row.external_ids or {}).items()
+        ):
+            continue
         found[tvdb_row.provider_id] = match
         taken.add(match.provider_id)
     return found

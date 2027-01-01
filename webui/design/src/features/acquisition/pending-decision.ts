@@ -5,60 +5,15 @@
 // serves as its absolute staging path. The two names never agree on real data — only the maquette's mocks
 // made them one — while `PendingDecision.mediaId` is, by the contract, the very id `QueueCard.mediaId`
 // serves for that folder.
-import type { QueueCard } from "../../lib/engine-queue";
 import type { IdentityTarget } from "../../lib/library-identity";
 import type { PendingDecision, SettledDecision } from "./types";
-
-/** What a card is joined to its decision by. */
-export type JoinedCard = Pick<QueueCard, "title" | "mediaId"> & { journeyId?: string | null };
-
-/**
- * The staged medium a screen opened on a folder is about.
- *
- * The card the door was opened from names it (`carried`); a screen reached by its address alone has no
- * door to tell, so the cards the cache holds under that title answer — and only when they all name the
- * same one, never the first of two folders sharing a title.
- *
- * @param folder The folder the screen is opened on (a card's title).
- * @param carried The staged medium the door carried; undefined where the screen was reached cold.
- * @param cards Every card the cache holds.
- * @returns The staged medium's id, or null where nothing names one.
- */
-export function openedMedium(
-  folder: string,
-  carried: string | null | undefined,
-  cards: readonly Pick<QueueCard, "title" | "mediaId">[],
-): string | null {
-  if (typeof carried === "string") return carried;
-  const named = new Set(cards.filter((card) => card.title === folder).map((card) => card.mediaId ?? null));
-  const [only] = named;
-  return named.size === 1 ? only ?? null : null;
-}
-
-/**
- * The journey of the FILED medium a screen opened on a card's title is about: a card that names no staged medium.
- *
- * Only when the cards of that title, staged ones left out, all name the same one: never the first of two media.
- *
- * @param folder The folder the screen is opened on (a card's title).
- * @param medium The staged medium the screen is about, or null.
- * @param cards Every card the cache holds.
- * @returns The journey's id, or null.
- */
-export function openedJourney(folder: string, medium: string | null, cards: readonly JoinedCard[]): string | null {
-  if (medium !== null) return null;
-  const named = new Set(cards.filter((card) => card.title === folder && card.mediaId == null)
-    .map((card) => card.journeyId ?? null));
-  const [only] = named;
-  return named.size === 1 ? only ?? null : null;
-}
 
 /**
  * The pending decision of the folder a screen is opened on.
  *
  * By the staged medium first, which is what the server's decision and the card share; by the folder's
- * own name where the medium names none, which is how a decision and its folder agree when the folder is
- * the card's title, or the library folder a correction was opened on; by the journey last, which is all the
+ * own path where the medium names none, which is how a decision and the library folder a correction was opened
+ * on agree; by the journey last, which is all the
  * decision of a filed medium shares with its card. A folder either has a pending decision or has none:
  * another folder's is never lent.
  *

@@ -41,7 +41,7 @@ vi.mock("../lib/store-access", () => ({
 vi.mock("./page-switch", () => ({ walk: () => undefined }));
 
 const { followsQuery } = await import("../features/acquisition/queries");
-const { membershipQuery } = await import("../lib/membership");
+const { unidentifiedMembershipQuery } = await import("../lib/membership");
 const { queueKey, stagingKey } = await import("../lib/queue");
 const { incompleteShowsQuery } = await import("../features/acquisition/queries");
 await import("../features/acquisition/panel-follow");
@@ -66,12 +66,12 @@ beforeEach(async () => {
   held.setQueryData(followsQuery().queryKey, [
     { title: "Chernobyl", kind: "show", status: "pending", year: 2019, ids: { tvdb: 2 }, poster: null },
   ]);
-  held.setQueryData(membershipQuery("Chernobyl").queryKey, { inLibrary: true, kind: "show" });
+  held.setQueryData(unidentifiedMembershipQuery().queryKey, { inLibrary: true, kind: "show" });
   // A CARD IN FLIGHT (both ids served) AND A STAGED FOLDER (its medium's id): what the card kinds resolve against.
   held.setQueryData(queueKey(""), { takeable: [], inFlight: [flying], blocked: [], arrivals: [] });
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled: [staged] });
   held.setQueryData(incompleteShowsQuery.queryKey, []);
-  held.setQueryData(membershipQuery("Staged").queryKey, { inLibrary: false, kind: "movie" });
+  held.setQueryData(unidentifiedMembershipQuery().queryKey, { inLibrary: false, kind: "movie" });
   client.value = held;
   produced.calls = [];
   shown.messages = [];

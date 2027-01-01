@@ -106,7 +106,7 @@ export function libraryRowMarkup(
       },
     });
   }
-  const card = libraryCardMarkup({ title: row.title, secondaryLine: libraryLine(row), overview: row.overview, poster: row.poster, ids: row.ids, kind: row.kind });
+  const card = libraryCardMarkup({ title: row.title, secondaryLine: libraryLine(row), overview: row.overview, poster: row.poster, ids: row.ids, kind: row.kind, year: row.year });
   // THE SWIPE DELETES, so it is offered to an account that may delete (§ 17):
   // without `library.delete` the row is the card alone.
   if (!heldRights().holds("library.delete")) return card;

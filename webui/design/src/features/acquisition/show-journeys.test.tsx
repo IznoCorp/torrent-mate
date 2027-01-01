@@ -24,7 +24,7 @@ const card = (season: number, more: Record<string, unknown> = {}) => ({
 
 /** What the sheet of the show is offered. */
 function offered(): string {
-  const Shown = () => createElement("i", null, JSON.stringify(useShowJourneys(TITLE, { tvdb: 9001, tmdb: 7 })));
+  const Shown = () => createElement("i", null, JSON.stringify(useShowJourneys({ title: TITLE, ids: { tvdb: 9001, tmdb: 7 } })));
   return renderToStaticMarkup(createElement(Shown)).replaceAll("&quot;", '"');
 }
 

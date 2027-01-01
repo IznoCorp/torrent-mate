@@ -28,6 +28,8 @@ type Verb = (value: string, element?: HTMLElement) => void;
 
 // What the rendered screens read, and what the verb handed the doors.
 const held = vi.hoisted(() => ({
+  // What the screen's address carries beside its folder.
+  search: {} as { medium?: string; journey?: string },
   verbs: new Map<string, Verb>(),
   pending: [] as unknown[],
   settled: [] as unknown[],
@@ -88,7 +90,7 @@ vi.mock("./decision-queries", () => ({
   filedDecisionOf: () => undefined,
   filedFolderOf: () => undefined,
 }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }), useSearch: () => held.search }));
 
 const { searchNameOf, sayResolved, resolveMedium } = await import("./resolution-verbs");
 const { ResolutionScreen } = await import("./resolution-screen");
@@ -117,6 +119,7 @@ const screenText = (): string =>
     .replace(/[ \n]+/g, " ");
 
 beforeEach(async () => {
+  held.search = {};
   held.pending = [];
   held.settled = [];
   held.read = "answered";
@@ -140,18 +143,18 @@ describe("« Résoudre » on a decision whose folder is the server's staging pa
     expect(text.match(/Pluto/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("finds the decision of a screen reached cold through the card the cache holds under that name", () => {
+  it("finds the decision of a screen reached cold by the staged medium its address carries", () => {
     held.pending = [pendingDecision()];
-    held.cards.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
+    held.search = { medium: MEDIUM };
     expect(screenText()).not.toContain(none);
   });
 
   it.each(["stuck", "moving", "settled", "arrivals", "blocked", "inFlight"])(
-    "finds it through a card held in the cache's %s",
+    "takes no staged medium from a card in the cache's %s that merely bears the folder's name",
     (list) => {
       held.pending = [pendingDecision()];
       held.cards[list] = [{ title: RELEASE, mediaId: MEDIUM }];
-      expect(screenText()).not.toContain(none);
+      expect(screenText()).toContain(none);
     },
   );
 
@@ -331,6 +334,15 @@ describe("« Chercher manuellement »", () => {
     held.verbs.get("manual")?.(RELEASE);
     expect(held.state.resolveTarget).toBe(RELEASE);
     expect(resolveMedium()).toBeUndefined();
+  });
+
+  // A RELOAD KEEPS THE ADDRESS ALONE, and the search's own address names no medium: the association was refused.
+  it.each([null, "Other.Folder"])("carries what the screen's address names, the door being gone or another's (%s)", (door) => {
+    vi.stubGlobal("location", { search: `?medium=${MEDIUM}&journey=t-9` });
+    held.state = { resolveTarget: door, resolveMedium: door === null ? undefined : "cccccccccccccccc" };
+    held.verbs.get("manual")?.(RELEASE);
+    vi.unstubAllGlobals();
+    expect(held.state).toMatchObject({ resolveTarget: RELEASE, resolveMedium: MEDIUM, resolveJourney: "t-9" });
   });
 
   it("keeps the staged medium its own door carried", () => {

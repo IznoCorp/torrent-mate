@@ -180,7 +180,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
         # ``_collect_files_for_item`` already uses for the same question; the
         # COALESCE picks whichever level owns the file, so each file is counted
         # exactly once.
-        f"SELECT {item_repo.shown_title_sql('m')} AS title, SUM(mf.size_bytes) AS bytes "  # noqa: S608
+        f"SELECT m.id AS id, {item_repo.shown_title_sql('m')} AS title, SUM(mf.size_bytes) AS bytes "  # noqa: S608
         "FROM media_file mf "
         "INNER JOIN media_release mr ON mr.id = mf.release_id "
         "LEFT JOIN episode e ON e.id = mr.episode_id "
@@ -189,7 +189,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
         "WHERE mf.deleted_at IS NULL "
         "GROUP BY m.id "
         "UNION ALL "
-        f"SELECT {item_repo.shown_title_sql('m')} AS title, COALESCE(SUM(mf.size_bytes), 0) AS bytes "
+        f"SELECT m.id AS id, {item_repo.shown_title_sql('m')} AS title, COALESCE(SUM(mf.size_bytes), 0) AS bytes "
         "FROM media_item m "
         "INNER JOIN item_attribute ia ON ia.item_id = m.id AND ia.key = 'dispatch_path' "
         "INNER JOIN item_attribute id_disk ON id_disk.item_id = m.id AND id_disk.key = 'dispatch_disk' "
@@ -203,10 +203,11 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
         "  ) "
         "GROUP BY m.id"
     ).fetchall()
-    item_sizes: dict[str, int] = {}
-    for title, byte_count in rows:
-        item_sizes[title] = item_sizes.get(title, 0) + int(byte_count or 0)
-    sorted_sizes = sorted(item_sizes.items(), key=lambda kv: -kv[1])
+    # Summed by the row's id: two media of one title are two lines.
+    item_sizes: dict[int, tuple[str, int]] = {}
+    for item_id, title, byte_count in rows:
+        item_sizes[item_id] = (title, item_sizes.get(item_id, (title, 0))[1] + int(byte_count or 0))
+    sorted_sizes = sorted(item_sizes.values(), key=lambda kv: -kv[1])
     result.top_largest = [(title, byte_count / bytes_to_gb) for title, byte_count in sorted_sizes[:20]]
 
     # --- Directory-hygiene issue counts (sourced from item_issue) ----------

@@ -515,9 +515,10 @@ def test_a_renewed_session_keeps_its_socket(relay: _Relay) -> None:
 
 def test_the_buss_own_publication_reaches_the_socket(relay: _Relay) -> None:
     """End to end: what the process's bus carries, its publisher streams and the relay delivers."""
+    # Signed in before the publisher listens: the sign-in is an event too, and could reach the socket first.
+    account, token = relay.sign_in()
     publisher = build_redis_publisher(relay.services.event_bus, relay.config.web, origin="web")
     assert publisher is not None
-    account, token = relay.sign_in()
     try:
         with relay.socket(token) as socket:
             _hello(socket)

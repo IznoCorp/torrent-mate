@@ -777,7 +777,13 @@ class Titles:
             if matches:
                 chosen = next((one for one in matches if folder is not None and one.folder == folder), None)
                 return chosen, chosen is None
-        return (self._by_folder.get((kind, folder)) if folder is not None else None), False
+        held = self._by_folder.get((kind, folder)) if folder is not None else None
+        # The folder of a medium replaced by another of its name: a provider naming another id says so.
+        if held is not None and any(
+            value and held.ids.get(provider, value) != value for provider, value in ids.items()
+        ):
+            return None, False
+        return held, False
 
 
 def _entry_dates(source: V0Data, target: V1Stores) -> list[Line]:

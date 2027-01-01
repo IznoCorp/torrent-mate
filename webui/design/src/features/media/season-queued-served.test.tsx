@@ -76,7 +76,7 @@ function marks(html: string): { queued: number; requested: number } {
 
 describe("« En file » on a season", () => {
   it("is read from the season's served card", () => {
-    const seasons = askedSeasons(QUEUE as never, TITLE, IDS);
+    const seasons = askedSeasons(QUEUE as never, { title: TITLE, kind: "show", ids: IDS });
     expect([seasons.get(2)?.queued, seasons.get(3)?.queued]).toEqual([true, false]);
   });
 

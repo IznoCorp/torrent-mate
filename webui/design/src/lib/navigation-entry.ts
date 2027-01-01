@@ -32,6 +32,8 @@ const CARRIED_FIELDS = ["title", "poster", "ids"] as const;
 
 /** What a tap knew: a title, a poster address or null, and the provider identifiers. */
 export type CarriedIdentity = {
+  /** The year a read says of it, where it says one. */
+  year?: number | null;
   title: string;
   poster: string | null;
   ids: Record<string, number | string>;

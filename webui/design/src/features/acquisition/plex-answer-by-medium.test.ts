@@ -37,22 +37,22 @@ beforeEach(() => {
 
 describe("the Plex answer of a resolution screen", () => {
   it("reads the match of the staged medium the screen was opened on", () => {
-    expect(heldMatch(TITLE, "medium-2")?.title).toBe("Two");
-    expect(journeyOfMatch(TITLE, "medium-2")).toBe("tunnel-2");
+    expect(heldMatch("medium-2")?.title).toBe("Two");
+    expect(journeyOfMatch("medium-2")).toBe("tunnel-2");
   });
 
   it("is sent to that medium's journey", async () => {
-    await answerMatch("confirm", TITLE, undefined, journeyOfMatch(TITLE, "medium-2"));
+    await answerMatch("confirm", TITLE, undefined, journeyOfMatch("medium-2"));
 
     expect(world.sent).toEqual(["/journeys/tunnel-2/plex-match"]);
   });
 
   it("answers no other medium's match when the one named waits on none", () => {
-    expect(heldMatch(TITLE, "medium-3")).toBeNull();
-    expect(journeyOfMatch(TITLE, "medium-3")).toBeNull();
+    expect(heldMatch("medium-3")).toBeNull();
+    expect(journeyOfMatch("medium-3")).toBeNull();
   });
 
-  it("still reads by the folder's title where the screen was opened from no card", () => {
-    expect(journeyOfMatch(TITLE, undefined)).toBe("tunnel-1");
+  it("answers none where the screen names no medium: the title two folders share says nothing", () => {
+    expect(journeyOfMatch(undefined)).toBeNull();
   });
 });

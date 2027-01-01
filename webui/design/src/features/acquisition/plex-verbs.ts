@@ -50,49 +50,39 @@ let heldClient: QueryClient | null = null;
  * READ FROM THE QUEUE, never from the address: the candidates screen answers a
  * Plex match only while the queue still holds one for that medium.
  *
- * @param title The medium.
- * @param medium The staged medium the screen was opened on, when a card opened it (`mediaId`).
+ * @param medium The staged medium the screen was opened on (`mediaId`).
+ * @param journey The journey it was opened on, which is what a filed medium's card is known by.
  * @returns The identity Plex matched it to, or null.
  */
-export function heldMatch(title: string, medium?: string | null): Identity | null {
-  return matchCard(title, medium)?.plexMatch ?? null;
+export function heldMatch(medium: string | null | undefined, journey: string | null = null): Identity | null {
+  return matchCard(medium, journey)?.plexMatch ?? null;
 }
 
 /**
  * The card whose Plex match a resolution screen answers.
  *
- * BY THE STAGED MEDIUM ITS CARD CARRIED (rows 736, 643), where a card opened the screen: two folders of one
- * title each wait on their own match, and the first of the title is not the one tapped. A medium named that
- * waits on no match answers none, never its namesake's. Only a screen opened from no card reads by the title.
+ * BY THE STAGED MEDIUM ITS CARD CARRIED (rows 736, 643), else by its journey: two folders of one title each wait on
+ * their own match, and a screen that names neither answers none — never a namesake's.
  *
- * @param title The folder's title, as the screen's address names it.
- * @param medium The staged medium the screen was opened on, when a card opened it.
+ * @param medium The staged medium the screen was opened on.
+ * @param journey The journey it was opened on.
  * @returns The card, or undefined where the queue holds none.
  */
-function matchCard(title: string, medium?: string | null) {
+function matchCard(medium: string | null | undefined, journey: string | null = null) {
   const settled = queueNow().settled;
-  return medium == null ? settled.find((card) => card.title === title) : settled.find((card) => card.mediaId === medium);
+  if (medium != null) return settled.find((card) => card.mediaId === medium);
+  return journey === null ? undefined : settled.find((card) => card.journeyId === journey);
 }
 
 /**
  * The journey a resolution screen's Plex answer is sent to.
  *
- * @param title The folder's title, as the screen's address names it.
- * @param medium The staged medium the screen was opened on, when a card opened it.
+ * @param medium The staged medium the screen was opened on.
+ * @param journey The journey it was opened on.
  * @returns The journey's key, or null where the queue serves none.
  */
-export function journeyOfMatch(title: string, medium?: string | null): string | null {
-  return matchCard(title, medium)?.journeyId ?? null;
-}
-
-/**
- * The journey of the folder a resolution screen is about — the one door still opened from a title.
- *
- * @param title The folder's title, as the screen's address names it.
- * @returns Its card's journey key, or null where the queue serves none.
- */
-function journeyOfFolder(title: string): string | null {
-  return queueNow().settled.find((card) => card.title === title)?.journeyId ?? null;
+export function journeyOfMatch(medium: string | null | undefined, journey: string | null = null): string | null {
+  return matchCard(medium, journey)?.journeyId ?? null;
 }
 
 /**
@@ -101,21 +91,18 @@ function journeyOfFolder(title: string): string | null {
  * @param outcome Whether the match is the medium.
  * @param title The medium, for the words said of it.
  * @param identity The identity picked, which a correction carries.
- * @param carried The journey's key the tapped act carried (K4b-G1), null where it carried none, and
- *   undefined where the door was opened from no card — the resolution screen, addressed by its folder's
- *   title until its route is by id.
+ * @param journeyId The journey's key the tapped act carried (K4b-G1), null where it carried none.
  * @returns True once it is taken or held, false when it was refused or failed.
  */
 export async function answerMatch(
   outcome: "confirm" | "correct",
   title: string,
   identity?: Identity,
-  carried?: string | null,
+  journeyId: string | null = null,
 ): Promise<boolean> {
-  const journeyId = carried === undefined ? journeyOfFolder(title) : carried;
   // READ BEFORE THE SEND: what the refusal is worded against is the match the operator tapped on.
   const tapped = journeyId === null ? undefined : queueNow().settled.find((card) => card.journeyId === journeyId);
-  const nothingFound = plexFoundNothing(journeyId === null ? heldMatch(title) : tapped?.plexMatch ?? null);
+  const nothingFound = plexFoundNothing(tapped?.plexMatch ?? null);
   // ADDRESSED BY THE JOURNEY'S KEY its card served; an act that carried none is not sent.
   if (journeyId === null) return notTaken(i18next.t("verbs.acquisition.failed"));
   const sent = await sendVerb("POST", journeyAddress(journeyId, "plex-match"),
@@ -166,7 +153,7 @@ function notTaken(message: string): false {
 function onItsResolutionScreen(title: string): boolean {
   const path = location.pathname;
   return path.startsWith(RESOLUTION_SCREEN)
-    && decodeURIComponent(path.slice(RESOLUTION_SCREEN.length)).normalize("NFC") === title;
+    && decodeURIComponent(path.slice(RESOLUTION_SCREEN.length)).normalize("NFC") === title; // title-ok: the screen's own address
 }
 
 /** What a journey is given up for, its words named so: Plex shows nothing for its medium, its folder is not found, or it is no medium. */

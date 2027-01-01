@@ -68,7 +68,7 @@ type Screens = {
   // folder — a pop plus a push, net one entry, which a replace reproduces
   // exactly. `medium` is the staged medium the tapped card named (row 106): the
   // screen's exits continue that card's folder, never one re-found by name.
-  resolution: (folder?: string, replace?: boolean, medium?: string | null) => void;
+  resolution: (folder?: string, replace?: boolean, medium?: string | null, journey?: string | null) => void;
   // `q`/`mode` cross the bridge as plain strings (a literal like `"identify"`)
   // — the validated union lives in `/add`'s own `validateSearch`, not here.
   add: (q?: string, mode?: string) => void;
@@ -329,7 +329,7 @@ fillScreensDoor({
   // identity now. That makes it the ONE French string in this file that stays
   // out of `fr.json`: it is a route parameter, and an address that changed
   // with the interface language would no longer identify anything.
-  resolution: (folder?: string, replace?: boolean, medium?: string | null) => {
+  resolution: (folder?: string, replace?: boolean, medium?: string | null, journey?: string | null) => {
     // FROM THE CACHE, since L09 — the same three lists every surface reads.
     // A default subject read off a fixture the engine no longer holds would be
     // a door opening onto nothing.
@@ -339,7 +339,8 @@ fillScreensDoor({
     // exits read it, and undefined — a door opened from no card — leaves them
     // to the subject's own cards. Written every time, so no earlier card's
     // medium outlives its screen.
-    store.write({ resolveTarget: target, resolveMedium: folder === undefined ? undefined : medium });
+    const carried = folder === undefined ? undefined : medium;
+    store.write({ resolveTarget: target, resolveMedium: carried, resolveJourney: folder === undefined ? null : journey ?? null });
     go(
       {
         to: "/resolution/$folder",
@@ -347,6 +348,8 @@ fillScreensDoor({
         // identify anything — see the note above this function.
         // french-ok: a route PARAMETER, not interface copy
         params: { folder: (target ?? "élément inconnu").normalize("NFC") },
+        // THE MEDIUM THE SCREEN IS ABOUT rides the address: the folder's words name none.
+        search: { ...(carried ? { medium: carried } : {}), ...(journey && folder !== undefined ? { journey } : {}) },
         replace,
       },
       leavePanel,

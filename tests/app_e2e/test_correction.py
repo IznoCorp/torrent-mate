@@ -307,6 +307,22 @@ def test_a_correction_opened_and_left_changes_nothing(
     _nothing_changed(app_server, page, filed, writes)
 
 
+def _search_by_hand(page: Page) -> None:
+    """Tap « Chercher manuellement » as a finger does, and wait for the search: the arbitration names the same film.
+
+    Half under the bottom bar, it is scrolled by the click itself, to where « Corriger » was tapped: a tap on what has
+    just come under the last one is refused.
+
+    Args:
+        page: The page, on the arbitration.
+    """
+    button = page.locator("[data-manual]")
+    button.evaluate("(one) => one.scrollIntoView({ block: 'center' })")
+    page.wait_for_timeout(1100)  # past CHAIN_MILLISECONDS (`lib/tap-guard.ts`)
+    button.click()
+    page.locator('[data-part="add/notice"]').wait_for()
+
+
 def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:
@@ -314,7 +330,7 @@ def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
     page = signed_in_page
     _correct_from_the_sheet(app_server, page, filed)
 
-    page.locator("[data-manual]").click()
+    _search_by_hand(page)
     page.get_by_text("Magnolia", exact=True).click()
     with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()
@@ -336,7 +352,7 @@ def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
         lambda route: route.fulfill(status=409, json=refusal) if _chosen(route.request) else route.continue_(),
     )
 
-    page.locator("[data-manual]").click()
+    _search_by_hand(page)
     page.get_by_text("Magnolia", exact=True).click()
     searched = page.url
     page.locator("[data-add]").click()
@@ -363,7 +379,7 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
 
     page.locator("[data-resolution]").first.click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
-    page.locator("[data-manual]").click()
+    _search_by_hand(page)
     page.get_by_text("Magnolia", exact=True).click()
     with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()

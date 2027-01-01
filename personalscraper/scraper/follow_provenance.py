@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.core.letters import title_letters
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.episode_names import covered_episodes
 from personalscraper.logger import get_logger
@@ -49,6 +50,9 @@ logger = get_logger(__name__)
 
 #: Trailing ``(YYYY)`` or bare ``YYYY`` year in a folder name (1900-2099).
 _YEAR_RE: re.Pattern[str] = re.compile(r"\b(19|20)\d{2}\b")
+
+#: The year in brackets a folder's name ends with.
+_FOLDER_YEAR_RE: re.Pattern[str] = re.compile(r"\s*\(\d{4}\)\s*$")
 
 #: Minimum rapidfuzz token-set score between the folder title and the follow
 #: title for the provenance to be trusted (anti-collision guard).
@@ -193,9 +197,23 @@ def resolve_followed_tvdb(
         # A follow QUALIFIES only if it covers EVERY episode in the folder — a
         # coincidental single shared episode cannot force the wrong show.
         qualifying = [tvdb for tvdb, eps in by_tvdb.items() if episodes <= eps]
-        if len(qualifying) == 1:
-            return qualifying[0]
-        return None
+        if len(qualifying) != 1:
+            return None
+        # A partial or shared title is no identity: a followed show that grabbed nothing here, called exactly as
+        # the folder is and of no other year, is as likely as the one that did. Not known: free match.
+        chosen = {item.followed_id for item in grabbed if item.media_ref.tvdb_id == qualifying[0]}
+        named = title_letters(_FOLDER_YEAR_RE.sub("", show_dir.name))
+        stated = _folder_year(show_dir.name)
+        # The folder's year, when it is the chosen show's own, leaves out the namesakes of another year.
+        exact_year = stated is not None and any(years.get(one) == stated for one in chosen if one is not None)
+        others = {
+            followed_id
+            for followed_id, title in follow_titles.items()
+            if title_letters(title) == named
+            and _years_agree(show_dir, years.get(followed_id))
+            and not (exact_year and years.get(followed_id) not in (None, stated))
+        }
+        return None if others - chosen else qualifying[0]
     except Exception as exc:  # noqa: BLE001 — fail-soft: never block the scrape
         logger.warning("scrape_follow_tvdb_resolve_failed", error=str(exc))
         return None

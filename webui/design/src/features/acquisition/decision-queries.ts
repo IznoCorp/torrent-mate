@@ -13,7 +13,7 @@ import { unreadOf } from "../../lib/unread";
 import type { Right } from "../../lib/rights";
 import { useRights } from "../../lib/account";
 import type { FiledDecision, Subject } from "../../lib/decision-resolution";
-import { openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
+import { pendingDecisionOf } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
 import { DECISIONS_KEY } from "../../lib/query-keys";
 
@@ -86,41 +86,30 @@ export function installDecisionLookup(queryClient: QueryClient): void {
 }
 
 /**
- * The staged medium the decision waiting on a folder names.
+ * The staged medium of the decision waiting on a folder, where no card opened the arbitration.
  *
- * THE DECISION IS JOINED TO THE FOLDER AS THE RESOLUTION SCREEN JOINS IT (`pending-decision.ts`): by the
- * staged medium the folder's cards share, never by the decision's `folder`, which the server serves as the
- * absolute staging path and which is not the card's title.
- *
- * @param folder The folder (a card's title).
- * @param cards Every card the cache holds.
+ * @param folder The folder the arbitration was opened on.
  * @returns Its `mediaId`; null where it names none; undefined where no decision waits on the folder.
  */
-export function pendingMediumOf(
-  folder: string,
-  cards: readonly JoinedCard[] = [],
-): string | null | undefined {
-  const pending = pendingDecisions?.() ?? [];
-  return pendingDecisionOf(pending, folder, openedMedium(folder, undefined, cards))?.mediaId;
+export function pendingMediumOf(folder: string): string | null | undefined {
+  return pendingDecisionOf(pendingDecisions?.() ?? [], folder, null)?.mediaId;
 }
 
 /**
- * The decision waiting on a filed medium a folder names: one with no staged medium,
- * answered by its own id.
+ * The decision waiting on a filed medium: one with no staged medium, answered by its own id.
  *
- * @param folder The folder the arbitration was opened on: the library folder, or a card's title.
+ * @param folder The folder the arbitration was opened on.
  * @param carried The staged medium the door carried: a card that names one is a staged folder's.
- * @param cards Every card the cache holds.
+ * @param journey The journey the door carried, which is all a filed medium's decision shares with its card.
  * @returns The decision and its journey; undefined where the folder is a staged one, or nothing waits on it.
  */
 export function filedDecisionOf(
   folder: string,
   carried: string | null | undefined,
-  cards: readonly JoinedCard[],
+  journey: string | null = null,
 ): FiledDecision | undefined {
   if (typeof carried === "string") return undefined;
-  const medium = openedMedium(folder, carried, cards);
-  const waiting = pendingDecisionOf(pendingDecisions?.() ?? [], folder, medium, openedJourney(folder, medium, cards));
+  const waiting = pendingDecisionOf(pendingDecisions?.() ?? [], folder, null, journey);
   return waiting === null || waiting.mediaId !== null ? undefined
     : { decisionId: waiting.id, journeyId: waiting.journeyId };
 }

@@ -15,7 +15,7 @@
 // measured on the medium's folders (`readMediaFiles`): their number, their size and the
 // side files beside them. The dialog asks for all of them before it opens, so it never counts
 // from a page of the listing. The removal itself is still the engine's. Whether a title is FOLLOWED is asked of
-// the `followedTitles` door, because the library never imports acquisition.
+// the `followedMedia` door, because the library never imports acquisition.
 import i18next from "i18next";
 import { membershipByRefQuery, type MediaRef, type Membership } from "../../lib/membership";
 import { mediaFilesQuery, wholly, type MediaFiles } from "../../lib/media-files";
@@ -25,14 +25,16 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { keptReason } from "../../lib/kept-reason";
 import { refusalCode } from "../../lib/refusal";
 import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
-import { broughtTitles, dialog, followedTitles, othersFollowing, readFollowedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
+import { dialog, followedMedia, othersFollowing, readFollows, searchScheduled, stopFollow, toast, redraw, type FollowedMedium } from "../../lib/shell-doors";
+import { followKeyOf } from "../../lib/follow-key";
+import { heldMedium } from "../../lib/held-identity";
+import { ofTheSameMedium, type Medium } from "../../lib/same-medium";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
 import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import { onTheirWayBlocks, readOnTheirWay, sayAsideAlone, setAsideFirst, settable, type OnItsWay, type SetAside } from "./replacement-on-its-way";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
-import { followedAs } from "../../lib/titles";
 import { actIsTaken, takeAct } from "../../lib/act-taken";
 import { SHEETS_KEY } from "../../lib/query-keys";
 
@@ -500,7 +502,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       measure(doomed),
       readVerdicts(doomed),
       readOnTheirWay(doomed),
-      readFollowedTitles?.(),
+      readFollows?.(),
     ]);
   } catch (failure) {
     quietWhenCancelled(failure);
@@ -558,28 +560,39 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     const state = verdictOf(one)?.state;
     return { ...one, ...(folders > 1 ? { folders } : {}), ...(state == null ? {} : { state }) };
   });
-  const follows = followedTitles?.();
-  const followingNow = follows ?? [];
-  // THE ONE READING of « is it followed » (`followedAs`, B-676), the sheet's own.
+  const follows = followedMedia?.();
+  // THE ONE READING of « is it followed » (`same-medium.ts`), the sheet's own: by the medium's identifiers, and
+  // failing a common provider by title, year and kind, unique among what goes and what is followed. NEVER BY THE
+  // TITLE ALONE: a deletion stopped the follow of another medium of that title.
   // An incomplete show is NOT followed: counting it as one made the dialog say
   // « est suivi » and offer « garder le suivi » of a follow that never existed.
-  // The follow is the acquisition's, named by title — it is stopped, never deleted.
-  const followedDoomed = going.filter((one) => followedAs(followingNow, one.title) !== undefined);
+  const mediumOf = (one: Doomed): Medium => {
+    const held = heldMedium({ provider: one.ref.provider, id: one.ref.providerId, kind: one.kind });
+    return {
+      title: one.title, kind: one.kind ?? held?.kind, year: held?.year,
+      ids: { ...held?.ids, [one.ref.provider]: one.ref.providerId },
+    };
+  };
+  const followOfDoomed = (one: Doomed): FollowedMedium | undefined =>
+    ofTheSameMedium(mediumOf(one), follows ?? [], going.map(mediumOf))[0];
+  const followedDoomed = going.flatMap((one) => {
+    const follow = followOfDoomed(one);
+    return follow === undefined ? [] : [{ title: one.title, follow, key: followKeyOf(follow) }];
+  });
   const followed = followedDoomed.map((one) => one.title);
   // A FILM FILED SINCE IT WAS ASKED IS NOT ASKED AGAIN: once deleted, the engine ends its follow and searches nothing.
-  const broughtNow = broughtTitles?.() ?? [];
-  const brought = followed.filter((title) => followedAs(broughtNow, title) !== undefined);
+  const brought = followedDoomed.filter((one) => one.follow.filedSinceAsked === true).map((one) => one.title);
   const comesBack = brought.length < followed.length;
   // A FOLLOW OTHERS HOLD TOO IS NOT STOPPED BY A DELETION (operator, 2026-12-30): the account takes itself off, and what
   // is deleted is searched again for them. UNLESS THE FOLLOW ENDS BY ITSELF, for everybody, with its film.
-  const sharing = (title: string) => othersFollowing?.(followedAs(followingNow, title) ?? title) ?? null;
-  const shared = followed.flatMap((title) => {
-    const held = sharing(title);
+  const sharing = (key: string | null) => (key === null ? null : othersFollowing?.(key) ?? null);
+  const shared = followedDoomed.flatMap(({ title, key }) => {
+    const held = sharing(key);
     return held === null ? [] : [say("followedByOthers", { title, names: held.others })];
   });
-  const staying = followed.filter((title) => !brought.includes(title));
-  const leaves = staying.filter((title) => sharing(title) !== null);
-  const ownAct = staying.some((title) => sharing(title)?.mine !== false);
+  const staying = followedDoomed.filter((one) => one.follow.filedSinceAsked !== true);
+  const leaves = staying.filter((one) => sharing(one.key) !== null);
+  const ownAct = staying.some((one) => sharing(one.key)?.mine !== false);
   // A MEDIUM ONE OF WHOSE FOLDERS STAYS WAS MEASURED WITH IT: its figures are not what goes, and none is stated.
   const counts = going.map((one) => ((verdictOf(one)?.foldersOfAnotherMedium.length ?? 0) > 0 ? null : filesOf(one, measured)));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
@@ -647,7 +660,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     body.push({ type: "paragraph", runs: [{ text: counted(keeping.length, "keptLeadOne", "keptLeadMany"), strong: true }] }, ...keptSaid);
   const searched = (): string => say(searchScheduled?.() === false ? "followedTextStopped" : "followedText");
   // FOLLOWS THAT COULD NOT BE READ ARE NOT « NONE »: what goes may come back, and the confirmation says so.
-  if (followedTitles !== undefined && follows === undefined) body.push({ type: "warning", strong: say("followsUnread"), text: searched() });
+  if (followedMedia !== undefined && follows === undefined) body.push({ type: "warning", strong: say("followsUnread"), text: searched() });
   if (followed.length > 0)
     body.push({
       type: "warning",
@@ -667,7 +680,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
 
   // WHAT WOULD COME BACK IS SAID BEFORE IT IS CONFIRMED, and can be set aside with it: a new copy on its way files
   // itself in the library whatever was deleted there. Only for what goes.
-  const coming = ways === null ? null : ways.filter((way) => going.some((one) => one.title === way.title));
+  const coming = ways === null ? null : ways.filter((way) => going.some((one) => keyOf(one.ref) === way.of));
   let asideToo = false;
   body.push(...onTheirWayBlocks(coming, (checked) => { asideToo = checked; }));
 
@@ -678,11 +691,12 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const stopFollowsOf = (media: readonly Doomed[]): number => {
     let count = 0;
     for (const one of media) {
-      const followTitle = followedAs(followingNow, one.title);
+      const follow = followOfDoomed(one);
+      const key = follow === undefined ? null : followKeyOf(follow);
       // NOT ONE THE ACCOUNT DOES NOT FOLLOW, which is not its to stop; nor one that ends for everybody with its film.
-      const held = sharing(one.title);
-      if (followTitle === undefined || (held !== null && (!held.mine || brought.includes(one.title)))) continue;
-      stopFollow?.(followTitle);
+      const held = sharing(key);
+      if (key === null || (held !== null && (!held.mine || follow?.filedSinceAsked === true))) continue;
+      stopFollow?.(key);
       count += 1;
     }
     return count;
@@ -700,8 +714,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     removeMedia(told, (gone, rowsOnly, then) => {
       // THE FOLLOW IS STOPPED, NOT ONLY SAID STOPPED (B-689): both confirmations
       // removed the same titles and differed only in their sentence, so the
-      // follow lived on everywhere. It is stopped under ITS title (« Silo »), the
-      // one `followedAs` reads, never the row's (« Silo (2023) »). Only for a
+      // follow lived on everywhere. It is stopped by ITS key. Only for a
       // medium that WENT: a kept one is still there to follow.
       if (stop) stopFollowsOf(gone);
       if (gone.length < going.length) return;

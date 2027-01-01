@@ -21,23 +21,19 @@ vi.mock("../../lib/query-client", () => ({
     throw refusal;
   },
 }));
-vi.mock("../../lib/follow-key", () => ({
-  followKeyOfTitle: async () => "tvdb:1",
-  followSegment: encodeURIComponent,
-}));
 vi.mock("../../lib/shell-doors", () => ({
   panel: undefined,
   toast: { show: ({ message }: { message: string }) => shown.push(message) },
-  followedTitles: undefined,
+  followedMedia: undefined,
 }));
 
 const { askForSeason, grabSeason } = await import("./season-grab");
 const { SeasonUnknown } = await import("./season-unknown");
 
 /** The words one season's row draws about the ask, as text; empty when it draws none. */
-function rowNote(client: QueryClient, title: string, season: number): string {
+function rowNote(client: QueryClient, mediumKey: string, season: number): string {
   const html = renderToStaticMarkup(
-    createElement(QueryClientProvider, { client }, createElement(SeasonUnknown, { title, season })),
+    createElement(QueryClientProvider, { client }, createElement(SeasonUnknown, { mediumKey, season })),
   );
   return html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'");
 }
@@ -79,12 +75,21 @@ describe("the season's row after askForSeason", () => {
   it("words the refusal on the season asked, and on no other", async () => {
     refusal = UNKNOWN;
     const client = new QueryClient();
-    expect(rowNote(client, "Silo", 5)).toBe("");
+    expect(rowNote(client, "tvdb:1", 5)).toBe("");
 
     await askForSeason(client, "Silo", 5, "tvdb:1");
 
-    expect(rowNote(client, "Silo", 5)).toBe(i18next.t("refusals.acquisition.season_unknown"));
-    expect(rowNote(client, "Silo", 4)).toBe("");
+    expect(rowNote(client, "tvdb:1", 5)).toBe(i18next.t("refusals.acquisition.season_unknown"));
+    expect(rowNote(client, "tvdb:1", 4)).toBe("");
+  });
+
+  it("words nothing on the season of another medium that bears its title", async () => {
+    refusal = UNKNOWN;
+    const client = new QueryClient();
+
+    await askForSeason(client, "Silo", 5, "tvdb:1");
+
+    expect(rowNote(client, "tvdb:2", 5)).toBe("");
   });
 
   it("takes the words down when the season is asked again", async () => {
@@ -97,6 +102,6 @@ describe("the season's row after askForSeason", () => {
     refusal = { status: 409, title: "no", detail: "no", code: "follow.ambiguous" };
     await askForSeason(client, "Silo", 5, "tvdb:1");
 
-    expect(rowNote(client, "Silo", 5)).toBe("");
+    expect(rowNote(client, "tvdb:1", 5)).toBe("");
   });
 });

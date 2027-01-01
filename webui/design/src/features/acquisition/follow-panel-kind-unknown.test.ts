@@ -29,10 +29,6 @@ vi.mock("../../lib/queue", async (importOriginal) => ({
     held<{ blocked: QueueCard[] }>(["queue", ""])?.blocked.find(which),
   queueNow: () => ({ takeable: [], blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => undefined,
-}));
 
 const RELEASE = "Env100.Proof.S04.MULTi.VFF.1080p.WEB.x264-FW";
 
@@ -59,7 +55,7 @@ function cacheOf(card: QueueCard, membershipKind: "movie" | "show" | null = null
 /** The line under the panel's title, as the producer composes it. */
 function metaOf(card: QueueCard, membershipKind: "movie" | "show" | null = null): string {
   const cache = cacheOf(card, membershipKind);
-  const descriptor = producerFor("media")?.(RELEASE, cache);
+  const descriptor = producerFor("journey")?.("j-1", cache);
   return String(descriptor?.meta ?? "");
 }
 
@@ -69,7 +65,7 @@ beforeEach(async () => {
 
 describe("the kind a panel says of a release", () => {
   it("knows nothing of a card whose kind nothing says, and still draws no seasons for it", () => {
-    const facts = followFacts(RELEASE, cacheOf(arrival(null)));
+    const facts = followFacts({ title: RELEASE, own: () => true }, cacheOf(arrival(null)));
     expect(facts?.kindKnown).toBe(false);
     expect(facts?.isFilm).toBe(true);
     expect(facts?.fraction).toBeNull();
@@ -82,7 +78,7 @@ describe("the kind a panel says of a release", () => {
   });
 
   it("says « Série » for a card the server says is a show", () => {
-    expect(followFacts(RELEASE, cacheOf(arrival("show")))?.kindKnown).toBe(true);
+    expect(followFacts({ title: RELEASE, own: () => true }, cacheOf(arrival("show")))?.kindKnown).toBe(true);
     expect(metaOf(arrival("show"))).toContain(i18next.t("panels.follow.series"));
   });
 
@@ -91,7 +87,7 @@ describe("the kind a panel says of a release", () => {
   });
 
   it("knows the kind the library holds when its card says nothing", () => {
-    expect(followFacts(RELEASE, cacheOf(arrival(null), "show"))?.kindKnown).toBe(true);
+    expect(followFacts({ title: RELEASE, own: () => true }, cacheOf(arrival(null), "show"))?.kindKnown).toBe(true);
     expect(metaOf(arrival(null), "show")).toContain(i18next.t("panels.follow.series"));
   });
 });

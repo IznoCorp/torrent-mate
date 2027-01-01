@@ -18,7 +18,7 @@ import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { chosenNamed } from "./chosen-name";
 import { decisionOf } from "./decision-queries";
 import { followCorrection } from "./followed-correction";
-import { carriedMedium, resolveSubject, sayResolved, tellFollowed } from "./resolution-verbs";
+import { carriedMedium, openedOn, resolveSubject, sayResolved, tellFollowed } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
 import type { SearchResult } from "./types";
@@ -52,7 +52,7 @@ async function identify(result: SearchResult): Promise<void> {
   const target = (store.read().state.resolveTarget as string | null) ?? "";
   // A PLEX MATCH IS CORRECTED by the identity found here, sent with it.
   const medium = carriedMedium();
-  const match = heldMatch(target, medium);
+  const match = heldMatch(medium, openedOn().journey);
   // THE IDENTITY RIDES WITH THE TITLE: a title applies nothing, the decision's resolve applies the ids. A result
   // without any names no medium: the search stays open for another.
   const identity = identityOf(result);
@@ -61,7 +61,7 @@ async function identify(result: SearchResult): Promise<void> {
     return void toast?.show({ message: i18next.t("verbs.acquisition.resultWithoutId", { title }) });
   }
   if (match !== null) {
-    const taken = await answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(target, medium));
+    const taken = await answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(medium, openedOn().journey));
     return taken ? leaveTheSearch(result) : panel.close();
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.

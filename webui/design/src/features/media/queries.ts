@@ -228,6 +228,6 @@ export function announcedAfter(
  * @param follow The follow, or undefined for a medium nobody follows — then nothing is asked.
  * @returns The query.
  */
-export function useFollowCompleteness(follow: Parameters<typeof followKeyOf>[0] & { title: string } | undefined) {
-  return useQuery({ ...completenessQuery(follow?.title ?? "", follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined && follow.kind !== "movie" });
+export function useFollowCompleteness(follow: Parameters<typeof followKeyOf>[0] & { kind?: string | null } | undefined) {
+  return useQuery({ ...completenessQuery(follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined && follow.kind !== "movie" });
 }

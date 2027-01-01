@@ -383,7 +383,7 @@ class TrailersOrchestrator:
             The composite state key, or ``None`` when ``make_state_key`` rejected
             the item (already logged, counted, and appended to ``failed_items``).
         """
-        ids: dict[str, str | int | None] = {"tmdb": item.tmdb_id, "tvdb": None}
+        ids: dict[str, str | int | None] = {"tmdb": item.tmdb_id, "tvdb": item.tvdb_id, "imdb": item.imdb_id}
         try:
             return make_state_key(
                 media_type=MediaType.from_legacy(item.media_type),
@@ -391,6 +391,7 @@ class TrailersOrchestrator:
                 title=item.title,
                 year=item.year,
                 season_number=item.season_number,
+                path=item.path,
             )
         except ValueError as exc:
             log.warning("trailers_orchestrator_key_error", title=item.title, error=str(exc))

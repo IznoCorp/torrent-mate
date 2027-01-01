@@ -134,8 +134,8 @@ describe("the season's row on the sheet, over the same card", () => {
   it("says the card's own words, in every state", () => {
     for (const state of ["running", "paused", "still"] as const) {
       const stages = ladder({ state });
-      const queue = { arrivals: [], inFlight: [{ title: "An Invented Title", season: 1, ladder: stages }], blocked: [], takeable: [] };
-      const recovery = askedSeasons(queue as never, "An Invented Title").get(1)!;
+      const queue = { arrivals: [], inFlight: [{ title: "An Invented Title", kind: "show", ids: { tmdb: 41 }, season: 1, ladder: stages }], blocked: [], takeable: [] };
+      const recovery = askedSeasons(queue as never, { title: "An Invented Title", kind: "show", ids: { tmdb: 41 } }).get(1)!;
       const words = rungStanding({ rung: recovery.rung!, state: recovery.state, download: recovery.download });
       expect(text(card({ state }))).toContain(words.replace(/\s+/g, " "));
       expect(words).toMatch(/42/);

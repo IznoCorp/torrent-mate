@@ -101,15 +101,12 @@ def test_every_item_read_carries_the_facts(conn: sqlite3.Connection) -> None:
     by_external_id = item_repo.find_by_external_id(conn, "tmdb", "10528", "movie")
     assert by_external_id is not None
     assert _facts(by_external_id[0]) == _FACTS
-    assert _facts(item_repo.get_by_title_kind_year(conn, "Sherlock Holmes", "movie", 2009)) == _FACTS
+    assert _facts(item_repo.get_alike(conn, _row())) == _FACTS
     canonical = item_repo.get_by_canonical_id(conn, _row())
     assert isinstance(canonical, MediaItemRow)
     assert _facts(canonical) == _FACTS
     _on_a_disk_with_dispatch_attributes(conn, item_id)
 
-    named = item_repo.find_by_normalized_name(conn, "sherlock holmes", "movie")
-    assert named is not None
-    assert _facts(named[0]) == _FACTS
     rescrape = item_repo.find_items_needing_rescrape(conn)
     assert [_facts(item) for item, _, _ in rescrape] == [_FACTS]
     dispatched = item_repo.list_all_dispatch_items(conn)

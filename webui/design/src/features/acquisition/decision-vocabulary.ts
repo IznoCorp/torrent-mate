@@ -104,6 +104,6 @@ export function viaLabel(via: string): string {
  */
 export function choiceWords(choice: { title: string; provider: string; id: number | string }, known?: string): string {
   const id = `${choice.provider.toUpperCase()} ${choice.id}`;
-  const title = choice.title === id ? known : choice.title;
+  const title = choice.title === id ? known : choice.title; // title-ok: a choice whose title is its number has none
   return title ? `${title} · ${id}` : id;
 }
