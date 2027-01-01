@@ -61,7 +61,8 @@ def library_keep_best_copy(
 
     Raises:
         typer.Exit: Code 1 when the deletion is refused (a run holds the pipeline lock, the
-            seed obligations or the index cannot be read, a read-only instance).
+            seed obligations or the index cannot be read, a read-only instance), or when with
+            ``--apply`` a file that should have gone did not.
     """
     from personalscraper.app.composition import build_app_services  # noqa: PLC0415
     from personalscraper.app.errors import AppRefusal  # noqa: PLC0415
@@ -119,6 +120,8 @@ def library_keep_best_copy(
             echo_trial([], [])
 
     emit(payload, rich_renderer=_render)
+    if apply and payload["failed"]:
+        raise typer.Exit(code=1)
 
 
 def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
@@ -130,7 +133,8 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
         shows: The only shows acted on; every one when empty.
 
     Raises:
-        typer.Exit: Code 1 when the deletion is refused.
+        typer.Exit: Code 1 when the deletion is refused, or when with ``--apply`` a file that should have gone did
+            not.
     """
     from personalscraper.acquire.catalogue import CatalogueStore  # noqa: PLC0415
     from personalscraper.app.composition import build_app_services  # noqa: PLC0415
@@ -178,7 +182,8 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
         "apply": apply,
         "deleted" if apply else "to_delete": count,
         "size_bytes": size,
-        "failed": total(chosen, "failed")[0],
+        # A file found to differ was listed to go and did not: counted, its own verdict saying why.
+        "failed": total(chosen, "failed")[0] + total(chosen, "differs")[0],
         "kept_whole": kept,
         "left_in_other_shows": left_count,
         "left_size_bytes": left_size,
@@ -190,7 +195,7 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
                 "folder": entry.folder,
                 "reason": entry.reason,
                 "detail": entry.detail,
-                "identical": entry.identical,
+                "identical": entry.identical and all(one.verdict != "differs" for one in entry.files),
                 "files": [
                     {"file": one.path.name, "verdict": one.verdict, "size_bytes": one.size_bytes} for one in entry.files
                 ],
@@ -214,6 +219,8 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
                         facts=_gigabytes(one.size_bytes),
                     )
                 )
+            if any(one.verdict == "differs" for one in entry.files):
+                continue  # each file's own line says why it stayed: « same content » would say the opposite
             if entry.reason is None:
                 same = t("cli_library.keep_best_copy.why_identical")
                 typer.echo("  " + (same if entry.identical else t("cli_library.keep_best_copy.why_deleted")))
@@ -229,6 +236,8 @@ def _in_folder(cfg: Config, *, apply: bool, shows: Sequence[str]) -> None:
             typer.echo(t("cli_library.keep_best_copy.left", files=left_count, size=_gigabytes(left_size)))
 
     emit(payload, rich_renderer=_render)
+    if apply and payload["failed"]:
+        raise typer.Exit(code=1)
 
 
 def _gigabytes(size: int) -> str:

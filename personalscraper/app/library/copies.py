@@ -124,6 +124,8 @@ class CopyVerdict(StrEnum):
     DELETE = "delete"
     DELETED = "deleted"
     FAILED = "failed"
+    DIFFERS = "differs"
+    """It was to go as another file's content, and comparing them byte for byte says otherwise: kept."""
     KEPT = "kept"
     """Its group is kept whole."""
 

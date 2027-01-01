@@ -1596,9 +1596,8 @@ class LibraryDeletion:
             for one in sorted(entry.files, key=lambda video: video.same_as is None):
                 if one.verdict is not CopyVerdict.DELETE or kept is None:
                     continue
-                deleted = self._unlink_copy(actor, one, kept, run_uid)
-                outcomes[one.file_id] = CopyVerdict.DELETED if deleted else CopyVerdict.FAILED
-                if deleted:
+                outcomes[one.file_id] = self._unlink_copy(actor, one, kept, run_uid)
+                if outcomes[one.file_id] is CopyVerdict.DELETED:
                     gone.append(one.path)
             files = tuple(replace(one, verdict=outcomes.get(one.file_id, one.verdict)) for one in entry.files)
             done.append(replace(entry, files=files))
@@ -1629,8 +1628,7 @@ class LibraryDeletion:
             kept: The file kept.
 
         Returns:
-            Whether the sandbox's guard passes, the file kept is there and is another file, and, for a video that
-            goes as another's content, the two are still the same byte for byte.
+            Whether the sandbox's guard passes, and the file kept is there and is another file.
         """
         try:
             if is_sandboxed():
@@ -1640,15 +1638,29 @@ class LibraryDeletion:
             # One file under two index rows is no copy: removing « the other » would remove it.
             if video.path.samefile(kept):
                 return False
-            if video.same_as is not None and not filecmp.cmp(video.same_as, video.path, shallow=False):
-                log.warning("app.library.episode_copy_not_identical", path=str(video.path))
-                return False
         except (SandboxGuardError, OSError) as exc:
             log.warning("app.library.episode_copy_refused", path=str(video.path), error=str(exc))
             return False
         return True
 
-    def _unlink_copy(self, actor: Actor, video: EpisodeVideo, kept: Path, run_uid: str | None) -> bool:
+    def _differs(self, video: EpisodeVideo) -> bool:
+        """Whether a video going as another's content is not that content, byte for byte.
+
+        Args:
+            video: It.
+
+        Returns:
+            Whether the two differ; ``False`` for a video the quality rules judged.
+
+        Raises:
+            OSError: One of the two cannot be read.
+        """
+        if video.same_as is None or filecmp.cmp(video.same_as, video.path, shallow=False):
+            return False
+        log.warning("app.library.episode_copy_not_identical", path=str(video.path))
+        return True
+
+    def _unlink_copy(self, actor: Actor, video: EpisodeVideo, kept: Path, run_uid: str | None) -> CopyVerdict:
         """Delete one video, then its own companions, each with its journal lines.
 
         Args:
@@ -1658,11 +1670,20 @@ class LibraryDeletion:
             run_uid: The run written on each journal row.
 
         Returns:
-            Whether the video is gone. A companion that stays is logged and changes nothing.
+            ``DELETED`` once the video is gone, ``DIFFERS`` when it is not the content it was to go as, ``FAILED``
+            otherwise. A companion that stays is logged and changes nothing.
         """
         who = f"cli:{actor.account_id}"
-        if not self._still_a_copy(video, kept) or not self._unlink_journaled(video.path, who, run_uid):
-            return False
+        if not self._still_a_copy(video, kept):
+            return CopyVerdict.FAILED
+        try:
+            if self._differs(video):
+                return CopyVerdict.DIFFERS
+        except OSError as exc:
+            log.warning("app.library.episode_copy_refused", path=str(video.path), error=str(exc))
+            return CopyVerdict.FAILED
+        if not self._unlink_journaled(video.path, who, run_uid):
+            return CopyVerdict.FAILED
         try:
             # Read once the video is gone: what another video owns, one still to go or one refused, stays.
             own = companions(video.path.parent, video.path.name)
@@ -1672,7 +1693,7 @@ class LibraryDeletion:
         for path in own:
             self._unlink_journaled(path, who, run_uid)
         tell_gone(video.path, self._index_db)
-        return True
+        return CopyVerdict.DELETED
 
     def _unlink_journaled(self, path: Path, who: str, run_uid: str | None) -> bool:
         """Remove one file between its two journal lines.

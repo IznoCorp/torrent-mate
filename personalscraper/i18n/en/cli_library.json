@@ -446,6 +446,7 @@
       "delete": "delete",
       "deleted": "deleted",
       "failed": "deletion failed",
+      "differs": "the contents differ, kept",
       "kept": "kept"
     },
     "copy_line": "{{verdict}}: {{folder}} (score {{score}})",

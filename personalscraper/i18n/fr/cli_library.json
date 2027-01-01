@@ -446,6 +446,7 @@
       "delete": "à supprimer",
       "deleted": "supprimée",
       "failed": "suppression échouée",
+      "differs": "contenus différents, gardé",
       "kept": "gardée"
     },
     "copy_line": "{{verdict}} : {{folder}} (note {{score}})",

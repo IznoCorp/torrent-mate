@@ -170,9 +170,12 @@ class Shelf:
     def payload(self, *args: str) -> dict[str, Any]:
         """Run the command with ``--format json`` and decode what it printed."""
         result = self.run("--format", "json", "library-keep-best-copy", *args)
-        assert result.exit_code == 0, result.output
         raw = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
-        return json.loads(raw[raw.find("{\n") :])
+        assert "{\n" in raw, result.output
+        answer: dict[str, Any] = json.loads(raw[raw.find("{\n") :])
+        # Exit 1 when a file that should have gone did not, and on no other run.
+        assert result.exit_code == int(bool(answer["apply"] and answer["failed"])), result.output
+        return answer
 
     def journal(self) -> list[str]:
         """The paths the destruction journal holds."""

@@ -424,7 +424,24 @@ def test_a_twin_of_the_kept_file_is_compared_even_beside_another_content(shelf: 
     done = _run(shelf, "--apply")
 
     assert kept.exists() and twin.exists() and not other.exists()
-    assert _verdicts(done["episodes"][0])[twin.name] == "failed"
+    assert _verdicts(done["episodes"][0])[twin.name] == "differs"
+
+
+def test_a_twin_that_differs_in_the_middle_is_said_kept_for_it(shelf: Shelf) -> None:
+    """Listed « same content », refused at ``--apply``: it says the contents differ, never a deletion that failed."""
+    release = shelf.show(1)[0]
+    kept = _put(shelf, release, "S01E01 - A.mkv", "a", size=_LONG)
+    twin = _put(shelf, release, "Show.S01E01.mkv", "a", size=_LONG)
+    _differ_in_the_middle(twin)
+
+    with use_language(Language.EN):
+        printed = shelf.run("library-keep-best-copy", "--in-folder", "--apply")
+
+    assert kept.exists() and twin.exists()
+    assert "the contents differ, kept: Show.S01E01.mkv" in printed.output, printed.output
+    assert "deletion failed" not in printed.output and "have the content" not in printed.output, printed.output
+    # It was listed to go and did not: exit 1, as `trailers remove-vertical` does.
+    assert printed.exit_code == 1, printed.output
 
 
 def test_two_of_one_hash_that_neither_stays_are_compared_together(shelf: Shelf) -> None:
