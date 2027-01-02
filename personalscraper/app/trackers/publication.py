@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper.acquire.cross_seed import CrossSeedService as CrossSeedEngine
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
@@ -375,9 +375,12 @@ class UploadService:
         """
         config = self._switches()
         source = info_hash.lower()
-        with closing(self._open_store()) as store, self._client() as client:
-            self._origin(config, client, store, source, tracker)
-            result = self._engine(config, client, store).discard(source, tracker)
+        with closing(self._open_store()) as store:
+            with self._client() as client:
+                self._origin(config, client, store, source, tracker)
+            # GIVEN BACK while the tracker is asked: every page reads the one client, and would wait.
+            borrowed = cast("PublicationClient", _BorrowedPerCall(self._client))
+            result = self._engine(config, borrowed, store).discard(source, tracker)
         if result == "no_draft":
             raise AppConflict("That pair holds no draft.", code=RefusalCode.CROSS_SEED_NO_DRAFT)
         if result == "missing":
@@ -535,6 +538,35 @@ class UploadService:
             streams=self._streams,
             read_config=self._switches,
         )
+
+
+class _BorrowedPerCall:
+    """The download client, borrowed for each call alone: whoever holds it asks something else in between."""
+
+    def __init__(self, borrow: Callable[[], AbstractContextManager[PublicationClient]]) -> None:
+        """Hold how it is borrowed; nothing is asked yet.
+
+        Args:
+            borrow: Borrows it; it raises when no client answers.
+        """
+        self._borrow = borrow
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        """Return one of the client's methods, which borrows it as it is called.
+
+        Args:
+            name: The method.
+
+        Returns:
+            It.
+        """
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            """Borrow the client, call it, and give it back."""
+            with self._borrow() as client:
+                return getattr(client, name)(*args, **kwargs)
+
+        return call
 
 
 def _refuse_published(store: ConcreteAcquireStore, source: str, tracker: str) -> None:

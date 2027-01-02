@@ -399,6 +399,25 @@ class ProviderRegistry:
             result.append(provider)
         return result
 
+    def held_off(self, capability: type) -> list[str]:
+        """Name the providers :meth:`chain` leaves out because their circuit is open.
+
+        THEY WERE NOT ASKED: what the others answer never says that nobody holds the medium.
+
+        Args:
+            capability: The chain capability.
+
+        Returns:
+            Their names, in the chain's order.
+        """
+        from personalscraper.api.metadata.registry._factory import _eligible
+
+        return [
+            name
+            for name in self._index.get(capability, [])
+            if name in self._providers and not _eligible(self._providers[name])
+        ]
+
     def fan_out(self, capability: type[RatingProvider]) -> FanOutResult[RatingProvider]:
         """All eligible providers for fan-out capabilities, with provenance.
 

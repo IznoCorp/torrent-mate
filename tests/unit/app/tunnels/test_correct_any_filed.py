@@ -12,12 +12,14 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import requests
 
 from personalscraper import former_files
 from personalscraper.api.metadata._base import SeasonDetails
+from personalscraper.api.metadata.registry import ProviderExhaustedEvent
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.library.folder_identity import (
@@ -30,6 +32,7 @@ from personalscraper.app.tunnels.corrected_index import refresh_corrected
 from personalscraper.app.tunnels.decisions import DecisionService
 from personalscraper.app.tunnels.filed_index import settle_owed
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import LibraryJournal
@@ -54,6 +57,7 @@ from tests.unit.app.tunnels.test_corrected_identity import (
     _Chain,
     _drawn_for,
     _ids_said,
+    _Registry,
     _sheet,
     chain,
     config,
@@ -190,13 +194,21 @@ class _Unrecorded:
         """
         return {file.path for one in self.shown().folders for file in one.files}
 
-    def correct(self, provider_id: int = _CHOSEN, *, target: IdentityTarget | None = None, seen: str = "") -> int:
+    def correct(
+        self,
+        provider_id: int = _CHOSEN,
+        *,
+        target: IdentityTarget | None = None,
+        seen: str = "",
+        provider: str = "tmdb",
+    ) -> int:
         """A person says what it is.
 
         Args:
             provider_id: The medium.
             target: What is corrected; the folder when ``None``.
             seen: The state shown; what is there now when empty.
+            provider: Whose id it is.
 
         Returns:
             How many folders are being corrected.
@@ -204,7 +216,7 @@ class _Unrecorded:
         return self.identities.correct(
             _SYSTEM,
             target or self.target,
-            "tmdb",
+            provider,
             provider_id,
             via="search_override",
             title="Winter Harbour",
@@ -641,6 +653,119 @@ def test_a_provider_that_fails_leaves_everything_in_place(
     assert _content(medium.disk) == before
     assert medium.run() is TunnelRunOutcome.DONE
     assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+class _Tvdb:
+    """TVDB, which answers and knows no episode of any season."""
+
+    provider_name = "tvdb"
+
+    def get_series_episodes(self, provider_id: int, season: int, **_options: object) -> SeasonDetails:
+        """A season without an episode.
+
+        Args:
+            provider_id: The show.
+            season: The season.
+
+        Returns:
+            It.
+        """
+        return SeasonDetails(provider="tvdb", tv_id=str(provider_id), season_number=season, episodes=[])
+
+    def search(self, _title: str) -> list[object]:
+        """Answer the probe.
+
+        Args:
+            _title: The title it asks.
+
+        Returns:
+            Nothing found, which is an answer.
+        """
+        return []
+
+
+class _Both(_Registry):
+    """The registry, TVDB before the other."""
+
+    bus: EventBus
+
+    def get(self, name: str) -> Any:
+        """The provider of that name.
+
+        Args:
+            name: The name.
+
+        Returns:
+            It.
+        """
+        return _Tvdb() if name == "tvdb" else super().get(name)
+
+    def chain(self, _capability: object, **_options: object) -> list[Any]:
+        """The providers in order.
+
+        Args:
+            _capability: What is asked.
+            **_options: The rest.
+
+        Returns:
+            Both.
+        """
+        return [_Tvdb(), self.get("tmdb")]
+
+    def emit_provider_exhausted(self, *, capability: str, attempted: list[Any], item: dict[str, Any]) -> None:
+        """Tell the run that the providers ran out, as the real one does.
+
+        Args:
+            capability: What was asked.
+            attempted: How each ended.
+            item: What it was asked for.
+        """
+        self.bus.emit(ProviderExhaustedEvent(capability=capability, attempted=attempted, item=item))
+
+
+def test_a_season_waits_for_the_provider_that_was_silent_never_the_one_that_answered(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TVDB, which names the show, answers the season empty and TMDB is silent: the wait is for TMDB.
+
+    Waiting for TVDB, which the probe sees up, the journey started again at once and came to the same end, round
+    and round for as long as TMDB was down.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    medium = filed("tvshow")
+    monkeypatch.setattr(medium.config.metadata.episode_scraping_policy, "lock_to_series_provider", False)
+    provider = medium.medium.provider
+    both = _Both(provider)
+    kernels = replace(medium.medium.kernels(), registry=cast(Any, both))
+    both.bus = kernels.event_bus
+    monkeypatch.setattr(medium.medium, "kernels", lambda: kernels)
+    monkeypatch.setattr(
+        "personalscraper.scraper.tv_service_write.fetch_show_data",
+        lambda *_asked, **_options: (provider.get_tv(_CHOSEN), _CHOSEN),
+    )
+    medium.correct(provider="tvdb")
+    probes = EngineLiftProbes(medium.config, torrent_client=None, registry=cast(Any, both))
+
+    def silent(*_asked: object, **_options: object) -> None:
+        """Answer nothing."""
+        raise requests.ReadTimeout("silent")
+
+    with monkeypatch.context() as down:
+        down.setattr(provider, "get_tv_season", silent)
+        down.setattr(provider, "search", silent, raising=False)
+        assert medium.run() is TunnelRunOutcome.BLOCKED
+        blocked = medium.journey
+        waited = str(blocked.block_details.get("provider"))
+        assert (blocked.block_reason, waited) == (BlockReason.PROVIDER_UNREACHABLE, "tmdb"), blocked.block_details
+        assert probes.answering(BlockReason.PROVIDER_UNREACHABLE, "tvdb")
+        assert not probes.answering(BlockReason.PROVIDER_UNREACHABLE, waited)
+
+    monkeypatch.setattr(provider, "search", lambda _title: [], raising=False)
+    assert probes.answering(BlockReason.PROVIDER_UNREACHABLE, waited)
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
 
 
 def test_a_season_the_provider_does_not_have_is_no_outage(

@@ -41,6 +41,7 @@ this client:
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 
@@ -277,6 +278,7 @@ class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
         event_bus: EventBus,
         required: list[str],
         provider_cfg: TrackerProviderConfig,
+        retry: RetryPolicy | None = None,
     ) -> Self:
         """Build the client from its single API key (the uniform factory contract).
 
@@ -287,13 +289,15 @@ class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
             event_bus: Event bus propagated to the HTTP transport.
             required: Ordered credential env-var names (``[V3X_API_KEY]``).
             provider_cfg: Per-tracker config — unused, v3x has no construction option.
+            retry: The attempts each call gets; ``None`` keeps the policy's own.
 
         Returns:
             A network-ready client wrapping the authed transport.
         """
         del provider_cfg  # api-key tracker: no extra construction options
         api_key = env.get(required[0], "") if required else ""
-        return cls(HttpTransport(cls.policy(api_key), event_bus=event_bus))
+        policy = cls.policy(api_key)
+        return cls(HttpTransport(policy if retry is None else replace(policy, retry=retry), event_bus=event_bus))
 
     def __init__(self, transport: HttpTransport) -> None:
         """Initialize the client.

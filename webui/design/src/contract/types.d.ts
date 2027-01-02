@@ -3432,7 +3432,7 @@ export interface components {
             /** @description how many this page carries */
             shown: number;
             results: components["schemas"]["SearchResult"][];
-            /** @description the providers whose television search failed while this page was served from the others (TVDB alone refusing its key, TMDB's shows served): empty or absent for a whole lot. A degraded lot is not cached: the next page asks the providers again */
+            /** @description the providers one of whose searches failed while this page was served without it (TVDB refusing its key while TMDB's shows are served, or TMDB silent at the second search, made with the title corrected): results may be missing. Empty or absent for a whole lot. A degraded lot is not cached: the next page asks the providers again */
             degraded?: components["schemas"]["SearchDegraded"][];
         };
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */

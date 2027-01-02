@@ -15551,7 +15551,7 @@
       },
       "SearchResults": {
         "additionalProperties": false,
-        "description": "The contract's ``SearchResults``: one page of a search, or the media found by an identifier.\n\nAttributes:\n    total: How many the provider has.\n    shown: How many this page carries.\n    results: The page, best first.\n    degraded: The providers whose television search failed while the page was served from the\n        others; empty for a whole lot.",
+        "description": "The contract's ``SearchResults``: one page of a search, or the media found by an identifier.\n\nAttributes:\n    total: How many the provider has.\n    shown: How many this page carries.\n    results: The page, best first.\n    degraded: The providers one of whose searches failed while the page was served without it,\n        so that results may be missing; empty for a whole lot.",
         "properties": {
           "degraded": {
             "default": [],

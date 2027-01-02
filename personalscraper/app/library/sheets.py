@@ -21,10 +21,11 @@ from personalscraper.acquire.library_synopses import SynopsesReader, no_synopses
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode, provider_refusal
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.facts import (
+    NOT_FOUND,
     EpisodeFact,
     MediaSheetFacts,
     ProviderSheet,
@@ -525,7 +526,8 @@ class MediaSheets:
         A TVDB show is crossed with TMDB through its TMDB id for what TVDB does not give:
         the creators, whom it never names (operator ruling 2026-08-04), the trailer and the
         rating (TVDB has neither, and the interface opens a show at TVDB first). Fail-soft:
-        a failed cross leaves those facts unknown and the sheet answers from TVDB alone.
+        a failed cross leaves those facts unknown and the sheet answers from TVDB alone. Such
+        an answer is not kept: the next read asks again, and is whole once TMDB is back.
 
         Args:
             provider: ``"tvdb"`` or ``"tmdb"``.
@@ -544,6 +546,7 @@ class MediaSheets:
         creators = tuple(details.creators)
         tmdb_id = details.external_ids.get("tmdb", "").strip()
         tmdb = self._providers.get("tmdb")
+        whole = True
         lacking = not creators or not details.trailer_url or details.rating is None
         if answered == "show" and lacking and provider == "tvdb" and tmdb_id not in ("", "0"):
             if isinstance(tmdb, SheetClient):
@@ -551,11 +554,13 @@ class MediaSheets:
                     crossed = tmdb.get_tv(tmdb_id)
                 except Exception as exc:  # noqa: BLE001 — fail-soft: the crossed facts stay unknown
                     log.debug("app.library.creator_cross_failed", tmdb_id=tmdb_id, error=str(exc))
+                    whole = getattr(exc, "http_status", None) == NOT_FOUND
                 else:
                     creators = creators or tuple(crossed.creators)
                     details = with_tmdb_refs(_crossed_trailer_and_rating(details, crossed), crossed)
         answer = ProviderSheet(details=details, kind=answered, creators=creators)
-        self._sheets.put((provider, provider_id, answered), answer)
+        if whole:
+            self._sheets.put((provider, provider_id, answered), answer)
         return answer
 
     def provider_episodes(
@@ -575,6 +580,27 @@ class MediaSheets:
         seasons = [season.season_number for season in details.seasons]
         found = self._provider_episodes.read(provider, provider_id, seasons, wait_s=wait_s) if seasons else None
         return None if found is None else with_aired_by(details.series_status, found)
+
+    def listed_episodes(self, provider: str, provider_id: str, details: MediaDetails) -> list[CatalogueEpisode] | None:
+        """Read the episodes of a show the library does not hold, for an answer that is made of them alone.
+
+        Args:
+            provider: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id at that provider.
+            details: What the provider answered of it, whose seasons are read.
+
+        Returns:
+            Its episodes, or ``None`` when the provider lists none.
+
+        Raises:
+            AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``, the provider did not answer: an
+                empty list said that the show had no season, and the page kept it.
+        """
+        found = self.provider_episodes(provider, provider_id, details)
+        failure = self._provider_episodes.failure_of(provider, provider_id)
+        if found is None and failure is not None:
+            raise provider_refusal(provider, failure) from failure
+        return found
 
     @staticmethod
     def _episode_facts(episodes: Sequence[CatalogueEpisode] | None) -> dict[int, tuple[EpisodeFact, ...]] | None:
