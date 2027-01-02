@@ -30,7 +30,7 @@ from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.naming_patterns import release_key
 from personalscraper.nfo_utils import glob_nfo_candidates, nfo_metadata_from_root, parse_title_year, read_nfo_roots
 
-__all__ = ["TorrentTraces", "may_be_filed_in"]
+__all__ = ["FolderReadings", "TorrentTraces", "may_be_filed_in"]
 
 #: The provenance's status of a torrent no step of the staging has touched yet.
 _GRABBED: Final = "grabbed"
@@ -93,7 +93,49 @@ class TorrentTraces:
         return bool(self.refs) or bool(self.names)
 
 
-def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
+class FolderReadings:
+    """What library folders say of themselves, read from the disks once each.
+
+    One pass that asks many torrents about every folder keeps one of these: each would otherwise cost a reading of
+    the whole library. A pass and no longer: the disks change.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing read."""
+        self._identities: dict[Path, tuple[str | None, dict[str, str] | None]] = {}
+        self._names: dict[Path, tuple[str, ...]] = {}
+
+    def identity(self, path: Path) -> tuple[str | None, dict[str, str] | None]:
+        """Say what the sheet at or above a path says it is.
+
+        Args:
+            path: A medium's folder, or a season or a file below it.
+
+        Returns:
+            As :func:`_identity`.
+        """
+        if path not in self._identities:
+            self._identities[path] = _identity((path, *path.parents)[:_LEVELS])
+        return self._identities[path]
+
+    def names(self, path: Path) -> tuple[str, ...]:
+        """Name the videos at or under a path, and the folders that hold them.
+
+        Args:
+            path: The path.
+
+        Returns:
+            Their names.
+
+        Raises:
+            OSError: A folder cannot be listed; nothing is then kept of it.
+        """
+        if path not in self._names:
+            self._names[path] = tuple(_names_below(path))
+        return self._names[path]
+
+
+def may_be_filed_in(path: Path, traces: TorrentTraces, readings: FolderReadings | None = None) -> bool:
     """Say whether a library path may hold a torrent's files, from what is known of both.
 
     The provider ids rule when both sides name one of the same provider: a folder that is none of the media the torrent
@@ -103,12 +145,14 @@ def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     Args:
         path: A medium's folder, or a season or a file below it.
         traces: The torrent.
+        readings: What the pass has read of the folders already; ``None`` reads them now.
 
     Returns:
         Whether it may.
     """
     above = (path, *path.parents)[:_LEVELS]
-    folder_kind, ids = _identity(above)
+    readings = readings or FolderReadings()
+    folder_kind, ids = readings.identity(path)
     kind = None if traces.corrected else traces.kind
     if folder_kind is not None and kind is not None and (kind == "movie") != (folder_kind == "movie"):
         return False
@@ -122,7 +166,7 @@ def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     if any(_names_title(name, one.name, film=traces.kind == "movie") for one in above for name in traces.names):
         return True
     releases = {release_key(name) for name in traces.names}
-    return any(release_key(name) in releases for name in _names_below(path))
+    return any(release_key(name) in releases for name in readings.names(path))
 
 
 def _identity(above: tuple[Path, ...]) -> tuple[str | None, dict[str, str] | None]:

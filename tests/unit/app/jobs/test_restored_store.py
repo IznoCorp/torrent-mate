@@ -6,6 +6,7 @@ The real sweep over real stores under ``tmp_path``, its client a stand-in; every
 from __future__ import annotations
 
 import ast
+import os
 import shutil
 import sqlite3
 from contextlib import closing
@@ -14,12 +15,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from personalscraper.acquire import unplaced_obligations
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.restored_store import client_short
+from personalscraper.acquire.restored_store import client_short, place_again
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.jobs.seed_sweep import awaits_comparison
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
@@ -480,3 +483,83 @@ def test_every_deleter_says_whether_it_awaits_the_client() -> None:
                 if "awaits_client" not in {one.arg for one in node.keywords}:
                     silent.append(f"{source.relative_to(root)}:{node.lineno}")
     assert silent == []
+
+
+class _ArchiveClient:
+    """A client holding several releases in archives, none of whose names fits a folder."""
+
+    def __init__(self, releases: int) -> None:
+        """Hold them.
+
+        Args:
+            releases: How many.
+        """
+        self.items = [
+            TorrentItem(hash=f"{number:040x}", name=f"Unknown.Set.{number}", size_bytes=1, progress=1.0, state="uploading")
+            for number in range(1, releases + 1)
+        ]
+
+    def get_all_hashes(self) -> set[str]:
+        """List the hashes.
+
+        Returns:
+            Them.
+        """
+        return {one.hash for one in self.items}
+
+    def get_completed(self) -> list[TorrentItem]:
+        """List the torrents.
+
+        Returns:
+            Them.
+        """
+        return self.items
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """List the torrents asked.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            Them.
+        """
+        return [one for one in self.items if one.hash in hashes]
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """List the volumes of one.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            Two volumes.
+        """
+        return [("set.rar", 40_000_000), ("set.r00", 40_000_000)]
+
+
+def test_releases_in_archives_read_each_folder_once(
+    world: _World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A library of production size read once a release in archives is minutes of disk for each of them."""
+    folders = {}
+    for number in range(3):
+        folder = world.disk / "films" / f"Film {number} (2020)"
+        folder.mkdir(parents=True)
+        (folder / f"Film {number}.mkv").write_bytes(b"")
+        (folder / f"Film {number}.nfo").write_text(
+            f'<movie><title>Film {number}</title><uniqueid type="tmdb">{number + 1}</uniqueid></movie>'
+        )
+        folders[folder] = {1}
+    read: list[Path] = []
+    walked: list[Path] = []
+    read_roots, walk = unplaced_obligations.read_nfo_roots, os.walk
+    monkeypatch.setattr(unplaced_obligations, "read_nfo_roots", lambda path: read.append(path) or read_roots(path))
+    monkeypatch.setattr(os, "walk", lambda path, **kw: walked.append(path) or walk(path, **kw))
+
+    found = place_again(world.store, _ArchiveClient(4), scope=None, library=lambda: folders)
+
+    assert found.whole and found.unsettled == 4
+    # Its sheet is read to tell the film's kind, and once more for its ids.
+    assert len(read) == 2 * len(folders)
+    assert sorted(walked) == sorted(folders)
