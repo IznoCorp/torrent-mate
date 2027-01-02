@@ -542,6 +542,11 @@
       "schedules.jobs.rwk.cron": "RWK's search for the ratio: nothing is asked while RWK is off."
     },
     "invalidReasons": {
+      "missing_credentials": "Nothing was saved: this source has no key.",
+      "protocol_mismatch": "Nothing was saved: this source does not provide what this order asks of it.",
+      "unknown_provider": "Nothing was saved: TorrentMate does not know this source.",
+      "empty_chain_section": "Nothing was saved: this order would have no source left.",
+      "locked_capability_orphan": "Nothing was saved: a source that answers searches is missing from an order that needs it.",
       "isolation": "This setting was not saved: it points at something that belongs to another environment.",
       "isolation_unmarked": "This setting was not saved: nothing says this folder belongs to this environment. Its marker file is missing, and is put there by hand.",
       "isolation_outside_data": "This setting was not saved: this file must be in this environment's own data folder.",

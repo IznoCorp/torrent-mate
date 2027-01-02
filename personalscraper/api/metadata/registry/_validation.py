@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import difflib
 import os
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from personalscraper.api.metadata.registry import ConfigIssue, RegistryProviderName
+from personalscraper.api.metadata.registry import ConfigIssue, IssueCode, RegistryProviderName
 from personalscraper.api.metadata.registry._semantics import (
     CAPABILITY_KEYS,
     CHAIN_CAPABILITIES,
@@ -22,6 +23,7 @@ from personalscraper.api.metadata.registry._semantics import (
 if TYPE_CHECKING:
     from personalscraper.conf.models.providers import ProvidersConfig
     from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
 
 # ---------------------------------------------------------------------------
 # Credential mapping — provider name → (attribute_on_settings | None, env_var)
@@ -41,12 +43,13 @@ _CRED_MAP: dict[str, tuple[str | None, str]] = {
 }
 
 
-def _credential_value(name: str, settings: Settings) -> str:
+def _credential_value(name: str, settings: Settings, environ: Mapping[str, str]) -> str:
     """Return the credential string for *name*, possibly empty.
 
     Args:
         name: Provider name key.
         settings: The pipeline ``Settings`` instance.
+        environ: Where a credential that is no ``Settings`` field is read.
 
     Returns:
         The credential value, or ``""`` if missing.
@@ -56,7 +59,7 @@ def _credential_value(name: str, settings: Settings) -> str:
     attr, env = _CRED_MAP[name]
     if attr is not None:
         return getattr(settings, attr, "")
-    return os.environ.get(env, "")
+    return environ.get(env, "")
 
 
 # ---------------------------------------------------------------------------
@@ -67,6 +70,7 @@ def _credential_value(name: str, settings: Settings) -> str:
 def _check_missing_credentials(
     providers_config: ProvidersConfig,
     settings: Settings,
+    environ: Mapping[str, str],
 ) -> list[ConfigIssue]:
     """Check that every provider listed in any section has its credential set.
 
@@ -82,11 +86,11 @@ def _check_missing_credentials(
             seen.add(name)
             if name not in _CRED_MAP:
                 continue
-            if not _credential_value(name, settings):
+            if not _credential_value(name, settings, environ):
                 _, env = _CRED_MAP[name]
                 issues.append(
                     ConfigIssue(
-                        code="missing_credentials",
+                        code=IssueCode.MISSING_CREDENTIALS,
                         section=section_name,
                         provider=RegistryProviderName(name),
                         message=f"Required credential {env} is not set",
@@ -122,7 +126,7 @@ def _check_protocol_mismatch(
                 class_name = type(instance).__name__
                 issues.append(
                     ConfigIssue(
-                        code="protocol_mismatch",
+                        code=IssueCode.PROTOCOL_MISMATCH,
                         section=section_name,
                         provider=RegistryProviderName(name),
                         message=f"{class_name} does not implement {section_name}",
@@ -161,7 +165,7 @@ def _check_unknown_providers(
                 suggestion = f" (did you mean {matches[0]!r}?)"
             issues.append(
                 ConfigIssue(
-                    code="unknown_provider",
+                    code=IssueCode.UNKNOWN_PROVIDER,
                     section=first_section,
                     provider=RegistryProviderName(name),
                     message=f"Provider {name!r} is not configured{suggestion}",
@@ -190,7 +194,7 @@ def _check_empty_chain_sections(
             if not section:
                 issues.append(
                     ConfigIssue(
-                        code="empty_chain_section",
+                        code=IssueCode.EMPTY_CHAIN_SECTION,
                         section=section_name,
                         provider=None,
                         message=f"Chain capability {section_name!r} has no providers — at least one required",
@@ -245,7 +249,7 @@ def _check_locked_capability_orphans(
                 continue
             issues.append(
                 ConfigIssue(
-                    code="locked_capability_orphan",
+                    code=IssueCode.LOCKED_CAPABILITY_ORPHAN,
                     section=section_name,
                     provider=RegistryProviderName(p_name),
                     message=(
@@ -267,6 +271,7 @@ def validate_config(
     providers_config: ProvidersConfig,
     providers: dict[str, object],
     settings: Settings,
+    environ: Mapping[str, str] | None = None,
 ) -> list[ConfigIssue]:
     """Aggregate all five ``ConfigIssue`` families into a single list.
 
@@ -278,14 +283,50 @@ def validate_config(
         providers_config: The parsed ``ProvidersConfig`` model.
         providers: ``{name: instance}`` dict from ``build_providers()``.
         settings: The pipeline ``Settings`` instance for credential checks.
+        environ: Where a credential that is no ``Settings`` field is read; ``None`` for the process's own.
 
     Returns:
         A list of ``ConfigIssue`` entries, possibly empty.
     """
     issues: list[ConfigIssue] = []
-    issues.extend(_check_missing_credentials(providers_config, settings))
+    issues.extend(_check_missing_credentials(providers_config, settings, os.environ if environ is None else environ))
     issues.extend(_check_protocol_mismatch(providers_config, providers))
     issues.extend(_check_unknown_providers(providers_config, providers))
     issues.extend(_check_empty_chain_sections(providers_config))
     issues.extend(_check_locked_capability_orphans(providers_config, providers))
     return issues
+
+
+def issues_at_next_start(
+    providers_config: ProvidersConfig, environ: Mapping[str, str], *, event_bus: EventBus
+) -> list[ConfigIssue]:
+    """Say what the next start would refuse a providers section for, by :func:`validate_config` itself.
+
+    The clients are built to be checked and closed at once; none is called.
+
+    Args:
+        providers_config: The section.
+        environ: The keys the next start would read, by variable name.
+        event_bus: The bus the clients are built on.
+
+    Returns:
+        The issues, possibly none.
+    """
+    from personalscraper.api.metadata.registry._factory import _BUILDERS, build_providers  # noqa: PLC0415
+    from personalscraper.api.transport._policy import CircuitPolicy  # noqa: PLC0415
+    from personalscraper.config import Settings  # noqa: PLC0415
+
+    settings = Settings.model_construct(
+        tmdb_api_key=environ.get("TMDB_API_KEY", ""), tvdb_api_key=environ.get("TVDB_API_KEY", "")
+    )
+    listed = {name for section in providers_config.model_dump().values() for name in section}
+    providers = build_providers(
+        sorted(listed & _BUILDERS.keys()), settings, CircuitPolicy(), event_bus, language="en-US"
+    )
+    try:
+        return validate_config(providers_config, providers, settings, environ)
+    finally:
+        for provider in providers.values():
+            close = getattr(provider, "close", None)
+            if callable(close):
+                close()

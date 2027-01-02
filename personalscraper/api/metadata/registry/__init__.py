@@ -37,6 +37,9 @@ from personalscraper.api.metadata._contracts import (
     RecommendationProvider as RecommendationProvider,
 )
 from personalscraper.api.metadata.registry._errors import (
+    IssueCode as IssueCode,
+)
+from personalscraper.api.metadata.registry._errors import (
     RegistryConfigError as RegistryConfigError,
 )
 from personalscraper.api.metadata.registry._errors import (
@@ -179,13 +182,7 @@ class ConfigIssue:
     rather than substring-matching the human message.
     """
 
-    code: Literal[
-        "missing_credentials",
-        "protocol_mismatch",
-        "unknown_provider",
-        "empty_chain_section",
-        "locked_capability_orphan",
-    ]
+    code: IssueCode
     section: str
     provider: RegistryProviderName | None
     message: str

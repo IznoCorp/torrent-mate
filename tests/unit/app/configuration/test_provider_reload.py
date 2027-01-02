@@ -12,12 +12,9 @@ from personalscraper.api.metadata._contracts import RecommendationProvider, Sear
 from personalscraper.api.metadata.registry import ProviderRegistry, UnknownProviderError
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.composition import (
-    _build_library_registry,
-    build_provider_registry,
-    follow_provider_settings,
-)
+from personalscraper.app.composition import _build_library_registry, build_provider_registry
 from personalscraper.app.configuration.restart import BootProcess, ConfigurationRestart, record_boot
+from personalscraper.app.errors import AppValidationError, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -26,6 +23,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from tests.unit.app.configuration.test_save import Rig
 
+_KEYS = "TMDB_API_KEY=placeholder\nTVDB_API_KEY=placeholder\n"
 _ORDER = "Searchable:            { tvdb: 1, tmdb: 2 }"
 _SWAPPED = "Searchable:            { tvdb: 2, tmdb: 1 }"
 _RECOMMENDERS = "RecommendationProvider: { tmdb: 1 }"
@@ -71,6 +69,9 @@ def registry(config_dir: Path, loaded: Config, settings: Settings) -> Iterator[P
     Yields:
         The registry.
     """
+    # Imported here, so that on a code without it each test fails by itself.
+    from personalscraper.app.composition import follow_provider_settings
+
     built = build_provider_registry(loaded, settings, event_bus=EventBus())
     follow_provider_settings(built, loaded.providers, config_dir)
     try:
@@ -110,7 +111,7 @@ def test_a_saved_order_changes_the_next_read_and_owes_no_restart(
 ) -> None:
     """The settings page's save: the next scrape asks in the new order, and no restart is asked for."""
     env_path = tmp_path / ".env"
-    env_path.write_text("", encoding="utf-8")
+    env_path.write_text(_KEYS, encoding="utf-8")
     store: ConcreteAcquireStore = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     app_store = AppStore(tmp_path / "boots.db")
     try:
@@ -205,3 +206,82 @@ def test_an_episode_order_saved_owes_no_restart_and_the_rest_of_its_file_does(co
         assert restart.owed() is True
     finally:
         store.close()
+
+
+@pytest.fixture
+def rig(config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
+    """A save over the example directory, TMDB's and TVDB's keys in its env file and no other anywhere.
+
+    Args:
+        config_dir: The configuration directory.
+        tmp_path: The test's directory.
+        monkeypatch: Takes the other providers' keys out of the environment.
+
+    Yields:
+        The save's rig.
+    """
+    for name in ("OMDB_API_KEY", "TRAKT_CLIENT_ID", "TMDB_API_KEY", "TVDB_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    env_path = tmp_path / ".env"
+    env_path.write_text(_KEYS, encoding="utf-8")
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield Rig(config_dir, env_path, store)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    ("edits", "key", "code"),
+    [
+        (
+            {"providers.RecommendationProvider": {"trakt": 1, "tmdb": 2}},
+            "providers.RecommendationProvider.trakt",
+            "missing_credentials",
+        ),
+        ({"providers.Searchable": {}}, "providers.Searchable", "empty_chain_section"),
+        ({"providers.VideoProvider": {"tmdb": 1}}, "providers.VideoProvider.tvdb", "locked_capability_orphan"),
+        ({"providers.Searchable": {"tvdb": 1, "tmbd": 2}}, "providers.Searchable.tmbd", "unknown_provider"),
+        ({"providers.RatingProvider": {"tmdb": 1}}, "providers.RatingProvider.tmdb", "protocol_mismatch"),
+    ],
+)
+def test_a_save_the_registry_would_refuse_is_refused_and_writes_nothing(
+    rig: Rig, actor_with: Callable[..., Actor], edits: dict[str, object], key: str, code: str
+) -> None:
+    """The boot's own checks, answered by the save's own refusal."""
+    before = (rig.config_dir / "providers.json5").read_bytes()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(actor_with(Right.CONFIGURATION_WRITE), "providers", edits, rig.digest("providers"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
+    assert (key, code) in zip(refused.value.params["keys"], refused.value.params["codes"], strict=True)
+    assert (rig.config_dir / "providers.json5").read_bytes() == before
+
+
+def test_a_key_written_to_the_env_file_lets_its_provider_be_saved(rig: Rig, actor_with: Callable[..., Actor]) -> None:
+    """The keys are the ones the next start would read, not the ones this process booted with."""
+    rig.env_path.write_text(_KEYS + "TRAKT_CLIENT_ID=placeholder\n", encoding="utf-8")
+
+    outcome = rig.save.update(
+        actor_with(Right.CONFIGURATION_WRITE),
+        "providers",
+        {"providers.RecommendationProvider": {"trakt": 1, "tmdb": 2}},
+        rig.digest("providers"),
+    )
+
+    assert not outcome.conflict
+
+
+def test_another_files_save_is_not_held_by_the_providers(rig: Rig, actor_with: Callable[..., Actor]) -> None:
+    """A providers section already refused (no key at all here) stops no save that leaves it alone."""
+    rig.env_path.write_text("", encoding="utf-8")
+
+    outcome = rig.save.update(
+        actor_with(Right.CONFIGURATION_WRITE),
+        "thresholds",
+        {"thresholds.min_free_space_disk_gb": 42},
+        rig.digest("thresholds"),
+    )
+
+    assert not outcome.conflict

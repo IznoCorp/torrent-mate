@@ -29,6 +29,7 @@ import contextlib
 import copy
 import datetime
 import json
+import os
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ import pydantic_core
 from dotenv import dotenv_values
 from filelock import FileLock
 
+from personalscraper.api.metadata.registry._validation import issues_at_next_start
 from personalscraper.api.tracker import build_tracker_client
 from personalscraper.api.transport import RetryPolicy
 from personalscraper.app.accounts.actor import Actor
@@ -75,6 +77,7 @@ from personalscraper.conf.loader import (
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.path_forms import fold_text
+from personalscraper.i18n import t_code
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 
@@ -251,12 +254,17 @@ def _refuse_unusable(before: Config | None, candidate: Config) -> None:
         raise _invalid(problems)
 
 
-def _invalid(problems: list[tuple[str, str]], limits: Sequence[str] = ()) -> AppValidationError:
+def _invalid(
+    problems: list[tuple[str, str]],
+    limits: Sequence[str] = (),
+    detail: str = "The configuration would not load with these values.",
+) -> AppValidationError:
     """Refuse a candidate with each key and its code.
 
     Args:
         problems: Each refused key, dotted, empty for the configuration as a whole, and its code.
         limits: The bound each problem's rule holds the value to, empty where it has none; none at all by default.
+        detail: The refusal's own words.
 
     Returns:
         The refusal; its ``limits`` are there only when a rule has one.
@@ -265,7 +273,7 @@ def _invalid(problems: list[tuple[str, str]], limits: Sequence[str] = ()) -> App
     if any(limits):
         params["limits"] = list(limits)
     return AppValidationError(
-        "The configuration would not load with these values.",
+        detail,
         code=RefusalCode.CONFIGURATION_INVALID,
         params=params,
     )
@@ -745,6 +753,7 @@ class ConfigurationSave:
             candidate = self._validate(target, candidate_values)
             before = self._loaded()
             _refuse_unusable(before, candidate)
+            self._refuse_unbootable_providers(before, candidate)
             answering = self._refuse_failing_trackers(before, candidate, named)
             switched_off = _switched_off(before, candidate) if stop_running_cross_seeds and changed else []
             # Before the write: with the client away the switch is not turned off either.
@@ -967,6 +976,34 @@ class ConfigurationSave:
         except (ConfigValidationError, ConfigConflictError):
             return None
         return config
+
+    def _refuse_unbootable_providers(self, before: Config | None, candidate: Config) -> None:
+        """Refuse a providers section this save changes into one the registry would refuse at a start.
+
+        A section the save leaves alone stops no save, refused or not.
+
+        Args:
+            before: The configuration as it loads now, ``None`` for a directory that does not load.
+            candidate: The configuration that would load.
+
+        Raises:
+            AppValidationError: ``configuration.invalid``, each issue by its key and the registry's own code.
+        """
+        if before is not None and candidate.providers == before.providers:
+            return
+        # The env file last: a key saved since this process started is the one the next start reads.
+        written = {key: value for key, value in dotenv_values(self._env_path).items() if value is not None}
+        issues = issues_at_next_start(candidate.providers, {**os.environ, **written}, event_bus=self._bus)
+        if not issues:
+            return
+        problems = [
+            (".".join(part for part in ("providers", one.section, one.provider) if part), one.code.value)
+            for one in issues
+        ]
+        words = (
+            t_code("cli_failures.provider_issue", one.code, provider=one.provider or one.section) for one in issues
+        )
+        raise _invalid(problems, detail=" ".join(words))
 
     def _refuse_failing_trackers(self, before: Config | None, candidate: Config, named: set[str]) -> list[str]:
         """Probe each tracker this save switches on, and refuse the save for one that fails.
