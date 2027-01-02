@@ -579,16 +579,34 @@ class TestReclassify:
 
         assert folder.is_dir()
 
-    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.BLOCKED, TunnelState.RUNNING])
-    def test_restore_is_refused_while_a_tunnel_carries_the_new_place(
+    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.BLOCKED])
+    def test_restore_ends_the_tunnel_that_waits_on_the_new_place(
         self, config: Config, store: AppStore, tracker: Path, state: TunnelState
     ) -> None:
-        """A tunnel on its way where it was filed holds it there: refused as reclassify is, nothing moved."""
+        """No worker is on it: the folder goes back, its tunnel ends, and the decision it asked is dismissed."""
         origin, media_id = _folder(config, "001-MOVIES", "Book")
         media = _media(config, store, tracker)
         moved = media.reclassify(_OPERATOR, media_id, "autres")
         target = config.paths.staging_dir / "098-AUTRES" / "Book"
         _tunnel_on(store, target, state=state, info_hash=None)
+        dismissed: list[Path] = []
+
+        media.restore(_OPERATOR, moved.media_id, dismiss=lambda _actor, folder: bool(dismissed.append(folder)))
+
+        assert origin.is_dir() and not target.exists()
+        assert dismissed == [target]
+        ended = store.tunnels.get(TunnelId("tunnel-1"))
+        assert ended is not None and ended.state is TunnelState.DONE
+
+    def test_restore_is_refused_while_a_tunnel_runs_on_the_new_place(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A tunnel at work holds the folder by its path: refused as reclassify is, nothing moved."""
+        origin, media_id = _folder(config, "001-MOVIES", "Book")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "autres")
+        target = config.paths.staging_dir / "098-AUTRES" / "Book"
+        _tunnel_on(store, target, state=TunnelState.RUNNING, info_hash=None)
 
         with pytest.raises(IllegalMove) as refused:
             media.restore(_OPERATOR, moved.media_id)
@@ -597,7 +615,7 @@ class TestReclassify:
         assert target.is_dir() and not origin.exists()
         assert store.tunnels.reclassification_to(str(target)) is not None
         carrying = store.tunnels.get(TunnelId("tunnel-1"))
-        assert carrying is not None and carrying.state is state
+        assert carrying is not None and carrying.state is TunnelState.RUNNING
 
     def test_restore_goes_through_once_the_tunnel_on_the_new_place_closed(
         self, config: Config, store: AppStore, tracker: Path

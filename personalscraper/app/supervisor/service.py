@@ -104,6 +104,8 @@ ACT_OPERATIONS: Final[Mapping[ActVerb, str]] = {
     ActVerb.RETURN_QUARANTINED: "returnQuarantined",
     ActVerb.RECLASSIFY_STAGED: "reclassifyStagedMedia",
     ActVerb.RESTORE_RECLASSIFIED: "restoreReclassifiedMedia",
+    ActVerb.CONFIRM_PLEX: "resolvePlexMatch",
+    ActVerb.CORRECT_PLEX: "resolvePlexMatch",
 }
 
 

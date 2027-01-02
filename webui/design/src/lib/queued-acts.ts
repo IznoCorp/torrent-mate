@@ -205,7 +205,8 @@ export function endWords(act: QueuedAct): string {
   const state = actState(act);
   if (state === "done") {
     // GONE FROM THE STAGING IS NOT ALWAYS GONE: a run or a tunnel may have filed it meanwhile.
-    const left = verb === "discard_staged" || verb === "delete_staged" ? "end.nothingLeftStaged" : "end.nothingLeft";
+    const left = verb === "discard_staged" || verb === "delete_staged" ? "end.nothingLeftStaged"
+      : verb === "confirm_plex" || verb === "correct_plex" ? "end.nothingLeftPlex" : "end.nothingLeft";
     // PLEX IS SAID APART: the folders are gone, and its own scan may outlast a large copy.
     return `${say(reason === null ? `end.${verb}` : left, { title })}${act.plexFollows ? say("end.plexFollows") : ""}`;
   }

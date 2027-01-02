@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunAsked, RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.supervisor.worker import FAILED_EXIT
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
@@ -263,6 +264,27 @@ class TestAdmission:
         assert lanes.request(uid).wait_reason is WaitReason.ITEMS_HELD
 
         lanes.ends(tunnel, 0)
+        lanes.tick()
+        assert lanes.request(uid).state is RequestState.RUNNING
+
+    def test_an_answer_to_a_match_waits_while_it_is_checked_again(self, lanes: _Lanes) -> None:
+        """A check that waits for Plex has no worker: the answer starts none either, until the match is asked again."""
+        tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1, updated_at=1)
+        tunnel.advance(Rung.PLEX, 2)
+        tunnel.block(BlockReason.PLEX_MATCH, {"match_key": "tmdb:604"}, 3)
+        tunnel.resume(4)
+        tunnel.advance(Rung.PLEX, 5)
+        tunnel.block(BlockReason.PLEX_UNREACHABLE, {}, 6)
+        lanes.store.tunnels.save(tunnel)
+        act = HandAct(verb=ActVerb.CONFIRM_PLEX, target="tunnel-1", title="Heat", confirmed={}, tunnel_id="tunnel-1")
+        uid = lanes.service.ask_act(_ADMIN, act).uid
+        lanes.tick()
+        assert lanes.request(uid).wait_reason is WaitReason.ITEMS_HELD
+
+        tunnel.resume(7)
+        tunnel.advance(Rung.PLEX, 8)
+        tunnel.block(BlockReason.PLEX_MATCH, {"match_key": "tmdb:604"}, 9)
+        lanes.store.tunnels.save(tunnel)
         lanes.tick()
         assert lanes.request(uid).state is RequestState.RUNNING
 

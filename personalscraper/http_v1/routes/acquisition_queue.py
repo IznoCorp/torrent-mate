@@ -38,7 +38,6 @@ from personalscraper.app.tunnels.model import TunnelId
 from personalscraper.app.tunnels.real_audio import AudioAnswer
 from personalscraper.app.tunnels.refusals import journey_answers, unknown_journey
 from personalscraper.app.tunnels.service import (
-    PlexCorrectionRefused,
     TunnelNotFound,
 )
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
@@ -67,6 +66,12 @@ _CORRECTION_PROVIDERS: Final = ("tvdb", "tmdb", "imdb")
 _ABANDON_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     202: {"model": ActQueued, "description": "The journey is running: the act waits its turn."},
     **_RELAUNCH_RESPONSES,
+}
+
+#: ``resolvePlexMatch``'s answers: 202 when the match is being checked again and the answer waits its turn.
+_PLEX_ANSWER_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
+    202: {"model": ActQueued, "description": "The match is being checked again: the answer waits its turn."},
+    **PROBLEM_RESPONSES,
 }
 
 JourneyIdParam = Annotated[str, Path(alias="journeyId", description="the journey: the tunnel's opaque id")]
@@ -282,14 +287,14 @@ def rescrape_journey(
     operation_id="resolvePlexMatch",
     response_model=PlexMatchAnswered,
     status_code=200,
-    responses=PROBLEM_RESPONSES,
+    responses=_PLEX_ANSWER_RESPONSES,
 )
 def resolve_plex_match(
     journey_id: JourneyIdParam,
     ask: PlexMatchAsk,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> PlexMatchAnswered:
+) -> PlexMatchAnswered | JSONResponse:
     """Confirm the match Plex made for a filed medium, or correct it with the identity held.
 
     A correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as
@@ -302,19 +307,17 @@ def resolve_plex_match(
         app_services: The application services.
 
     Returns:
-        The outcome answered.
+        The outcome answered; 202 while that match is checked again: the answer waits for the check's end.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction
             carrying no provider id that parses.
         AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.
     """
-    tunnel_id = TunnelId(journey_id)
-    with journey_answers():
-        if ask.outcome == "confirm":
-            app_services.tunnels.tunnels.resolve_plex(signed_in, tunnel_id)
-        else:
-            _correct(app_services, signed_in, tunnel_id, _correction_keys(ask))
+    keys = None if ask.outcome == "confirm" else _correction_keys(ask)
+    queued = app_services.acts.answer_plex(signed_in, journey_id, keys)
+    if queued is not None:
+        return JSONResponse(ActQueued.of(queued).model_dump(by_alias=True), status_code=202)
     return PlexMatchAnswered(ok=True, outcome=ask.outcome)
 
 
@@ -347,32 +350,6 @@ def _correction_keys(ask: PlexMatchAsk) -> list[AcquisitionKey]:
             "A correction carries the identity held.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["identity"]}
         )
     return keys
-
-
-def _correct(app_services: AppServices, signed_in: Actor, tunnel_id: TunnelId, keys: list[AcquisitionKey]) -> None:
-    """Send the correction under the first key the tunnel holds.
-
-    Args:
-        app_services: The application services.
-        signed_in: The signed-in actor.
-        tunnel_id: The tunnel.
-        keys: The identity's keys, in order.
-
-    Raises:
-        PlexCorrectionRefused: ``identity_not_held`` when no key is the held one, else the cause Plex
-            refused the correction for.
-    """
-    refused: PlexCorrectionRefused | None = None
-    for key in keys:
-        try:
-            app_services.tunnels.tunnels.resolve_plex(signed_in, tunnel_id, correction=key)
-            return
-        except PlexCorrectionRefused as exc:
-            if exc.reason != "identity_not_held":
-                raise
-            refused = exc
-    assert refused is not None  # keys is never empty
-    raise refused
 
 
 @router.post(

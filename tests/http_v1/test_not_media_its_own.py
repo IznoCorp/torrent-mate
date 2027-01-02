@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import time
 from collections.abc import Callable
@@ -18,14 +19,25 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.cut_short import settle_what_is_due
+from personalscraper.app.supervisor.model import (
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+    TunnelJob,
+)
+from personalscraper.app.tunnels import staging as staging_module
+from personalscraper.app.tunnels.blocks import removal_unfinished
 from personalscraper.app.tunnels.decisions import DecisionRecords
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.identity import MediaRef
 from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.http_v1.test_abandon_its_own import _CONTROL, _OWN, _Killed, _Show
+from tests.http_v1.test_acts_routes import _run as run_act
 from tests.http_v1.test_acts_routes import _with_rights
 
 _VIDEO = "Saison 04/S04E01 - Name.mkv"
@@ -610,3 +622,99 @@ def test_undone_while_the_neighbour_runs_it_waits_its_turn(show: _Shared) -> Non
 
     assert show.files() == held
     assert show.files(show.away) == _OWN
+
+
+@pytest.mark.parametrize("stays", [False, True], ids=["everything goes back", "a file stays"])
+def test_the_undo_ends_the_journey_opened_on_the_files_only_when_they_all_go(show: _Shared, stays: bool) -> None:
+    """A journey put on the folder they were filed in goes with it; where a file stays, it has its folder still."""
+    assert show.say().status_code == 200
+    opened = Tunnel(id=TunnelId("opened"), created_at=5000, updated_at=5000, staging_path=str(show.away))
+    opened.advance(Rung.SCRAPE, 5100)
+    opened.block(BlockReason.STEP_ERROR, {"error": "boom"}, 5200)
+    show.services.app_store.tunnels.save(opened)
+    if stays:
+        (show.away / "added-since.mkv").write_bytes(b"x")
+
+    assert show.undo().status_code == 200
+
+    assert (show.folder / _VIDEO).is_file() and show.away.exists() is stays
+    after = show.services.app_store.tunnels.get(opened.id)
+    assert after is not None
+    assert after.state is (TunnelState.BLOCKED if stays else TunnelState.DONE)
+
+
+@pytest.mark.parametrize("why", ["a file added since", "one place taken"])
+def test_an_undo_that_waited_and_leaves_a_file_sets_going_the_journey_it_stopped(show: _Shared, why: str) -> None:
+    """The act stopped it at its next step; its folder is there still, so it goes on."""
+    assert show.say().status_code == 200
+    store = show.services.app_store
+    opened = Tunnel(id=TunnelId("opened"), created_at=5000, updated_at=5000, staging_path=str(show.away))
+    opened.advance(Rung.SCRAPE, 5100)
+    store.tunnels.save(opened)
+    job = TunnelJob(TunnelAction.START, "opened")
+    running = RunRequest.ask(RunKind.TUNNEL, RunTrigger.SYSTEM, job, AccountId("account-1"), 5000.0)
+    running.admit(os.getpid(), time.time())
+    store.runs.insert(running)
+    asked = show.undo()
+    assert asked.status_code == 202
+    opened = _read(show, opened.id)
+    opened.block(BlockReason.STEP_ERROR, {"error": "killed"}, 5200)
+    store.tunnels.save(opened)
+    request = store.runs.get(running.uid)
+    assert request is not None
+    request.settle(Settlement.KILLED, time.time())
+    store.runs.save(request)
+    if why == "one place taken":
+        back = show.folder / _VIDEO
+        back.parent.mkdir(parents=True, exist_ok=True)
+        back.write_bytes(b"another")
+    else:
+        (show.away / "added-since.mkv").write_bytes(b"x")
+
+    run_act(show.client, show.config, asked.json()["act"])
+
+    assert show.away.is_dir()
+    assert _read(show, opened.id).state is TunnelState.QUEUED
+
+
+def test_an_undo_cut_with_files_on_each_side_leaves_the_journey_waiting_for_a_person(
+    show: _Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither ended nor said as it stood: part of its folder went, and somebody must look."""
+    assert show.say().status_code == 200
+    opened = Tunnel(id=TunnelId("opened"), created_at=5000, updated_at=5000, staging_path=str(show.away))
+    opened.advance(Rung.SCRAPE, 5100)
+    opened.block(BlockReason.STEP_ERROR, {"error": "boom"}, 5200)
+    show.services.app_store.tunnels.save(opened)
+    rename, done = staging_module.rename_folder, list[Path]()
+
+    def moves_one_alone(source: Path, target: Path) -> None:
+        """The first file goes, then the disk refuses the others, and its way back."""
+        if done:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        rename(source, target)
+        done.append(target)
+
+    monkeypatch.setattr(staging_module, "rename_folder", moves_one_alone)
+
+    assert show.undo().status_code == 500
+
+    assert done[0].is_file() and any(show.away.rglob("*.mkv"))
+    after = _read(show, opened.id)
+    assert after.state is TunnelState.BLOCKED
+    assert removal_unfinished(after) is not None
+
+
+def _read(show: _Shared, tunnel_id: TunnelId) -> Tunnel:
+    """Read a journey.
+
+    Args:
+        show: The show.
+        tunnel_id: The journey.
+
+    Returns:
+        It.
+    """
+    tunnel = show.services.app_store.tunnels.get(tunnel_id)
+    assert tunnel is not None
+    return tunnel

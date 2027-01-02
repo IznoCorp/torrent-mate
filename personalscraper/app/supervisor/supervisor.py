@@ -104,6 +104,7 @@ from personalscraper.app.supervisor.launcher import (
     WorkerLauncher,
 )
 from personalscraper.app.supervisor.model import (
+    ANSWERS_PLEX,
     LEASE_TTL_S,
     ActVerb,
     JobKind,
@@ -1595,6 +1596,7 @@ class Supervisor:
             if (
                 (scanned and writes_index)
                 or act.tunnel_id in climbing
+                or (act.verb in ANSWERS_PLEX and self._checks_match_again(act.tunnel_id))
                 or any(
                     is_library_folder_held(folder, data_dir) or is_tunnel_lock_held(folder, tunnel_locks)
                     for folder in folders
@@ -1602,6 +1604,18 @@ class Supervisor:
             ):
                 held.add(request.uid)
         return frozenset(held)
+
+    def _checks_match_again(self, tunnel_id: str | None) -> bool:
+        """Whether the Plex match an act answers is being checked again: a check that waits for Plex has no worker.
+
+        Args:
+            tunnel_id: The journey.
+
+        Returns:
+            Whether it is; the act would only go back to the queue.
+        """
+        tunnel = None if tunnel_id is None else self._store.tunnels.get(TunnelId(tunnel_id))
+        return tunnel is not None and tunnel.checks_match_again
 
     def _head(self, lane: Lane, held: frozenset[str] = frozenset()) -> RunRequest | None:
         """The request *lane* starts next.

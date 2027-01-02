@@ -399,7 +399,9 @@
           "delete_quarantined",
           "return_quarantined",
           "reclassify_staged",
-          "restore_reclassified"
+          "restore_reclassified",
+          "confirm_plex",
+          "correct_plex"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -11477,6 +11479,8 @@
               "return_quarantined",
               "reclassify_staged",
               "restore_reclassified",
+              "confirm_plex",
+              "correct_plex",
               "correct_identity"
             ],
             "title": "Verb",
@@ -12541,6 +12545,7 @@
           "journey.year_not_awaited",
           "journey.audio_not_awaited",
           "journey.nothing_to_confirm",
+          "journey.plex_match_changed",
           "tunnel.medium_filed",
           "decision.not_found",
           "decision.not_pending",
@@ -22607,7 +22612,7 @@
     },
     "/acquisition/journeys/{journeyId}/plex-match": {
       "post": {
-        "description": "Confirm the match Plex made for a filed medium, or correct it with the identity held.\n\nA correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as\nlong as the refusal is ``identity_not_held``, which the service answers before Plex is asked.\n\nArgs:\n    journey_id: The journey.\n    ask: The outcome, and the identity a correction carries.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The outcome answered.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction\n        carrying no provider id that parses.\n    AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.",
+        "description": "Confirm the match Plex made for a filed medium, or correct it with the identity held.\n\nA correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as\nlong as the refusal is ``identity_not_held``, which the service answers before Plex is asked.\n\nArgs:\n    journey_id: The journey.\n    ask: The outcome, and the identity a correction carries.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The outcome answered; 202 while that match is checked again: the answer waits for the check's end.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction\n        carrying no provider id that parses.\n    AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.",
         "operationId": "resolvePlexMatch",
         "parameters": [
           {
@@ -22663,6 +22668,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "The match is being checked again: the answer waits its turn."
           },
           "400": {
             "content": {

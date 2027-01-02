@@ -1,8 +1,8 @@
 """``HandActs``: an act asked by hand runs at once, or waits its turn; it is never answered « busy ».
 
 Four families of acts meet a conflict while a run, a dispatch or a tunnel holds what they touch: deleting from the
-library, renaming an episode of it, acting on a staged medium, abandoning a journey. Each is tried first, as it always
-was. When the only thing in its way is somebody at work, it joins the queue of the supervisor as a request of kind
+library, renaming an episode of it, acting on a staged medium, abandoning a journey or answering its Plex match. Each
+is tried first, as it always was. When only somebody at work is in its way, it joins the queue as a request of kind
 ``act`` (:class:`~personalscraper.app.supervisor.model.HandAct`) carrying WHAT WAS CONFIRMED, and its turn comes once
 nothing holds it. Any other refusal is answered at once: waiting would change nothing.
 
@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acts.corrections import CorrectionView, corrections_on_their_way
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.library.copies import is_video
@@ -44,6 +45,8 @@ from personalscraper.app.supervisor.events import RunProgressed, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import kill_mark, mark_killed
 from personalscraper.app.supervisor.model import (
+    ANSWERS_PLEX,
+    WAITS_FOR_THE_CHECK,
     ActVerb,
     HandAct,
     RequestState,
@@ -54,8 +57,14 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.tunnels.model import BlockReason, TunnelId, TunnelState
+from personalscraper.app.tunnels.plex_wait import judged
 from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
-from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
+from personalscraper.app.tunnels.service import (
+    JourneyNotFiled,
+    JourneyRunning,
+    PlexCorrectionRefused,
+    TunnelNotFound,
+)
 from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.core.identity import ItemId
 from personalscraper.core.listed_absent import listed_absent
@@ -93,6 +102,9 @@ MAX_LISTED: Final = 50
 #: The refusals that only say somebody is at work: the act waits.
 _HELD: Final = frozenset({RefusalCode.LIBRARY_LOCKED, RefusalCode.JOURNEY_RUNNING})
 
+#: The acts that answer the journey on a staged folder by moving it: one at work on it is stopped, never an obstacle.
+_MOVES_THE_FOLDER: Final = frozenset({ActVerb.RECLASSIFY_STAGED, ActVerb.RESTORE_RECLASSIFIED})
+
 #: The acts a medium found no more does not end as done: what was asked did not come true by itself.
 _NOT_DONE_WHEN_GONE: Final = frozenset(
     {
@@ -105,8 +117,11 @@ _NOT_DONE_WHEN_GONE: Final = frozenset(
     }
 )
 
-#: The acts that take one journey's files out of a folder others use: those they stopped go on after.
-_TAKES_ONE_JOURNEY: Final = frozenset({ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED, ActVerb.RECLASSIFY_STAGED})
+#: The acts that may leave a journey they stopped its folder (another's files there, or some that could not go): it
+#: goes on after.
+_MAY_LEAVE_THE_FOLDER: Final = frozenset(
+    {ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED, ActVerb.RECLASSIFY_STAGED, ActVerb.RESTORE_RECLASSIFIED}
+)
 
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
 _STOPPED: Final = "killed"
@@ -718,7 +733,9 @@ class HandActs:
             ActVerb.RESTORE_RECLASSIFIED,
             media_id,
             {},
-            lambda: self._staged.restore(actor, media_id, self._decisions.ask_again),
+            lambda: self._staged.restore(
+                actor, media_id, self._decisions.ask_again, self._decisions.dismiss_waiting_on
+            ),
         )
 
     @requires("abandonJourney")
@@ -755,6 +772,81 @@ class HandActs:
             tunnel_id=journey_id,
         )
         return self._queue(actor, act)
+
+    @requires("resolvePlexMatch")
+    def answer_plex(
+        self, actor: Actor, journey_id: str, correction: Sequence[AcquisitionKey] | None = None
+    ) -> QueuedAct | None:
+        """Answer the match Plex made of a filed medium, now or once the check of that match ended.
+
+        Args:
+            actor: Who answers.
+            journey_id: The journey: its tunnel's id.
+            correction: The identity held, by each of its provider ids in the order they are tried; ``None``
+                confirms the match.
+
+        Returns:
+            ``None`` when it was answered, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``journey.running``; nothing is queued.
+        """
+        tunnel_id = TunnelId(journey_id)
+        with journey_answers():
+            try:
+                self._answer_plex(actor, tunnel_id, correction)
+                return None
+            except JourneyRunning:
+                tunnel = self._store.tunnels.get(tunnel_id)
+                if tunnel is None:
+                    raise TunnelNotFound(f"no tunnel {tunnel_id}") from None
+        lifted = tunnel.lifted_match
+        act = HandAct(
+            verb=ActVerb.CONFIRM_PLEX if correction is None else ActVerb.CORRECT_PLEX,
+            target=journey_id,
+            title=tunnel.release_name or journey_id if tunnel.filed_path is None else Path(tunnel.filed_path).name,
+            confirmed={
+                "journey_id": journey_id,
+                "match": None if lifted is None else judged(lifted.details),
+                "identity": [key.wire for key in correction or ()],
+            },
+            tunnel_id=journey_id,
+        )
+        return self._queue(actor, act)
+
+    def _answer_plex(
+        self,
+        actor: Actor,
+        tunnel_id: TunnelId,
+        correction: Sequence[AcquisitionKey] | None,
+        shown: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Confirm the match, or send the correction under the first key the tunnel holds.
+
+        Args:
+            actor: Who answers.
+            tunnel_id: The tunnel.
+            correction: The identity's keys, in order; ``None`` confirms.
+            shown: The match a confirmation that waited was given on.
+
+        Raises:
+            PlexCorrectionRefused: ``identity_not_held`` when no key is the held one, else the cause Plex refused
+                the correction for.
+        """
+        if correction is None:
+            self._tunnels.resolve_plex(actor, tunnel_id, shown=shown)
+            return
+        refused: PlexCorrectionRefused | None = None
+        for key in correction:
+            try:
+                self._tunnels.resolve_plex(actor, tunnel_id, correction=key)
+                return
+            except PlexCorrectionRefused as exc:
+                if exc.reason != "identity_not_held":
+                    raise
+                refused = exc
+        assert refused is not None  # a correction names one key at least
+        raise refused
 
     @requires("readQueuedActs")
     def read(self, actor: Actor) -> tuple[ActView, ...]:
@@ -922,9 +1014,7 @@ class HandActs:
         except AppRefusal as exc:
             if exc.code is RefusalCode.STAGING_FOLDER_GONE:  # judged as any medium that is gone
                 exc = AppNotFound("The folder left the staging.", code=RefusalCode.MEDIA_NOT_FOUND)
-            # Taken already, a filing met by a journey that set out meanwhile waits for it: it is not refused.
-            sets_out = act.verb is ActVerb.RECLASSIFY_STAGED and exc.code is RefusalCode.STAGING_IN_TUNNEL
-            if exc.code in _HELD or sets_out:
+            if _is_held(act.verb, exc):
                 self._stop_at_its_turn(actor, request)
                 raise ActHeld from exc
             if (
@@ -949,7 +1039,7 @@ class HandActs:
             ):
                 # Another ask sent it meanwhile, which moved it: this one has nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
-            if exc.code is RefusalCode.JOURNEY_ENDED:
+            if exc.code is RefusalCode.JOURNEY_ENDED and not self._closed_unanswered(act):
                 return ActEnd(ActResult.DONE, RefusalCode.JOURNEY_ENDED.value)
             log.warning("app.acts.refused_at_its_turn", uid=request.uid, verb=act.verb, code=exc.code)
             code = exc.code or RefusalCode.INTERNAL
@@ -964,6 +1054,46 @@ class HandActs:
                 self._let_go(actor, request)
             return end
 
+    def _perform_journey(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
+        """Do an act on a journey whose medium is filed: end it, or answer its Plex match.
+
+        Args:
+            actor: Who asked it, as the account stands now.
+            act: The act.
+            begin: Records that it begins.
+
+        Returns:
+            Done.
+
+        Raises:
+            AppRefusal: The journey refuses it; nothing was touched.
+        """
+        said = act.confirmed
+        tunnel_id = TunnelId(said["journey_id"])
+        begin()
+        with journey_answers():
+            if act.verb is ActVerb.ABANDON_JOURNEY:
+                self._tunnels.abandon_filed(actor, tunnel_id)
+            else:
+                correct = act.verb is ActVerb.CORRECT_PLEX
+                keys = [AcquisitionKey.parse(key) for key in said["identity"]] if correct else None
+                self._answer_plex(actor, tunnel_id, keys, said["match"])
+        return ActEnd(ActResult.DONE)
+
+    def _closed_unanswered(self, act: HandAct) -> bool:
+        """Whether a Plex answer comes to a journey closed meanwhile: its match was never made, and is not said so.
+
+        Args:
+            act: The act.
+
+        Returns:
+            Whether it does.
+        """
+        if act.verb not in ANSWERS_PLEX or act.tunnel_id is None:
+            return False
+        tunnel = self._store.tunnels.get(TunnelId(act.tunnel_id))
+        return tunnel is None or tunnel.state is not TunnelState.DONE
+
     def _perform_letting_go(self, actor: Actor, request: RunRequest, begin: Callable[[], None]) -> ActEnd:
         """Do one act, then set going the journeys it had stopped and did not end: their files stay in the folder.
 
@@ -976,7 +1106,7 @@ class HandActs:
             What became of it.
         """
         end = self._perform(actor, request.hand_act, begin)
-        if request.hand_act.verb in _TAKES_ONE_JOURNEY:
+        if request.hand_act.verb in _MAY_LEAVE_THE_FOLDER:
             with self._store.immediate():
                 # Its end with the letting go: never an act said done whose neighbour stays stopped with nothing said.
                 self._store.runs.record_outcome(request.uid, end.to_json())
@@ -1042,11 +1172,8 @@ class HandActs:
             begin()
             self._corrections.dismiss(actor, said["correction_id"], seen=str(said.get("seen", "")), wait_s=0)
             return ActEnd(ActResult.DONE)
-        if act.verb is ActVerb.ABANDON_JOURNEY:
-            begin()
-            with journey_answers():
-                self._tunnels.abandon_filed(actor, TunnelId(said["journey_id"]))
-            return ActEnd(ActResult.DONE)
+        if act.verb in WAITS_FOR_THE_CHECK:
+            return self._perform_journey(actor, act, begin)
         if act.verb is ActVerb.DELETE_QUARANTINED:
             begin()
             with staged_answers():
@@ -1106,7 +1233,10 @@ class HandActs:
                     said.get("journeys"),
                 )
             elif act.verb is ActVerb.RESTORE_RECLASSIFIED:
-                if self._staged.restore(actor, media_id, self._decisions.ask_again).left:
+                back = self._staged.restore(
+                    actor, media_id, self._decisions.ask_again, self._decisions.dismiss_waiting_on
+                )
+                if back.left:
                     # The rest stays where it was filed, another file having its place.
                     return ActEnd(ActResult.KEPT, RefusalCode.STAGING_PLACE_TAKEN.value)
             else:
@@ -1143,7 +1273,7 @@ class HandActs:
             with staged_answers():
                 return now()
         except AppConflict as exc:
-            if exc.code not in _HELD:
+            if not _is_held(verb, exc):
                 raise
         with staged_answers():
             shown = self._staged.shown(media_id, confirmed, said.get("journey_id"))
@@ -1232,7 +1362,7 @@ class HandActs:
             one
             for sharing in self._sharing(tunnel_id)
             for one in self._store.runs.open_acts_on(sharing)
-            if one.uid != but and one.hand_act.verb is not ActVerb.ABANDON_JOURNEY and not _is_judged(one)
+            if one.uid != but and one.hand_act.verb not in WAITS_FOR_THE_CHECK and not _is_judged(one)
         )
 
     def _would_stop(self, tunnel_id: str | None) -> frozenset[str]:
@@ -1273,7 +1403,7 @@ class HandActs:
             request: The act's request, running.
         """
         act = request.hand_act
-        if act.verb is ActVerb.ABANDON_JOURNEY or act.tunnel_id is None:
+        if act.verb in WAITS_FOR_THE_CHECK or act.tunnel_id is None:
             return
         with self._store.immediate():
             stops = self._would_stop(act.tunnel_id)
@@ -1359,6 +1489,19 @@ class HandActs:
             cancellable=waits and may,
             mine=mine,
         )
+
+
+def _is_held(verb: ActVerb, refusal: AppRefusal) -> bool:
+    """Whether a refusal only says somebody is at work on what an act touches: the act waits.
+
+    Args:
+        verb: The act.
+        refusal: The refusal.
+
+    Returns:
+        Whether it does.
+    """
+    return refusal.code in _HELD or (verb in _MOVES_THE_FOLDER and refusal.code is RefusalCode.STAGING_IN_TUNNEL)
 
 
 def _is_judged(request: RunRequest) -> bool:

@@ -344,26 +344,38 @@ export function stagingRoutes(): MockRoute[] {
         for (const list of SETTLED_LISTS) {
           const found = state[list].find((card) => acquisitionKey(card) === asked && card.plexMatch !== undefined);
           if (found === undefined) continue;
-          // A CORRECTION PLEX CANNOT TAKE SAYS WHY, by its cause's code, the match left to answer.
-          if (outcome === CORRECT) {
-            const cause = correctionRefusal(found, identity ?? {});
-            if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
-            // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the corrected match is checked, and asks
-            // nothing meanwhile.
-            beginCheck(asked);
-            return { ok: true, outcome };
-          }
-          // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. The journey's code,
-          // not a correction's: this is no correction.
-          if (found.plexMatch?.found === false || found.plexMatch?.recognised === false) {
-            return refused(MATCH_CONFLICT, NOTHING_FOUND, "journey.nothing_to_confirm");
-          }
-          // « CONFIRMER » answers the question: the match leaves, and « vérifié dans Plex » is done.
-          const { plexMatch, ...answered } = found;
-          state[list] = state[list].map((card) => (card === found ? answered : card));
-          forgetLadder(asked);
-          confirmInPlex(asked);
-          return { ok: plexMatch !== undefined, outcome };
+          const answer = () => {
+            // A CORRECTION PLEX CANNOT TAKE SAYS WHY, by its cause's code, the match left to answer.
+            if (outcome === CORRECT) {
+              const cause = correctionRefusal(found, identity ?? {});
+              if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
+              // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the corrected match is checked, and asks
+              // nothing meanwhile.
+              beginCheck(asked);
+              return { ok: true, outcome };
+            }
+            // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. The journey's code,
+            // not a correction's: this is no correction.
+            if (found.plexMatch?.found === false || found.plexMatch?.recognised === false) {
+              return refused(MATCH_CONFLICT, NOTHING_FOUND, "journey.nothing_to_confirm");
+            }
+            // « CONFIRMER » answers the question: the match leaves, and « vérifié dans Plex » is done.
+            const { plexMatch, ...answered } = found;
+            state[list] = state[list].map((card) => (card === found ? answered : card));
+            forgetLadder(asked);
+            confirmInPlex(asked);
+            return { ok: plexMatch !== undefined, outcome };
+          };
+          if (checkedSince(found) === null) return answer();
+          // ITS MATCH IS BEING CHECKED AGAIN: the answer waits for the check's end (§ 6).
+          return answerQueued({
+            verb: outcome === CORRECT ? "correct_plex" : "confirm_plex", title: found.title, subject: asked,
+            journeyId: request.parameters.journeyId, waitReason: "items_held", held: () => checkedSince(found) !== null,
+            run: () => {
+              answer();
+              return {};
+            },
+          });
         }
         return { ok: false, outcome };
       },
