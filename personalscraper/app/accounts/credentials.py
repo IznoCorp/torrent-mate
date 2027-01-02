@@ -150,7 +150,8 @@ class CredentialService:
         (counted against ``client_key``) or a NEW session — a value the caller already
         holds is never adopted. A success does not give the failure budget back: failures
         expire with the window alone, or a client holding any valid account could walk the
-        limiter round.
+        limiter round. An attempt takes its place in the budget before its password is
+        checked, and a success returns that place only.
 
         Args:
             email: The e-mail typed.
@@ -169,7 +170,8 @@ class CredentialService:
             AppForbidden: ``auth.access_disabled`` — an Admin cut the account; answered
                 only once the password is proven, and not counted as a failure.
         """
-        if not self._limiter.allow(client_key):
+        place = self._limiter.take(client_key)
+        if place is None:
             log.warning("v1_sign_in_rate_limited", client_key=client_key)
             raise AppTooManyRequests("Too many failed sign-ins from this client.", code=RefusalCode.AUTH_RATE_LIMITED)
         store = self._store
@@ -178,9 +180,9 @@ class CredentialService:
         matches = verify_password(password, stored if stored is not None else _DUMMY_HASH) and stored is not None
         signs_in_with_plex = account is not None and account.sign_in_kind is SignInKind.PLEX
         if account is None or not matches or signs_in_with_plex:
-            self._limiter.record_failure(client_key)
             log.info("v1_sign_in_refused", client_key=client_key)
             raise AppUnauthenticated("The sign-in was refused.", code=RefusalCode.AUTH_REFUSED)
+        self._limiter.give_back(client_key, place)
         return self.open_proven_session(account.id, user_agent=user_agent)
 
     def open_proven_session(
@@ -426,7 +428,8 @@ class CredentialService:
         if account is None:
             raise AppUnauthenticated("The session's account no longer exists.", code=RefusalCode.AUTH_REQUIRED)
         account.check_password_held_here()
-        if not self._password_limiter.allow(account.id):
+        place = self._password_limiter.take(account.id)
+        if place is None:
             log.warning("password_change_rate_limited", account_id=account.id)
             raise AppTooManyRequests(
                 "Too many wrong current passwords for this account.", code=RefusalCode.AUTH_RATE_LIMITED
@@ -436,9 +439,9 @@ class CredentialService:
             verify_password(current_password, stored if stored is not None else _DUMMY_HASH) and stored is not None
         )
         if not matches:
-            self._password_limiter.record_failure(account.id)
             log.info("password_change_refused", account_id=account.id)
             raise AppBadRequest("The current password does not match.", code=RefusalCode.PASSWORD_CURRENT_WRONG)
+        self._password_limiter.give_back(account.id, place)
         refusal = policy_refusal(new_password)
         if refusal is not None:
             raise refusal

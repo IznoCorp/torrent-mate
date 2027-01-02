@@ -6,13 +6,12 @@ import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { dateLabel } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
-import { SurfaceError } from "../../ui/state-surfaces";
 import { followedKeys } from "./follow-keys";
 import { ExploreZone } from "./list-zone";
 import { AheadRow, ExploreFrame, Head, Meter, Note } from "./parts";
 import { sagaTitlesQuery } from "./queries";
 import { tallied, viewed } from "./shape";
-import { NothingThere, ReadingPosters, TitleList } from "./title-list";
+import { NothingThere, PageUnread, ReadingPosters, TitleList } from "./title-list";
 import type { ExploreTitle } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -79,7 +78,7 @@ export function SagaScreen({ id, name, view, onView, onOpen, follows }: SagaProp
         <AheadRow count={ahead.length} nearest={ahead[0]} onOpen={() => onOpen(changed({}, { part: "upcoming", mode: view.mode }))} />
       )}
       {saga.isError ? (
-        <SurfaceError subject={t("screens.explore.listSubject")} failure={saga.error} onRetry={() => void saga.refetch()} />
+        <PageUnread page="saga" subject={t("screens.explore.listSubject")} failure={saga.error} onRetry={() => void saga.refetch()} />
       ) : saga.data === undefined ? <ReadingPosters />
         : drawn.length === 0 ? <NothingThere nothing={listed.length === 0} searched={Boolean(view.q)} />
           : <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}

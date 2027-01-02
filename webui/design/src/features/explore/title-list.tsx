@@ -6,9 +6,10 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useEngineDrawing } from "../../lib/engine-drawing";
+import { refusalCode } from "../../lib/refusal";
 import { Markup } from "../../ui/markup";
 import { PosterWindow } from "../../ui/poster-window";
-import { Skeletons } from "../../ui/state-surfaces";
+import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { cardColumns, emptyNote, posterGrid } from "../../ui/variants";
 import { titleKey, type FollowedKeys } from "./shape";
 import { titleCardMarkup, titleTileMarkup } from "./title-tile";
@@ -50,6 +51,31 @@ export function ReadingPosters(): ReactElement {
       <div className={posterGrid()}><Skeletons count={12} shape="tile" /></div>
     </div>
   );
+}
+
+/**
+ * A page that could not be read. One the catalogue does not know says so: the refusal's own words speak of a medium of
+ * the library, and trying again would answer the same.
+ *
+ * @param props.page Which page.
+ * @param props.subject What could not be read, for any other failure.
+ * @param props.failure The refused read.
+ * @param props.onRetry Reads again.
+ * @returns The note, or the error and its retry.
+ */
+export function PageUnread({ page, subject, failure, onRetry }: {
+  page: "person" | "studio" | "network" | "saga"; subject: string; failure: unknown; onRetry: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return refusalCode(failure) === "media.not_found"
+    ? <div className={emptyNote()} data-part="empty-state"><b>{t(`screens.explore.notKnown.${page}`)}</b></div>
+    : <SurfaceError subject={subject} failure={failure} onRetry={onRetry} />;
+}
+
+/** What stands over « Afficher la suite » while nothing read so far is kept. */
+export function NothingYet(): ReactElement {
+  const { t } = useTranslation();
+  return <p className={emptyNote()} data-part="explore/not-yet">{t("screens.explore.notYet")}</p>;
 }
 
 /**
