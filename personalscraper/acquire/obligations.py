@@ -802,7 +802,8 @@ class ObligationSweepReport:
             from the client.
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
         backfill_error: ``True`` when the back-fill failed (the client did not list its torrents, a store read
-            raised, or a row it owed could not be written): it wrote what it had written, and the pass judged the rows as before.
+            raised, or a row it owed could not be written): it wrote what it had written, and the pass judged the rows
+            as before.
         files_unknown: Obligations whose files could not be told there or gone (a volume not mounted, a save
             folder gone, a listing refused, a lost seed the client did not list): left as they were.
     """

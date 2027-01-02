@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -168,6 +168,27 @@ def _folders_holding(config: Config) -> Callable[[Collection[int]], dict[int, se
     return read
 
 
+def _videos_below(category: Path) -> Iterator[Path]:
+    """List the videos of a category's folder, as the disk holds them.
+
+    Args:
+        category: The folder; absent, it holds none.
+
+    Yields:
+        Each video.
+
+    Raises:
+        OSError: A folder cannot be listed: what it holds is unknown.
+    """
+
+    def unread(error: OSError) -> None:
+        raise error
+
+    if category.is_dir():
+        for folder, _below, files in os.walk(category, onerror=unread):
+            yield from (Path(folder) / name for name in files if is_filed_video(PurePosixPath(name)))
+
+
 def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, set[Path]]]:
     """Give the reading of where the library's disks hold videos of exact sizes, read on the disks themselves.
 
@@ -180,27 +201,17 @@ def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, s
         The reading: it raises ``OSError`` when a disk is away or a folder cannot be listed, which places nothing.
     """
 
-    def unread(error: OSError) -> None:
-        raise error
-
     def read(sizes: Collection[int]) -> dict[int, set[Path]]:
         found: dict[int, set[Path]] = {}
-        names = {config.category(one).folder_name for one in config.all_category_ids}
+        names = sorted({config.category(one).folder_name for one in config.all_category_ids})
         for disk in config.disks:
             if not disk.path.is_dir() or (names_a_volume(str(disk.path)) and not is_mounted(disk.path)):
                 raise OSError(f"the disk {disk.id} is away")
-            for category in sorted(names):
-                if not (disk.path / category).is_dir():
-                    continue
-                for folder, _below, files in os.walk(disk.path / category, onerror=unread):
-                    place = media_folder_of(Path(folder).relative_to(disk.path))
-                    if len(place.parts) < MEDIA_FOLDER_DEPTH:
-                        continue
-                    for name in files:
-                        if is_filed_video(PurePosixPath(name)):
-                            size = (Path(folder) / name).stat().st_size
-                            if size in sizes:
-                                found.setdefault(size, set()).add(disk.path / place)
+            for category in names:
+                for video in _videos_below(disk.path / category):
+                    place = media_folder_of(video.parent.relative_to(disk.path))
+                    if len(place.parts) == MEDIA_FOLDER_DEPTH and (size := video.stat().st_size) in sizes:
+                        found.setdefault(size, set()).add(disk.path / place)
         return found
 
     return read

@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.client_comparison import mark_path
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.ratio_cost import RatioCost
@@ -602,6 +603,26 @@ class TestReadObligations:
 
 class TestRemoveDownload:
     """``DELETE /acquisition/downloads/{infoHash}`` — ``removeDownload``."""
+
+    @pytest.fixture(autouse=True)
+    def compared(self, store: ConcreteAcquireStore) -> None:
+        """Have the client read against the store, as the hourly sweep does.
+
+        Args:
+            store: The store.
+        """
+        store.mark_compared()
+
+    def test_on_a_store_put_back_from_a_backup_nothing_leaves(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore, client_holds: DeletingClient
+    ) -> None:
+        """What the torrent still owes cannot be said before it goes."""
+        mark_path(store.db_path).unlink()
+
+        response = _remove(v1_client(rights=CONTROL), HASH_C, False)
+
+        assert (response.status_code, response.json()["code"]) == (503, "library.obligations_unreadable")
+        assert client_holds.deletes == []
 
     @pytest.fixture
     def client_holds(self, monkeypatch: pytest.MonkeyPatch, content: Path) -> DeletingClient:

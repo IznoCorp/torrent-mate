@@ -198,7 +198,9 @@ class _World:
             The authority's answer.
         """
         economies = tracker_economies(self.config.tracker.providers)
-        return DeleteAuthority(self.store, economy=economies, event_bus=EventBus(), awaits_client=self.awaits_client).may_delete(folder)
+        return DeleteAuthority(
+            self.store, economy=economies, event_bus=EventBus(), awaits_client=self.awaits_client
+        ).may_delete(folder)
 
 
 @pytest.fixture

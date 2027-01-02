@@ -18,7 +18,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, _Veto
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
-from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _World, _filed
+from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _filed, _World
 
 
 def _backed_up(world: _World, into: Path) -> None:

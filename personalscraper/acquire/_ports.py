@@ -1638,6 +1638,10 @@ class ProvenanceSubStore(Protocol):
         """Record that the staged folder *new_path* took a part of *old_path*, which still holds the rest."""
         ...
 
+    def loose_folders(self, info_hash: str) -> set[str]:
+        """Return the library folders held for a torrent without it being known to be in them."""
+        ...
+
     def file_loosely(self, info_hashes: list[str], dispatch_path: str) -> None:
         """Record that the filing at *dispatch_path* may hold files of these torrents, without it being known."""
         ...
