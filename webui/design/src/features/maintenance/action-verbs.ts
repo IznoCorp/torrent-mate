@@ -124,6 +124,20 @@ export async function sendRun(
 }
 
 /**
+ * Asks one check of the verification alone: a blank run, which may wait for the network.
+ *
+ * @param check The check.
+ * @returns The run the ask was answered with, or `held` when it waits for the network.
+ * @throws The refusal, as the server answered it.
+ */
+export async function sendCheck(check: string): Promise<{ uid: string | null } | "held"> {
+  const answered = await send<{ uid: string | null }>(
+    "POST", "/api/v1/maintenance/actions/library-validate/run", { dryRun: true, check },
+  );
+  return answered === HELD ? "held" : { uid: answered?.uid ?? null };
+}
+
+/**
  * The words for an ask that failed.
  *
  * A NETWORK THAT DID NOT ANSWER IS AN ERROR, a server's refusal a parsed body.

@@ -62,6 +62,8 @@ export function maintenanceRoutes(): MockRoute[] {
         // read-only action has nothing to preview and writes nothing, so it runs; a writing one with no
         // preview is refused until its real run is asked.
         const asked = field(request.body, "dryRun");
+        // A CHECK RUN ALONE is a blank run of the verification, and opens no real run: nothing is recorded.
+        if (field(request.body, "check") !== undefined) return { state: QUEUED, uid: null };
         if (typeof asked !== "boolean" && !known.dryRun && known.risk !== "ro") {
           return refused(400, NO_PREVIEW, "request.invalid");
         }

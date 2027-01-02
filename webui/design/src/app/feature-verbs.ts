@@ -21,6 +21,7 @@ import { installAcquisitionSettingVerbs } from "../features/acquisition/acquisit
 import { installRosterVerbs } from "../features/account/roster-panels";
 import { installSameIdVerbs } from "../features/library/same-id-acts";
 import { installMaintenanceVerbs } from "../features/maintenance/action-verbs";
+import { installCheckVerbs } from "../features/maintenance/checks-panel";
 import { installQueuedActVerbs } from "../lib/queued-acts";
 import { installMediaVerbs } from "../features/media/media-verbs";
 
@@ -45,6 +46,7 @@ export function installFeatureVerbs(client: QueryClient): void {
   installRosterVerbs(client);
   installSameIdVerbs(client);
   installMaintenanceVerbs(client);
+  installCheckVerbs(client);
   installMediaVerbs(client);
   installQueuedActVerbs(client);
 }

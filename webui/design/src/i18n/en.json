@@ -3993,6 +3993,127 @@
             "still_listed": "Plex accepted the request and still shows it."
           }
         }
+      },
+      "checks": {
+        "title": "Checks",
+        "explanation": "Each rule of the library, one by one, with what it found.",
+        "guidance": "A check reads the library: nothing is renamed, moved or deleted.",
+        "errorSubject": "The checks",
+        "never": "Never run",
+        "clean": "Nothing found",
+        "incomplete": "Partly read",
+        "running": "Running…",
+        "found_one": "{{count}} to look at",
+        "found_other": "{{count}} to look at",
+        "flagged_one": "{{count}} with findings",
+        "flagged_other": "{{count}} with findings",
+        "lastResult": "Last result",
+        "lastRun": "Checked on",
+        "run": "Run this check",
+        "queued": "Check queued.",
+        "held": "Check asked — waiting for the network.",
+        "failed": "The last check asked did not finish: what is said here is older.",
+        "unread_one": "{{count}} disk or folder could not be read: the result leaves it out.",
+        "unread_other": "{{count}} disks or folders could not be read: the result leaves them out.",
+        "noFinding": "No medium to look at.",
+        "neverHint": "Run the check to see what it finds.",
+        "unidentified": "Not identified yet: this folder has no sheet.",
+        "sheet": "Open the sheet",
+        "more": "Show more ({{count}})",
+        "names": {
+          "category": {
+            "title": "Category recognised",
+            "explanation": "The sheet names a genre that files the medium in a category."
+          },
+          "ntfs_safe_names": {
+            "title": "File names accepted",
+            "explanation": "No name holds a character the disk refuses."
+          },
+          "nfo_present": {
+            "title": "Sheet file present",
+            "explanation": "The folder has its sheet file (NFO)."
+          },
+          "nfo_valid": {
+            "title": "Sheet complete",
+            "explanation": "The sheet holds a title, and a year for a film."
+          },
+          "nfo_ids": {
+            "title": "Ids in the sheet",
+            "explanation": "The sheet says which medium it is at the providers."
+          },
+          "episode_nfo": {
+            "title": "Episode sheets",
+            "explanation": "The episodes have their sheets."
+          },
+          "episode_canonical_uniqueid_present": {
+            "title": "Episodes' main id",
+            "explanation": "Every episode sheet holds the id of the reference provider."
+          },
+          "episode_xref_secondary_id_present": {
+            "title": "Episodes' second id",
+            "explanation": "Episode sheets also hold the other provider's id."
+          },
+          "episode_xref_imdb_id_present": {
+            "title": "Episodes' IMDb id",
+            "explanation": "Episode sheets hold the IMDb id."
+          },
+          "streamdetails": {
+            "title": "Track details",
+            "explanation": "The sheet lists the video, audio and subtitle tracks."
+          },
+          "poster_present": {
+            "title": "Poster present",
+            "explanation": "The folder has its poster."
+          },
+          "artwork_landscape": {
+            "title": "Landscape artwork present",
+            "explanation": "The folder has its wide picture."
+          },
+          "season_posters": {
+            "title": "Season posters",
+            "explanation": "Each season has its poster."
+          },
+          "no_duplicate_videos": {
+            "title": "One video per film",
+            "explanation": "A film's folder holds one film only."
+          },
+          "dir_naming": {
+            "title": "Folder name",
+            "explanation": "The folder is named “Title (Year)”."
+          },
+          "video_present": {
+            "title": "Video present",
+            "explanation": "The folder holds at least one video."
+          },
+          "not_sample": {
+            "title": "Not a mere sample",
+            "explanation": "The largest video is not a sample."
+          },
+          "no_empty_dirs": {
+            "title": "No empty folder",
+            "explanation": "No subfolder is empty."
+          },
+          "season_structure": {
+            "title": "Season folders",
+            "explanation": "Episodes are filed by season and well named."
+          },
+          "episode_renamed": {
+            "title": "Episodes renamed",
+            "explanation": "Every episode bears its season and episode number."
+          },
+          "movie_video_renamed": {
+            "title": "Film video renamed",
+            "explanation": "The video is named after the film."
+          },
+          "root_video_files": {
+            "title": "Videos outside the seasons",
+            "explanation": "No video lies loose at the top of a show."
+          },
+          "no_archive_files": {
+            "title": "No archive left",
+            "explanation": "No archive was left unextracted."
+          }
+        }
       }
     },
     "settings": {

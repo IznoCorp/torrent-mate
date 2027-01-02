@@ -25,6 +25,7 @@ import "../features/settings/panels";
 import "../features/account/panels";
 import "../features/account/verbs";
 import "../features/maintenance/panel-action";
+import "../features/maintenance/checks-panel";
 import "../features/library/panel-sort";
 import "../features/library/panel-filter";
 import "../features/library/panel-folders";

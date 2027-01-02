@@ -856,6 +856,73 @@
         "title": "ChangeOwnPasswordBody",
         "type": "object"
       },
+      "CheckFindingModel": {
+        "additionalProperties": false,
+        "description": "One medium a check found fault with.\n\nAttributes:\n    title: Its title.\n    year: Its year, when known.\n    kind: A film or a show.\n    ref: Where its sheet is read; ``None`` for a folder no provider id names.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckFindingRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "kind",
+          "ref"
+        ],
+        "title": "CheckFindingModel",
+        "type": "object"
+      },
+      "CheckFindingRef": {
+        "additionalProperties": false,
+        "description": "The id a finding's sheet is read at.\n\nAttributes:\n    provider: Whose id it is.\n    provider_id: The id there.",
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "providerId": {
+            "title": "Providerid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "providerId"
+        ],
+        "title": "CheckFindingRef",
+        "type": "object"
+      },
       "ChosenProfileModel": {
         "additionalProperties": false,
         "description": "The contract's ``ChosenProfile``: what a person chose of one acquisition's quality profile, in one write.\n\nA part left out changes nothing; ``null`` clears the floor, an empty override goes back to the profile.\n\nAttributes:\n    floor: Their own resolution floor, ``null`` for none.\n    subtitles_accepted: Whether the acquisition also takes a release subtitled in French.\n    override: Everything the acquisition changes in the profile for itself.",
@@ -7161,6 +7228,98 @@
           "unavailable"
         ],
         "title": "MaintenanceActionModel",
+        "type": "object"
+      },
+      "MaintenanceCheckModel": {
+        "additionalProperties": false,
+        "description": "One check of the library (the contract's ``MaintenanceCheck``).\n\nAttributes:\n    check: The check; the interface words it.\n    checked_at: When it last ran over the whole library, epoch seconds; ``None`` when it never did.\n    findings: How many media it found fault with then.\n    unread: How many disks and folders that run could not read.\n    running: Whether a run of it waits or runs now.",
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check",
+          "checkedAt",
+          "findings",
+          "unread",
+          "running"
+        ],
+        "title": "MaintenanceCheckModel",
+        "type": "object"
+      },
+      "MaintenanceCheckReportModel": {
+        "additionalProperties": false,
+        "description": "One check with what it found (the contract's ``MaintenanceCheckReport``).\n\nAttributes:\n    media: The media it found fault with, by title.",
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/CheckFindingModel"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check",
+          "checkedAt",
+          "findings",
+          "unread",
+          "running",
+          "media"
+        ],
+        "title": "MaintenanceCheckReportModel",
         "type": "object"
       },
       "MarkNoticesReadBody": {
@@ -14345,8 +14504,19 @@
       },
       "RunActionBody": {
         "additionalProperties": false,
-        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything. Absent, the run is the preview when\n        the action has one; a real run is asked by ``false``, never by saying nothing.",
+        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything. Absent, the run is the preview when\n        the action has one; a real run is asked by ``false``, never by saying nothing.\n    check: One check of ``library-validate`` to run alone, always as a blank run; absent, the whole action.",
         "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
           "dryRun": {
             "anyOf": [
               {
@@ -30522,6 +30692,191 @@
           }
         },
         "summary": "Run Maintenance Action"
+      }
+    },
+    "/maintenance/checks": {
+      "get": {
+        "description": "The library's checks, each with its last result.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Every check, in its declared order.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).",
+        "operationId": "readMaintenanceChecks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceCheckModel"
+                  },
+                  "title": "Response Readmaintenancechecks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Maintenance Checks"
+      }
+    },
+    "/maintenance/checks/{check}": {
+      "get": {
+        "description": "One check with the media it found fault with.\n\nArgs:\n    check: The check.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The report.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).\n    AppNotFound: ``maintenance.action_unknown``.\n    AppUnavailable: ``library.unavailable``.",
+        "operationId": "readMaintenanceCheck",
+        "parameters": [
+          {
+            "description": "the check",
+            "in": "path",
+            "name": "check",
+            "required": true,
+            "schema": {
+              "description": "the check",
+              "title": "Check",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceCheckReportModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Maintenance Check"
       }
     },
     "/maintenance/destructive-log": {

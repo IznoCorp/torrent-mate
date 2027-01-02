@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.configuration.secrets import ConfigurationSecrets
     from personalscraper.app.decisions.staged_medium import DecisionMedia
     from personalscraper.app.history.reads import RunHistory
+    from personalscraper.app.library.checks import LibraryChecks
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.episode_correction import EpisodeCorrections
@@ -191,11 +192,13 @@ class SystemServices:
         reads: The reads of the system and maintenance screens.
         maintenance: The maintenance actions, listed and asked of the supervisor.
         history: The runs' history, a page or one run.
+        checks: The library's checks, each one's last result and one run alone.
     """
 
     reads: SystemService
     maintenance: MaintenanceRuns
     history: RunHistory
+    checks: LibraryChecks
 
 
 @dataclass(frozen=True)

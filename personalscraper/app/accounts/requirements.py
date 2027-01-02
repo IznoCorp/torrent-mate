@@ -197,6 +197,8 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readDisks": holds(Right.SYSTEM_VIEW),
         "readIndexHealth": holds(Right.SYSTEM_VIEW),
         "readMaintenanceActions": holds(Right.SYSTEM_VIEW),
+        "readMaintenanceChecks": holds(Right.SYSTEM_VIEW),
+        "readMaintenanceCheck": holds(Right.SYSTEM_VIEW),
         "readQuarantine": holds(Right.SYSTEM_VIEW),
         "readOwedMedia": holds(Right.SYSTEM_VIEW),
         "readDeletionJournal": holds(Right.SYSTEM_VIEW),

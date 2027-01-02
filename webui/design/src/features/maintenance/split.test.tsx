@@ -27,6 +27,7 @@ vi.mock("./risks", () => ({ riskLabel: () => "risk" }));
 vi.mock("./journal-list", () => ({ JournalList: () => "JOURNAL" }));
 vi.mock("./owed", () => ({ OwedSection: () => "OWED" }));
 vi.mock("./quarantine", () => ({ QuarantineSection: () => "QUARANTINE" }));
+vi.mock("./checks", () => ({ CHECKS: "checks", Checks: () => "CHECKS", ChecksRow: () => null }));
 vi.mock("./off-catalogue-acts", () => ({ mayAnswer: () => false, say: () => "" }));
 vi.mock("./off-catalogue", () => ({ OFF_CATALOGUE: "off-catalogue", OffCatalogue: () => null, OffCatalogueRow: () => null }));
 vi.mock("../../ui/fact-rows", () => ({ FactRows: () => null }));

@@ -363,6 +363,23 @@ Five read-only routes serve the maintenance panel: `GET /api/v1/maintenance/disk
 `/schedulers` and `/destructive-log` (the destructive journal). The runs themselves are the engine's run history, with
 `kind = maintenance`.
 
+## The library's checks, one by one
+
+`library-validate` runs one check per rule (`verify/checks/`). Maintenance's rubric « Vérifications » lists them in
+plain words (`screens.maintenance.checks.names`), each with its last result (`readMaintenanceChecks`), and one check's
+panel lists the media it found fault with, each opening its sheet (`readMaintenanceCheck`).
+
+- **The result kept.** A verification of the whole library (no `--disk`, no `--category`, not `--from-index`) writes,
+  for each check it ran, `library_checks/<check>.json` under the data directory: when, the findings, and how many disks
+  and folders could not be read (« nothing found » is never said over one of those). A narrowed run keeps nothing.
+  `--fix` without `--apply` changed nothing, so the faults it would fix are kept as findings.
+- **One check alone** is `runMaintenanceAction` on `library-validate` with `{"dryRun": true, "check": "<name>"}`, the
+  right `pipeline.control`: a blank run, so it fixes, renames and deletes nothing. The same body with `dryRun: false`,
+  or on another action, answers `request.invalid`. Asked from the interface it leaves `library_validation.json`, the
+  report of the whole verification, as it was.
+- **A finding's medium** is named by the index at the read, from the folder the run saw: a folder no identified medium
+  holds is listed with no sheet.
+
 ## An id several folders hold, settled from the Médiathèque
 
 `GET /api/v1/library/duplicates` (`app/library/same_id.py`, right `library.delete`) lists each provider id that several

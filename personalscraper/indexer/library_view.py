@@ -1072,6 +1072,19 @@ class LibraryReader:
             ).fetchall()
         )
 
+    def items_by_folder(self) -> list[tuple[str, IndexItem]]:
+        """Read every live, identified row with the media folder the index holds for it.
+
+        Returns:
+            ``(dispatch_path, item)`` for the rows that record one.
+        """
+        rows = self._conn.execute(
+            f"SELECT a.value AS folder, {_COLUMNS} FROM media_item m"
+            " JOIN item_attribute a ON a.item_id = m.id AND a.key = 'dispatch_path'"
+            f" WHERE {_LISTED_SQL}"
+        ).fetchall()
+        return [(str(row["folder"]), _to_item(row)) for row in rows]
+
     def recent(self, limit: int) -> list[IndexItem]:
         """Read the most recently added live, identified rows.
 

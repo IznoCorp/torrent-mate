@@ -49,6 +49,8 @@ import { bridge } from "../../lib/shell-doors";
 import { showBeside } from "../../lib/beside";
 import { store, useUiState } from "../../lib/store-access";
 import { SplitView } from "../../ui/split-view";
+import { CHECKS, Checks, ChecksRow } from "./checks";
+import { say as sayChecks } from "./checks-words";
 
 export function MaintenancePage(): ReactElement | null {
   const state = useUiState();
@@ -106,6 +108,16 @@ export function MaintenancePage(): ReactElement | null {
         </>
       );
     }
+    if (state.maintTopic === CHECKS) {
+      return (
+        <>
+          {beside ? null : wayOut}
+          <h2 className={sectionHeading()} data-part="heading">{sayChecks("title")}</h2>
+          <div className={guidance()} data-part="guidance">{sayChecks("guidance")}</div>
+          <Checks />
+        </>
+      );
+    }
     if (!topic) return null;
     const actions = MAINT_ACTIONS.filter((action) => action.group === topic);
     return (
@@ -153,6 +165,7 @@ export function MaintenancePage(): ReactElement | null {
           value={t("screens.maintenance.arrow")} target={{ "data-maintopic": OVERVIEW }} />
       ) : null}
       {answering ? <OffCatalogueRow pane={beside} current={offCatalogue} /> : null}
+      <ChecksRow pane={beside} current={state.maintTopic === CHECKS} />
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
         const destructive = inside.filter(
