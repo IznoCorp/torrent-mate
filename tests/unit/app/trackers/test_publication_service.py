@@ -12,7 +12,7 @@ import builtins
 import io
 import os
 from collections.abc import Callable, Iterator
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -747,6 +747,35 @@ def test_a_draft_is_deleted_with_the_engine_off(gestures: Gestures) -> None:
     assert gestures.world.row().state == "refused"
     assert gestures.world.entries() == set()
     assert gestures.world.files_are_there()
+
+
+def test_the_client_is_given_back_while_the_tracker_is_asked(
+    gestures: Gestures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kept for the tracker's two answers, every page waited for it and was told the client was silent."""
+    keeper = _drafted(gestures.world)
+    lent = [0]
+    seen: list[int] = []
+
+    @contextmanager
+    def session() -> Iterator[Any]:
+        """Lend the client, saying how many hold it."""
+        lent[0] += 1
+        try:
+            yield gestures.client
+        finally:
+            lent[0] -= 1
+
+    listed, deleted = keeper.drafts, keeper.delete_draft
+    monkeypatch.setattr(gestures.service, "_session", session)
+    monkeypatch.setattr(keeper, "drafts", lambda: (seen.append(lent[0]), listed())[1])
+    monkeypatch.setattr(keeper, "delete_draft", lambda draft_id: (seen.append(lent[0]), deleted(draft_id))[1])
+
+    gestures.service.discard(_UPLOADER, _SOURCE, _TARGET)
+
+    assert seen == [0, 0]
+    assert keeper.deleted == ["d1"]
+    assert gestures.world.entries() == set()
 
 
 def _unlisted(world: World, keeper: Keeper) -> None:
