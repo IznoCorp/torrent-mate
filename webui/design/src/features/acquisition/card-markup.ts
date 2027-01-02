@@ -440,7 +440,7 @@ export function causeSentence(rung: Rung): string {
   if (rung.resumes !== "auto") return cause;
   if (rung.clientRefusal != null) return i18next.t(`surfaces.ladder.clientRefusals.${rung.clientRefusal}`);
   // A COPY IN PLACE KEEPS ITS DISK: that one lacks the room, whatever the others have.
-  if (reason === NO_ROOM && rung.disk != null) return i18next.t("surfaces.ladder.diskFull", { ...values, disk: rung.disk });
+  if (reason === NO_ROOM && rung.disk != null) return i18next.t("surfaces.ladder.diskFull", { disk: rung.disk, size: values.size });
   if (rung.disk != null && rung.diskState != null) return diskSentence(rung.disk, rung.diskState);
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
