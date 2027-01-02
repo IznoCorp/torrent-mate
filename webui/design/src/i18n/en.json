@@ -4053,6 +4053,7 @@
       "reloaded": "Settings reloaded. Your changes are kept: save again.",
       "changedElsewhereLead": "Also changed elsewhere.",
       "changedElsewhereItem": "{{setting}}: now in place “{{value}}”.",
+      "changedElsewhereReloadFirst": "Saving will first ask you to reload the settings, then writes your value instead.",
       "changedElsewhereRest": "Saving will write your value instead.",
       "inPlaceNow": "Changed elsewhere. Now in place: {{value}}",
       "conflictFiles_one": " {{files}} changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written to it.",
