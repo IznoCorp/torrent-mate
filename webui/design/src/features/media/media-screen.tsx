@@ -27,7 +27,7 @@ import { useDesk } from "../../lib/desk";
 import { sheetBody, sheetColumn, sheetColumns, sheetHeadingPlace, sheetPart, sheetWaits, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, folderAwaited, comingBySeason, completenessHeld, apartOf, asksOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
+import { carriedSheet, folderAwaited, refusedSince, comingBySeason, completenessHeld, apartOf, asksOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -136,7 +136,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // when the reality changes, which is the first thing §13 forbids. The
   // fallback is read from the same source the query primes from, so a failure
   // costs the reader nothing they already had.
-  const failed = sheetRead.isError;
+  const failed = refusedSince(sheetRead);
   const sheet = (sheetRead.data
     ?? (failed ? (carriedSheet(provider, id) ?? null) : null)) as
     (MediaSheet & MediaSheetFields) | null;
@@ -154,7 +154,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // (§13): a skeleton stands where the answer will go. An errored read is not
   // in flight — it has answered, and the screen prints what it can.
   const inFlight =
-    sheetRead.isPending || (sheetRead.isPlaceholderData && sheetRead.isFetching);
+    !failed && (sheetRead.isPending || (sheetRead.isPlaceholderData && sheetRead.isFetching));
   // THE KIND IS THREE-VALUED, and a boolean could not carry the third. Read as
   // `sheet.kind === "movie"` it is FALSE for a placeholder with no `kind` — and false
   // is « series », which the screen then prints as a heading (« Création et
@@ -183,15 +183,15 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in
   // flight: a film waits for nothing. One that waits for the kind is still to come.
-  const seasonsInFlight = kind !== "movie" && isFilm !== true && seasonsRead.isPending;
-  // WHAT STANDS BELOW THE CAST waits for the seasons, and for the folder of a sheet read ahead of its opening.
-  const heldInFlight = seasonsInFlight || folderAwaited(sheetRead);
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader
   // holds, derived from a read that never arrived — with no surface and no way
   // to ask again.
-  const seasonsFailed = seasonsRead.isError;
+  const seasonsFailed = refusedSince(seasonsRead);
+  const seasonsInFlight = kind !== "movie" && isFilm !== true && !seasonsFailed && seasonsRead.isPending;
+  // WHAT STANDS BELOW THE CAST waits for the seasons, and for the folder of a sheet read ahead of its opening.
+  const heldInFlight = seasonsInFlight || (!failed && folderAwaited(sheetRead));
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS, the one its follow
   // sheet reads (NE-DOIT-PAS-1, § 13); a medium nobody follows keeps the figures
   // its seasons read crosses.
@@ -357,6 +357,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
               // constant sentence guesses: the shared body asserts a timeout,
               // and this read failed with a status and a code in hand.
               failure={sheetRead.error}
+              again={!sheetRead.isError}
               // AND THE RETRY RE-ASKS THIS READ. The delegated attribute writes
               // a page's UI phase and re-asks nothing — on a screen that owns
               // its query that is a button saying « Réessayer » and doing
@@ -414,6 +415,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             <SurfaceError
               subject={t("screens.media.seasonsSubject")}
               failure={seasonsRead.error}
+              again={!seasonsRead.isError}
               onRetry={() => void seasonsRead.refetch()}
             />
           ) : null}
