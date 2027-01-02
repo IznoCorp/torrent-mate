@@ -1,7 +1,8 @@
 // THE CHOICES OF ONE TITLE'S PROFILE, drawn the same way when the title is added and once it is followed: its
-// resolution floor, its VOSTFR exception, and what it alone keeps to or puts first.
+// minimum resolution, its VOSTFR exception, and what it alone keeps to or puts first. The general profile's page offers
+// the same parts (`general-profile.tsx`).
 //
-// NO CHOICE IS THE PROFILE'S OWN VALUE WRITTEN DOWN: « comme le profil » is the absence of a choice, so a later edit of
+// NO CHOICE IS THE PROFILE'S OWN VALUE WRITTEN DOWN: « comme le profil général » is the absence of a choice, so a later edit of
 // the profile reaches the title. The hard rules are not here: the French audio, the size ceiling, the freeleech-only
 // trackers and the ratio floors are the configuration's, for every title.
 import { useTranslation } from "react-i18next";
@@ -19,24 +20,29 @@ import {
 } from "../../ui/variants";
 import {
   KEPT_VALUES,
+  floorWords,
+  generalWords,
   keepOnly,
   overrideWords,
   prefer,
   profileWords,
   PREFERRED_AS,
   PREFERRED_RESOLUTIONS,
+  type Floor,
   type KeptCriterion,
   type PreferredCriterion,
   type ProfileOverride,
 } from "../../lib/profile-override";
+import type { GeneralProfile } from "../../lib/own-quality";
 import type { Resolution } from "./types";
 import { changesValue, choiceFold, optionGrid } from "./variants";
 
 /** What a title's profile page holds unsaved: each field left out while nothing was picked for it. */
-export type ProfileDraft = { floor?: Resolution | null; exception?: boolean; override?: ProfileOverride };
+export type ProfileDraft = { floor?: Floor | null; exception?: boolean; override?: ProfileOverride };
 
-/** What each floor discards, by its resolution. */
+/** What each minimum discards. */
 const FLOOR_HINTS = {
+  any: "screens.profile.hintAny",
   "720p": "screens.profile.hint720",
   "1080p": "screens.profile.hint1080",
   "2160p": "screens.profile.hint2160",
@@ -46,10 +52,10 @@ const FLOOR_HINTS = {
  * What a title changes once its floor is chosen: a resolution the floor discards no longer passes first.
  *
  * @param override What the title changes.
- * @param floor The floor chosen, or null.
+ * @param floor The minimum that applies once it is chosen.
  * @returns What it changes now.
  */
-export function underFloor(override: ProfileOverride, floor: Resolution | null): ProfileOverride {
+export function underFloor(override: ProfileOverride, floor: Floor): ProfileOverride {
   const first = override.prefers?.resolution;
   return first !== undefined && !resolutionsFrom(floor).includes(first) ? prefer(override, "resolution", null) : override;
 }
@@ -57,41 +63,47 @@ export function underFloor(override: ProfileOverride, floor: Resolution | null):
 /**
  * The resolutions a floor lets in.
  *
- * @param floor The floor, or null.
+ * @param floor The floor.
  * @returns Them, lowest first.
  */
-function resolutionsFrom(floor: Resolution | null): readonly Resolution[] {
-  return floor === null ? PREFERRED_RESOLUTIONS : PREFERRED_RESOLUTIONS.slice(PREFERRED_RESOLUTIONS.indexOf(floor));
+function resolutionsFrom(floor: Floor): readonly Resolution[] {
+  return floor === "any" ? PREFERRED_RESOLUTIONS : PREFERRED_RESOLUTIONS.slice(PREFERRED_RESOLUTIONS.indexOf(floor));
 }
 
 /**
- * The account's own resolution floor.
+ * The minimum resolution: the account's own for one title, or the general profile's.
  *
- * @param props.floor The floor chosen, or null.
+ * @param props.floor The one chosen; null follows the general profile.
+ * @param props.general The general profile's, offered first as « comme le profil général »; left out on its own page.
  * @param props.onChoose What a pick does.
  */
-export function FloorChoice({ floor, onChoose }: { floor: Resolution | null; onChoose: (floor: Resolution | null) => void }) {
+export function FloorChoice<Chosen extends Floor | null>({ floor, general, onChoose }: {
+  floor: Chosen;
+  general?: Floor;
+  onChoose: (floor: Chosen) => void;
+}) {
   const { t } = useTranslation();
+  const offered = [...(general === undefined ? [] : [null]), "any", ...PREFERRED_RESOLUTIONS] as readonly (Floor | null)[];
   return (
     <>
       <h2 className={sectionHeading()} data-part="heading">{t("screens.profile.minResolution")}</h2>
       <p className={qualityHint()}>{t("screens.profile.minResolutionHint")}</p>
       <p className={optionKind()}>{t("screens.profile.singleChoice")}</p>
       <div className={optionList()} data-part="option/list" role="radiogroup" aria-label={t("screens.profile.minResolution")}>
-        {([null, ...PREFERRED_RESOLUTIONS] as const).map((resolution) => (
+        {offered.map((one) => (
           <button
-            key={resolution ?? ""}
+            key={one ?? ""}
             className={`${option()} radio`}
             data-part="option"
             role="radio"
-            aria-checked={floor === resolution}
-            data-qres={resolution ?? ""}
-            onClick={() => onChoose(resolution)}
+            aria-checked={floor === one}
+            data-qres={one ?? ""}
+            onClick={() => onChoose(one as Chosen)}
           >
             <span className={optionMark({ kind: "radio" })} />
             <span className={optionLabel({ wraps: true })}>
-              {resolution === null ? t("screens.profile.noFloor") : `${resolution} ${t("screens.profile.orBetter")}`}
-              <small>{t(resolution === null ? "screens.profile.noFloorHint" : FLOOR_HINTS[resolution])}</small>
+              {one === null ? t("screens.profile.asGeneral") : one === "any" ? t("screens.profile.everyResolution") : floorWords(one, t)}
+              <small>{one === null ? floorWords(general!, t) : t(FLOOR_HINTS[one])}</small>
             </span>
           </button>
         ))}
@@ -133,21 +145,22 @@ export function ExceptionChoice({ accepted, onChoose }: { accepted: boolean; onC
 }
 
 /**
- * The value of one criterion that passes first for this title.
+ * The value of one criterion that passes first.
  *
  * @param props.criterion The criterion, as the ranking names it.
- * @param props.values The values it may put first.
- * @param props.override What the title changes.
- * @param props.onChange What a pick does.
+ * @param props.values The values that may be put first.
+ * @param props.first The one that is, or null.
+ * @param props.none What no choice stands for, in words.
+ * @param props.onChoose What a pick does.
  */
-function FirstChoice({ criterion, values, override, onChange }: {
+export function FirstChoice({ criterion, values, first, none, onChoose }: {
   criterion: PreferredCriterion;
   values: readonly string[];
-  override: ProfileOverride;
-  onChange: (override: ProfileOverride) => void;
+  first: string | null;
+  none: string;
+  onChoose: (value: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const first = override.prefers?.[criterion] ?? null;
   return (
     <>
       <p className={optionKind()}>{t("screens.profile.passesFirst")}</p>
@@ -165,10 +178,10 @@ function FirstChoice({ criterion, values, override, onChange }: {
             role="radio"
             aria-checked={first === value}
             data-qfirst={`${criterion}:${value ?? ""}`}
-            onClick={() => onChange(prefer(override, criterion, value))}
+            onClick={() => onChoose(value)}
           >
             <span className={optionMark({ kind: "radio" })} />
-            <span className={optionLabel({ wraps: true })}>{value ?? t("screens.profile.asRanking")}</span>
+            <span className={optionLabel({ wraps: true })}>{value ?? none}</span>
           </button>
         ))}
       </div>
@@ -177,26 +190,27 @@ function FirstChoice({ criterion, values, override, onChange }: {
 }
 
 /**
- * One criterion this title may keep to some values of, and put one of them first.
+ * The values of one criterion that are kept, as ticks.
  *
  * @param props.criterion The criterion.
- * @param props.override What the title changes.
- * @param props.onChange What a pick does.
+ * @param props.kept The values ticked.
+ * @param props.label What the ticks do, in words.
+ * @param props.holdsOne Whether the last value ticked stays ticked.
+ * @param props.onChange What a tick does, with the values now ticked, in the list's own order.
  */
-function KeptChoice({ criterion, override, onChange }: {
+export function KeptTicks({ criterion, kept, label, holdsOne = false, onChange }: {
   criterion: KeptCriterion;
-  override: ProfileOverride;
-  onChange: (override: ProfileOverride) => void;
+  kept: readonly string[];
+  label: string;
+  holdsOne?: boolean;
+  onChange: (kept: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const kept: readonly string[] = override[criterion] ?? [];
-  const named = PREFERRED_AS[criterion];
-  const own = { ...(kept.length === 0 ? {} : { [criterion]: kept }), prefers: { [named]: override.prefers?.[named] } } as ProfileOverride;
   return (
-    <Fold name={named} says={overrideWords(own, t)}>
-      <p className={optionKind()}>{t("screens.profile.keepOnly")}</p>
+    <>
+      <p className={optionKind()}>{label}</p>
       <div className={optionGrid()} data-part="option/list" role="group"
-        aria-label={`${t("screens.profile.keepOnly")} ${t(`screens.profile.criteria.${named}`)}`}>
+        aria-label={`${label} ${t(`screens.profile.criteria.${PREFERRED_AS[criterion]}`)}`}>
         {KEPT_VALUES[criterion].map((value) => (
           <button
             key={value}
@@ -204,8 +218,9 @@ function KeptChoice({ criterion, override, onChange }: {
             data-part="option"
             role="checkbox"
             aria-checked={kept.includes(value)}
+            disabled={holdsOne && kept.length === 1 && kept.includes(value)}
             data-qkeep={`${criterion}:${value}`}
-            onClick={() => onChange(keepOnly(override, criterion, kept.includes(value) ? kept.filter((one) => one !== value) : [...kept, value]))}
+            onClick={() => onChange(KEPT_VALUES[criterion].filter((one) => (one === value ? !kept.includes(one) : kept.includes(one))))}
           >
             <span className={optionMark({ kind: "check" })} />
             <span className={optionLabel({ wraps: true })}>
@@ -215,12 +230,52 @@ function KeptChoice({ criterion, override, onChange }: {
           </button>
         ))}
       </div>
-      <p className={qualityHint()}>{t("screens.profile.keepOnlyHint")}</p>
+    </>
+  );
+}
+
+/** What the general profile keeps to and puts first, by the criterion a title may change. */
+const GENERAL_PART = {
+  sources: { kept: "sources", first: "preferredSource" },
+  codecs: { kept: "codecs", first: "preferredCodec" },
+} as const;
+
+/**
+ * One criterion this title may keep to some values of, and put one of them first.
+ *
+ * @param props.criterion The criterion.
+ * @param props.general The general profile.
+ * @param props.override What the title changes.
+ * @param props.onChange What a pick does.
+ */
+function KeptChoice({ criterion, general, override, onChange }: {
+  criterion: KeptCriterion;
+  general: GeneralProfile;
+  override: ProfileOverride;
+  onChange: (override: ProfileOverride) => void;
+}) {
+  const { t } = useTranslation();
+  const kept: readonly string[] = override[criterion] ?? [];
+  const named = PREFERRED_AS[criterion];
+  const own = { ...(kept.length === 0 ? {} : { [criterion]: kept }), prefers: { [named]: override.prefers?.[named] } } as ProfileOverride;
+  // THE FRENCH TRACK IS THE RANKING'S ALONE: the general profile keeps to none and puts none first.
+  const part = criterion === "tracks" ? null : GENERAL_PART[criterion];
+  const accepted: readonly string[] = part === null ? KEPT_VALUES[criterion] : general[part.kept];
+  const first = part === null || general[part.first] === "ranking" ? null : general[part.first];
+  return (
+    <Fold name={named} says={overrideWords(own, t)}>
+      <KeptTicks criterion={criterion} kept={kept} label={t("screens.profile.keepOnly")}
+        onChange={(next) => onChange(keepOnly(override, criterion, next))} />
+      <p className={qualityHint()}>
+        {part === null ? t("screens.profile.keepOnlyTracksHint") : t("screens.profile.keepOnlyHint", { accepted: accepted.join(", ") })}
+      </p>
       {/* « MULTi » ALONE PROVES NO DUBBING: a title kept to VFF refuses it, and says so where it is chosen. */}
       {criterion === "tracks" && kept.length > 0 && !kept.includes("MULTI") ? (
         <p className={qualityHint()} data-part="profile/bare-multi">{t("screens.profile.bareMulti")}</p>
       ) : null}
-      <FirstChoice criterion={named} values={kept.length === 0 ? KEPT_VALUES[criterion] : kept} override={override} onChange={onChange} />
+      <FirstChoice criterion={named} values={kept.length === 0 ? accepted : kept} first={override.prefers?.[named] ?? null}
+        none={first === null || (kept.length > 0 && !kept.includes(first)) ? t("screens.profile.asRanking") : t("screens.profile.asGeneralFirst", { value: first })}
+        onChoose={(value) => onChange(prefer(override, named, value))} />
     </Fold>
   );
 }
@@ -249,12 +304,14 @@ function Fold({ name, says, children }: { name: PreferredCriterion; says: string
  * What this title alone keeps to, and what passes first for it, criterion by criterion.
  *
  * @param props.override What it changes.
- * @param props.floor The floor chosen beside it, or null: a resolution it discards cannot pass first.
+ * @param props.floor The minimum resolution that applies: a resolution it discards cannot pass first.
+ * @param props.general The general profile.
  * @param props.onChange What a pick does.
  */
-export function OverrideChoices({ override, floor, onChange }: {
+export function OverrideChoices({ override, floor, general, onChange }: {
   override: ProfileOverride;
-  floor: Resolution | null;
+  floor: Floor;
+  general: GeneralProfile;
   onChange: (override: ProfileOverride) => void;
 }) {
   const { t } = useTranslation();
@@ -263,10 +320,11 @@ export function OverrideChoices({ override, floor, onChange }: {
       <h2 className={sectionHeading()} data-part="heading">{t("screens.profile.overrideHeading")}</h2>
       <p className={qualityHint()}>{t("screens.profile.overrideHint")}</p>
       <Fold name="resolution" says={overrideWords({ prefers: { resolution: override.prefers?.resolution } }, t)}>
-        <FirstChoice criterion="resolution" values={resolutionsFrom(floor)} override={override} onChange={onChange} />
+        <FirstChoice criterion="resolution" values={resolutionsFrom(floor)} first={override.prefers?.resolution ?? null}
+          none={t("screens.profile.asRanking")} onChoose={(value) => onChange(prefer(override, "resolution", value))} />
       </Fold>
       {(["sources", "codecs", "tracks"] as const).map((criterion) => (
-        <KeptChoice key={criterion} criterion={criterion} override={override} onChange={onChange} />
+        <KeptChoice key={criterion} criterion={criterion} general={general} override={override} onChange={onChange} />
       ))}
     </div>
   );
@@ -278,19 +336,21 @@ export function OverrideChoices({ override, floor, onChange }: {
  * @param props.floor The resolution floor, or null.
  * @param props.exception Whether it also takes a VOSTFR release.
  * @param props.override What it changes besides.
+ * @param props.general The general profile; undefined while it is unread.
  */
-export function ProfileApplied({ floor, exception, override }: {
+export function ProfileApplied({ floor, exception, override, general }: {
   floor: string | null;
   exception: boolean;
   override: ProfileOverride;
+  general: GeneralProfile | undefined;
 }) {
   const { t } = useTranslation();
   const changes = profileWords({ floor, subtitlesAccepted: exception, override }, t);
   return (
     <div className={factsPanel()} data-part="profile/applied">
       <div className={keyValueRow()} data-part="key-value">
-        <span>{t("screens.profile.applied")}</span>
-        <span>{t("screens.profile.defaultProfile")}</span>
+        <span>{t("screens.profile.generalProfile")}</span>
+        <span data-part="profile/general">{general === undefined ? "" : generalWords(general, t)}</span>
       </div>
       <div className={keyValueRow()} data-part="key-value">
         <span>{t("screens.profile.titleChanges")}</span>

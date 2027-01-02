@@ -862,6 +862,7 @@
         "properties": {
           "floor": {
             "enum": [
+              "any",
               "720p",
               "1080p",
               "2160p",
@@ -5313,6 +5314,92 @@
         ],
         "title": "FormerPart",
         "type": "string"
+      },
+      "GeneralProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``GeneralProfile``: the quality every acquisition starts from, set in the settings.\n\nAttributes:\n    min_resolution: The lowest resolution taken; ``any`` refuses none.\n    audio: The audio a release must carry.\n    sources: The sources accepted.\n    codecs: The video codecs accepted.\n    preferred_source: The source put first, ``ranking`` for the ranking's order.\n    preferred_codec: The codec put first, ``ranking`` for the ranking's order.",
+        "properties": {
+          "audio": {
+            "items": {
+              "enum": [
+                "VF",
+                "VOSTFR",
+                "VO"
+              ],
+              "type": "string"
+            },
+            "title": "Audio",
+            "type": "array"
+          },
+          "codecs": {
+            "items": {
+              "enum": [
+                "x265",
+                "x264",
+                "AV1"
+              ],
+              "type": "string"
+            },
+            "title": "Codecs",
+            "type": "array"
+          },
+          "minResolution": {
+            "enum": [
+              "any",
+              "720p",
+              "1080p",
+              "2160p"
+            ],
+            "title": "Minresolution",
+            "type": "string"
+          },
+          "preferredCodec": {
+            "enum": [
+              "ranking",
+              "x265",
+              "x264",
+              "AV1"
+            ],
+            "title": "Preferredcodec",
+            "type": "string"
+          },
+          "preferredSource": {
+            "enum": [
+              "ranking",
+              "BluRay",
+              "WEB-DL",
+              "WEBRip",
+              "HDTV",
+              "DVDRip"
+            ],
+            "title": "Preferredsource",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "enum": [
+                "BluRay",
+                "WEB-DL",
+                "WEBRip",
+                "HDTV",
+                "DVDRip"
+              ],
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "minResolution",
+          "audio",
+          "sources",
+          "codecs",
+          "preferredSource",
+          "preferredCodec"
+        ],
+        "title": "GeneralProfileModel",
+        "type": "object"
       },
       "GenreId": {
         "description": "The contract's closed genre tokens; the interface names each one.",
@@ -17298,6 +17385,7 @@
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
+          "step.scrape.episode_title_differs",
           "step.scrape.piece_held",
           "step.scrape.names_another",
           "step.scrape.medium_gone",
@@ -22773,6 +22861,65 @@
           }
         },
         "summary": "Grab Season For Follow"
+      }
+    },
+    "/acquisition/general-profile": {
+      "get": {
+        "description": "The general quality profile, which every acquisition starts from and may change for itself alone.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    It, as the settings hold it now.",
+        "operationId": "readGeneralProfile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneralProfileModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read General Profile"
       }
     },
     "/acquisition/journeys/{journeyId}": {

@@ -2198,6 +2198,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/general-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The general quality profile, which every acquisition starts from and may change for itself alone
+         * @description ONE PROFILE FOR THE WHOLE APPLICATION (the operator, 2027-01-02), written in the settings alone (`acquire.min_resolution`, `acquire.accepted_audio`, `acquire.accepted_sources`, `acquire.accepted_codecs`, `acquire.preferred_source`, `acquire.preferred_codec`) and read by whoever may ask for a medium. What an acquisition changes, it changes for itself (`setAcquisitionProfile`).
+         */
+        get: operations["readGeneralProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/followed/{followedId}/profile": {
         parameters: {
             query?: never;
@@ -5207,6 +5227,29 @@ export interface components {
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
         };
+        GeneralProfile: {
+            /**
+             * @description the lowest resolution taken; `any` refuses none
+             * @enum {string}
+             */
+            minResolution: "any" | "720p" | "1080p" | "2160p";
+            /** @description the audio a release must carry, one of them at least */
+            audio: ("VF" | "VOSTFR" | "VO")[];
+            /** @description the sources accepted; a release that names another is refused, one that names none is not */
+            sources: ("BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip")[];
+            /** @description the video codecs accepted, read the same way */
+            codecs: ("x265" | "x264" | "AV1")[];
+            /**
+             * @description the source put first, or the ranking's order
+             * @enum {string}
+             */
+            preferredSource: "ranking" | "BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip";
+            /**
+             * @description the codec put first, or the ranking's order
+             * @enum {string}
+             */
+            preferredCodec: "ranking" | "x265" | "x264" | "AV1";
+        };
         JoinedProfile: {
             /** @description others' standing follow or request is joined: the add sets its own floor alone */
             joins: boolean;
@@ -5216,10 +5259,10 @@ export interface components {
         /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
             /**
-             * @description the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force
+             * @description the caller's own minimum resolution: `any` takes every one, null follows the general profile's; the highest among the requesters whose role holds the right is in force
              * @enum {string|null}
              */
-            floor?: "720p" | "1080p" | "2160p" | null;
+            floor?: "any" | "720p" | "1080p" | "2160p" | null;
             /** @description whether the acquisition also takes a release in the original version subtitled in French (VOSTFR); French audio stays the rule of every other (the operator, 2026-12-23), and always goes first in this one */
             subtitlesAccepted?: boolean;
             /** @description the whole override, replacing the one that stands; empty, the acquisition goes back to the profile */
@@ -5957,7 +6000,7 @@ export interface components {
          * @description why a step did what it did (K8-G8); the interface words each, with its parameters
          * @enum {string}
          */
-        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.nfo_no_id" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.torrent_not_completed" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.ratio" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.key_refused" | "step.scrape.question_unwritten" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.grab.replaced" | "step.grab.stopped" | "step.ratio.took" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.not_started" | "step.settings_unread" | "step.folder_lost" | "step.not_a_medium" | "step.nfo_no_id" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.size_differs" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.torrent_not_completed" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.ratio" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.extract_incomplete" | "step.clean.extract_renamed" | "step.clean.extract_partly" | "step.clean.archives_left" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.sample_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.key_refused" | "step.scrape.question_unwritten" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.image_missing" | "step.scrape.image_stand_in" | "step.scrape.image_unread" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.special_kept" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.episode_title_differs" | "step.scrape.piece_held" | "step.scrape.names_another" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.scrape.folder_removed" | "step.scrape.row_replaced" | "step.scrape.row_unknown" | "step.scrape.identity_mismatch" | "step.scrape.low_confidence" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.video_broken" | "step.verify.audio_missing" | "step.trailers.missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.grab.replaced" | "step.grab.stopped" | "step.ratio.took" | "step.follow.film_ended" | "step.follow.show_ended" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.special_kept" | "step.dispatch.special_not_renamed" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.length_unread" | "step.dispatch.shorter_kept" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.disk_failing" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
         /** @description One reason of a step: a code and its facts. */
         StepReason: {
             code: components["schemas"]["StepReasonCode"];
@@ -11600,6 +11643,30 @@ export interface operations {
                 };
             };
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readGeneralProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the profile, as the settings hold it now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralProfile"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

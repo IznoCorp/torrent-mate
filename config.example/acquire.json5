@@ -18,6 +18,17 @@
     // lists none: "VF" (French audio), "VOSTFR" (French subtitles only), "VO" (the
     // original version). A release outside the list is never taken.
     accepted_audio: ["VF"],
+    // ── The general quality profile ──────────────────────────────────
+    // What every acquisition starts from; a follow changes it for itself alone.
+    // The lowest resolution taken: "any", "720p", "1080p", "2160p".
+    min_resolution: "1080p",
+    // The sources and video codecs accepted. A release is refused only when its
+    // name states another one; all of them accepted refuses nothing.
+    accepted_sources: ["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"],
+    accepted_codecs: ["x265", "x264"],
+    // Put first among those accepted; "ranking" leaves the order to the ranking.
+    preferred_source: "ranking",
+    preferred_codec: "x265",
     // ── Cost limits: what a release may cost at most ─────────────────
     // Hard filters of the search, of the grab's own choice and of a release a
     // person picks.

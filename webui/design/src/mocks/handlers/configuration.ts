@@ -12,7 +12,8 @@ const UNKNOWN_FILE = "no configuration file carries that name";
 /** The settings each search and grab reads for itself: saved, they are in force at the next pass. */
 const READ_BY_EACH_PASS: ReadonlySet<string> = new Set([
   "acquire.max_episode_size_gb", "acquire.max_film_size_gb", "acquire.max_season_size_gb", "acquire.freeleech_only_trackers",
-  "acquire.prefer_low_ratio_cost",
+  "acquire.prefer_low_ratio_cost", "acquire.min_resolution", "acquire.accepted_sources", "acquire.accepted_codecs",
+  "acquire.preferred_source", "acquire.preferred_codec",
   // RWK's settings are read whole at each pass (`app/configuration/switches.py`).
   "rwk.mode", "rwk.trackers.c411.enabled", "rwk.trackers.v3x.enabled", "rwk.trackers.draupnirr.enabled",
 ]);

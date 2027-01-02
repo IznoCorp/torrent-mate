@@ -425,6 +425,21 @@ def test_the_freeleech_only_list_names_the_trackers_it_can_hold(
     assert found["acquire.accepted_audio"][1].choices is None
 
 
+def test_the_general_quality_profile_names_the_words_its_keys_take(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The page that sets it chooses among them: nothing is typed."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    sources = ("BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip")
+    codecs = ("x265", "x264", "AV1")
+    assert found["acquire.min_resolution"][1].choices == ("any", "720p", "1080p", "2160p")
+    assert found["acquire.accepted_sources"][1].choices == sources
+    assert found["acquire.accepted_codecs"][1].choices == codecs
+    assert found["acquire.preferred_source"][1].choices == ("ranking", *sources)
+    assert found["acquire.preferred_codec"][1].choices == ("ranking", *codecs)
+
+
 def test_a_category_a_codec_and_a_resolution_name_the_words_they_take(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:

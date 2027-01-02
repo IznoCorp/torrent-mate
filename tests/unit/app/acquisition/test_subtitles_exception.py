@@ -111,8 +111,11 @@ def test_the_exception_holds_for_its_acquisition_alone(world: FollowWorld) -> No
     assert view.subtitles_accepted is True
     asked_item, other_item = (world.store.wanted.get(one) for one in rows)
     assert asked_item is not None and other_item is not None
-    assert _kept(resolve_effective_profile(world.store, asked_item)) == [DUBBED.title, SUBTITLED.title]
-    assert _kept(resolve_effective_profile(world.store, other_item)) == [DUBBED.title]
+    assert _kept(resolve_effective_profile(world.store, asked_item, QualityProfile())) == [
+        DUBBED.title,
+        SUBTITLED.title,
+    ]
+    assert _kept(resolve_effective_profile(world.store, other_item, QualityProfile())) == [DUBBED.title]
 
 
 def test_withdrawn_the_acquisition_is_french_only_again(world: FollowWorld) -> None:

@@ -164,6 +164,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // the server does — the mark settles it for everybody.
   dismissClosure: null,
   rescrapeJourney: PILOT,
+  readGeneralProfile: "acquisition.request",
   readJoinedProfile: "acquisition.request",
   setAcquisitionProfile: "acquisition.quality.own",
   setAcquisitionPause: "acquisition.pause.own",

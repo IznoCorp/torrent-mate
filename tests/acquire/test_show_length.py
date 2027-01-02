@@ -114,7 +114,7 @@ def _wanted(
         store=store,
         orchestrator=orchestrator,
         event_bus=EventBus(),
-        config=SimpleNamespace(acquire=AcquireConfig()),  # type: ignore[arg-type]
+        config=SimpleNamespace(acquire=AcquireConfig(min_resolution="any")),  # type: ignore[arg-type]
     )
     return service, wid
 
