@@ -1559,6 +1559,8 @@ class StagedMedia:
         if alone is None and (root / staged.folder.name).exists():
             raise PlaceTaken(f"{folder_name(entry)} already holds a folder of that name")
         self._guard(staged.folder, root / staged.folder.name)
+        if alone is not None:
+            self._own_to_file(staged.folder, root / release_home(alone[0], staged.folder).name, alone[0])
         self._refuse_if_run(staged.folder, act)
         with self._claimed(staged.folder, "reclassification"):
             mine = self._acting(staged.folder, journey_id, journeys)
@@ -1709,6 +1711,38 @@ class StagedMedia:
             marked = replace(Before.of(record), moving=moving, folder_id=folder_id)
             self._store.tunnels.record_reclassification(replace(record, before_json=marked.to_json()))
 
+    def _own_to_file(
+        self, folder: Path, target: Path, mine: Tunnel
+    ) -> tuple[OwnFiles, Reclassification | None, list[str]]:
+        """Read what one journey's own files would move to a place, refused when nothing can go there.
+
+        ASKED BEFORE ANYTHING IS STOPPED TOO: a filing that cannot be done never costs a neighbour its work.
+
+        Args:
+            folder: The folder, which others use.
+            target: The place of its files.
+            mine: The journey.
+
+        Returns:
+            Its files; its own record of that place, this very act cut short or what an undo left there; the files
+            that record names and that are there.
+
+        Raises:
+            StagedMediumChanged: No file is surely the journey's.
+            PlaceTaken: Something else has that place, or that of one of its files.
+        """
+        own = self._own(folder, mine)
+        there = self._store.tunnels.reclassification_to(str(target))
+        earlier = there if there and there.from_path == str(folder) and Before.of(there).part_of == mine.id else None
+        known = Before() if earlier is None else Before.of(earlier)
+        went = [one for one in known.files if os.path.lexists(target / one)]
+        cut_short = earlier is not None and not known.rest
+        if own is None or not (own.going or (cut_short and went)):
+            raise StagedMediumChanged(f"no file of {folder.name!r} is surely of tunnel {mine.id}")
+        if (target.exists() and earlier is None) or any(os.path.lexists(target / one) for one in own.going):
+            raise PlaceTaken(f"{target.parent.name} already holds a folder of that name, or a file of these")
+        return own, earlier, went
+
     def _file_own_away(
         self,
         actor: Actor,
@@ -1741,17 +1775,9 @@ class StagedMedia:
             InTunnel: A journey of the folder runs, which reads or moves it whole: nothing moved.
             StagingMoveFailed: A file could not be moved.
         """
-        own = self._own(folder, mine)
-        there = self._store.tunnels.reclassification_to(str(target))
-        # ITS OWN RECORD OF THAT PLACE: this very act cut short, or what an undo left there.
-        earlier = there if there and there.from_path == str(folder) and Before.of(there).part_of == mine.id else None
+        own, earlier, went = self._own_to_file(folder, target, mine)
         known = Before() if earlier is None else Before.of(earlier)
-        went = [one for one in known.files if os.path.lexists(target / one)]
         cut_short = earlier is not None and not known.rest
-        if own is None or not (own.going or (cut_short and went)):
-            raise StagedMediumChanged(f"no file of {folder.name!r} is surely of tunnel {mine.id}")
-        if (target.exists() and earlier is None) or any(os.path.lexists(target / one) for one in own.going):
-            raise PlaceTaken(f"{target.parent.name} already holds a folder of that name, or a file of these")
         new_id = media_id_for(target.relative_to(self._config.paths.staging_dir).as_posix())
         with self._store.immediate():
             waits = [one for one in self._using(folder) if one.block_reason is BlockReason.IDENTITY_PENDING]
@@ -2020,7 +2046,7 @@ class StagedMedia:
         except (PlaceTaken, NotReclassified, StagingMoveFailed) as refused:
             log.warning("app.tunnels.staging.cut_undo_given_up", folder=str(filed), error=str(refused))
             # NOT ANOTHER MOVE'S MARK: its process may have ended this one, and a person filed the folder away again.
-            if (now := self._store.tunnels.reclassification_to(str(filed))) is not None and now.at == found.at:
+            if (now := self._store.tunnels.reclassification_to(str(filed))) is not None and now.medium == found.medium:
                 self._mark_moving(filed, None)
             return False
 
