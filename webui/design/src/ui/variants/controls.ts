@@ -317,13 +317,15 @@ export const filterZone = cva(
     "desk:[&>.pillbar]:flex-1 desk:[&>.pillbar]:min-w-0 desk:[&>.pillbar]:mt-0",
   {
     variants: {
-      // IN A SCREEN'S OWN COLUMN, under what heads it: as wide as the port, and it stays while the list runs under it.
-      inScreen: {
-        true: "pt-2 sticky top-0 z-20 -mx-7 [&>.pillbar:first-child]:mt-0 @min-[900px]/port:mx-0 @min-[900px]/port:px-0",
-        false: "pt-0 desk:mx-7 desk:px-0 desk:pt-5",
+      place: {
+        // IN A SCREEN'S OWN COLUMN, under what heads it: as wide as the port, and it stays while the list runs under it.
+        screen: "pt-2 sticky top-0 z-20 -mx-7 [&>.pillbar:first-child]:mt-0 @min-[900px]/port:mx-0 @min-[900px]/port:px-0",
+        page: "pt-0 desk:mx-7 desk:px-0 desk:pt-5",
+        // IN A PAGE'S BODY, whose own margins it would otherwise stand in twice.
+        body: "pt-0 -mx-7 -mt-5 desk:mx-0 desk:mt-0 desk:px-0",
       },
     },
-    defaultVariants: { inScreen: false },
+    defaultVariants: { place: "page" },
   },
 );
 

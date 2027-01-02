@@ -2,14 +2,13 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useEngineDrawing } from "../../lib/engine-drawing";
 import { holdPlace } from "../../lib/hold-place";
 import { useUiState, writeUiState } from "../../lib/store-access";
-import { Icon } from "../../ui/icon";
 import { PillSelect } from "../../ui/pill-select";
+import { SearchField } from "../../ui/search-field";
 import { SplitView } from "../../ui/split-view";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
-import { actionButton, emptyNote, filterZone, pillBar, pillScroll, searchField, searchInput } from "../../ui/variants";
+import { actionButton, emptyNote, filterZone, pillBar, pillScroll } from "../../ui/variants";
 import { ViewingDetail } from "./detail";
 import { grouped, instantOf, type Row } from "./grouping";
 import { choicesQuery, filtersOf, viewingsQuery, type Choices, type Filters } from "./queries";
@@ -20,17 +19,13 @@ import { dayHeadingOf, nameOf } from "./words";
 /** The search and the four pills. A pill with nothing to choose between is not drawn: one's own history has no account to pick. */
 function HistoryFilters({ filters, choices }: { filters: Filters; choices: Choices | undefined }): ReactElement {
   const { t } = useTranslation();
-  const { icons } = useEngineDrawing();
   const person = choices?.people.find((one) => String(one.id) === filters.person);
   const device = choices?.devices.find((one) => String(one.id) === filters.device);
   return (
-    <div className={filterZone()} data-part="playback/filters">
-      <div className={searchField()}>
-        <Icon paths={icons.search} />
-        <input className={searchInput()} type="search" value={filters.q} data-part="playback/search"
-          placeholder={t("screens.playback.search")} aria-label={t("screens.playback.search")}
-          onChange={(event) => writeUiState({ playQuery: event.target.value })} />
-      </div>
+    <div className={filterZone({ place: "body" })} data-part="playback/filters">
+      <SearchField id="playback-search" value={filters.q} label={t("screens.playback.search")} placeholder={t("screens.playback.search")}
+        clearLabel={t("screens.acquisition.clearLabel")} clear={{ "data-clear-filter": "playQuery" }}
+        onSearch={(words) => writeUiState({ playQuery: words })} />
       <div className={pillBar()}>
         <div className={pillScroll()} data-part="pill/list">
           {(choices?.people.length ?? 0) > 1 || filters.person ? (
