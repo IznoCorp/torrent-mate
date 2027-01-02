@@ -650,7 +650,7 @@ def test_staging_deploy_starts_exactly_the_preprod_apps() -> None:
 
 
 def test_dev_s_supervisor_is_the_preprod_s_on_dev_s_own_files() -> None:
-    """Declared beside the design host, on the worktree that serves it; every setting of its process is the preprod's."""
+    """Declared beside the design host, on the worktree that serves it; its process is set as the preprod's."""
     dev = _get_app_by_name(_parse_ecosystem_apps(_DESIGN_ECOSYSTEM_PATH), "torrentmate-supervisor-dev")
     preprod = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _PREPROD_WATCH)
     own = {
