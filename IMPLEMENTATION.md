@@ -413,5 +413,25 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
   existed; missing: a measurement on a normal day, and of the preprod.
+- **An account's ratio kept up** (torrent-mate#173) — the account's figures are read and
+  RWK takes free releases. Missing: his choice whether RWK stops once a tracker stands at its target, and whether
+  each tracker gets its own disk ceiling besides the shared one; no reading from the client replaces a missing
+  one from the tracker.
+- **One disk budget for everything** (torrent-mate#174) — the library disks, the staging area and RWK each hold
+  their own floor or ceiling. Missing: one authority that reads the free space for them all, a filing going
+  before what downloads to seed.
+- **RWK making room by itself** (torrent-mate#175) — nothing is removed before its seeding time, and nothing is
+  removed by RWK at all. Missing: his word for a removal without a gesture, the least profitable first, through
+  the deletion authority (`docs/features/rwk/DESIGN.md`, « When it is full »).
+- **A page of the verify checks** (torrent-mate#187) — « Maintenance » runs the library's validation whole. Missing:
+  the checks listed, one run by itself, its results read; a page he has not seen drawn.
+- **A tracker or provider order changed without a restart** (torrent-mate#188, torrent-mate#191) — what only a
+  search or a grab reads applies at the next pass; the web and the supervisor take the rest at a restart, asked
+  from the settings. Missing: a swap inside a running process, and his word that the restart is not enough.
+- **The library renewed by itself** (torrent-mate#194) — the recommendations of better copies are listed and
+  downloaded by nothing. Missing: his choice that such a download may start alone, since it spends his ratio and
+  replaces a file, and under what limits.
+- **A model helping to settle what is left to a person** (torrent-mate#195) — an ambiguous match, an
+  inconsistency, never acting alone. Missing: everything, and his choice of a model run here or elsewhere.
 - **Not asked by him, listed by the earlier sessions:** admin impersonation,
   pausing one download from a screen.
