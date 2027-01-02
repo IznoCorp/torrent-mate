@@ -30,3 +30,6 @@ How it is read:
   sheet no row bears an act (`docs/reference/interface-behaviours.md`): a held episode's row opens the bottom panel, where
   « Lire sur … » stands, for who holds `playback.command`. The seasons are the one pill of every list.
 - On a phone, nothing used often stands at the top centre of a screen; it goes under the thumb, inside the safe areas.
+
+- **No case of its own for a brand, a model or a version** (2027-01-02): « c'est une fonctionnalité générique […] l'app est utilisé en dehors de ce
+  foyer, et est générique. » What Plex does not announce is not shown, and nothing explains its absence. Replaces the state « too old ».

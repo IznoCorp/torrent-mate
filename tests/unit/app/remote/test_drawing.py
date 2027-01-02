@@ -258,28 +258,24 @@ def test_a_device_ready_once_is_seen_and_the_module_stays(server: FakePlex, stor
     assert service.ever_ready() is True
 
 
-def test_an_application_too_old_is_a_state_of_its_own_until_it_is_listed(server: FakePlex, store: AppStore) -> None:
-    """The version it has and the one needed; ready by itself after the update."""
+def test_what_plex_does_not_announce_is_nowhere_whatever_its_version(server: FakePlex, store: AppStore) -> None:
+    """Heard playing at home, and never announced: not listed, refused, no reason given; ready once announced."""
     store.playback.put_device("atv-1", seen_at=_NOW, version="2026.24.1")
     server.json("/clients", {"size": 0})
     clock = [_NOW]
     service = _remote(server, store)
     service._clock = lambda: clock[0]  # noqa: SLF001 — the listing is read again later
+    actor = _actor(*_HOUSEHOLD)
 
-    [device] = service.read_devices(_actor(*_HOUSEHOLD))
-    remote = service.read_remote(_actor(*_HOUSEHOLD), _device(store))
-    refused = _refused(lambda: service.command(_actor(*_HOUSEHOLD), _device(store), "pause", expects=(None, None)))
+    assert service.read_devices(actor) == [] and service.ever_ready() is False
+    assert _refused(lambda: service.read_remote(actor, _device(store))) is RefusalCode.REMOTE_NOT_LISTED
+    assert service.read_devices(_actor(*_ALL)) == []
+    assert _sent(server) == []
 
-    assert (device.state, device.version, device.required_version) == ("outdated", "2026.24.1", "2027.0")
-    assert (remote.state, remote.version, remote.required_version) == ("outdated", "2026.24.1", "2027.0")
-    assert refused is RefusalCode.REMOTE_OUTDATED
-    assert service.ever_ready() is False and _sent(server) == []
-
-    server.json("/clients", {"Server": [{"machineIdentifier": "atv-1", "version": "2027.0.0"}]})
+    server.json("/clients", {"Server": [{"machineIdentifier": "atv-1", "version": "2026.24.1"}]})
     clock[0] += 60
 
-    assert [one.state for one in service.read_devices(_actor(*_HOUSEHOLD))] == ["ready"]
-    assert service.ever_ready() is True
+    assert [one.state for one in service.read_devices(actor)] == ["ready"]
 
 
 def test_phones_tablets_and_browsers_are_not_commanded(server: FakePlex, store: AppStore) -> None:

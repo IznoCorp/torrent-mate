@@ -14,11 +14,6 @@ type Device = Schemas["RemoteDevice"];
 
 /** What a television's card says under its name. */
 function stateOf(one: Device, t: ReturnType<typeof useTranslation>["t"]): string {
-  if (one.state === "outdated") {
-    return one.version && one.requiredVersion
-      ? t(`${say}panel.outdated`, { version: one.version, required: one.requiredVersion })
-      : t(`${say}panel.outdatedUnknown`);
-  }
   if (one.state === "seen") return t(`${say}panel.silent`);
   return one.playing ? [titleOf(one.playing), subOf(one.playing)].filter(Boolean).join(" · ") : t(`${say}panel.ready`);
 }
@@ -48,7 +43,6 @@ export function TelevisionCards({ devices, chosen, onOpen }: {
           <span className="min-w-0">
             <span className="block text-5 font-semibold">{one.device.name}</span>
             <span className="block text-3 text-muted-foreground">{stateOf(one, t)}</span>
-            {one.state === "outdated" ? <span className="block text-3 text-muted-foreground">{t(`${say}panel.outdatedMore`)}</span> : null}
             {one.state === "ready" && one.playing && one.playingState ? (
               <span className="mt-2 block">
                 <Chip tone={one.playingState === "paused" ? "warning" : "success"} label={t(`${say}cards.${one.playingState}`)} />

@@ -60,6 +60,7 @@ from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.acquire.suggestion_popular import row_tokens
 from personalscraper.acquire.viewed_suggestions import viewed_keys
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition._deck_order import in_turn
 from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
@@ -598,6 +599,7 @@ class Suggestions:
                 stands,
                 book,
                 seasons.get(_key_of(row)),
+                sees=actor.holds(Right.PLAYBACK_VIEW),
             )
             for row, card, stands in served
         )
@@ -1191,6 +1193,8 @@ def _medium_of(
     standing: Standing | None,
     book: TitleBook | None,
     season: NewSeason | None = None,
+    *,
+    sees: bool,
 ) -> SuggestedMedium:
     """Map a deck row to a card.
 
@@ -1202,11 +1206,14 @@ def _medium_of(
         standing: What already stands of the title.
         book: The library's titles, for a title that stands: one title per medium (row 811).
         season: The season a show with a new one is proposed for.
+        sees: Whether the reader may see viewings (``playback.view``). NOBODY ELSE IS TOLD THAT THEIRS ARE KEPT (the
+            operator, 2027-01-02): a card drawn from them is then ``for_you``, and names no title.
 
     Returns:
         The card; its cursor continues the deck past the row.
     """
     ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+    hidden = row.reason == "similar_to_viewed" and not sees
     title = row.title
     if standing is not None and book is not None and ref is not None:
         title = book.of(ref, "movie" if row.kind == "movie" else "show", title)
@@ -1221,10 +1228,10 @@ def _medium_of(
         year=row.year,
         rating=row.rating,
         poster=row.poster,
-        reason=row.reason,
-        seed_key=row.seed_key,
+        reason="for_you" if hidden else row.reason,
+        seed_key="" if hidden else row.seed_key,
         cursor=_cursor_to(card, key),
         suggestion_id=_suggestion_id(_key_of(row)),
-        reason_titles=() if seed_title is None else (seed_title,),
+        reason_titles=() if seed_title is None or hidden else (seed_title,),
         ids=ref,
     )

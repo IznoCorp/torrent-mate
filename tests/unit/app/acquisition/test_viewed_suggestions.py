@@ -23,6 +23,7 @@ from personalscraper.acquire.viewed_suggestions import (
 )
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.app.accounts.model import PlexLink
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
 from personalscraper.app.acquisition.suggestions import SuggestionPage, Suggestions
 from personalscraper.app.acquisition.viewed_titles import seen_titles, viewed_seeds, watched_by_accounts
@@ -143,9 +144,13 @@ def _service(tmp_path: Path, app_store: AppStore, library: _Library | None = Non
     )
 
 
+#: The rights of who may see viewings, and is told its suggestions come from its own.
+_SEES = frozenset({Right.ACQUISITION_REQUEST, Right.PLAYBACK_VIEW})
+
+
 def _read(service: Suggestions, account: str, after: str | None = None, limit: int = 20) -> SuggestionPage:
-    """The test's read."""
-    return service.read(_actor(account), after, limit=limit)
+    """The test's read, by an account that may see viewings."""
+    return service.read(_actor(account, _SEES), after, limit=limit)
 
 
 def _told(page: SuggestionPage) -> list[tuple[str, str, tuple[str, ...]]]:
@@ -180,6 +185,20 @@ def test_each_account_reads_its_own_cards_first_with_its_own_reason_and_total(
     assert [card.provider_id for card in mine.items] == ["700", "701", "900"]
     assert [card.provider_id for card in plain.items] == ["900"]
     assert [page.totals["movie"] for page in (mine, other, plain) if page.totals] == [3, 3, 1]
+
+
+def test_who_may_not_see_viewings_is_never_told_theirs_are_kept(
+    tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore
+) -> None:
+    """The same cards in the same order, without a word of what was watched (the operator, 2027-01-02)."""
+    _two_viewers(app_store, acquire)
+    service = _service(tmp_path, app_store)
+
+    page = service.read(_actor(_MINE), None)
+
+    assert _told(page)[:2] == [("700", "for_you", ()), ("701", "for_you", ())]
+    assert [card.provider_id for card in page.items] == [card.provider_id for card in _read(service, _MINE).items]
+    assert "similar_to_viewed" not in repr(page) and "Watched" not in repr(page)
 
 
 def test_an_account_with_no_viewing_reads_what_it_read_before(

@@ -10,7 +10,7 @@ import { command, forgetRemote, jump, observe, play, queueAct, remoteState, rese
 import { addAfter } from "./remote-start";
 
 const REMOTE: Remote = {
-  device: { id: 1, name: "Télé du salon", kind: "appleTv" }, state: "ready",
+  device: { id: 1, name: "Télé du salon", kind: "television" }, state: "ready",
   controls: ["play", "pause", "stop", "seek", "next", "previous", "jump", "audio", "subtitles"],
   audio: [{ id: 1, label: "Français", selected: true }], subtitles: [{ id: 1, label: "Français", selected: false }],
   now: {

@@ -11,7 +11,7 @@ let next = 100;
 /** One viewing of an episode, started at an hour and watched for half of one. */
 function episode(number: number, startedAt: number, more: Partial<Viewing> = {}): Viewing {
   return {
-    id: next--, person: PERSON, device: { id: 1, name: "Apple TV", kind: "appleTv" }, finished: true, marked: false,
+    id: next--, person: PERSON, device: { id: 1, name: "Télé", kind: "television" }, finished: true, marked: false,
     played: { kind: "episode", showTitle: "Atelier Zéro", season: 1, episode: number, medium: { provider: "tvdb", providerId: "9" } },
     startedAt, endedAt: startedAt + HOUR / 2, watchedSeconds: HOUR / 2, ...more,
   };

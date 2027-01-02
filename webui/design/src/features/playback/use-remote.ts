@@ -42,7 +42,7 @@ export function useTelevisions(): Televisions {
  */
 export function televisionOf(devices: readonly Device[], stored: number | null): Device | undefined {
   const ready = devices.filter((one) => one.state === "ready");
-  return devices.find((one) => one.device.id === stored && one.state !== "outdated")
+  return devices.find((one) => one.device.id === stored)
     ?? ready.find((one) => one.playing) ?? ready[0] ?? devices[0];
 }
 

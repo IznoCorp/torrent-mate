@@ -337,7 +337,7 @@ The job ids, their default cadence per environment and which of them are heavy a
 | `playback.record` | bool | true | The supervisor hears the Plex server, records the viewings and imports the server's history. Off, nothing is asked of Plex for it. |
 | `playback.keep_days` | int ≥ 1 or null | null | How long a viewing is kept; `null` keeps everything, the server's whole history included. |
 | `playback.remote` | bool | true | The remote acts: commands, « Lire sur », the queue, ending a playback. `false` hides everything of it; read at the web process's start. |
-| `playback.remote_devices` | list of Plex identifiers or null | null | The devices that may be commanded. `null`: every device in `prod`, **none** in `dev` and `staging`, which share the real Plex server. `personalscraper remote-devices` prints the identifiers. |
+| `playback.remote_devices` | list of Plex identifiers or null | null | The devices that may be commanded. `null`: every device Plex announces, in `prod` and `staging`, and **none** in `dev`, where automated trials run beside the real Plex server. `personalscraper remote-devices` prints the identifiers. |
 
 `web.plex_sign_in_only` wins: with it nothing is heard. What is asked of Plex, and how often:
 [`plex-playback-api.md`](plex-playback-api.md).

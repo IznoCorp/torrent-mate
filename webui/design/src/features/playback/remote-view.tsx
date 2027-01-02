@@ -58,22 +58,6 @@ function useEmpty(
   const name = device.device.name;
   const other = <StateAct label={t(`${say}panel.other`)} part="remote/other" onClick={() => openPanel("devices", id)} />;
   const library = <StateAct label={t(`${say}empty.library`)} primary part="remote/library" data-go="lib" />;
-  if (device.state === "outdated" || remote?.state === "outdated") {
-    const version = device.version ?? remote?.version;
-    const required = device.requiredVersion ?? remote?.requiredVersion;
-    return {
-      body: (
-        <div className={emptyState()} data-part="remote/outdated">
-          <Icon paths={icons.power} />
-          <h3>{t(`${say}empty.outdatedTitle`, { device: name })}</h3>
-          <p>{version ? t(`${say}empty.outdatedHas`, { version }) : t(`${say}panel.outdatedUnknown`)}</p>
-          {required ? <p>{t(`${say}empty.outdatedNeeds`, { required })}</p> : null}
-          <p>{t(`${say}panel.outdatedMore`)}</p>
-        </div>
-      ),
-      acts: null,
-    };
-  }
   if (device.state === "seen" || remote?.state === "silent") {
     return {
       body: (
@@ -324,7 +308,7 @@ export function MoreActs({ deviceId }: { deviceId: number }): ReactElement {
 /** The screen's own button of the other acts, there only with a player. */
 export function ScreenMore({ device }: { device: Device }): ReactElement | null {
   const ui = useRemoteState();
-  const { remote } = useRemote(device.state === "outdated" ? null : device.device.id);
+  const { remote } = useRemote(device.device.id);
   return hasPlayer(remote, ui, device) ? <MoreActs deviceId={device.device.id} /> : null;
 }
 
@@ -356,7 +340,7 @@ export function RemoteView({ device, layout }: { device: Device; layout: Layout 
   const { t } = useTranslation();
   const id = device.device.id;
   const ui = useRemoteState();
-  const { remote, read, at, clock, lost } = useRemote(device.state === "outdated" ? null : id);
+  const { remote, read, at, clock, lost } = useRemote(id);
   const empty = useEmpty(device, remote, ui, lost);
   const player = hasPlayer(remote, ui, device);
   useKeys(layout === "pane" && player, remote, at);

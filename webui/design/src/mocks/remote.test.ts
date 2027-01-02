@@ -46,12 +46,9 @@ describe("the mocked televisions", () => {
     expect(JSON.stringify(ask("commandRemote", pause).payload)).toContain(code);
   });
 
-  it("list nothing while off, and an old application as old", () => {
+  it("list nothing while off", () => {
     remoteDials.off = true;
     expect(ask("readRemoteDevices").payload).toEqual({ devices: [], everReady: false });
-    remoteDials.off = false;
-    remoteDials.outdated = true;
-    expect(ask("readRemote").payload).toMatchObject({ state: "outdated", requiredVersion: "2027.0", controls: [] });
   });
 
   it("refuse to replace what plays unless it is named", () => {

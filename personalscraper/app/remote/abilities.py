@@ -13,7 +13,6 @@ from personalscraper.api.plex_playback import PlexPlayer
 from personalscraper.api.plex_remote import PlexTimeline, Sent
 from personalscraper.app.playback.events import RemoteMoved
 from personalscraper.app.playback.model import DeviceRow
-from personalscraper.app.remote.families import family_of
 from personalscraper.app.remote.model import Verb
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
@@ -63,12 +62,7 @@ class Abilities:
         Returns:
             The verbs.
         """
-        withheld = family_of(row.platform).withheld
-        return tuple(
-            verb
-            for control, verb in _CONTROLS
-            if control in line.controllable and control not in withheld and self._kept(row, control)
-        )
+        return tuple(verb for control, verb in _CONTROLS if control in line.controllable and self._kept(row, control))
 
     def editable(self, row: DeviceRow, player: PlexPlayer) -> bool:
         """Say whether a change of the queue is followed by a device.

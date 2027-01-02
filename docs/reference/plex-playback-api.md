@@ -35,7 +35,7 @@ everybody's; without it none of it is read nor its events relayed. It is the Adm
 everybody's history is recorded whoever may read it. `playback.command` is the remote, the home role's by default:
 the devices it may command and what is on the one commanded, through the remote's own reads, which name nobody (no
 watcher, no author of the last act, only whether it was the reader's) and list no screen playing away from home, nor
-a device never ready here (save one whose application is too old). Own viewings are those of the plex.tv identity
+a device never ready here. Own viewings are those of the plex.tv identity
 the account is linked to; without `playback.view`, « next episode » is offered only on a device whose last watcher
 is the account. `playback.stop` ends a playback, and means nothing without `playback.view`. The account says
 `remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on. Neither
@@ -57,13 +57,12 @@ reading of Plex Companion and on the study's trial script, against a fake server
   `/security/token` (never the owner's) and the server's address on the route to the device when `PLEX_URL` is a
   loopback, `/playQueues`, `/status/sessions/terminate`.
 - `/clients` at most every 10 s, and only when the remote, its devices or a playback is read by one who commands.
-- `conf/remote_scope.may_command` is asked before each request: a sandbox commands only the listed devices.
-- A device Plex does not list in `/clients` is not commanded. It is listed as `seen` when it was ready before, as
-  `outdated` when its application is older than the first that takes commands and it was heard at home, and not
-  listed otherwise. It becomes ready at the first listing after an update, with no restart.
-- Televisions take the same protocol, with no code per brand. What a family cannot announce (the first version
-  that takes commands, an ability to withhold) is one table, `app/remote/families.py`; a device of no family falls
-  back on what it announces. Phones, tablets and browsers are never commanded.
+- `conf/remote_scope.may_command` is asked before each request: every announced device, and in development the listed
+  ones alone.
+- A device Plex does not list in `/clients` is not commanded, and not shown: it is listed as `seen` only when it was
+  ready before. Nothing says why it is missing, and it is ready at the first listing that holds it, with no restart.
+- Televisions take the same protocol, with no code per brand, model or version (the operator, 2027-01-02: the
+  application is generic). Each is what it announces. Phones, tablets and browsers are never commanded.
 - `everReady` (`GET /remote/devices`) says whether any television ever took commands here.
 
 ### What the device takes, and what stands if it does not
@@ -90,6 +89,6 @@ One running session was captured (an Apple TV, direct play, 2027-01-01, field na
 `machineIdentifier`, `product`, `version`, `platform`, `local`, `relayed`, `state`, `userID`,
 `playbackSessionId`; `Session` carries `id`, `bandwidth`, `location`; a direct play has no `TranscodeSession` and
 `Part.decision=directplay`; the codecs are on `Media`. A converted playback was not captured: it is read as
-python-plexapi names it. An absent field is tolerated. That Apple TV (Plex 2026.24.1) is listed by no
-`/clients`: playing and not commandable is the normal case. The shapes of the history, `/accounts`, `/devices` and `/api/v2/home/users` were read on
+python-plexapi names it. An absent field is tolerated. A player may
+play and be listed by no `/clients`: playing and not commandable is a normal case. The shapes of the history, `/accounts`, `/devices` and `/api/v2/home/users` were read on
 the real server on 2027-01-01 (field names and types only).

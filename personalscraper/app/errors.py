@@ -93,7 +93,6 @@ class RefusalCode(StrEnum):
     PLAYBACK_ENDED = "playback.ended"
     PLAYBACK_PLEX_AWAY = "playback.plex_away"
     REMOTE_OFF = "remote.off"
-    REMOTE_OUTDATED = "remote.outdated"
     REMOTE_DEVICE_GONE = "remote.device_gone"
     REMOTE_NOT_LISTED = "remote.not_listed"
     REMOTE_MOVED = "remote.moved"

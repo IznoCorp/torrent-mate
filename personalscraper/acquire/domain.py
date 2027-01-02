@@ -54,9 +54,16 @@ WantedTrigger = Literal["manual", "automatic"]
 #: Why a title is suggested, as the CODE the interface words: it resembles one the reader watched
 #: (``viewed_suggestion``), one the library holds, or one an account follows (``suggestion.reason``); or the reader put
 #: it on its Plex watchlist, which no row of the deck says (``app.db``'s ``plex_watchlist``); or it is popular now; or
-#: it is a show of the library with a new season, which no row of the deck says either.
+#: it is a show of the library with a new season, which no row of the deck says either. ``for_you`` is what
+#: ``similar_to_viewed`` reads for who may not see viewings: no row says it.
 SuggestionReason = Literal[
-    "similar_to_viewed", "similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now", "new_season"
+    "similar_to_viewed",
+    "similar_to_owned",
+    "similar_to_followed",
+    "on_plex_watchlist",
+    "popular_now",
+    "new_season",
+    "for_you",
 ]
 #: How the last suggestions refresh's ask of one recommendation source ended (``suggestion_source.outcome``):
 #: a call answered; none answered and one was refused (401, 403); none answered and none was refused (an outage).
