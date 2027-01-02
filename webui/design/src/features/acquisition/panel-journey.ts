@@ -42,7 +42,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingCardLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
-import { causeSentence, plexCheckSaid, stopSaid } from "./card-markup";
+import { cardStanding, causeSentence, plexCheckSaid, stopSaid } from "./card-markup";
 import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
@@ -160,6 +160,20 @@ function stopOf(own: QueueCard | undefined): string | undefined {
   if (own === undefined || own.closure != null || failedStepOf(own) !== undefined || isStop(own.failedReason)) return undefined;
   const rung = own.ladder?.find((one) => one.state === "blocked" && one.reason !== undefined);
   return rung === undefined ? undefined : stopSaid(own, rung);
+}
+
+/**
+ * What a request with no journey yet waits on, in its card's own sentence: what its search refused, why its grab or
+ * the picked release was not taken, the identifier the trackers refuse. The ladder alone said « cherché » and no more.
+ *
+ * @param own The sheet's card, if any.
+ * @returns The sentence, or undefined for a card that names no such thing.
+ */
+function requestWaitsOn(own: QueueCard | undefined): string | undefined {
+  if (own === undefined || own.journeyId != null || own.closure != null) return undefined;
+  const named = own.grabFailed != null || own.pickHeld != null || own.trackerKeyRefused === true
+    || own.allFiltered === true || own.searchRefusals !== undefined;
+  return named ? cardStanding(own).sentence : undefined;
 }
 
 /**
@@ -571,6 +585,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
     || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const stop = held === null && waits === undefined ? stopOf(own) : undefined;
+  const why = requestWaitsOn(own);
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const copy = stages.find((stage) => stage.filing != null)?.filing ?? undefined;
@@ -630,6 +645,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
       ...(waits === undefined ? [] : [{ type: "note" as const, text: causeSentence(waits) }]),
+      // A REQUEST THAT WAITS SAYS WHY, in its card's own sentence.
+      ...(why === undefined ? [] : [{ type: "note" as const, text: why }]),
       // A JOURNEY STOPPED SAYS WHY, in its card's own sentence: a failed step says its whole one above the acts.
       ...(stop === undefined ? [] : [{ type: "note" as const, text: stop }]),
       // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:

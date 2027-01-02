@@ -317,6 +317,23 @@ export const TRACKER_DOOR: Door = {
     return { "data-go": TRACKERS_PAGE, "data-dial": dial };
   },
 };
+/**
+ * Whether a card waits on an identifier every tracker refused, with nothing of it on the disk: it is corrected in
+ * Trackers, and there is no folder to pick an identity over.
+ *
+ * @param card The card.
+ * @returns True when Trackers is its way out.
+ */
+export const keyRefusedOnly = (card: { trackerKeyRefused?: boolean; mediaId?: string | null; journeyId?: string | null }): boolean =>
+  card.trackerKeyRefused === true && card.mediaId == null && card.journeyId == null;
+
+/** The way to Trackers when no one tracker is named: every one of them refused. */
+export const trackersListDoor = (rights: Rights): CardAct | undefined => !rights.holds(TRACKER_DOOR.right) ? undefined : {
+  label: i18next.t(TRACKER_DOOR.label),
+  attributes: { "data-go": TRACKERS_PAGE, "data-dial": TRACKERS_TAB },
+  ...readUnless(rights, TRACKER_DOOR.settles),
+};
+
 // To Système, one of its sections in view.
 export const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
   label,
@@ -423,7 +440,7 @@ export function causeSentence(rung: Rung): string {
   if (rung.resumes !== "auto") return cause;
   if (rung.clientRefusal != null) return i18next.t(`surfaces.ladder.clientRefusals.${rung.clientRefusal}`);
   // A COPY IN PLACE KEEPS ITS DISK: that one lacks the room, whatever the others have.
-  if (reason === NO_ROOM && rung.disk != null) return i18next.t("surfaces.ladder.diskFull", { ...values, disk: rung.disk });
+  if (reason === NO_ROOM && rung.disk != null) return i18next.t("surfaces.ladder.diskFull", { disk: rung.disk, size: values.size });
   if (rung.disk != null && rung.diskState != null) return diskSentence(rung.disk, rung.diskState);
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;

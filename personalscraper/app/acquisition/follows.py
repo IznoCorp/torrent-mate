@@ -45,6 +45,7 @@ from personalscraper.acquire.cadence import (
     KEPT_OUTCOMES,
     KEY_REFUSED_OUTCOME,
     NOT_FOUND_OUTCOMES,
+    OUTAGE_OUTCOMES,
     REFUSAL_OUTCOMES,
 )
 from personalscraper.acquire.catalogue import joined_identity
@@ -84,6 +85,7 @@ from personalscraper.acquire.film_release import (
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
+from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME
 from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.season import without_covered
@@ -396,6 +398,7 @@ class FollowView:
             stops nothing.
         refused_by_profile: How many of its requests a change of the profile searches again, and downloads when a
             release then suits; 0 while the follow is paused.
+        search_unread: What stopped the latest search of a waiting row that concluded nothing; ``None`` otherwise.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
     """
@@ -427,6 +430,7 @@ class FollowView:
     search_set_aside: RefusedSearch | None = None
     pick_held: str | None = None
     search_key_refused: bool = False
+    search_unread: str | None = None
     release_date: str | None = None
     release_undated: bool = False
     release_unread: bool = False
@@ -2657,6 +2661,7 @@ class FollowService:
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
             search_key_refused=self._search_key_refused(store, row),
+            search_unread=self._search_unread(store, row),
             search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
@@ -2922,7 +2927,8 @@ class FollowService:
 
         Only a row still waiting counts, and only one the pass already visited: a row never searched is « not
         searched yet », and a verdict outside :data:`CONCLUDED_OUTCOMES` (or none recorded) is no statement
-        about what the trackers hold.
+        about what the trackers hold. A row queued again after a search that KEPT a release (its download left
+        before it was filed) concluded: what happened to the release is said by its grab.
 
         Args:
             store: The open acquire store.
@@ -2932,7 +2938,9 @@ class FollowService:
             True when one waiting, searched row's last verdict is not a conclusion.
         """
         return any(
-            item.status == _WAITING_ON_SEARCH and item.searched and item.last_search_outcome not in CONCLUDED_OUTCOMES
+            item.status == _WAITING_ON_SEARCH
+            and item.searched
+            and item.last_search_outcome not in CONCLUDED_OUTCOMES | KEPT_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
@@ -2952,6 +2960,25 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
+
+    def _search_unread(self, store: AcquireStore, row: FollowedSeries) -> str | None:
+        """What stopped the latest search of a waiting row that concluded nothing.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The contract's ``SearchUnread``; ``None`` when no waiting row's search was stopped so.
+        """
+        stopped = [
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == _WAITING_ON_SEARCH and item.last_search_outcome in OUTAGE_OUTCOMES
+        ]
+        latest = max(stopped, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
+        return None if latest is None else CAUSE_OF_OUTCOME[str(latest.last_search_outcome)]
 
     def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).
@@ -3063,7 +3090,7 @@ class FollowService:
         return AskCounts(
             found_nothing=len(nothing),
             all_filtered=len(filtered),
-            inconclusive=len(searched) - len(nothing) - len(filtered),
+            inconclusive=sum(item.last_search_outcome not in CONCLUDED_OUTCOMES | KEPT_OUTCOMES for item in searched),
             not_searched=len(never),
             found_others=sum(
                 item.last_search_outcome in _MET_OTHERS

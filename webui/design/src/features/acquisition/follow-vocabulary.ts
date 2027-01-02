@@ -7,7 +7,7 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { dateLabel, dayOf, isToday, timeOfDay, today } from "../../lib/clock";
-import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
+import { costDoor, filteredWord, refusalSentence, unreadSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
 import { onItsWaySaid, seasonStanding } from "../../lib/season-standing";
 import { rungStanding } from "../../lib/download-standing";
@@ -366,7 +366,7 @@ export function nextSearchSentence(
  */
 export function askSentence(
   follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate" | "searchUnderWay">
-    & Partial<Pick<Follow, "searchRefusals">>
+    & Partial<Pick<Follow, "searchRefusals" | "searchUnread">>
     & { status?: string; releaseUndated?: boolean; releaseUnread?: boolean },
   fire: string | null | undefined,
 ): string | null {
@@ -381,7 +381,9 @@ export function askSentence(
     && follow.status !== undefined && follow.status !== WAITING_STATUS;
   // SEVERAL ASKS REFUSED: the latest search says which row a cost limit refused, and by how much.
   const costly = (follow.askCounts?.allFiltered ?? 0) > 1 && costDoor(follow.searchRefusals, i18next.t) !== null;
-  const latest = others || costly
-    ? refusalSentence(follow, i18next.t) : null;
-  return [`${line}.`, latest === null ? null : `${latest}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
+  const latest = others || costly ? refusalSentence(follow, i18next.t) : null;
+  // WHAT STOPPED THE SEARCHES THAT CONCLUDED NOTHING, beside their count.
+  const unread = (follow.askCounts?.inconclusive ?? 0) > 0 ? unreadSentence(follow, i18next.t) : null;
+  return [`${line}.`, latest === null ? null : `${latest}.`, unread === null || unread === latest ? null : `${unread}.`,
+    nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
 }
