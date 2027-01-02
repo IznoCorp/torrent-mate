@@ -4437,6 +4437,7 @@
         "onDetail": "The engine searches and injects cross-seeds there.",
         "onEngineOffDetail": "Switched on for this tracker, but the engine is off: it neither searches nor injects anything there.",
         "offDetail": "No new cross-seed here any more; those in progress continue until they are stopped.",
+        "offNoneDetail": "No new cross-seed here any more, and none is in progress.",
         "offStoppedDetail": "No new cross-seed here any more, and those that were running have been stopped.",
         "label": "Cross-seed on {{tracker}}",
         "nextPass": "Takes effect on the engine's next pass.",

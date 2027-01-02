@@ -16,7 +16,6 @@ counted.
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -24,6 +23,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, Rung, Tunnel
 from personalscraper.conf.resolver import room_needed_gb
+from personalscraper.core import disk_space
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
@@ -254,7 +254,7 @@ def _lack_of_room(config: Config, disk: DiskConfig, staged: Path, destination: P
     from personalscraper.dispatch import copied_already_gb, folder_size_gb  # noqa: PLC0415 — the engine is reached lazily
 
     try:
-        free_gb = shutil.disk_usage(disk.path).free / _GIB
+        free_gb = disk_space.free_for_filing(disk.path) / _GIB
     except OSError:
         return None
     size_gb = folder_size_gb(staged)

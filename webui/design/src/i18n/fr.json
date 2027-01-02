@@ -4437,6 +4437,7 @@
         "onDetail": "Le moteur y cherche et y injecte les cross-seeds.",
         "onEngineOffDetail": "Activé sur ce tracker, mais le moteur est coupé : il n'y cherche ni n'y injecte rien.",
         "offDetail": "Plus aucun nouveau cross-seed ici ; ceux en cours continuent tant qu'on ne les coupe pas.",
+        "offNoneDetail": "Plus aucun nouveau cross-seed ici, et aucun n'est en cours.",
         "offStoppedDetail": "Plus aucun nouveau cross-seed ici, et ceux qui tournaient ont été coupés.",
         "label": "Cross-seed sur {{tracker}}",
         "nextPass": "Pris en compte à la prochaine passe du moteur.",

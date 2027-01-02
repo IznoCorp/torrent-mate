@@ -63,6 +63,7 @@ from personalscraper.conf.isolation import (
 )
 from personalscraper.conf.loader import validate_candidate
 from personalscraper.conf.models.config import Config
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.unread_videos import count_unread
@@ -366,11 +367,11 @@ def disk_lines(config: Config) -> list[Line]:
         lines.append(Line(True, f"the {len(mounted)} disks are mounted"))
     thresholds = config.thresholds
     for label, folder in (("data", config.paths.data_dir), ("staging", config.paths.staging_dir)):
-        free = shutil.disk_usage(folder).free / _GIB if folder.is_dir() else 0.0
+        free = disk_space.usage(folder).free / _GIB if folder.is_dir() else 0.0
         ok = folder.is_dir() and free >= thresholds.min_free_space_staging_gb
         text = f"{label} folder {folder}: {free:.0f} GB free (at least {thresholds.min_free_space_staging_gb})"
         lines.append(Line(ok, text))
-    room = max((shutil.disk_usage(disk.path).free / _GIB for disk in mounted), default=0.0)
+    room = max((disk_space.usage(disk.path).free / _GIB for disk in mounted), default=0.0)
     ok = bool(mounted) and room >= thresholds.min_free_space_disk_gb
     text = f"the roomiest disk has {room:.0f} GB free (at least {thresholds.min_free_space_disk_gb:.0f})"
     lines.append(Line(ok, text))

@@ -10,7 +10,6 @@ space is put on the bus as a disk-full warning, which the push relay delivers to
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -26,9 +25,15 @@ from personalscraper.api.torrent import (
     scoped_hashes,
     triage_skip_reason,
 )
+from personalscraper.core import disk_space
 from personalscraper.core.outages import OUTAGES
 from personalscraper.indexer.events import DiskFullWarning
-from personalscraper.ingest.deferral import REASON_INSUFFICIENT_SPACE, classify_deferrals, deferral_probe_dirs
+from personalscraper.ingest.deferral import (
+    REASON_INSUFFICIENT_SPACE,
+    classify_deferrals,
+    deferral_probe_dirs,
+    required_bytes,
+)
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
 
@@ -348,15 +353,15 @@ def _followed_item_label(row: ProvenanceRow) -> str:
     return row.kind or ""
 
 
-def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> float | None:
-    """Read a torrent's size in GiB from the client, or ``None`` when it cannot be read.
+def _torrent_of(torrent_client: TorrentLister | None, info_hash: str) -> TorrentItem | None:
+    """Read a torrent from the client, or ``None`` when it cannot be read.
 
     Args:
         torrent_client: The torrent client, or ``None``.
         info_hash: The torrent's info-hash.
 
     Returns:
-        The size in GiB, or ``None`` (no client, listing error, torrent gone).
+        The torrent, or ``None`` (no client, listing error, torrent gone).
     """
     if torrent_client is None:
         return None
@@ -365,7 +370,25 @@ def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> f
     except Exception:
         log.warning("watcher_followed_space_size_unavailable", info_hash=info_hash[:12], exc_info=True)
         return None
-    return items[0].size_bytes / _GIB if items else None
+    return items[0] if items else None
+
+
+def _promises_alone(torrent: TorrentItem | None, free_bytes: int, ingest_dir: Path, floor_bytes: int) -> bool:
+    """Whether only the copies under way defer a torrent: the disk itself has the room.
+
+    Args:
+        torrent: The torrent, ``None`` when it cannot be read.
+        free_bytes: What the disk says is free now.
+        ingest_dir: Where ingest puts it.
+        floor_bytes: The free space ingest keeps.
+
+    Returns:
+        ``True`` when ingest would take it with nothing promised. Without the torrent, only while something is
+        promised and the floor itself is kept.
+    """
+    if torrent is None:
+        return free_bytes >= floor_bytes and bool(disk_space.promised_by_filings(ingest_dir))
+    return free_bytes - required_bytes(torrent.content_path, torrent.size_bytes, ingest_dir) >= floor_bytes
 
 
 def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str, config: Config) -> str:
@@ -438,6 +461,9 @@ def _alert_followed_space_deferrals(
     minimum). The torrent's size and the free space are in the ``watcher_followed_deferred_space``
     log line.
 
+    A torrent that only the copies under way defer (the disk itself has the room) is not told nor remembered: a
+    shortage that follows is.
+
     A free space that cannot be read is no answer: the warning goes out with ``free_bytes=None``
     (pushed as ``system.disk_full.unreadable``), the torrent stays out of *alerted* so the next poll
     reads the disk again, and *told_unreadable* keeps that push to one per torrent while the
@@ -471,10 +497,12 @@ def _alert_followed_space_deferrals(
             continue
         if row is None:
             continue
-        try:
-            free_bytes: int | None = shutil.disk_usage(ingest_dir).free
-        except OSError:
-            free_bytes = None
+        free_bytes = disk_space.free_bytes(ingest_dir)
+        min_free_gb = config.thresholds.min_free_space_staging_gb
+        torrent = _torrent_of(torrent_client, info_hash)
+        # A copy under way is no shortage: nothing is told nor marked, and the next poll reads again.
+        if free_bytes is not None and _promises_alone(torrent, free_bytes, ingest_dir, min_free_gb * _GIB):
+            continue
         if free_bytes is None:
             if info_hash in told_unreadable:
                 continue  # read again at the next poll; already told while this failure lasts
@@ -482,8 +510,7 @@ def _alert_followed_space_deferrals(
         else:
             told_unreadable.clear()
             alerted.add(info_hash)
-        min_free_gb = config.thresholds.min_free_space_staging_gb
-        size_gib = _torrent_size_gib(torrent_client, info_hash)
+        size_gib = None if torrent is None else torrent.size_bytes / _GIB
         # Ingest defers on ``free - size < minimum``: the floor the free space must reach is the size plus the minimum.
         needed_gib = min_free_gb + (size_gib or 0.0)
         name = row.release_name or info_hash[:12]

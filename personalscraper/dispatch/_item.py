@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.core.listed_absent import listed_absent
@@ -72,8 +73,13 @@ from personalscraper.dispatch.commit_record import (
     is_video,
     remove_origin,
 )
-from personalscraper.dispatch.crash_recovery import give_back_parked, merge_tmp_dir, replace_tmp_dirs
-from personalscraper.dispatch.disk_scanner import get_disk_status
+from personalscraper.dispatch.crash_recovery import (
+    dispatch_tmp_dir,
+    give_back_parked,
+    merge_tmp_dir,
+    replace_tmp_dirs,
+)
+from personalscraper.dispatch.disk_scanner import DiskStatus, get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
 from personalscraper.dispatch.filing_signal import (
@@ -1043,6 +1049,34 @@ def _lacks_room(
     result.needed_disk = disk_id
 
 
+def _filing_free_gb(status: DiskStatus) -> float:
+    """The room a filing may count on a disk: what is free, less what the filings under way have still to write.
+
+    Args:
+        status: The disk as it was just read.
+
+    Returns:
+        It in GB; ``0.0`` for a disk that is not mounted or not read.
+    """
+    if not status.is_mounted:
+        return 0.0
+    return status.free_space_gb - (disk_space.promised_by_filings(status.config.path) or 0) / 1024**3
+
+
+def _room_promised(dest: Path, size_gb: float) -> AbstractContextManager[None]:
+    """Promise the room of a medium while it is copied onto its disk.
+
+    Args:
+        dest: The library folder it goes to.
+        size_gb: What is copied.
+
+    Returns:
+        The promise, for the block that copies.
+    """
+    stages = [dispatch_tmp_dir(dest), merge_tmp_dir(dest), replace_tmp_dirs(dest)[0]]
+    return disk_space.filing_promise(dest.parent.parent, int(size_gb * 1024**3), landing=stages)
+
+
 def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
     """Read one disk's free space again, as the template's gate reads it.
 
@@ -1056,7 +1090,7 @@ def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
     for disk_config in dispatcher._disk_configs:
         if disk_config.id == disk_id:
             status = get_disk_status(disk_config)
-            return status.free_space_gb if status.is_mounted else 0.0
+            return _filing_free_gb(status)
     return 0.0
 
 
@@ -1495,7 +1529,7 @@ def _dispatch_item_holding(
 
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
-    free_space_by_id = {s.config.id: s.free_space_gb if s.is_mounted else 0.0 for s in disk_statuses}
+    free_space_by_id = {s.config.id: _filing_free_gb(s) for s in disk_statuses}
     item_size_gb = _transfer.dir_size_gb(src, leave)
     if spec.media_type == "movie" and not dispatcher.dry_run:
         # A film a cut replacement parked is in no index and under no category: it would be filed again as a new one.
@@ -1699,17 +1733,18 @@ def _dispatch_item_holding(
             supersedes=supersedes,
             beside=beside,
         )
-        if kept_newer:
-            # The episodes a later choice holds wait beside the show while the rest is merged: gone with
-            # the staged show once it is filed, back in it only if the merge returns a failure; a raise
-            # leaves them aside, and the next pass holds the show.
-            aside = _set_aside(src, dest, kept_newer, leave)
-            beside = () if spec.media_type == "movie" or gone else specials_beside(src, dest, leave)
-            current_filing().say(specials_kept=beside)
-            outcome = _merge_beside(spec, src, dest, cap, aside, journal)
-            log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
-        else:
-            outcome = spec.transfer_fn(src, dest, cap)
+        with _room_promised(dest, item_size_gb):
+            if kept_newer:
+                # The episodes a later choice holds wait beside the show while the rest is merged: gone with
+                # the staged show once it is filed, back in it only if the merge returns a failure; a raise
+                # leaves them aside, and the next pass holds the show.
+                aside = _set_aside(src, dest, kept_newer, leave)
+                beside = () if spec.media_type == "movie" or gone else specials_beside(src, dest, leave)
+                current_filing().say(specials_kept=beside)
+                outcome = _merge_beside(spec, src, dest, cap, aside, journal)
+                log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
+            else:
+                outcome = spec.transfer_fn(src, dest, cap)
         result.action = filed_as if outcome.success else "error"
         if outcome.success:
             result.specials_kept = beside
@@ -1799,7 +1834,8 @@ def _dispatch_item_holding(
             supersedes=False,
             beside=(),
         )
-        success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
+        with _room_promised(dest, item_size_gb):
+            success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:
             for _evt in acquired_events:
