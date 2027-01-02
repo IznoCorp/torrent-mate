@@ -7094,6 +7094,9 @@
   },
   "notices": {
     "account": {
+      "plex": {
+        "refused": "Plex refused your saved sign-in: your watchlist is no longer read. Sign out, then sign in again with Plex."
+      },
       "sign_in": {
         "device": "New sign-in on {{device}}.",
         "unknown_device": "New sign-in on an unknown device."

@@ -7094,6 +7094,9 @@
   },
   "notices": {
     "account": {
+      "plex": {
+        "refused": "Plex a refusé votre connexion enregistrée : votre liste « à regarder plus tard » n'est plus lue. Déconnectez-vous, puis reconnectez-vous par Plex."
+      },
       "sign_in": {
         "device": "Nouvelle connexion sur {{device}}.",
         "unknown_device": "Nouvelle connexion sur un appareil inconnu."

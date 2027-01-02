@@ -29,6 +29,7 @@ class NoticeModel(ContractModel):
 
     id: int
     code: Literal[
+        "account.plex.refused",
         "account.sign_in.device",
         "account.sign_in.unknown_device",
         "acquisition.arrived.replaced",
