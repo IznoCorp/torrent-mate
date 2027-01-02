@@ -1155,6 +1155,7 @@ def _build_tunnel_services(
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import account_rights, requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.long_waits import LongWaits  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -1279,6 +1280,7 @@ def _build_tunnel_services(
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
+            long_waits=LongWaits(one_store.open, owner=lambda: owner_id),
             lost=AcquireLostSeeds(
                 one_store.open,
                 CorrectedMediaRead(app_store.tunnels, held_key, identification_under(config.paths.staging_dir)),

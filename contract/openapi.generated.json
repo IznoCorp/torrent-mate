@@ -229,7 +229,7 @@
       },
       "AcquisitionQueueModel": {
         "additionalProperties": false,
-        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.\n    closed: The closed journeys somebody already marked seen, the latest first.",
+        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.\n    long_waits: One card per show the reader follows that nothing has come of for two years.\n    closed: The closed journeys somebody already marked seen, the latest first.",
         "properties": {
           "arrivals": {
             "items": {
@@ -257,6 +257,13 @@
               "$ref": "#/components/schemas/QueueCardModel"
             },
             "title": "Inflight",
+            "type": "array"
+          },
+          "longWaits": {
+            "items": {
+              "$ref": "#/components/schemas/LongWaitModel"
+            },
+            "title": "Longwaits",
             "type": "array"
           },
           "lostSeeds": {
@@ -288,6 +295,7 @@
           "arrivals",
           "outages",
           "lostSeeds",
+          "longWaits",
           "closed"
         ],
         "title": "AcquisitionQueueModel",
@@ -6912,6 +6920,55 @@
           "sweep"
         ],
         "title": "Locks",
+        "type": "object"
+      },
+      "LongWaitModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``LongWait``: a show the reader follows that nothing has come of for two years.\n\nAttributes:\n    key: The show's key, by which it is kept or left.\n    title: Its title.\n    year: Its year, ``None`` when unknown.\n    poster: Its poster, ``None`` when none is known.\n    last_aired: The day of its last aired episode, ISO-8601.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lastAired": {
+            "title": "Lastaired",
+            "type": "string"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "year",
+          "poster",
+          "lastAired"
+        ],
+        "title": "LongWaitModel",
         "type": "object"
       },
       "LostSeedModel": {
@@ -20912,6 +20969,129 @@
           }
         },
         "summary": "Grab For Follow"
+      }
+    },
+    "/acquisition/followed/{followedId}/keep": {
+      "post": {
+        "description": "Keep a show nothing has come of for two years: it is no longer proposed to leave, to the caller.\n\nArgs:\n    followed_id: The show's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.\n    AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "operationId": "keepFollow",
+        "parameters": [
+          {
+            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+            "in": "path",
+            "name": "followedId",
+            "required": true,
+            "schema": {
+              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
+              "title": "Followedid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Keep Follow"
       }
     },
     "/acquisition/followed/{followedId}/pause": {

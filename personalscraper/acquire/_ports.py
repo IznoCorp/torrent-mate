@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
@@ -1058,6 +1059,23 @@ class SetAsideSubStore(Protocol):
 
 
 @runtime_checkable
+class LongWaitSubStore(Protocol):
+    """Writer + reader for the ``long_wait_kept`` table (migration 072)."""
+
+    def keep(self, followed_id: int, account_id: str, last_aired: date, *, at: int) -> None:
+        """Keep a show for an account, over whatever it answered before."""
+        ...
+
+    def kept_by(self, account_id: str) -> dict[int, tuple[date, int]]:
+        """Read, by follow, the air date an account kept it on and when."""
+        ...
+
+    def keepers(self, followed_id: int) -> dict[str, tuple[date, int]]:
+        """Read, by account, the air date it kept a follow on and when."""
+        ...
+
+
+@runtime_checkable
 class RequesterSubStore(Protocol):
     """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
 
@@ -1483,6 +1501,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def long_waits(self) -> LongWaitSubStore:
+        """``long_wait_kept`` sub-store (opens on access)."""
+        ...
+
+    @property
     def candidates(self) -> CandidateSubStore:
         """``wanted_candidate`` sub-store (opens on access)."""
         ...
@@ -1736,6 +1759,7 @@ __all__ = [
     "PublicationSubStore",
     "SeedSubStore",
     "SetAsideSubStore",
+    "LongWaitSubStore",
     "DownloadReadingsSubStore",
     "StallWatchSubStore",
     "SuggestionSubStore",

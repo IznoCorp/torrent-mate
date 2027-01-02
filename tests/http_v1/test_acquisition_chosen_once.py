@@ -227,6 +227,7 @@ def test_a_pick_that_took_nothing_says_why_to_who_picked(
 _ACTS: dict[str, tuple[str, str, Any]] = {
     "deleteFollow": ("DELETE", "followed/{key}", None),
     "deleteFollow, its request": ("DELETE", "followed/{key}?requestOnly=1", None),
+    "keepFollow": ("POST", "followed/{key}/keep", None),
     "updateFollow": ("PATCH", "followed/{key}", {"status": "disabled"}),
     "setAcquisitionProfile, floor": ("PUT", "followed/{key}/profile", {"floor": "720p"}),
     "setAcquisitionProfile, sources": ("PUT", "followed/{key}/profile", {"override": {"sources": ["BluRay"]}}),

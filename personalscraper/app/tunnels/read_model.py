@@ -101,6 +101,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.domain import SeasonReason
     from personalscraper.acquire.ratio_cost import RatioCost
+    from personalscraper.app.acquisition.long_waits import LongWait
     from personalscraper.dispatch.filing_progress import FilingProgress
 
 __all__ = [
@@ -611,6 +612,21 @@ class LostSeed:
     files_back: bool
 
 
+class LongWaitFacts(Protocol):
+    """Where the queue reads the shows proposed to leave the follows (over ``acquire.db``)."""
+
+    def of(self, account_id: AccountId) -> Sequence[LongWait]:
+        """Read the shows proposed to an account.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            Its own follows that nothing has come of for too long.
+        """
+        ...
+
+
 class LostSeedFacts(Protocol):
     """Where the queue reads the lost seeds (over ``acquire.db``)."""
 
@@ -867,6 +883,7 @@ class Queue:
         outages: One card per tracker that does not answer, while it does not (ruling A, 2026-12-10).
         lost_seeds: One card per torrent whose files left the disk while it was owed; none for a reader who
             may not see the trackers.
+        long_waits: One card per show the reader follows that nothing has come of for two years.
         closed: The closures somebody already marked seen, the latest closed first, at most
             :data:`_MOST_CLOSED`: nobody has anything to do about them, and their journey stays to be read.
     """
@@ -877,6 +894,7 @@ class Queue:
     arrivals: tuple[Card, ...]
     outages: tuple[TrackerOutage, ...] = ()
     lost_seeds: tuple[LostSeed, ...] = ()
+    long_waits: tuple[LongWait, ...] = ()
     closed: tuple[Card, ...] = ()
 
 
@@ -1925,6 +1943,7 @@ class CardReads:
         parked: Callable[[], Sequence[ParkedFolder]] | None = None,
         filings: Callable[[], Mapping[str, FilingProgress]] | None = None,
         lost: LostSeedFacts | None = None,
+        long_waits: LongWaitFacts | None = None,
         videos: Callable[[Path], Sequence[str] | None] | None = None,
         held_title: Callable[[Path, str], str | None] | None = None,
         held_key: Callable[[Path, str | None], str | None] | None = None,
@@ -1960,6 +1979,7 @@ class CardReads:
             filings: Reads where the copy of each tunnel on its dispatch stands, by tunnel id; ``None`` when
                 none is wired, and none is said.
             lost: The torrents whose files left the disk while they were owed; ``None`` when none is wired.
+            long_waits: The shows proposed to leave the follows; ``None`` when none is wired.
             videos: Reads the videos of a staged folder, by their path below it, ``None`` when it cannot be read;
                 ``None`` when none is wired, and no card says what its folder holds.
             held_title: Reads the title a library folder's own sheet gives a medium, by its key, ``None`` when the
@@ -1978,6 +1998,7 @@ class CardReads:
         self._name_of = name_of
         self._sheet_medium = sheet_medium
         self._lost = lost
+        self._long_waits = long_waits
         self._videos = videos
         self._held_title = held_title
         self._held_key = held_key
@@ -2076,6 +2097,11 @@ class CardReads:
             ),
             lost_seeds=(
                 tuple(self._lost.lost_seeds()) if self._lost is not None and actor.holds(Right.TRACKERS_VIEW) else ()
+            ),
+            long_waits=(
+                tuple(self._long_waits.of(actor.account_id))
+                if self._long_waits is not None and actor.holds(Right.ACQUISITION_FOLLOW)
+                else ()
             ),
             closed=self._closed(actor, walk.past, owners),
         )

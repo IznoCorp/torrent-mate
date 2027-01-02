@@ -2751,6 +2751,81 @@
         "x-unseeded": "an acknowledgement."
       }
     },
+    "/acquisition/followed/{followedId}/keep": {
+      "post": {
+        "operationId": "keepFollow",
+        "x-rights": "acquisition.follow",
+        "summary": "Keep a followed show nothing has come of for two years",
+        "description": "« Garder », in the panel of a show « À traiter » proposes to leave (the queue's `longWaits`): it is not proposed to the caller again until a new episode airs. Each follower answers for itself alone. « Ne plus suivre », beside it, is `deleteFollow`. Sent again, it answers the same. A film is refused, 400 `request.invalid` naming `kind`.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "it is kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "no follow answers to that key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement; the layer forgets the proposal it served."
+      }
+    },
     "/acquisition/followed/{followedId}/restore": {
       "post": {
         "operationId": "restoreFollow",
@@ -17540,6 +17615,13 @@
               "$ref": "#/components/schemas/LostSeed"
             }
           },
+          "longWaits": {
+            "type": "array",
+            "description": "ONE CARD PER SHOW THE READER FOLLOWS THAT NOTHING HAS COME OF FOR TWO YEARS, in « À traiter » (the operator, 2027-01-02): proposed to leave, each follower for itself; empty for an account without `acquisition.follow`",
+            "items": {
+              "$ref": "#/components/schemas/LongWait"
+            }
+          },
           "outages": {
             "type": "array",
             "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer.",
@@ -17560,6 +17642,7 @@
           "closed",
           "blocked",
           "inFlight",
+          "longWaits",
           "lostSeeds",
           "outages",
           "takeable"
@@ -23426,6 +23509,44 @@
           "since",
           "title",
           "tracker"
+        ]
+      },
+      "LongWait": {
+        "type": "object",
+        "description": "a show the reader follows that nothing has come of for two years, and nothing is announced of: ONE card in « À traiter », which proposes to leave it or to keep it. The two years run from the later of its last aired episode and the day the reader followed it. Nothing leaves by itself",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "the show's key, `<provider>:<providerId>`: what `keepFollow` and `deleteFollow` are addressed by"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null when unknown"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "null when none is known"
+          },
+          "lastAired": {
+            "type": "string",
+            "description": "the day of its last aired episode, ISO-8601"
+          }
+        },
+        "required": [
+          "key",
+          "lastAired",
+          "poster",
+          "title",
+          "year"
         ]
       },
       "EpisodeCorrection": {

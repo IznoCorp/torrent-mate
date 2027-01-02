@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -53,6 +54,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, tunnel_locks_dir_for
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+from tests._aired import seed_aired, seed_status
 
 _READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
 _PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS})
@@ -266,6 +268,32 @@ class TestReadAcquisitionQueue:
             {**card, "infoHash": "b" * 40, "filesBack": True},
         ]
         assert unseen == []
+
+    def test_a_show_silent_for_two_years_is_proposed_until_it_is_kept(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Served under ``acquisition.follow`` to who follows it; « Garder » takes it out of that account's queue."""
+        client = v1_client()
+        show = {"title": "Glass Harbour", "kind": "show", "provider": "tvdb", "providerId": 990072}
+        assert client.post("/acquisition/followed", json=show).status_code in (200, 201)
+        last = date.today() - timedelta(days=1000)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            [row] = store.follow.find_all_by_ref(MediaRef(tvdb_id=990072), kind="show")
+            assert row.id is not None
+            seed_status(store, row.id, "Continuing")
+            seed_aired(store, row.id, [(1, 1, "One", last.isoformat())], now=int(time.time()))
+        with closing(sqlite3.connect(str(test_config.acquire.db_path))) as conn, conn:
+            conn.execute("UPDATE acquisition_requester SET since = since - ?", (1000 * 86_400,))
+
+        def proposed(one: TestClient) -> list[dict[str, Any]]:
+            served: list[dict[str, Any]] = one.get("/acquisition/to-handle").json()["longWaits"]
+            return served
+
+        card = {"key": "tvdb:990072", "title": "Glass Harbour", "year": None, "poster": None}
+        assert proposed(client) == [{**card, "lastAired": last.isoformat()}]
+        assert proposed(v1_client(rights=_READER)) == []
+        assert client.post("/acquisition/followed/tvdb:990072/keep").json() == {"ok": True}
+        assert proposed(client) == []
 
     def test_a_direct_add_names_no_acquisition_and_an_engine_grab_names_its_own(
         self, v1_client: Callable[..., TestClient]

@@ -34,6 +34,7 @@ ACQUIRE: Final[dict[str, tuple[str, str]]] = {
     "download_marks": (CARRIED, "what was announced of a torrent"),
     "download_reading": (REBUILT, "read from the client"),
     "episode_set_aside": (CARRIED, "what a person stopped waiting for"),
+    "long_wait_kept": (CARRIED, "a show a person keeps, never to be proposed to leave again"),
     "explore_kept": (REBUILT, _PROVIDER),
     "followed_series": (CARRIED, "the follow"),
     "grab_cost": (CARRIED, "what a torrent cost the ratio"),

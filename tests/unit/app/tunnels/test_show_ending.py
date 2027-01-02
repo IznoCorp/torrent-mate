@@ -743,3 +743,38 @@ def test_a_journey_that_ends_no_follow_has_nothing_to_say(world: _World) -> None
     world.end(world.journey())
 
     assert follow_remark_of(world.app_db.parent, TunnelId("tunnel-1")) == ()
+
+
+@pytest.mark.parametrize("other_leaves", [False, True])
+def test_a_show_somebody_keeps_stays_until_a_new_episode(world: _World, other_leaves: bool) -> None:
+    """« Garder » holds the follow through the detection, whatever else kept it until then, and no longer than asked."""
+    world.status = "Continuing"
+    _joined(world, account="alice", at=1)
+    if other_leaves:
+        _joined(world, account="bob")
+    world.acquire.long_waits.keep(world.follow, "alice", _LONG_AGO, at=int(time.time()) - 60)
+    if other_leaves:
+        world.acquire.requesters.delete(world.follow, "bob")
+
+    assert DetectOutcome.SHOW_ENDED not in world.detect(dry_run=True)
+    world.detect()
+    assert world.followed
+
+    world.episodes[-1] = (2, 2, _LONG_AGO + timedelta(days=100))
+    world.detect()
+    assert not world.followed
+
+
+@pytest.mark.parametrize("case", ["ended", "left", "followed again since"])
+def test_an_answer_that_no_longer_speaks_holds_nothing(world: _World, case: str) -> None:
+    """An ended show leaves as ever; the answer of who left, or given before following again, is not one."""
+    world.status = "Ended" if case == "ended" else "Continuing"
+    # Since before the last episode, which alone would keep the follow.
+    since = int(time.time()) - 950 * 86_400
+    _joined(world, account="alice", at=since)
+    at = since - 60 if case == "followed again since" else int(time.time()) - 60
+    world.acquire.long_waits.keep(world.follow, "bob" if case == "left" else "alice", _LONG_AGO, at=at)
+
+    world.detect()
+
+    assert not world.followed

@@ -19,6 +19,7 @@ const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   ladder: "ladder",
   media: "media",
   outage: "outage",
+  "long-wait": "long-wait",
   "trigger-hold": "trigger-hold",
   unidentified: "unidentified",
   "same-id": "same-id",
