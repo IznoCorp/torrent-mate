@@ -62,7 +62,7 @@ export type StatusTone = NonNullable<NonNullable<Parameters<typeof statusDot>[0]
  */
 export const chip = cva(
   "chip inline-flex items-center gap-2 whitespace-nowrap rounded-full py-1 px-3 text-2 font-semibold " +
-    "leading-[15px] [background:var(--chip-background,var(--color-muted))] " +
+    "leading-[calc(15*var(--text-unit))] [background:var(--chip-background,var(--color-muted))] " +
     "[color:var(--chip-foreground,var(--color-muted-foreground))] " +
     "before:content-[''] before:flex-none before:w-[6px] before:h-[6px] before:rounded-full before:bg-current",
   {
@@ -108,7 +108,7 @@ export type ChipTone = NonNullable<NonNullable<Parameters<typeof chip>[0]>["tone
  * offers to copy or save it, and that menu REPLACES ours.
  */
 export const posterFrame = cva(
-  "self-stretch relative w-[84px] bg-muted overflow-hidden text-5 p-0 [border:0] " +
+  "self-stretch relative w-[84px] bg-muted overflow-hidden text-[14px] p-0 [border:0] " +
     "select-none [-webkit-touch-callout:none] " +
     "[&>img]:absolute [&>img]:inset-0 [&>img]:grid [&>img]:place-items-center [&>img]:w-full " +
     "[&>img]:h-full [&>img]:object-cover [&>img]:overflow-hidden " +
@@ -136,7 +136,7 @@ export const posterFallback = cva(
     variants: {
       word: {
         short: "[&_b]:text-[1em]",
-        long: "[&_b]:text-1 [&_b]:text-center",
+        long: "[&_b]:text-[10px] [&_b]:text-center",
         longest: "[&_b]:text-[8px] [&_b]:text-center [&_b]:max-w-full [&_b]:[overflow-wrap:anywhere]",
       },
     },
@@ -239,7 +239,7 @@ export const liveStrip = cva(
       // that room is short (a 320 px phone, a longer message) its sentence WRAPS
       // under itself: a text is never cut (§ 12), the row grows instead.
       inline: {
-        true: "min-w-0 flex-1 min-h-[44px] [border:0] bg-transparent py-2 px-0 text-left cursor-pointer [&>span:last-child]:min-w-0 [&>span:last-child]:[overflow-wrap:anywhere]",
+        true: "min-w-min flex-1 min-h-[44px] [border:0] bg-transparent py-2 px-0 text-left cursor-pointer [&>span:last-child]:min-w-min [&>span:last-child]:[overflow-wrap:break-word]",
         false: "",
       },
     },
@@ -336,7 +336,7 @@ export const sheetFacts = cva("sheetfacts mb-7", {
 });
 
 /** A fact list's frame: its rows share one border, one ground and one radius. */
-export const factList = cva("flux list-none m-0 p-0 border border-border rounded-3 bg-card overflow-hidden", {
+export const factList = cva("flux @container/facts list-none m-0 p-0 border border-border rounded-3 bg-card overflow-hidden", {
   variants: {
     // TWO COLUMNS ON A DESKTOP (choice 6A of 2027-01-01), read from left to right: the second row stands beside the
     // first, so no rule runs over it, and one runs between the two. A row's control and words keep to its top line.
@@ -383,7 +383,10 @@ export const factRow = cva("fx [.fx+&]:border-t [.fx+&]:border-t-border", {
  */
 export const factRowBody = cva(
   "fw grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-baseline gap-x-5 gap-y-1 py-4 px-5 w-full " +
-    "text-left [border:0] bg-transparent",
+    "text-left [border:0] bg-transparent " +
+    // ONE UNDER THE OTHER once the text is large for the list's width, counted in the reader's own size: side by side,
+    // a long value left its name one letter a line.
+    "@max-[16.5rem]/facts:[&.fw]:grid-cols-[minmax(0,1fr)] @max-[16.5rem]/facts:[&>.fr]:text-left",
   {
     // A row that opens answers the pointer with a ground (DECIDED 6 = B). Its 44px floor can be
     // taller than its words: they sit in its middle, and an empty sub-line takes no line.

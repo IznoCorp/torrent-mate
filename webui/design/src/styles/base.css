@@ -438,6 +438,14 @@ input[type="search"]::-webkit-search-decoration {
   overflow-anchor: none;
 }
 
+/* WHAT THE KEYBOARD REACHES STOPS ABOVE THE BARS. The browser brings a focused control just inside the scroller, whose
+ * foot is under the tab bar and the save bar: a row reached by Tab was behind them. What stands stuck at the top is
+ * `app/focus-clear.ts`'s: its height is only known once drawn, and a control inside it must move nothing.
+ */
+.port {
+  scroll-padding-bottom: calc(var(--tm-bottom-bar-h, 0px) + var(--tm-save-bar-h, 0px) + var(--spacing-4));
+}
+
 /* The tab bar sits above a screen (z-50), so a screen must reserve its
    height, or its last action is stuck underneath. R4 — anchor to what you
    belong to. Contextual for the same reason: the scrollport cannot know it is

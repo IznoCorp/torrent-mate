@@ -182,6 +182,9 @@
      unit is 1px at the ordinary setting, never less, and twice that at most, the largest size every page is read at. What an
      iPhone's setting multiplies is said in `base.css`, beside the root. */
   --text-unit: clamp(1px, calc(1rem / var(--tm-root-size, 16)), 2px);
+  /* The unit of words drawn in a frame that cannot grow: the bottom bar's names, a figure on an icon's corner. They
+     grow by a quarter and stop, as the phone's own bars do, or « Médiathèque » would be cut and the icon hidden. */
+  --text-unit-held: min(var(--text-unit), 1.25px);
   --text-1: calc(10 * var(--text-unit));
   --text-2: calc(11 * var(--text-unit));
   --text-3: calc(12 * var(--text-unit));

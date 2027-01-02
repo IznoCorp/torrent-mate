@@ -126,7 +126,7 @@ export const cardOverview = cva(
  * item before it shrinks one.
  */
 export const cardMeta = cva("cmeta flex items-center gap-2", {
-  variants: { dense: { true: "mt-2", false: "mt-3 flex-wrap [&>.chip]:whitespace-normal" } },
+  variants: { dense: { true: "mt-2 flex-wrap [&>.chip]:whitespace-normal", false: "mt-3 flex-wrap [&>.chip]:whitespace-normal" } },
   defaultVariants: { dense: false },
 });
 
@@ -180,7 +180,7 @@ export const cardFolder = cva(
 );
 
 /** The word under a folder's icon. */
-export const cardFolderLabel = cva("dlabel text-1 font-semibold tracking-[0.02em] uppercase");
+export const cardFolderLabel = cva("dlabel [font-size:calc(10*var(--text-unit-held))] font-semibold tracking-[0.02em] uppercase");
 
 /**
  * The progress strip: its own full-width line under the top (R2).

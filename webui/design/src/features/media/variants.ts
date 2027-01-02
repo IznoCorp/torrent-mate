@@ -405,7 +405,7 @@ export const episodeSet = cva("eps flex flex-wrap gap-2 mt-4");
  * base border and a branch border resolve by stylesheet order, not by intent.
  */
 export const episodeCell = cva(
-  "ep grid place-items-center w-[31px] h-[27px] rounded-2 " +
+  "ep grid place-items-center w-[calc(31*var(--text-unit))] h-[calc(27*var(--text-unit))] rounded-2 " +
     "[font-family:ui-monospace,SFMono-Regular,Menlo,monospace] text-2 font-semibold cursor-pointer",
   {
     variants: {

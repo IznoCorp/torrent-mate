@@ -406,7 +406,7 @@ export const avatarImage = cva(
  * `beside` — it follows its label, for a button stacked with centred ones: the far end otherwise.
  */
 export const comingSoon = cva(
-  "soon text-1 font-bold tracking-[0.03em] py-1 px-3 rounded-full bg-muted text-muted-foreground",
+  "soon [font-size:calc(10*var(--text-unit-held))] font-bold tracking-[0.03em] py-1 px-3 rounded-full bg-muted text-muted-foreground",
   {
     // AT THE FAR END IT KEEPS ITS LINE, whatever the words beside it take: « non détenu » broke in two.
     variants: { beside: { true: "", false: "ml-auto flex-none whitespace-nowrap" } },
@@ -415,7 +415,7 @@ export const comingSoon = cva(
 );
 
 /** The words of an action whose mention stands at its far end: they take what the mention leaves, from the left. */
-export const mentionedAction = cva("flex-1 min-w-0 text-left");
+export const mentionedAction = cva("flex-1 min-w-min text-left [overflow-wrap:break-word]");
 
 /** What an action leads to, under its words: the quieter line of the two. */
 export const actionDetail = cva("block mt-1 text-2 font-normal leading-[1.4] text-muted-foreground");
