@@ -6347,7 +6347,7 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
-      "seasons": "These are the library's series with a new season announced or lately out, that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
+      "seasons": "These are the series you watch, held in the library, with a new season that starts within a month or came out less than a year ago, and that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
       "watchlist": "These are the titles you added to your Plex watchlist. It is read again regularly, and shown to you alone. Nothing is downloaded until you ask, and nothing is changed at Plex.",
       "from": "These titles resemble what you follow, what you watched on Plex and what the library holds.",
       "fromSource": "{{provider}} suggests these titles because they resemble what you follow, what you watched on Plex and what the library holds.",

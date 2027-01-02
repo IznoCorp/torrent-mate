@@ -13,6 +13,7 @@ The supervisor's listener, one per environment, and nothing when `playback.recor
 | `/status/sessions` | after a notification, at most once a second; every 30 s while something plays; every 5 min otherwise |
 | `/library/metadata/{key}?includeGuids=1` | once per item that starts |
 | `/status/sessions/history/all` | at start and every hour, from where the last reading ended |
+| `/library/all?type=2&includeGuids=1` | every hour: how many episodes of each show the server's owner has watched, marks included |
 | `/accounts`, `/devices`, plex.tv `/api/v2/home/users` | at start, once a day, and on an account or device never met |
 | `/library/sections`, section listings, `/allLeaves` | at the import, for the rows that carry no provider id |
 | `/:/prefs` | at start: the threshold of « watched » |

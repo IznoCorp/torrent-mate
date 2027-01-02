@@ -36,6 +36,8 @@ log = get_logger("api.plex_playback")
 _STREAM_SILENCE: Final = 60.0
 #: Rows asked of the history at a time.
 HISTORY_PAGE: Final = 1000
+#: Plex's number of a show among the kinds of its library.
+_SHOWS: Final = "2"
 #: The stream types of a part that a player may switch between.
 _TRACK_KINDS: Final = {2: "audio", 3: "subtitle"}
 
@@ -381,6 +383,18 @@ class PlexPlayback(PlexClient):
         if container is None:
             return None
         return {_text(one, "ratingKey"): _guids(one) for one in _entries(container, "Metadata") if one.get("ratingKey")}
+
+    def shows_watched(self) -> list[tuple[tuple[str, ...], int]] | None:
+        """Count the episodes the token's own account has watched, or marked so, of each show of the server.
+
+        Returns:
+            ``(provider ids, episodes)`` of each show with some; ``None`` when Plex did not answer.
+        """
+        container = self._container("/library/all", {"type": _SHOWS, "includeGuids": "1"})
+        if container is None:
+            return None
+        counted = ((_guids(one), _number(one, "viewedLeafCount") or 0) for one in _entries(container, "Metadata"))
+        return [(guids, count) for guids, count in counted if count]
 
     def played_threshold(self) -> int | None:
         """Read the percentage at which the server holds a video as watched.

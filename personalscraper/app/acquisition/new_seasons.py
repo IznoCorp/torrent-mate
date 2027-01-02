@@ -3,9 +3,9 @@
 A SHOW THAT LACKS EPISODES NEVER ASKS BECAUSE OF THEM: a hole, an older season, the end of the last one, two episodes in
 one file, all stand at or before the last season held. Only a season AFTER it is new.
 
-:func:`season_to_propose` says which season, and :meth:`NewSeason.out_lately` whether everybody is told of it: one out
-for longer is proposed only to who watches the show. One announced is proposed a month before it starts, not sooner.
-Their five constants are the only settings.
+:func:`season_to_propose` says which season, and its four constants are the only settings: one announced is proposed a
+month before it starts, not sooner. WHO IT IS PROPOSED TO is said where an account's list is read
+(``Suggestions._seasons``): the accounts that watch the show, and nobody else.
 """
 
 from __future__ import annotations
@@ -31,11 +31,8 @@ __all__ = ["NewSeason", "NewSeasons", "season_to_propose"]
 
 log = get_logger("app.acquisition.new_seasons")
 
-#: For how long a season out is still new to who watches the show.
+#: For how long a season out is still new.
 NEW_FOR: Final = timedelta(days=365)
-
-#: For how long it is to everybody.
-LATELY: Final = timedelta(days=92)
 
 #: How long before its first episode an announced season is proposed (the operator, 2027-01-02: « 1 mois avant »).
 AHEAD: Final = timedelta(days=30)
@@ -74,17 +71,6 @@ class NewSeason:
     season: int
     airs_on: date
     known_as: tuple[tuple[str, str], ...]
-
-    def out_lately(self, today: date) -> bool:
-        """Whether everybody is told of it, the watching aside.
-
-        Args:
-            today: The reference date.
-
-        Returns:
-            True for a season about to start, or started within :data:`LATELY`.
-        """
-        return self.airs_on >= today - LATELY
 
 
 def season_to_propose(

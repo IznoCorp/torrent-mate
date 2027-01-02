@@ -153,8 +153,13 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _service(
-    tmp_path: Path, rejections: _Rejections, watched: dict[str, list[ViewedSeed]] | None = None
+    tmp_path: Path,
+    rejections: _Rejections,
+    watched: dict[str, list[ViewedSeed]] | None = None,
+    seen: dict[str, set[str]] | None = None,
 ) -> Suggestions:
+    """The service; every account has seen both shows unless told otherwise."""
+
     def open_store() -> ConcreteAcquireStore:
         return build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
 
@@ -168,6 +173,7 @@ def _service(
         bus=EventBus(),
         new_seasons=NewSeasons(open_index=lambda: nullcontext(_Index()), open_store=open_store).read,
         viewed=lambda actor, _store: (watched or {}).get(actor.account_id, []),
+        seen=lambda actor: {"show:tvdb:1", "show:tvdb:2"} if seen is None else seen.get(actor.account_id, set()),
     )
 
 
@@ -216,22 +222,13 @@ def test_a_library_that_cannot_be_read_proposes_nothing(tmp_path: Path, acquire:
     assert len(found.read()) == 2
 
 
-def test_a_season_out_for_months_is_proposed_to_who_watches_the_show_alone(
-    tmp_path: Path, acquire: ConcreteAcquireStore
-) -> None:
-    """The second show's season started 200 days ago: the account that watches it is told, by any id of the show."""
-    listed = _season(1, 10, date.today() - timedelta(days=700)) + _season(2, 8, date.today() - timedelta(days=200))
-    acquire.catalogue.replace_show(
-        "tvdb",
-        "2",
-        status="Continuing",
-        episodes=[CatalogueEpisode(season=s, episode=e, air_date=d, title=None) for s, e, d in listed],
-        fetched_at=int(time.time()),
-    )
+def test_a_season_is_proposed_to_who_watches_the_show_alone(tmp_path: Path, acquire: ConcreteAcquireStore) -> None:
+    """By any id of the show, and each account by its own viewings; nobody saw the first show, nobody is told of it."""
     watching = ViewedSeed(MediaRef(tmdb_id=102), "show", SeedWeight.PART, time.time(), "Show 2")
-    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]})
+    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]}, {"account-c": {"show:tvdb:2"}})
 
     def read(account: str) -> list[str]:
         return [card.provider_id for card in service.read(_actor(account), None, apart="seasons").items]
 
-    assert (read("account-a"), read("account-b")) == (["1", "2"], ["1"])
+    assert (read("account-a"), read("account-b"), read("account-c")) == (["2"], [], ["2"])
+    assert service.read(_actor("account-b"), None).seasons_total == 0
