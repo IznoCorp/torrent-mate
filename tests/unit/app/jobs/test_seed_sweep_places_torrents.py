@@ -42,27 +42,59 @@ class _Client:
     Attributes:
         files: What the torrent holds; ``None`` does not answer.
         tags: Its tags, which name its tracker.
+        held: Whether it holds the torrent; ``None`` does not answer.
+        checking: Whether it is still checking the torrent, which is then no completed one.
     """
 
     def __init__(self) -> None:
         """Hold the pack."""
         self.files: list[tuple[str, int]] | None = list(_PACK)
         self.tags = ["c411"]
+        self.held: bool | None = True
+        self.checking = False
 
     def get_completed(self) -> list[TorrentItem]:
         """List it.
 
         Returns:
             It, added by hand two hours ago.
+
+        Raises:
+            ConnectionError: It does not answer.
         """
+        if self.held is None:
+            raise ConnectionError("away")
+        return [] if self.checking else self._listed()
+
+    def get_all_hashes(self) -> set[str]:
+        """List the hash of it, in any state.
+
+        Returns:
+            It.
+        """
+        return {one.hash for one in self._listed()}
+
+    def _listed(self) -> list[TorrentItem]:
+        """List it, in any state.
+
+        Returns:
+            It.
+
+        Raises:
+            ConnectionError: The client does not answer.
+        """
+        if self.held is None:
+            raise ConnectionError("away")
+        if not self.held:
+            return []
         added = datetime.fromtimestamp(time.time() - 7_200)
         return [
             TorrentItem(
                 hash=_HASH,
                 name="Beyond.S04",
                 size_bytes=5_100_000_003,
-                progress=1.0,
-                state="uploading",
+                progress=0.2 if self.checking else 1.0,
+                state="checkingUP" if self.checking else "uploading",
                 tags=self.tags,
                 added_on=added,
             )
@@ -77,7 +109,7 @@ class _Client:
         Returns:
             It, when it is among them.
         """
-        return self.get_completed() if _HASH in hashes else []
+        return self._listed() if _HASH in hashes else []
 
     def list_files(self, info_hash: str) -> list[tuple[str, int]]:
         """List its files.
@@ -104,7 +136,10 @@ class _World:
         disk: The library's disk.
         client: The client.
         store: The acquire store.
+        awaits_client: Whether the authority is built for an application with a torrent client.
     """
+
+    awaits_client = False
 
     def __init__(self, tmp_path: Path, test_config: Config) -> None:
         """Make an empty library on one disk.
@@ -143,7 +178,8 @@ class _World:
         """
         path = self.disk / place
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"x")
+        with path.open("wb") as video:
+            video.truncate(size)  # sparse: its size, and no byte on the disk
         with closing(sqlite3.connect(self.config.indexer.db_path)) as conn:
             folder = str(Path(place).parent)
             conn.execute("INSERT OR IGNORE INTO path (disk_id, rel_path) VALUES (1, ?)", (folder,))
@@ -155,8 +191,13 @@ class _World:
             conn.commit()
         return self.disk.joinpath(*Path(place).parts[:2])
 
-    def sweep(self) -> None:
-        """Run the job once, no tracker read."""
+    def sweep(self, *, client_is_whole: bool = False, code: int = 0) -> None:
+        """Run the job once, no tracker read.
+
+        Args:
+            client_is_whole: A person said that the client will hold no more.
+            code: The code it ends with.
+        """
         context = SimpleNamespace(
             torrent_client=self.client, acquire=SimpleNamespace(store=self.store), event_bus=EventBus()
         )
@@ -172,8 +213,9 @@ class _World:
             step_boundary=boundary,  # type: ignore[arg-type]
             attach_relay=lambda *_args, **_kwargs: AttachedRelay(None),
             silent=True,
+            client_is_whole=client_is_whole,
         )
-        assert done.code == 0
+        assert done.code == code
 
     def ask(self, folder: Path) -> PermitDecision:
         """Ask whether a folder may be deleted.
@@ -185,7 +227,9 @@ class _World:
             The authority's answer.
         """
         economies = tracker_economies(self.config.tracker.providers)
-        return DeleteAuthority(self.store, economy=economies, event_bus=EventBus()).may_delete(folder)
+        return DeleteAuthority(
+            self.store, economy=economies, event_bus=EventBus(), awaits_client=self.awaits_client
+        ).may_delete(folder)
 
 
 @pytest.fixture

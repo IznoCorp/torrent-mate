@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,7 @@ import pytest
 
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.model import Account
+from personalscraper.app.jobs import health_check as health_check_job
 from personalscraper.app.notifications import wiring
 from personalscraper.app.store.store import build_app_store
 from personalscraper.commands import health_check as hc
@@ -25,6 +27,52 @@ from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.push.dispatch import DispatchReport
+
+
+class TestCheckBackup:
+    """The nightly snapshot that no longer comes is told: one that never starts says nothing itself."""
+
+    _NOW = datetime(2027, 1, 2, 9, 0).timestamp()
+
+    def _kept(self, folder: Path, stamp: str, *, written: int = 100, listed: int = 100) -> None:
+        """Keep one snapshot.
+
+        Args:
+            folder: The snapshots' folder.
+            stamp: Its date.
+            written: Its size on the disk.
+            listed: The size its index says.
+        """
+        name = f"daily/tm-data-{stamp}.tar.gz"
+        (folder / "daily").mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"x" * written)
+        with (folder / "INDEX.tsv").open("a", encoding="utf-8") as index:
+            index.write(f"{stamp}\t{name}\t{listed}\tdigest\n")
+
+    def test_last_night_s_is_no_anomaly(self, tmp_path: Path) -> None:
+        """Whatever lies beside it, an older one included."""
+        self._kept(tmp_path, "20261230-023000")
+        self._kept(tmp_path, "20270102-023000")
+        assert health_check_job.check_backup(tmp_path, self._NOW) == []
+
+    def test_one_too_old_is_told(self, tmp_path: Path) -> None:
+        """Two nights with none."""
+        self._kept(tmp_path, "20261231-023000")
+        [line] = health_check_job.check_backup(tmp_path, self._NOW)
+        assert line.code == "system.service_down.backup_old"  # type: ignore[attr-defined]
+        assert health_check_job.found_in_facts([line]) == {"count": 1, "backup_old": 1}
+
+    def test_one_cut_short_does_not_count(self, tmp_path: Path) -> None:
+        """Last night's has lost its end since: the last good one is the one before."""
+        self._kept(tmp_path, "20261231-023000")
+        self._kept(tmp_path, "20270102-023000", written=40)
+        assert len(health_check_job.check_backup(tmp_path, self._NOW)) == 1
+
+    def test_a_folder_emptied_is_told_and_no_folder_is_not(self, tmp_path: Path) -> None:
+        """A machine that saves nothing has nothing late."""
+        assert health_check_job.check_backup(tmp_path / "none", self._NOW) == []
+        (tmp_path / "daily").mkdir()
+        assert len(health_check_job.check_backup(tmp_path, self._NOW)) == 1
 
 
 class TestCheckDaemons:

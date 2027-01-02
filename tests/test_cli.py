@@ -606,7 +606,9 @@ class TestLibraryClean:
             The configuration and the junk file.
         """
         import json
+        from contextlib import closing
 
+        from personalscraper.acquire.store import build_acquire_store
         from personalscraper.commands.init_config import init_config
         from personalscraper.conf.loader import load_config_dir
 
@@ -628,6 +630,10 @@ class TestLibraryClean:
         config = load_config_dir(config_dir)
         assert not any(provider.enabled for provider in config.tracker.providers.values())
         assert not config.app_db_path.exists()
+        # The supervisor's first sweep, a minute after its first start: nothing is deleted before it.
+        config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        with closing(build_acquire_store(config.acquire)) as store:
+            store.mark_compared()
         return config, junk
 
     @staticmethod

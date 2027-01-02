@@ -10,7 +10,8 @@ from pathlib import Path
 
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.disks import DiskConfig
-from personalscraper.indexer.merkle import _resolve_volume_root
+from personalscraper.core.sqlite import is_mounted
+from personalscraper.indexer.merkle import SENTINEL_FILENAME, _resolve_volume_root
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
@@ -178,6 +179,61 @@ def _restore_disk_mounts(
         log.info("indexer.disk.mount_restored", disk_id=disk_cfg.id, mount_path=str(disk_cfg.path))
         restored += 1
     return restored
+
+
+class ReplacedDiskRefused(Exception):
+    """A disk said replaced is not: it is away, it is the one the index knows, or it is another of the library's."""
+
+
+def adopt_replaced_disk(conn: sqlite3.Connection, disk: DiskConfig) -> int:
+    """Give a disk's row the identity of the volume that took the place of the one it knew.
+
+    A dead disk replaced by an empty one is mounted at the same path under another identity: every scan refuses it,
+    and rightly, since an empty volume would read as « these titles are gone ». Only a person can say that the former
+    one will not come back. The row keeps its files: the scans that follow count what they do not find, as on any disk.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection`, which the caller commits.
+        disk: The configured disk.
+
+    Returns:
+        How many files the index still holds for it, which the next scans will look for.
+
+    Raises:
+        ReplacedDiskRefused: The disk has no row or is away, its volume is the one the row knows, or that of another
+            disk of the library.
+    """
+    from personalscraper.indexer import merkle  # noqa: PLC0415 — resolved at call, a test's patch is asked
+    from personalscraper.indexer.repos import disk_repo  # noqa: PLC0415
+
+    row = disk_repo.get_by_label(conn, disk.id)
+    if row is None:
+        raise ReplacedDiskRefused(f"{disk.id} is not in the index")
+    if not is_mounted(disk.path):
+        raise ReplacedDiskRefused(f"{disk.id} is not mounted at {disk.path}")
+    sentinel = _resolve_volume_root(disk.path) / SENTINEL_FILENAME
+    try:
+        found = sentinel.read_text(encoding="utf-8").strip() if sentinel.exists() else ""
+        found = found or merkle.bootstrap_disk_identity(disk.path)
+    except (OSError, merkle.BootstrapError) as exc:
+        raise ReplacedDiskRefused(f"the identity of {disk.id} cannot be read: {exc}") from exc
+    if found == row.uuid:
+        raise ReplacedDiskRefused(f"{disk.id} is the same disk as before")
+    holder = conn.execute("SELECT label FROM disk WHERE uuid = ?", (found,)).fetchone()
+    if holder is not None:
+        raise ReplacedDiskRefused(f"the volume at {disk.path} is the disk {holder[0]}")
+    conn.execute(
+        "UPDATE disk SET uuid = ?, mount_path = ?, is_mounted = 1, merkle_root = NULL, unreachable_strikes = 0"
+        " WHERE id = ?",
+        (found, str(disk.path), row.id),
+    )
+    log.warning("indexer.disk.replaced", disk_id=disk.id, former_uuid=row.uuid, uuid=found)
+    held: int = conn.execute(
+        "SELECT COUNT(*) FROM media_file f JOIN path p ON p.id = f.path_id"
+        " WHERE p.disk_id = ? AND f.deleted_at IS NULL",
+        (row.id,),
+    ).fetchone()[0]
+    return held
 
 
 #: How many indexed files are looked for under a root before a row is read as filled elsewhere.

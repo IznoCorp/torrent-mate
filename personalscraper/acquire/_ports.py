@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire.catalogue import CatalogueStore
+    from personalscraper.acquire.client_comparison import ComparisonHeld
     from personalscraper.acquire.desired import ProfileOverride
     from personalscraper.acquire.download_readings import DownloadReading
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
@@ -1439,6 +1440,29 @@ class AcquireStore(Protocol):
     """
 
     @property
+    def compared(self) -> bool:
+        """Whether a sweep read the torrent client against this very file."""
+        ...
+
+    @property
+    def was_compared(self) -> bool:
+        """Whether a sweep ever read the client against this store, or the one it is a copy of."""
+        ...
+
+    def mark_compared(self) -> None:
+        """Record that the torrent client was read against this file."""
+        ...
+
+    @property
+    def comparison_held(self) -> ComparisonHeld | None:
+        """Why every deletion is refused until a sweep settles it; ``None`` when they are not."""
+        ...
+
+    def hold_comparison(self, held: ComparisonHeld) -> None:
+        """Keep why a sweep could not compare the client with this file."""
+        ...
+
+    @property
     def follow(self) -> FollowSubStore:
         """``followed_series`` sub-store (opens the store on first access)."""
         ...
@@ -1627,6 +1651,10 @@ class ProvenanceSubStore(Protocol):
 
     def record_part(self, old_path: str, new_path: str) -> None:
         """Record that the staged folder *new_path* took a part of *old_path*, which still holds the rest."""
+        ...
+
+    def loose_folders(self, info_hash: str) -> set[str]:
+        """Return the library folders held for a torrent without it being known to be in them."""
         ...
 
     def file_loosely(self, info_hashes: list[str], dispatch_path: str) -> None:

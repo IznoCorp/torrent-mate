@@ -177,6 +177,22 @@ class TmpOrphanSweep(ContractModel):
     orphans: list[TmpOrphan]
 
 
+class DeletionsHeld(ContractModel):
+    """Why every deletion is refused for now (the contract's ``DeletionsHeld``).
+
+    Attributes:
+        cause: What is missing.
+        disk: The disk that is away, by its configured id; with ``disk_away``.
+        owed: How many torrents still owed their seeding in the restored store; with ``client_short``.
+        present: How many of them the client holds; with it.
+    """
+
+    cause: reads.HeldCause
+    disk: str | None
+    owed: int | None
+    present: int | None
+
+
 class Locks(ContractModel):
     """``readLocks``' answer (the contract's ``Locks``).
 
@@ -184,11 +200,13 @@ class Locks(ContractModel):
         pipeline_lock: The lock.
         sentinels: The pauses.
         sweep: The walk's result.
+        deletions_held: Why every deletion is refused for now; ``None`` when they are not.
     """
 
     pipeline_lock: LockState
     sentinels: Sentinels
     sweep: TmpOrphanSweep
+    deletions_held: DeletionsHeld | None
 
     @classmethod
     def from_locks(cls, locks: reads.Locks) -> Locks:
@@ -201,6 +219,7 @@ class Locks(ContractModel):
             The body.
         """
         lock, sentinels, sweep = locks.pipeline_lock, locks.sentinels, locks.sweep
+        held = locks.deletions_held
         return cls(
             pipeline_lock=LockState(
                 held=lock.held,
@@ -225,6 +244,9 @@ class Locks(ContractModel):
                     for one in sweep.orphans
                 ],
             ),
+            deletions_held=None
+            if held is None
+            else DeletionsHeld(cause=held.cause, disk=held.disk, owed=held.owed, present=held.present),
         )
 
 

@@ -515,6 +515,7 @@ class Supervisor:
         Returns:
             The supervisor.
         """
+        from personalscraper.app.jobs.seed_sweep import awaits_comparison  # noqa: PLC0415 — as below
         from personalscraper.app.jobs.suggestions import lacks_first_fill  # noqa: PLC0415 — a job body, loaded late
         from personalscraper.app.schedulers.scheduler import LiveSchedules, Scheduler  # noqa: PLC0415
         from personalscraper.app.tunnels.arrivals import ArrivalWatch  # noqa: PLC0415 — the tunnels load here only
@@ -536,7 +537,11 @@ class Supervisor:
             environment=current_environment(),
             # The library's lists read English until the job has run once, and a card whose title waits names its
             # medium otherwise than its sheet: a deployment asks the job at its start.
-            first_fills={JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config)},
+            first_fills={
+                JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config),
+                # A store put back from a backup refuses every deletion until the client was read against it.
+                JobId.SEED_SWEEP: partial(awaits_comparison, config),
+            },
             # RWK is not even asked while it is off: nothing is queued, nothing is recorded.
             gates=rwk_gates(switches.read),
         )

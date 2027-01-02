@@ -48,6 +48,7 @@ def library_index(
         "--rebuild",
         help=t("cli_library.scan.library_index_rebuild_help"),
     ),
+    replaced: bool = typer.Option(False, "--replaced", help=t("cli_library.scan.library_index_replaced_help")),
 ) -> None:
     """Run a full or quick media indexer scan.
 
@@ -58,6 +59,7 @@ def library_index(
     Use --dry-run to simulate without committing any DB changes.
     Use --confirm-bulk-change to override the bulk-restore freeze guard.
     Use --rebuild to quarantine a corrupt DB and rebuild from scratch.
+    Use --replaced with --disk once a dead disk was replaced by a new one.
 
     Examples:
         personalscraper library-index
@@ -116,6 +118,7 @@ def library_index(
             config_path=effective_config,
             confirm_bulk_change=confirm_bulk_change,
             rebuild=rebuild,
+            replaced=replaced,
         )
         if result.code != 0:
             raise typer.Exit(result.code)

@@ -578,6 +578,26 @@ export const staleLockRow = (): FactRow => ({
 });
 
 /**
+ * Whether anything can be deleted, and what is missing when nothing can: a store put back from a backup waits for the
+ * torrent client to be read, and « refused » alone names neither the disk nor what the client lacks.
+ *
+ * @param held Why every deletion is refused, as the server answers it.
+ * @returns The row.
+ */
+export function deletionsRow(held: Schemas["Locks"]["deletionsHeld"]): FactRow {
+  const label = i18next.t("screens.system.deletions");
+  if (!held) return { label, value: i18next.t("screens.system.deletionsPossible"), tone: "success" };
+  return {
+    label,
+    value: i18next.t("screens.system.deletionsHeld"),
+    tone: "warning",
+    secondaryLine: i18next.t(`screens.system.deletionsHeldBy.${held.cause}`, {
+      disk: held.disk === null ? "" : diskName(held.disk), owed: held.owed ?? 0, present: held.present ?? 0,
+    }),
+  };
+}
+
+/**
  * The row that counts what a crash left behind.
  *
  * @param sweep The sweep, which says nothing of its entries before it has finished.

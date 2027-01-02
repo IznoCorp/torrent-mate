@@ -99,7 +99,7 @@ class MaintenanceAction(BaseModel):
         options: Curated list of high-value targeting flags/arguments.
             Plumbing flags (``--config``, ``--db``, ``--wait-for-lock``,
             ``--confirm-bulk-change``, ``--list-checks``, ``--export``,
-            ``--backfill-streams``, ``--rebuild``, ``--no-enqueue``,
+            ``--backfill-streams``, ``--rebuild``, ``--replaced``, ``--no-enqueue``,
             ``--interactive``, ``--read-only``, ``--enqueue-repairs``,
             ``--clean-fk-orphans``, ``--purge-unrecoverable``,
             ``--purge-release-orphans``, ``--from-index``, ``--fix``) are

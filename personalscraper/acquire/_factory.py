@@ -410,6 +410,7 @@ def build_acquire_context(
         event_bus=event_bus,
         # The tracker arm of « unknown »: a torrent of a tracker with no economy is never free.
         entry_tracker=EntryTracker(config),
+        awaits_client=not config.torrent.client_off(),
     )
 
     # GrabCore is the single grab handle (orchestrator + service). It is built

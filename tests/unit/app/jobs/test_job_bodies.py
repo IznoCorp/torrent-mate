@@ -402,6 +402,7 @@ def test_seed_sweep_gives_its_counts_and_its_events_reach_the_callers_bus(test_c
     client = MagicMock()
     client.get_by_hashes.return_value = []
     context = _sweep_context(tmp_path, client)
+    context.acquire.store.mark_compared()  # a store swept before, as on any day but the first
     asked: list[bool] = []
     heard: list[Event] = []
     bus = EventBus()

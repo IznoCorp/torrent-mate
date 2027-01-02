@@ -10,7 +10,8 @@ Usage (the standard library only, so any ``python3`` runs it)::
 
 The archive is extracted into a temporary folder, deleted at the end. Then, for each file its manifest lists: size and
 sha256; for each store: ``integrity_check``, ``user_version``, and the rows of every table against the manifest's
-counts. An archive of the rotation is first compared with its sha256 in ``INDEX.tsv``. Nothing else is written, and no
+counts. The newest archive of the torrent client's state, when there is one, is compared with its digest and says how many
+torrents it holds: this machine cannot decrypt it. An archive of the rotation is first compared with its sha256 in ``INDEX.tsv``. Nothing else is written, and no
 live store is opened.
 
 Exit status 0 when every line is green, 1 otherwise.
@@ -191,6 +192,29 @@ def cover_lines(held: set[str], data_dir: Path) -> list[tuple[bool, str]]:
     return lines or [(True, f"the snapshot holds the {len(wanted)} stores and state files of {data_dir}")]
 
 
+def client_lines(backups: Path, max_age_hours: float | None) -> list[tuple[bool, str]]:
+    """Judge the newest archive of the torrent client's state by what can be read without the private key.
+
+    Args:
+        backups: The backups' folder.
+        max_age_hours: How old it may be, ``None`` for any age.
+
+    Returns:
+        One ``(green, text)`` a fact; none when no such archive was ever made.
+    """
+    # By date and never by name: the name ends with a count.
+    archive = max(
+        (backups / "client").glob("tm-client-*.tar.gz.cms"), key=lambda path: path.stat().st_mtime, default=None
+    )
+    if archive is None:
+        return []
+    torrents = archive.name.removesuffix(".tar.gz.cms").rpartition("-")[2]
+    lines = [(False, fault) for fault in index_faults(archive)]
+    age = (time.time() - archive.stat().st_mtime) / 3600
+    green = max_age_hours is None or age <= max_age_hours
+    return [*lines, (green, f"the torrent client's state is {age:.0f} h old and holds {torrents} torrents (encrypted)")]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Check one snapshot and print one line per file.
 
@@ -218,6 +242,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     lines += restored
     if args.covers is not None:
         lines += cover_lines(held, args.covers)
+    if args.archive is None:
+        lines += client_lines(args.backups, args.max_age_hours)
     print(archive)
     for green, text in lines:
         print(f"{'✓' if green else '✗'} {text}")

@@ -1941,6 +1941,17 @@
       "lockStale": "stale lock",
       "lockStaleLine": "The process that took it is no longer running; the engine notices at its next pass.",
       "pauseSentinel": "Pause",
+      "deletions": "Deletions",
+      "deletionsPossible": "possible",
+      "deletionsHeld": "refused for now",
+      "deletionsHeldBy": {
+        "waiting": "The torrent client is read first, to know what must still be seeded. A few minutes are enough.",
+        "client_silent": "The torrent client does not answer. It is read again every hour.",
+        "client_short": "The torrent client holds only {{present}} of the {{owed}} torrents that must still be seeded. To put back in the client.",
+        "disk_away": "{{disk}} is not there: what it holds cannot be read. To plug back in.",
+        "unsettled": "The name of a torrent taken in archives fits no folder of the library: it may still have to be seeded. The log names it.",
+        "unread": "What the torrents must still seed could not be read. Tried again every hour."
+      },
       "tmpOrphans": "Temporary entries",
       "orphansCounting": "being counted",
       "orphansNone": "none",
@@ -2463,7 +2474,8 @@
         "media_owed_one": "{{count}} missing item (trailer, titles, images, or their display in Plex) has not come for more than a day.",
         "media_owed_other": "{{count}} missing items (trailers, titles, images, or their display in Plex) have not come for more than a day.",
         "plex_gone_one": "Plex has been showing {{count}} deleted medium for more than a day.",
-        "plex_gone_other": "Plex has been showing {{count}} deleted media for more than a day."
+        "plex_gone_other": "Plex has been showing {{count}} deleted media for more than a day.",
+        "backup_old": "The last good backup of the data is more than 36 hours old."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -5601,7 +5613,7 @@
         "wouldKeepHeadingMany": "{{count}} titles would be kept",
         "severalFolders": "“{{title}}” is filed in {{count}} folders; all of them would be deleted:",
         "foldersGone": "The folders of “{{title}}” are no longer on the disks: only its library row would be removed, no file would be deleted.",
-        "obligationsUnreadText": "The seeding obligations cannot be read: the server refuses the deletion until they can. Nothing is deleted.",
+        "obligationsUnreadText": "What the torrents must still seed is read first: nothing is deleted until then. Try again in a few minutes.",
         "doneRowsOnly": "“{{title}}” removed from the library: its folders were no longer on the disks, no file deleted.",
         "doneRowsOnlyMany": "{{count}} titles removed from the library: their folders were no longer on the disks, no file deleted.",
         "keptAfterSomeOne": " {{count}} of its folders was already deleted.",
@@ -6625,7 +6637,7 @@
       "locked": "The pipeline is running: the library cannot be modified while it runs. Try again when the run ends.",
       "disk_away": "The disk “{{disk}}” is not connected: this medium cannot be corrected for now. Nothing changed.",
       "id_elsewhere": "“{{title}}” is already this medium in the library, in the folder “{{folder}}”: nothing changed. Correct or delete that other folder first, or choose another medium.",
-      "obligations_unreadable": "The seeding obligations cannot be read: nothing is deleted while what a tracker is still owed is unknown.",
+      "obligations_unreadable": "What the torrents must still seed is read first: nothing is deleted until then. Try again in a few minutes.",
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
       "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
@@ -7004,6 +7016,10 @@
         "plex_gone": {
           "title": "Deleted media still in Plex",
           "body": "Told more than a day ago, Plex still shows deleted media. See Maintenance."
+        },
+        "backup_old": {
+          "title": "The data backup is late",
+          "body": "Last night's backup did not come: the last good one is more than 36 hours old. To look at on the machine."
         }
       },
       "supervisor_down": {
@@ -7119,7 +7135,8 @@
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
         "media_owed": "Incomplete media: a trailer, titles or images had not come, or Plex had not shown them, for more than a day.",
-        "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them."
+        "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them.",
+        "backup_old": "The data backup was late: the last good one was more than 36 hours old."
       },
       "supervisor_down": "Engine stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
