@@ -17,6 +17,7 @@ import pytest
 
 from personalscraper.acquire.domain import SourceOutcomeRow
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.recommendation_sources import (
     RECOMMENDER_SECRETS,
     MissingSource,
@@ -106,7 +107,7 @@ def test_tmdb_listed_without_its_key_is_no_source() -> None:
 
 
 def test_a_deck_read_carries_what_its_refresh_lacks(tmp_path: Path) -> None:
-    """The page tells the reader, whatever their rights, that the deck cannot be refilled and why."""
+    """Every reader is told the deck cannot be refilled; which secret lacks, who reads the configuration alone."""
     gap = (MissingSource(provider="trakt", secret=TRAKT, cause="key_missing"),)
     service = Suggestions(
         open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
@@ -119,7 +120,10 @@ def test_a_deck_read_carries_what_its_refresh_lacks(tmp_path: Path) -> None:
         sources_missing=lambda: gap,
     )
 
-    assert service.read(_actor(), None).no_source == gap
+    member = service.read(_actor(), None).no_source
+    assert bool(member) and tuple(member) == ()
+    reader = _actor(rights=frozenset({Right.ACQUISITION_REQUEST, Right.CONFIGURATION_VIEW}))
+    assert service.read(reader, None).no_source == gap
 
 
 _REFUSED = SourceOutcomeRow("trakt", "refused", 403, 1_800_000_000)
