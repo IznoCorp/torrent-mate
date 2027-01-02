@@ -34,7 +34,7 @@ def old_traces(
     """
     config = ctx.obj.config
     assert config is not None
-    found = old_traces_job.find(config, now=time.time())
+    found = old_traces_job.find(config, now=time.time(), config_dir=ctx.obj.config_override)
     typer.echo(t("cli_maintenance.old_traces.texts", texts=found.texts))
     for copy in found.copies:
         typer.echo(t("cli_maintenance.old_traces.copy", path=str(copy)))
@@ -45,7 +45,9 @@ def old_traces(
     if dry_run:
         typer.echo(t("cli_maintenance.old_traces.nothing_removed"))
         return
-    result = old_traces_job.run(config, cli_helpers.get_settings(), event_bus=EventBus(), row=None)
+    result = old_traces_job.run(
+        config, cli_helpers.get_settings(), event_bus=EventBus(), row=None, config_dir=ctx.obj.config_override
+    )
     typer.echo(
         t(
             "cli_maintenance.old_traces.done",

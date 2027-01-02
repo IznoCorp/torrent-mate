@@ -99,27 +99,27 @@ def old_copies(config: Config, now: float) -> tuple[Path, ...]:
             continue
         named = re.compile(re.escape(store.name) + r"\.pre-migration-([1-9]\d*)\.bak")
         copies = sorted(
-            (int(match[1]), path) for path in folder.iterdir() if (match := named.fullmatch(path.name)) is not None
+            (int(match[1]), path)
+            for path in folder.iterdir()
+            if (match := named.fullmatch(path.name)) is not None and stat.S_ISREG(path.lstat().st_mode)
         )
-        for _version, path in copies[:-1]:
-            held = path.lstat()
-            if stat.S_ISREG(held.st_mode) and now - held.st_mtime > COPY_KEPT_S:
-                found.append(path)
+        found += [path for _version, path in copies[:-1] if now - path.lstat().st_mtime > COPY_KEPT_S]
     return tuple(found)
 
 
-def find(config: Config, *, now: float, home: Path | None = None) -> OldTraces:
+def find(config: Config, *, now: float, home: Path | None = None, config_dir: Path | None = None) -> OldTraces:
     """Say what is old enough to leave; nothing is removed.
 
     Args:
         config: Loaded configuration.
         now: The epoch.
         home: The home folder; ``None`` is the process's.
+        config_dir: The folder ``--config`` named; ``None`` when it was not given.
 
     Returns:
         It.
     """
-    held_by = way_back(Path.home() if home is None else home, resolve_config_path())
+    held_by = way_back(Path.home() if home is None else home, resolve_config_path(config_dir))
     with closing(build_app_store(config)) as store:
         texts = store.printed_text.old(now - PRINTED_KEPT_S)
     return OldTraces(texts, () if held_by is not None else old_copies(config, now), held_by)
@@ -134,6 +134,7 @@ def run(
     step_boundary: JobBoundary | None = None,
     clock: Callable[[], float] = time.time,
     home: Path | None = None,
+    config_dir: Path | None = None,
 ) -> JobResult:
     """Remove what is old enough to leave.
 
@@ -145,12 +146,13 @@ def run(
         step_boundary: Unused: no context of the engine is opened.
         clock: The epoch clock.
         home: The home folder; ``None`` is the process's.
+        config_dir: The folder ``--config`` named; ``None`` when it was not given.
 
     Returns:
         The figures; code 1 when a copy could not be removed, each named in the log.
     """
     now = clock()
-    found = find(config, now=now, home=home)
+    found = find(config, now=now, home=home, config_dir=config_dir)
     with closing(build_app_store(config)) as store:
         texts = store.printed_text.forget(now - PRINTED_KEPT_S)
     if found.held_by is not None:

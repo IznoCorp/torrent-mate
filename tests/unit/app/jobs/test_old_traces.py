@@ -125,6 +125,28 @@ def test_only_the_text_of_an_old_successful_pass_leaves(config: Config) -> None:
     assert texts == {"old": None, "recent": "what it printed", **dict.fromkeys(others, "what it printed")}
 
 
+def test_a_pass_that_left_items_in_error_keeps_its_text(config: Config) -> None:
+    """Recorded a success since it did not crash, it is shown incomplete: what it printed says which items."""
+    _ran(config, "whole", "success", 400)
+    _ran(config, "left", "success", 400)
+    _ran(config, "command", "success", 400)
+    steps = {
+        "whole": '[{"name": "scrape", "status": "success", "success_count": 3, "error_count": 0}]',
+        "left": '[{"name": "scrape", "status": "success", "success_count": 3, "error_count": 2}]',
+        "command": '[{"name": "plex", "status": "success", "counts": {"errors": 1}}]',
+    }
+    with closing(sqlite3.connect(config.app_db_path)) as conn:
+        conn.executemany("UPDATE pipeline_run SET steps_json = ? WHERE run_uid = ?", [(j, u) for u, j in steps.items()])
+        conn.commit()
+
+    assert old_traces.find(config, now=_NOW).texts == 1
+    assert _clear(config)["texts_removed"] == 1
+
+    with closing(sqlite3.connect(config.app_db_path)) as conn:
+        texts = dict(conn.execute("SELECT run_uid, output_tail FROM pipeline_run"))
+    assert texts == {"whole": None, "left": "what it printed", "command": "what it printed"}
+
+
 def test_more_old_passes_than_one_statement_empties_all_leave(config: Config) -> None:
     """The first pass meets a year of them."""
     _ran(config, "first", "success", 200)
@@ -169,6 +191,20 @@ def test_the_old_copies_leave_and_the_latest_of_each_store_stays(config: Config)
 
     assert not any(path.exists() for path in gone)
     assert all(path.exists() for path in kept)
+
+
+@pytest.mark.parametrize("what", ["folder", "link"])
+def test_the_latest_copy_kept_is_a_real_one(config: Config, tmp_path: Path, what: str) -> None:
+    """A folder or a broken link of a later version is no copy: the only real one stays."""
+    real = _copy(config, "app.db.pre-migration-59.bak", 400)
+    later = config.paths.data_dir / "app.db.pre-migration-60.bak"
+    if what == "folder":
+        later.mkdir()
+    else:
+        later.symlink_to(tmp_path / "gone")
+
+    assert _clear(config)["copies_removed"] == 0
+    assert real.exists()
 
 
 def test_nothing_but_a_migration_s_copy_is_ever_removed(config: Config, tmp_path: Path) -> None:
@@ -246,6 +282,27 @@ def test_an_installation_that_never_had_a_previous_version_is_not_held_by_its_ow
     monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(own))
 
     assert old_traces.way_back(tmp_path / "home", own) is None
+
+
+def test_the_settings_in_use_are_those_the_command_line_names(
+    config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shell that still names the previous version's folder does not lift what that folder holds."""
+    former = tmp_path / "home" / ".torrentmate" / "config"
+    former.mkdir(parents=True)
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(former))
+    old = _copy(config, "app.db.pre-migration-9.bak", 400)
+    _copy(config, "app.db.pre-migration-59.bak", 1)
+    monkeypatch.setattr("personalscraper.conf.loader.load_config", lambda *_args, **_kwargs: config)
+    monkeypatch.setattr("personalscraper.cli.load_config", lambda *_args, **_kwargs: config, raising=False)
+    monkeypatch.setattr("personalscraper.commands.old_traces.time.time", lambda: _NOW)
+    named = str(former.parent / "config-prod")
+
+    for asked in (["old-traces", "--dry-run"], ["old-traces"]):
+        ran = CliRunner().invoke(app, ["--config", named, *asked])
+        assert ran.exit_code == 0, ran.output
+        assert old.name not in "".join(ran.output.split())
+    assert old.exists()
 
 
 def test_a_copy_that_cannot_be_removed_fails_the_pass_and_stops_no_other(
