@@ -131,3 +131,38 @@ def test_a_command_from_its_tap_to_what_the_screens_say(
         assert words in ended, said["real"]
         assert words in said["run"], said["run"]
     assert "succeeded" in said["run"] or "with warnings" in said["run"], said["run"]
+
+
+#: A production client that names no share of its own: the worker refuses every run, before it writes any row.
+_UNSCOPED = {
+    "torrent.json5": {
+        "torrent": {
+            "active": "qbittorrent",
+            "clients": {"qbittorrent": {"enabled": True, "host": "localhost", "port": 8080}},
+        }
+    }
+}
+
+
+@pytest.mark.parametrize("config_files", [_UNSCOPED])
+def test_a_command_the_worker_refuses_is_said_never_to_have_started(
+    play: Play, signed_in_page_of_the_play: Page
+) -> None:
+    """A request settled without a run leaves no row: the panel says so, and does not go on saying it runs."""
+    page = signed_in_page_of_the_play
+    page.goto(f"{play.server.origin}/maintenance?topic={CATALOGUE['library-status'].group.value}")
+    page.locator('[data-maintact="library-status"]').click()
+    page.locator('[data-maintenance-run="library-status"][data-dry-run="false"]').click()
+    page.locator(f"{_OUTCOME}[data-state=running], {_OUTCOME}[data-state=queued]").wait_for()
+    until = time.monotonic() + _RUN_TIMEOUT_S
+    missing = page.locator(f"{_OUTCOME}[data-state=missing]")
+    while time.monotonic() < until and not missing.count():
+        play.supervisor.tick_admission()
+        page.wait_for_timeout(100)
+    assert play.open_requests() == []
+    assert play.runs("library-status") == []
+    assert "could not start" in _said(page), _said(page)
+    assert "Running" not in _said(page), _said(page)
+    _keep(page, "refused-phone")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    _keep(page, "refused-desktop")

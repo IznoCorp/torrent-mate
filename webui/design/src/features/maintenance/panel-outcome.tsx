@@ -138,8 +138,10 @@ export function CommandOutcomeView(
     );
   }
   // A FAILED READ IS SAID, NEVER « ASKED » FOREVER: « asked » is the state before the run is read, and a read
-  // that failed will not turn it into anything. A run the server does not hold has no screen to link.
-  if (run === undefined && failure) {
+  // that failed will not turn it into anything. A run the server does not hold has no screen to link, even one
+  // read before as waiting or running: its request was settled without ever running. A read that failed for
+  // any other reason keeps what was last read.
+  if (failure === "missing" || (run === undefined && failure)) {
     return (
       <div className={outcomePlace()} data-part="maintenance/outcome" data-state={failure} role="status">
         <p className={ruleNote()} data-part="maintenance/outcome-said">{say(failure === "missing" ? "neverRan" : "unreadable")}</p>
