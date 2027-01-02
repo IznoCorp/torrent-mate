@@ -71,6 +71,7 @@ from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStor
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._explore_store import _ExploreSubStore
+from personalscraper.acquire._long_wait_store import _LongWaitSubStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._ratio_store import _GrabCostSubStore, _RatioSubStore, _TorrentUploadSubStore
@@ -2282,6 +2283,7 @@ class ConcreteAcquireStore:
         self._download_marks: DownloadMarksStore | None = None
         self._requesters: _RequesterSubStore | None = None
         self._set_aside: _SetAsideSubStore | None = None
+        self._long_waits: _LongWaitSubStore | None = None
         self._candidates: _CandidateSubStore | None = None
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
@@ -2447,6 +2449,13 @@ class ConcreteAcquireStore:
         if self._set_aside is None:
             self._set_aside = _SetAsideSubStore(self._ensure_open(), _write_tx)
         return self._set_aside
+
+    @property
+    def long_waits(self) -> _LongWaitSubStore:
+        """``long_wait_kept`` sub-store: the shows kept although nothing comes of them (ensures open)."""
+        if self._long_waits is None:
+            self._long_waits = _LongWaitSubStore(self._ensure_open(), _write_tx)
+        return self._long_waits
 
     @property
     def candidates(self) -> _CandidateSubStore:

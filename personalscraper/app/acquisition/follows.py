@@ -96,6 +96,7 @@ from personalscraper.app.accounts.rights import Right, holds
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_poster_asks import PERSON_WAIT_S, FollowPosterAsks, answer_by
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
+from personalscraper.app.acquisition.long_waits import last_aired
 from personalscraper.app.acquisition.model import (
     UNSET,
     AcquisitionKey,
@@ -1547,6 +1548,38 @@ class FollowService:
             removed=left.removed_at is not None,
             asks_closed=len(closed),
         )
+
+    @requires("keepFollow")
+    def keep(self, actor: Actor, key: AcquisitionKey) -> None:
+        """Keep a show nothing has come of for two years: « Garder », for the actor alone.
+
+        It is not proposed to that account again until an episode airs after the last one known
+        (:mod:`~personalscraper.app.acquisition.long_waits`). A show with no known air date is proposed to nobody:
+        nothing is written.
+
+        Args:
+            actor: Who keeps it; a requester of the follow.
+            key: The show's key.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``kind`` for a film.
+            AppNotFound: ``acquisition.not_found`` when no standing follow the actor may see holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        """
+        with self._guarded(key) as store:
+            repository = FollowRepository(store)
+            follow = self._own_ask(repository, key, actor)
+            row = repository.row(follow.id)
+            if row is None:
+                raise refuse_not_found(key)
+            if row.kind != "show":
+                raise refuse_show_only()
+            last = last_aired(store, int(follow.id), self._today())
+            if last is not None:
+                store.long_waits.keep(int(follow.id), str(actor.account_id), last, at=int(self._clock()))
+        self._announce_changed(row.media_ref)
+        log.info("app.follows.kept", followed_id=follow.id, account_id=actor.account_id, last_aired=str(last))
 
     def _ended_after_removal(self, actor: Actor, key: AcquisitionKey, read: TorrentsReading) -> bool:
         """End what a follow ALREADY removed still asks, for whoever held it.

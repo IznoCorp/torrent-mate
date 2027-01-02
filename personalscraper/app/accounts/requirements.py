@@ -146,6 +146,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "updateFollow": holds(Right.ACQUISITION_FOLLOW),
         "deleteFollow": holds(Right.ACQUISITION_FOLLOW),
         "restoreFollow": holds(Right.ACQUISITION_FOLLOW),
+        "keepFollow": holds(Right.ACQUISITION_FOLLOW),
         "searchForFollow": _PILOT,
         "grabForFollow": _PILOT,
         "grabSeasonForFollow": _PILOT,
@@ -264,5 +265,6 @@ OWN_SCOPED: Final[frozenset[str]] = frozenset(
         "rescrapeJourney",
         "updateFollow",
         "deleteFollow",
+        "keepFollow",
     }
 )

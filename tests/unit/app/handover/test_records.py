@@ -263,6 +263,71 @@ def test_a_title_refused_in_the_preprod_stays_refused_in_production(world: World
     assert world.verify() == []
 
 
+_KEPT = "SELECT followed_id, account_id, last_aired, kept_at FROM long_wait_kept ORDER BY 1, 2"
+
+
+def _keep(world: World, side: Side, followed_id: int, account_id: str, aired: str, at: int) -> None:
+    """Write one « Garder » of an environment."""
+    world.sql(side, "acquire", "INSERT INTO long_wait_kept VALUES (?, ?, ?, ?)", followed_id, account_id, aired, at)
+
+
+def test_a_show_kept_in_the_preprod_is_not_proposed_again_in_production(world: World) -> None:
+    """Most are followed since before the cut: production holds them from v0, and the answer goes on its own follow."""
+    world.follow(2, "Kitchen", SHOW, added_at=BEFORE)
+    world.follow(3, "Lighthouse", '{"tvdb_id": 303}', added_at=BEFORE)
+    world.follow(4, "Harbour", '{"tvdb_id": 404}')
+    for followed_id, tvdb_id in ((7, 101), (8, 505)):
+        world.sql(
+            world.prod,
+            "acquire",
+            "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind)"
+            " VALUES (?, ?, 'Held', 1, ?, 'show')",
+            followed_id,
+            f'{{"tvdb_id": {tvdb_id}}}',
+            BEFORE,
+        )
+    _keep(world, world.preprod, 2, "account-owner", "2020-01-01", 10)
+    _keep(world, world.preprod, 2, "account-guest", "2020-01-01", 20)
+    _keep(world, world.preprod, 3, "account-owner", "2020-01-01", 30)
+    _keep(world, world.preprod, 4, "account-owner", "2020-01-01", 40)
+    world.index()
+
+    assert world.preview().problems == []
+    assert world.run().problems == []
+
+    [harbour] = world.sql(world.prod, "acquire", "SELECT id FROM followed_series WHERE media_ref_json LIKE '%404%'")
+    held = sorted([(7, "account-prod-owner", "2020-01-01", 10), (*harbour, "account-prod-owner", "2020-01-01", 40)])
+    assert world.sql(world.prod, "acquire", _KEPT) == held
+    assert world.verify() == []
+    assert world.run().problems == []
+    assert world.sql(world.prod, "acquire", _KEPT) == held
+
+    world.sql(world.prod, "acquire", "DELETE FROM long_wait_kept WHERE followed_id = 7")
+    assert any("kept" in line for line in world.verify())
+
+
+@pytest.mark.parametrize("there, stands", [("2021-01-01", ("2021-01-01", 5)), ("2019-01-01", ("2020-01-01", 10))])
+def test_the_answer_on_the_later_episode_stands(world: World, there: str, stands: tuple[str, int]) -> None:
+    """Production's own answer gives way only to one given on a later episode."""
+    world.follow(2, "Kitchen", SHOW, added_at=BEFORE)
+    world.sql(
+        world.prod,
+        "acquire",
+        "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind)"
+        " VALUES (7, ?, 'Kitchen', 1, ?, 'show')",
+        SHOW,
+        BEFORE,
+    )
+    _keep(world, world.prod, 7, "account-prod-owner", there, 5)
+    _keep(world, world.preprod, 2, "account-owner", "2020-01-01", 10)
+    world.index()
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", _KEPT) == [(7, "account-prod-owner", *stands)]
+    assert world.verify() == []
+
+
 def _season_asked_again(world: World, side: Side, followed_id: int) -> None:
     """A season split into its episodes, then asked whole again, each row by the application's own writer."""
     ref = MediaRef(tvdb_id=101)

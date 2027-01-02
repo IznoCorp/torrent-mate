@@ -29,6 +29,7 @@ from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent import is_ratio
+from personalscraper.app.handover.kept_follows import carry_kept, held_follow, kept_in_preprod, missing_kept
 from personalscraper.app.handover.records import (
     carry_exclusions,
     carry_media_records,
@@ -50,7 +51,6 @@ from personalscraper.app.handover.selection import (
     rows,
 )
 from personalscraper.app.reprise.aside import copy_store, set_aside
-from personalscraper.app.reprise.target import read_ref, ref_keys
 from personalscraper.app.staging.carried import carry_ingested
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.api_config import TorrentScope
@@ -505,33 +505,6 @@ def _file_titles(
 # -- Follows ----------------------------------------------------------------------
 
 
-def _held_follow(conn: sqlite3.Connection, row: Row) -> tuple[int, bool] | None:
-    """Production's follow of the same medium.
-
-    Args:
-        conn: Production's store.
-        row: The preprod's follow.
-
-    Returns:
-        Its row id and whether it was removed, a standing one first; ``None`` without one.
-    """
-    ref, _refused = read_ref(row["media_ref_json"])
-    if ref is None:
-        return None
-    keys = set(ref_keys(row["kind"], ref))
-    found: list[tuple[bool, int]] = []
-    for followed_id, ref_json, kind, removed_at in conn.execute(
-        "SELECT id, media_ref_json, kind, removed_at FROM followed_series ORDER BY id"
-    ):
-        other, _refused = read_ref(ref_json)
-        if other is not None and keys & set(ref_keys(kind, other)):
-            found.append((removed_at is not None, followed_id))
-    if not found:
-        return None
-    removed, followed_id = min(found)
-    return followed_id, removed
-
-
 def _key(wanted: Row) -> tuple[object, object, object]:
     """What a request asks for within its follow.
 
@@ -572,7 +545,7 @@ def _carry_follow(conn: sqlite3.Connection, follow: Follow) -> int:
         Production's row id.
     """
     row = follow.row
-    held = _held_follow(conn, row)
+    held = held_follow(conn, row)
     if held is None:
         followed_id = insert(conn, "followed_series", {name: value for name, value in row.items() if name != "id"})
     else:
@@ -1212,6 +1185,8 @@ def preview_handover(
     marks = rejections(preprod, selection.accounts)
     every = rows(preprod.stores.app_db, "SELECT COUNT(*) AS n FROM suggestion_rejection")[0]["n"]
     say(f"« not interested » marks carried: {len(marks)}, waiting for an account not signed in: {every - len(marks)}")
+    kept = kept_in_preprod(preprod, selection.accounts)
+    say(f"answers « Garder » carried where production holds the follow, at most: {len(kept)}")
     say(f"follows that stay: {len(selection.left_follows)}")
     for title_name, why in selection.left_follows:
         say(f"  {title_name}: {why}")
@@ -1298,6 +1273,7 @@ def apply_handover(
     _file_titles(prod, selection.titles, journal, settings, report, allow_copy=allow_copy, plex=plex)
     carry_media_records(preprod, prod, journal)
     carry_rejections(preprod, prod, journal["accounts"])
+    carry_kept(preprod, prod, journal["accounts"])
     _carry_torrents(preprod, prod, selection, journal, follows, client, report, timeout=move_timeout, sleep=sleep)
     gone = {source for source, entry in journal["titles"].items() if entry["state"] == "moved"}
     paused = {int(one) for one in journal["follows"]}
@@ -1391,7 +1367,7 @@ def _wrong_follows(preprod: Side, prod: Side, selection: Selection, journal: dic
     with closing(connect_read_only(prod.stores.acquire_db, isolation_level=None)) as conn:
         for follow in selection.follows:
             label = follow.row["title"] or follow.row["media_ref_json"]
-            standing = _held_follow(conn, follow.row)
+            standing = held_follow(conn, follow.row)
             if standing is None or standing[1]:
                 yield f"follow {label}: not in production"
                 continue
@@ -1440,4 +1416,5 @@ def verify_handover(preprod: Side, prod: Side, selection: Selection, *, client: 
         wrong.extend(_wrong_torrent(preprod, prod, info_hash, found.get(info_hash), journal))
     wrong.extend(_wrong_follows(preprod, prod, selection, journal))
     wrong.extend(missing_records(preprod, prod, journal, selection.cut, hashes, selection.accounts))
+    wrong.extend(missing_kept(preprod, prod, selection.accounts))
     return wrong

@@ -26,9 +26,10 @@ import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { withStops } from "./follow-stop";
+import { takeWaitOut } from "./long-wait-cache";
 import { discoverKindInForce, isListApart } from "./discover-kind";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
+import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, QUEUE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -468,6 +469,12 @@ export function installFollowActions(queryClient: QueryClient): void {
   // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried (served-state P1): the
   // row it names is the one whose own key it is, never the first of a title two media share.
   const isFollowOf = (key: string) => (follow: Follow) => followKeyOf(follow) === key;
+  // A FOLLOW LEFT OR PUT BACK CHANGES WHAT « À TRAITER » PROPOSES: the queue is asked again once the server answered.
+  const withQueue = async (answered: Promise<ActOutcome>): Promise<ActOutcome> => {
+    const outcome = await answered;
+    if (outcome !== "held") void queryClient.invalidateQueries({ queryKey: QUEUE_KEY });
+    return outcome;
+  };
   // ONE ANSWER FOR THE PAUSE AND THE REMOVAL: a refusal puts back what was
   // there and says which refusal it was, and every answer but a held one
   // re-reads the list against the server.
@@ -514,7 +521,8 @@ export function installFollowActions(queryClient: QueryClient): void {
           : [{ ...follow, requesters: [...others], ownPaused: false }];
       };
       write(before.flatMap((follow) => (isFollowOf(key)(follow) ? without(follow) : [follow])));
-      return settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before, key);
+      takeWaitOut(queryClient, key);
+      return withQueue(settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before, key));
     },
     // PUTTING A REMOVED FOLLOW BACK IS NOT ADDING ONE. `add` posts a title and
     // a kind, which is all a NEW follow has; a restored one has a year, a date
@@ -533,7 +541,7 @@ export function installFollowActions(queryClient: QueryClient): void {
       const before = held();
       write([follow as Follow, ...before.filter((one) => !isFollowOf(key)(one))]);
       // ITS CALLER SAYS WHAT CAME OF IT, as for the two others: a refusal took the row away again without a word.
-      return settle(send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/restore`), before);
+      return withQueue(settle(send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/restore`), before));
     },
     // AND THIS ONE ANSWERS ITS CALLER, alone among the four. Every act here
     // writes the cache first and asks the layer after, and a refusal put back

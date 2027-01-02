@@ -77,6 +77,8 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   tracker: servedId("tracker"),
   /* THE TWO CARDS OF « À TRAITER » THAT ARE NO MEDIUM: an outage by its tracker, the trigger's hold by why it is off. */
   outage: servedId("outage"),
+  /* A SHOW PROPOSED TO LEAVE, by its follow's key. */
+  "long-wait": servedId("long-wait"),
   "trigger-hold": servedId("trigger-hold"),
   setting: {
     /* The feature produces the panel and answers whether it holds the subject. */

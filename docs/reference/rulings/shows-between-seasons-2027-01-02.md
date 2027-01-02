@@ -13,3 +13,7 @@ Replaces « a show merely up to date stays followed » (2026-12-29).
   (`personalscraper/app/acquisition/new_seasons.py`, its four constants its only settings): announced, or started within three months,
   within a year for who watches the show (one merely tried is not watched); at least 80 % of the last season held; at least half the seasons
   before it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
+- **One that has waited too long is proposed to leave.** « Des séries qui n'auraient pas d'épisodes pendant trop longtemps… seraient aussi
+  proposées à sortir du suivi. » Two years with nothing aired nor announced, counted from the later of the last aired episode and the day
+  the person followed it: one card in « À traiter », « Garder » or « Ne plus suivre » in its panel, each follower for itself, no
+  notification, nothing left by itself. « Garder » holds until a new episode airs (`personalscraper/app/acquisition/long_waits.py`).

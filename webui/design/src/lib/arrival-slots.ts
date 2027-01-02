@@ -153,6 +153,9 @@ export function heldUp(card: Laddered): string | null {
 /** One torrent whose files left the disk while its seeding was owed (the contract's `LostSeed`). */
 export type LostSeed = components["schemas"]["LostSeed"];
 
+/** One show followed that nothing has come of for two years (the contract's `LongWait`). */
+export type LongWait = components["schemas"]["LongWait"];
+
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */
 export type TrackerOutage = components["schemas"]["TrackerOutage"];
 
@@ -482,6 +485,16 @@ export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[];
  */
 export function lostSeedCards(queue: { lostSeeds?: LostSeed[] }): LostSeed[] {
   return queue.lostSeeds ?? [];
+}
+
+/**
+ * The shows « À traiter » proposes to leave, one card each: nothing aired for two years, nothing announced.
+ *
+ * @param queue The queue's answer.
+ * @returns The shows it serves, none when it serves none.
+ */
+export function longWaitCards(queue: { longWaits?: LongWait[] }): LongWait[] {
+  return queue.longWaits ?? [];
 }
 
 /** The lists of the queue's answer a journey under way may be in; an answer read short of one serves none there. */

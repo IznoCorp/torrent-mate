@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from personalscraper.app.acquisition.long_waits import LongWait
+from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.read_model import LostSeed, Queue, TrackerOutage
 from personalscraper.http_v1.contract import ContractModel
@@ -76,6 +78,42 @@ class LostSeedModel(ContractModel):
         )
 
 
+class LongWaitModel(ContractModel):
+    """The contract's ``LongWait``: a show the reader follows that nothing has come of for two years.
+
+    Attributes:
+        key: The show's key, by which it is kept or left.
+        title: Its title.
+        year: Its year, ``None`` when unknown.
+        poster: Its poster, ``None`` when none is known.
+        last_aired: The day of its last aired episode, ISO-8601.
+    """
+
+    key: str
+    title: str
+    year: int | None
+    poster: str | None
+    last_aired: str
+
+    @classmethod
+    def from_wait(cls, wait: LongWait) -> LongWaitModel:
+        """Map one show.
+
+        Args:
+            wait: The read model's.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            key=AcquisitionKey.of(wait.media_ref, "show").wire,
+            title=wait.title,
+            year=wait.year,
+            poster=wait.poster,
+            last_aired=wait.last_aired.isoformat(),
+        )
+
+
 class AcquisitionQueueModel(ContractModel):
     """``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.
 
@@ -86,6 +124,7 @@ class AcquisitionQueueModel(ContractModel):
         arrivals: Every tunnel's card, on its ladder.
         outages: One card per tracker that does not answer.
         lost_seeds: One card per torrent whose files left the disk while it was owed.
+        long_waits: One card per show the reader follows that nothing has come of for two years.
         closed: The closed journeys somebody already marked seen, the latest first.
     """
 
@@ -95,6 +134,7 @@ class AcquisitionQueueModel(ContractModel):
     arrivals: list[QueueCardModel]
     outages: list[TrackerOutageModel]
     lost_seeds: list[LostSeedModel]
+    long_waits: list[LongWaitModel]
     closed: list[QueueCardModel]
 
     @classmethod
@@ -114,6 +154,7 @@ class AcquisitionQueueModel(ContractModel):
             arrivals=spelt(queue.arrivals),
             outages=[TrackerOutageModel.from_outage(outage) for outage in queue.outages],
             lost_seeds=[LostSeedModel.from_lost(lost) for lost in queue.lost_seeds],
+            long_waits=[LongWaitModel.from_wait(wait) for wait in queue.long_waits],
             closed=spelt(queue.closed),
         )
 

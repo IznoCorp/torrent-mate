@@ -1055,6 +1055,7 @@ _CALLS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}),
     ("DELETE", f"/acquisition/followed/{SILO_KEY}", None),
     ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None),
+    ("POST", f"/acquisition/followed/{SILO_KEY}/keep", None),
     ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}),
     ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}),
     ("POST", "/acquisition/requesters/reassign", {"kind": "follow", "acquisition": SILO_KEY, "from": "a", "to": "b"}),
@@ -1092,6 +1093,7 @@ def test_without_its_right_a_write_is_403_naming_the_right(
         ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}, "acquisition.follow"),
         ("DELETE", f"/acquisition/followed/{SILO_KEY}", None, "acquisition.follow"),
         ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None, "acquisition.follow"),
+        ("POST", f"/acquisition/followed/{SILO_KEY}/keep", None, "acquisition.follow"),
         ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}, "acquisition.quality.own"),
         ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}, "acquisition.pause.own"),
         (

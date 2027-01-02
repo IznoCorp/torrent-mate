@@ -326,6 +326,37 @@ def delete_follow(
 
 
 @router.post(
+    "/acquisition/followed/{followedId}/keep",
+    operation_id="keepFollow",
+    response_model=Acknowledgement,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def keep_follow(
+    followed_id: FollowedIdParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> Acknowledgement:
+    """Keep a show nothing has come of for two years: it is no longer proposed to leave, to the caller.
+
+    Args:
+        followed_id: The show's key.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The acknowledgement.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.
+        AppNotFound: ``acquisition.not_found`` when no follow the caller may see holds the key.
+        AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
+    """
+    app_services.acquisition.follows.keep(signed_in, AcquisitionKey.parse(followed_id))
+    return Acknowledgement(ok=True)
+
+
+@router.post(
     "/acquisition/followed/{followedId}/restore",
     operation_id="restoreFollow",
     response_model=FollowModel,
