@@ -41,6 +41,7 @@ _EXPECTED_TABLES = {
     "watch_state",
     "catalogue_union_difference",
     "episode_set_aside",
+    "long_wait_kept",
     "staging_provenance",
     "download_marks",
     "catalogue_show",

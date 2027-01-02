@@ -91,7 +91,7 @@ _LEAVE_IT: Final = frozenset(
     # The remote acts on players, never on the library.
     "commandRemote playOnDevice changeRemoteQueue stopPlayback "
     # The follows, the searches and the downloads: what they bring is filed by a journey.
-    "createFollow updateFollow deleteFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
+    "createFollow updateFollow deleteFollow keepFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
     "grabSeasonForFollow grabForFollow rejectSuggestion undoSuggestionRejection "
     "showOtherSuggestions runDetection "
     "requeueJourney setJourneyYear answerJourneyAudio resolvePlexMatch abandonJourney dismissClosure removeDownload "
