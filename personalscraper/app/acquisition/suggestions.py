@@ -570,10 +570,11 @@ class Suggestions:
             # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
             # serves (row 939).
             own, viewed = ([], {}) if apart is not None and after is not None else self._own_viewed(actor, store)
+            deck = [] if apart is not None and after is not None else _whole(store)
             left = (
                 []
                 if apart is not None and after is not None
-                else self._left(actor, store, ownership, _whole(store), own, watched)
+                else self._left(actor, store, ownership, deck, own, watched)
             )
             if after is None:
                 totals = {"movie": 0, "show": 0}
@@ -592,7 +593,10 @@ class Suggestions:
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served], viewed)
             source = store.suggestions.source() or (own[0].provider if own else None)
-            bare = apart is None and cursor is None and source is None and self._nothing_to_resemble(store)
+            # A DECK THE OTHERS' FOLLOWS ALONE FED is an empty one to a reader who follows nothing. Any other card in it
+            # has its own reason not to be shown: rejected, or of the kind not asked.
+            drawn = source is not None and any(row.reason != "similar_to_followed" for row in [*deck, *own])
+            bare = apart is None and cursor is None and not drawn and self._nothing_to_resemble(actor, store)
         book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
         seasons = {_key_of(row): season for row, season in returns}
         items = tuple(
@@ -743,18 +747,20 @@ class Suggestions:
                 return "requested"
         return "held" if owned else None
 
-    def _nothing_to_resemble(self, store: AcquireStore) -> bool:
-        """Whether nothing is followed and the library holds no title: what suggestions are drawn from.
+    def _nothing_to_resemble(self, actor: Actor, store: AcquireStore) -> bool:
+        """Whether the reader follows nothing and the library holds no title: what suggestions are drawn from.
 
-        A paused follow is still one: « nothing is followed » would be false over it.
+        A paused follow is still one: « nothing is followed » would be false over it. Another account's follow is
+        none: the silence it would cause would tell of it.
 
         Args:
+            actor: The reader.
             store: The acquire store, open.
 
         Returns:
             Whether both are empty; false when the library cannot be read, which proves nothing.
         """
-        if self._held is None or any(_stands(follow) for follow in store.follow.list_all()):
+        if self._held is None or any(_stands(f) and self._asks(actor, store, f) for f in store.follow.list_all()):
             return False
         try:
             return not self._held()
