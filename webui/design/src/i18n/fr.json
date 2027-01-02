@@ -6869,11 +6869,11 @@
         },
         "replaced": {
           "title": "Téléchargement remplacé",
-          "body": "{{title}} : le téléchargement n'avançait plus. Arrêté : {{stopped}}. À la place : {{release}}."
+          "body": "{{title}} : le téléchargement n'avançait plus. Pris à la place : {{release}}."
         },
         "stopped": {
           "title": "Téléchargement arrêté",
-          "body": "{{title}} : le téléchargement n'avançait plus et a été retiré ({{stopped}}). Une autre release est cherchée."
+          "body": "{{title}} : le téléchargement n'avançait plus et a été retiré. Une autre version est cherchée."
         },
         "better_quality": {
           "title": "Meilleure version rangée",
@@ -6966,12 +6966,12 @@
         "title": "Disque presque plein",
         "body": "{{disk}} est sous son seuil d'espace libre.",
         "followed": {
-          "title": "Disque presque plein",
-          "body": "{{disk}} est sous son seuil d'espace libre : {{item}} attend de la place."
+          "title": "Place insuffisante",
+          "body": "{{disk}} n'a pas assez de place libre pour {{item}}."
         },
         "unreadable": {
           "title": "Espace libre illisible",
-          "body": "L'espace libre de {{disk}} n'a pas pu être lu : {{item}} attend."
+          "body": "L'espace libre de {{disk}} n'a pas pu être lu. En attente : {{item}}."
         }
       },
       "service_down": {
@@ -7002,8 +7002,8 @@
           "body": "Une bande-annonce, des titres ou des images n'arrivent pas, ou Plex ne les montre pas, depuis plus d'un jour. Voir Maintenance."
         },
         "plex_gone": {
-          "title": "Plex affiche encore des médias supprimés",
-          "body": "Prévenu depuis plus d'un jour, il les affiche toujours. Voir Maintenance."
+          "title": "Médias supprimés dans Plex",
+          "body": "Prévenu depuis plus d'un jour, Plex affiche encore des médias supprimés. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -7105,8 +7105,8 @@
       },
       "disk_full": {
         "line": "Disque presque plein : {{disk}} était sous son seuil d'espace libre.",
-        "followed": "Disque presque plein : {{disk}} était sous son seuil d'espace libre, {{item}} attendait de la place.",
-        "unreadable": "Espace libre illisible : celui de {{disk}} n'avait pas pu être lu, {{item}} attendait."
+        "followed": "Place insuffisante : {{disk}} n'avait pas assez de place libre pour {{item}}.",
+        "unreadable": "Espace libre illisible : celui de {{disk}} n'avait pas pu être lu. En attente alors : {{item}}."
       },
       "service_down": {
         "line": "Service injoignable : {{service}} ne répondait plus.",

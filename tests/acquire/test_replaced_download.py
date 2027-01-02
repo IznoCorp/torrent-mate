@@ -184,7 +184,9 @@ def test_followers_are_told_once_what_stopped_and_what_replaced_it(store: Concre
         "release": "Lantern.Street.S01E02.NEW",
     }
     assert push.kept == [("asker", "acquisition.arrived.replaced", params)]
-    assert [(account, message.code) for account, message in push.sent] == [("asker", "acquisition.arrived.replaced")]
+    assert [(account, message.code, message.link) for account, message in push.sent] == [
+        ("asker", "acquisition.arrived.replaced", "/acquisition?tab=now")
+    ]
     assert reasons == [
         (
             "step.grab.replaced",
@@ -201,7 +203,7 @@ def test_no_phone_rings_between_22_and_0830_local(
     push, _reasons = _told_at(store, hour, minute, replaced=False)
 
     assert [code for _account, code, _params in push.kept] == ["acquisition.arrived.stopped"]
-    assert len(push.sent) == rings
+    assert [message.link for _account, message in push.sent] == ["/acquisition?tab=follows"] * rings
 
 
 def test_the_switch_closes_the_record_of_the_release_it_removed(

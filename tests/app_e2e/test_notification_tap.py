@@ -161,3 +161,26 @@ def test_a_window_that_does_not_answer_still_arrives(app_server: AppServer, sign
     worker.evaluate(_TAP, [_TO_HANDLE, 1])
     page.wait_for_url(app_server.origin + _TO_HANDLE)
     assert not _same_document(page)
+
+
+@pytest.mark.parametrize(
+    ("link", "says"),
+    [
+        ("/media/tmdb/999999?kind=movie", "This title is unknown"),
+        ("/acquisition?tab=todo&panel=journey:gone", "This is no longer under way"),
+        ("/run/gone", "This pass does not exist"),
+    ],
+    ids=["a title deleted since", "a question settled since", "a run forgotten since"],
+)
+@pytest.mark.parametrize("is_open", [True, False], ids=["the application open", "closed"])
+def test_a_tap_on_what_is_gone_since_says_so(
+    app_server: AppServer, signed_in_page: Page, link: str, says: str, is_open: bool
+) -> None:
+    """Never an empty page: what the notification spoke of is gone, and the page says it."""
+    page = signed_in_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    if is_open:
+        _with_its_worker(app_server, page, "/system").evaluate(_TAP, [link, 1])
+    else:
+        page.goto(app_server.origin + link)
+    page.get_by_text(says).first.wait_for()

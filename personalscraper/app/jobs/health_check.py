@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.jobs.base import JobResult
+from personalscraper.app.notifications.push_events import health_facts
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
 from personalscraper.app.store.store import build_app_store
@@ -318,12 +319,15 @@ def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
         components.get(service, service)
         for service in (str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN)
     ]
+    unanswered: dict[str, str | float] = {"service": ", ".join(down)}
+    standing = [fact for line in found if line.code != _SERVICE_DOWN for fact in health_facts(line.code, line.params)]
     if down:
-        push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
-    elif disks := [line for line in found if line.code in (_DISK_UNMOUNTED, _DISKS_UNMOUNTED)]:
-        push_health_finding(config, settings, disks[0].code, disks[0].params)
+        code, params = _SERVICE_DOWN, unanswered
+        standing += health_facts(code, params)
     else:
-        push_health_finding(config, settings, found[0].code, found[0].params)
+        disks = [line for line in found if line.code in (_DISK_UNMOUNTED, _DISKS_UNMOUNTED)]
+        code, params = (disks or found)[0].code, (disks or found)[0].params
+    push_health_finding(config, settings, code, params, standing)
 
 
 def run(
