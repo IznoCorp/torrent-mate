@@ -20,6 +20,9 @@ SECURITY_HEADERS: Final[dict[str, str]] = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 }
 
+#: The media types of an account's own reads: what the v1 routes answer, refusals included.
+_ANSWERS: Final[tuple[str, ...]] = ("application/json", "application/problem+json")
+
 #: The policy of v1 and of the design host: the origin alone, plus the closed list of what the
 #: interface shows from elsewhere — posters (TMDB, TVDB), avatars (plex.tv, which redirects to
 #: assets.plex.tv, and Gravatar) and the trailer embed (YouTube); and the two Firebase addresses
@@ -39,6 +42,8 @@ CONTENT_SECURITY_POLICY: Final[str] = (
 
 class SecurityHeaders:
     """Pure ASGI middleware adding :data:`SECURITY_HEADERS` and the policy to every HTTP response.
+
+    A JSON answer that says nothing of its keeping is answered ``no-store``.
 
     A header a route already set is kept: the middleware only fills what is missing, so the
     same middleware may wrap a mounted application and its parent without doubling a value.
@@ -76,6 +81,10 @@ class SecurityHeaders:
                 for name, value in self.headers.items():
                     if name not in headers:
                         headers[name] = value
+                # An answer is one account's: a phone handed over after signing out keeps none of them on its disk.
+                # A route that says how long it may be kept (a poster) keeps its own word.
+                if "Cache-Control" not in headers and headers.get("Content-Type", "").startswith(_ANSWERS):
+                    headers["Cache-Control"] = "no-store"
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

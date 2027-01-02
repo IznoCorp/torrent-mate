@@ -5,6 +5,7 @@
   },
   "helpers": {
     "config_error_label": "Erreur de configuration :",
+    "service_error_label": "Service indisponible :",
     "unknown_category": "Catégorie inconnue « {{category}} ». Identifiants valides : {{valid_ids}}.",
     "unknown_category_with_aliases": "Catégorie inconnue « {{category}} ». Identifiants valides : {{valid_ids}}. Alias : {{aliases}}.",
     "error_line": "Erreur : {{message}}"
@@ -95,7 +96,7 @@
     "example_missing": "Répertoire modèle introuvable : {{example}}",
     "exists": "Le répertoire de configuration existe déjà dans {{output}}. Utilisez --force pour l'écraser.",
     "created": "Répertoire de configuration créé dans {{output}}",
-    "next_steps": "Étapes suivantes :\n  1. Modifiez {{output}}/paths.json5 pour définir vos chemins\n  2. Modifiez {{output}}/disks.json5 pour configurer vos disques de stockage\n  3. Relisez {{output}}/metadata.json5 et {{output}}/torrent.json5 pour la configuration des API\n  4. Modifiez .env pour définir vos clés d'API (voir .env.example)\n  5. Lancez `personalscraper run` pour démarrer le pipeline",
+    "next_steps": "Étapes suivantes :\n  1. Modifiez {{output}}/paths.json5 pour définir vos chemins\n  2. Modifiez {{output}}/disks.json5 pour configurer vos disques de stockage\n  3. Relisez {{output}}/metadata.json5 et {{output}}/torrent.json5 pour la configuration des API\n  4. Copiez .env.example en .env : nommez-y l'environnement (PERSONALSCRAPER_ENV) et donnez vos clés d'API\n  5. Lancez `personalscraper run` pour démarrer le pipeline",
     "torrent_dir_prompt": "Répertoire des torrents terminés de qBittorrent",
     "staging_dir_prompt": "Répertoire de transit",
     "data_dir_prompt": "Répertoire de données (état du pipeline, base, verrous)",

@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useInfiniteQuery, type UseInfiniteQueryOptions, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 
 import { knownTo, nearestFirst, together } from "./order";
+import { titleKey } from "./shape";
 import type { ExploreTitle, Kind } from "./types";
 
 /** What one page of any list holds. */
@@ -31,6 +32,23 @@ function usePages<Page extends Paged, Key extends QueryKey>(
 }
 
 /**
+ * The pages of one list as one list, a title two pages both hold kept where it is first met.
+ *
+ * The catalogue pages a list by date: titles of one day may come back on the next page. Drawn twice, it was also
+ * counted twice by the pill and the head's figures.
+ *
+ * @param pages The pages read.
+ * @returns The titles, in the order served.
+ */
+function once(pages: readonly Paged[]): ExploreTitle[] {
+  const met = new Map<string, ExploreTitle>();
+  for (const title of pages.flatMap((page) => page.items)) {
+    if (!met.has(titleKey(title))) met.set(titleKey(title), title);
+  }
+  return [...met.values()];
+}
+
+/**
  * One section, films and shows together.
  *
  * @param asked The query of one kind.
@@ -47,7 +65,7 @@ export function useBothKinds<Page extends Paged, Key extends QueryKey>(
   const shows = usePages(asked("show"), enabled && kinds.includes("show"), whole);
   const answers = [["movie", movies] as const, ["show", shows] as const].filter(([kind]) => kinds.includes(kind)).map(([, one]) => one);
   const parts = answers.map((one) => ({
-    titles: one.data?.pages.flatMap((page) => page.items) ?? [], more: one.data === undefined || one.hasNextPage,
+    titles: once(one.data?.pages ?? []), more: one.data === undefined || one.hasNextPage,
   }));
   const failed = answers.filter((one) => one.isError);
   const ends = parts.map((part) => knownTo(part) ?? "");

@@ -31,7 +31,7 @@ import { forgetDraft } from "../../lib/screen-draft";
 import { panel, toast } from "../../lib/shell-doors";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { undoable, type Undoable } from "../../lib/undo";
-import { followActions, suggestions } from "./queries";
+import { followActions, suggestions, suggestionsQuery } from "./queries";
 import { spend } from "./rejection-verb";
 import { redrawReserve } from "./reserve-positions";
 import { baseTitle } from "../../lib/titles";
@@ -44,7 +44,7 @@ import { settleSwipeRow } from "./settle-swipe-row";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut, isSameMedium } from "../../lib/adds-out";
-import { onceHeldSent, onReplayed } from "../../lib/query-client";
+import { onceHeldSent, onReplayed, sharedQueryClient } from "../../lib/query-client";
 import { sayInTurn } from "../../lib/asked-outcomes";
 import { FOLLOWED, landKeptAdd, type AddBody } from "./kept-adds";
 
@@ -52,7 +52,7 @@ import { FOLLOWED, landKeptAdd, type AddBody } from "./kept-adds";
 type ChosenProfile = Schemas["ChosenProfile"];
 
 /** A suggestion as the reserve holds it — the two fields this act reads. */
-type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
+type Suggestion = Pick<Schemas["Suggestion"], "id" | "title" | "kind" | "why"> & { ids?: Follow["ids"] | null };
 
 /**
  * The identity an emitter wrote onto the element the act was taken on.
@@ -555,7 +555,9 @@ registerVerb("follow", (title, element) => {
   const kind = isFilmKind(element.dataset.fkind) ? "movie" : "show";
   const joins = suggestion === null && followedByOthersOnly(followActions?.all() ?? [], { title, ids: identityOn(element), kind }) !== null;
   if (!joins) panel.close();
-  if (suggestion !== null) takeSuggestionOutOfTheDeck(suggestion.id, at);
+  // A TITLE OF THE READER'S PLEX LIST STAYS ON IT: the reader chose it, and the server then says what stands of it.
+  const stays = suggestion?.why?.code === "on_plex_watchlist";
+  if (suggestion !== null && !stays) takeSuggestionOutOfTheDeck(suggestion.id, at);
   // AN ABSENT KIND IS SPELLED AS ONE, not as the series' own word: the test
   // below asks whether it is a film, so the empty string answers « series »
   // without this file holding a second interface word to keep in step.
@@ -567,6 +569,8 @@ registerVerb("follow", (title, element) => {
       const stood = outcome !== "refused";
       if (joins) panel.redraw();
       if (!stood && suggestion !== null && spend(suggestion.id, false)) redrawReserve();
+      // READ AGAIN FOR ITS WORDS: no event of a film's add need reach this page before the card is looked at.
+      if (stood && stays) void sharedQueryClient?.invalidateQueries({ queryKey: suggestionsQuery.queryKey });
       return stood;
     });
   // AND THE STORE IS TOUCHED AGAIN, for the sheet's own button: `add` writes

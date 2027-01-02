@@ -14,6 +14,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.views import AccountSummaryView, RosterView
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.authentication import RoleModel
+from personalscraper.http_v1.models.text import EmailText, NameText, PasswordText
 
 
 class AccountSummaryModel(ContractModel):
@@ -115,10 +116,10 @@ class CreateAccountBody(ContractModel):
         password: The provisional password; only its hash is kept.
     """
 
-    name: str
-    email: str
+    name: NameText
+    email: EmailText
     role: str
-    password: str | None = Field(default=None, repr=False)
+    password: PasswordText | None = Field(default=None, repr=False)
 
 
 class UpdateAccountBody(ContractModel):
@@ -139,7 +140,7 @@ class CreateRoleBody(ContractModel):
         rights: The rights it carries.
     """
 
-    name: str
+    name: NameText
     rights: list[Right]
 
 
@@ -152,9 +153,9 @@ class UpdateRoleBody(ContractModel):
         seen_name: The name the person renaming had under their eyes (``seenName``).
     """
 
-    name: str | None = None
+    name: NameText | None = None
     rights: list[Right] | None = None
-    seen_name: str | None = None
+    seen_name: NameText | None = None
 
 
 class RoleDeleted(ContractModel):
@@ -184,7 +185,7 @@ class ResetAccountPasswordBody(ContractModel):
         password: The provisional password an Admin gives the account.
     """
 
-    password: str = Field(repr=False)
+    password: PasswordText = Field(repr=False)
 
 
 class SetAccountAccessBody(ContractModel):

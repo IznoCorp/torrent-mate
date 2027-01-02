@@ -36,6 +36,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.decisions import DecisionCandidateModel, HeldIdentityModel
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.http_v1.models.text import PathText, TitleText
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
 #: string) with at least one id, written as the contract writes it, a one-member ``allOf``.
@@ -289,12 +290,12 @@ class CorrectFolderIdentityBody(ContractModel):
 
     ref: MediaRefModel | None = None
     kind: Literal["movie", "show"] | None = None
-    folder: str | None = None
+    folder: PathText | None = None
     decision_id: str | None = None
     provider: Literal["tmdb", "tvdb"]
     provider_id: int
     via: Literal["pick", "search_override"] = "pick"
-    title: str | None = None
+    title: TitleText | None = None
     seen: str
 
 
@@ -856,7 +857,7 @@ class KeepLibraryFolderBody(ContractModel):
 
     ref: MediaRefModel
     kind: Literal["movie", "show"]
-    keep: str
+    keep: PathText
     seen: str
 
 
@@ -872,7 +873,7 @@ class ReidentifyLibraryFolderBody(ContractModel):
 
     ref: MediaRefModel
     kind: Literal["movie", "show"]
-    folder: str
+    folder: PathText
     seen: str
 
 

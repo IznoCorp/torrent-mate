@@ -19,7 +19,7 @@ import { registerProducer, type Action, type PanelCache, type PanelDescriptor } 
 import { heldRights } from "../../lib/account";
 import { profileDoor } from "./act-rights";
 import { followActions, suggestionsQuery } from "./queries";
-import { followedByOthersOnly } from "./followed-already";
+import { followedAlready, followedByOthersOnly } from "./followed-already";
 import { joinNote } from "./join-follow";
 import { factsLine, reasonSegments, skipWord } from "./suggestion-words";
 
@@ -31,14 +31,17 @@ type Suggestion = Schemas["Suggestion"];
  * The act that takes a suggestion, which leads its panel: no card holds it.
  *
  * A TITLE OF THE WATCHLIST THAT ALREADY STANDS IS NOT ASKED FOR AGAIN, save a show the library holds: its follow
- * brings the episodes that are missing, as on the « + » screen. OTHERS FOLLOW IT: it is followed too.
+ * brings the episodes that are missing, as on the « + » screen. OTHERS FOLLOW IT: it is followed too. THE READER'S
+ * OWN FOLLOW HOLDS IT, from the tap on: a title of the list stays there, and is not offered a second time.
  *
  * @param suggestion The suggestion.
  * @returns The act, or null where nothing is left to ask.
  */
 export function followAct(suggestion: Suggestion): Action | null {
   if (suggestion.standing && !(suggestion.kind === "show" && suggestion.standing === "held")) return null;
-  const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
+  const follows = followActions?.all() ?? [];
+  const theirs = followedByOthersOnly(follows, suggestion);
+  if (theirs === null && followedAlready(follows, suggestion) !== undefined) return null;
   return {
     // THE VERB FOLLOWS THE KIND: a film is ADDED and a series is FOLLOWED, which is §5 read from the interface's
     // side — the one has an end and the other does not.

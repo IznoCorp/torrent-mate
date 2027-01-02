@@ -441,7 +441,7 @@ class TestCutSignIn:
         for _ in range(MAX_FAILED_ATTEMPTS + 1):
             with pytest.raises(AppForbidden):
                 _sign_in(credentials, "local")
-        assert limiter.allow("client")
+        assert limiter.take("client") is not None
 
     def test_given_back_the_account_signs_in(
         self, accounts: RosterService, credentials: CredentialService, sessions: SessionService

@@ -76,6 +76,7 @@ __all__ = [
     "SearchKind",
     "SearchPage",
     "SearchedMedium",
+    "ref_of",
     "scoped_provider_clients",
 ]
 
@@ -610,7 +611,7 @@ class ProviderSearch:
         if self._indexer_db is not None:
             checker = self._ownership(Path(self._indexer_db))
             try:
-                flagged = [replace(medium, owned=is_held(checker, _ref_of(medium), medium.kind)) for medium in flagged]
+                flagged = [replace(medium, owned=is_held(checker, ref_of(medium), medium.kind)) for medium in flagged]
                 if lot is not None:
                     flagged = _owned_by_name(checker, flagged, lot)
             finally:
@@ -621,7 +622,7 @@ class ProviderSearch:
         reader = self._owned_copy
         if reader is not None:
             flagged = [
-                replace(medium, owned_copy=reader(actor, _ref_of(medium)))
+                replace(medium, owned_copy=reader(actor, ref_of(medium)))
                 if medium.owned and medium.kind == "movie"
                 else medium
                 for medium in flagged
@@ -632,8 +633,8 @@ class ProviderSearch:
             flagged = [
                 replace(
                     medium,
-                    title=book.of(_ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.title),
-                    year=book.year(_ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.year),
+                    title=book.of(ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.title),
+                    year=book.year(ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.year),
                 )
                 if medium.owned
                 else medium
@@ -872,8 +873,8 @@ def _in_order(asked: _Asked, candidates: list[SearchResult], *, mistyped: bool) 
     return sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)
 
 
-def _ref_of(medium: SearchedMedium) -> MediaRef:
-    """Return the provider ids the medium is known by, as the stores key it.
+def ref_of(medium: SearchedMedium) -> MediaRef:
+    """Return the provider ids the medium is known by, as the stores key it and the search answers it.
 
     Args:
         medium: The medium.
@@ -945,7 +946,7 @@ def _flag_followed(
         The same media, in the same order, with ``followed`` set.
     """
     kinds: list[FollowKind] = ["movie" if medium.kind == "movie" else "show" for medium in media]
-    answers = follows.find_all_by_refs([(_ref_of(medium), kind) for medium, kind in zip(media, kinds, strict=True)])
+    answers = follows.find_all_by_refs([(ref_of(medium), kind) for medium, kind in zip(media, kinds, strict=True)])
     return [
         replace(medium, followed=any(row.scope == "follow" and row.removed_at is None and asks(row) for row in rows))
         for medium, rows in zip(media, answers, strict=True)

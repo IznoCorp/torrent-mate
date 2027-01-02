@@ -12,6 +12,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { followsQuery } from "../features/acquisition/queries";
 import type { Follow } from "../features/acquisition/types";
+import { heldRights } from "../lib/account";
 import { followKeyOf } from "../lib/follow-key";
 import { carriesIdentity, identityOn, type ProviderAddress } from "../lib/held-identity";
 import { mediaSheetAheadQuery } from "../lib/media-sheet";
@@ -191,8 +192,10 @@ export function installReadAhead(
   const ahead = createReadAhead(client);
   let path = history.location.pathname;
   let still: ReturnType<typeof setTimeout> | undefined;
+  // A SHEET READS THE LIBRARY: an account without that right is refused each of them, and a card drew the refusal.
+  const mayRead = () => !savesData() && heldRights().holds("library.read");
   const look = () => {
-    if (!savesData() && document.visibilityState === "visible") ahead.want(mediaInView(history.location.pathname));
+    if (mayRead() && document.visibilityState === "visible") ahead.want(mediaInView(history.location.pathname));
   };
   // THE PAGE IS STILL, THEN IDLE. Safari has no idle callback: the stillness answers alone there.
   const soon = () => {
@@ -214,6 +217,6 @@ export function installReadAhead(
   // A FINGER DOWN ON A CARD is most of a tap: its sheet is asked for at once, beside whatever is being read.
   document.addEventListener("pointerdown", (event) => {
     const address = event.target instanceof Element ? identityOn(event.target.closest(LEADS_TO_A_SHEET)) : null;
-    if (address !== null && !savesData()) ahead.press(address);
+    if (address !== null && mayRead()) ahead.press(address);
   }, { capture: true, passive: true });
 }

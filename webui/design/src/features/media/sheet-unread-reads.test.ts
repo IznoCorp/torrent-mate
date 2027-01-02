@@ -30,6 +30,8 @@ vi.mock("../../lib/store-access", async (importOriginal) => ({
   useStoreContent: (select: (content: unknown) => unknown) => select({ state: {}, version: 0 }),
   useUiState: () => ({ scen: "" }),
 }));
+// The route is held to the library's right; what is drawn here is its screen.
+vi.mock("../../app/screen-gate", () => ({ gatedScreen: (_page: unknown, Screen: unknown) => Screen }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: new Proxy({}, { get: () => "" }) }) }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),

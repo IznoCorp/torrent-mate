@@ -33,6 +33,8 @@ import { popover } from "../../app/popover-host";
 import { episodeSaying } from "./popover-episode";
 import { takeAct } from "../../lib/act-taken";
 import { watchRescrape } from "./rescrape-outcome";
+import { heldRights } from "../../lib/account";
+import { sheetsOpen } from "../../lib/rights";
 
 /** What the operation answers, as the contract declares it. */
 type MediaRescrape = {
@@ -147,7 +149,8 @@ export function installMediaVerbs(client: QueryClient): void {
   // media may share. The poster held of that very medium draws the first frame; an act that carries no identity
   // has no sheet, and the door leads to the resolution (§ 11).
   registerVerb("mediasheet", (title, cell) => {
-    if (!title) return;
+    // A POSTER STAYS A POSTER for an account without the library: its tap offers nothing it would be refused.
+    if (!title || !sheetsOpen(heldRights())) return;
     const address = identityOn(cell);
     if (address === null) return screens.mediaSheet(title);
     screens.mediaSheet(title, {
