@@ -67,6 +67,10 @@ export function createQueryClient(): QueryClient {
         // three attempts late — so a named error state would render its
         // skeleton for as long as the retries took.
         retry: false,
+        // ASKED WHATEVER THE BROWSER SAYS OF ITS NETWORK. By default a read is put on hold while the browser says it
+        // has none: a sheet never read kept its grey places and a search its grey count for as long as the network
+        // was away, with no word. Asked, it fails at once, is said, and is asked again at the return.
+        networkMode: "always",
         // NO REFRESH ON FOCUS: `lib/foreground-refresh.ts` decides when a return refreshes.
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
