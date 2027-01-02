@@ -24,6 +24,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.system.components import ComponentWatch, LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.http_v1.body_limit import BodyLimit
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.contract import V1_PREFIX as V1_PREFIX  # re-exported: the standalone host mounts v1 there
 from personalscraper.http_v1.idempotency import idempotency_guard, install_idempotency
@@ -207,6 +208,8 @@ def create_v1_app(
     # The stream's client, built by ``v1_lifespan``; ``None`` where nothing relays.
     app.state.redis = None
     install_problem_handlers(app)
+    # Innermost: the body is counted before anything reads it.
+    app.add_middleware(BodyLimit)
     app.add_middleware(ProblemOnCrash)
     # Outside ``ProblemOnCrash``: a crash's 500 releases the key's claim instead of storing it.
     install_idempotency(app)
