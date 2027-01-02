@@ -134,6 +134,26 @@ def test_a_client_that_does_not_answer_frees_nothing(world: _World, tmp_path: Pa
         world.ask(held)
 
 
+def test_a_client_put_in_place_empty_frees_nothing(world: _World, tmp_path: Path) -> None:
+    """A new machine: nothing of what is owed is in its client yet, so its silence proves nothing."""
+    world.client.held = True
+    held, other = _filed(world)
+    world.sweep()
+    _backed_up(world, tmp_path / "kept")
+    _restored(world, tmp_path / "kept", "acquire.db")
+    world.client.held = False
+
+    world.sweep()
+
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(other)
+
+    world.client.held = True
+    world.sweep()
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
 def test_a_disk_that_is_away_frees_nothing(world: _World, tmp_path: Path) -> None:
     """What it holds cannot be told: the store stays unknown until it is back."""
     _backed_up(world, tmp_path / "kept")

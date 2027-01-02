@@ -67,6 +67,11 @@ def place_again(
     try:
         held = scoped(client.get_completed(), scope)
         rows = {row.info_hash.lower(): row for row in store.seed.list_unreleased()}
+        if rows and not any(item.hash.lower() in rows for item in held):
+            # A client put in place empty, or still checking its files: it says nothing yet of what it will hold, and
+            # what is put back in it afterwards would be free until the next pass.
+            log.warning("acquire.restored_store.client_holds_none", owed=len(rows), held=len(held))
+            return PlacedAgain(whole=False)
         asked = {one.hash.lower(): one for one in held if not is_ratio(one) and _unplaced(rows.get(one.hash.lower()))}
         for item in held:
             row = rows.get(item.hash.lower())
