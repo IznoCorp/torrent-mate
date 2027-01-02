@@ -889,6 +889,41 @@ class TestSearchUnread:
         assert view.ask_counts is not None and view.ask_counts.inconclusive == 0
 
 
+class TestUnreadableCriteria:
+    """A waiting request whose stored criteria cannot be read is said by its follow."""
+
+    def test_a_damaged_row_is_said(self, world: FollowWorld) -> None:
+        """The card of the follow says it, and no other follow's does."""
+        row = _create(world, ALICE)
+        wanted = world.episode(row, 1, 1, "pending")
+        world.store.wanted.set_criteria(wanted, "{broken")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.criteria_unreadable
+
+    def test_a_damaged_profile_is_said_and_the_list_still_reads(self, world: FollowWorld) -> None:
+        """A profile nothing decodes never takes the whole list down."""
+        row = _create(world, ALICE)
+        world.episode(row, 1, 1, "pending")
+        # The damage no writer of the application makes; no requester, so the row's own settings are read.
+        world.store.follow._conn.execute("UPDATE followed_series SET quality_profile_json = '{broken'")
+        world.store.follow._conn.execute("DELETE FROM acquisition_requester")
+
+        (view,) = world.follows.read_follows(SYSTEM)
+
+        assert view.criteria_unreadable
+
+    def test_a_readable_request_is_not(self, world: FollowWorld) -> None:
+        """Nothing is said of an ordinary row."""
+        row = _create(world, ALICE)
+        world.episode(row, 1, 1, "pending")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert not view.criteria_unreadable
+
+
 class TestAskCounts:
     """A follow's ``ask_counts``: its waiting wanted rows counted per outcome, a fact about the asks (row 633)."""
 

@@ -152,6 +152,14 @@ class FollowSubStore(Protocol):
         """
         ...
 
+    def clear_quality_profile(self, followed_id: int) -> None:
+        """Drop a follow's stored profile, so the permissive default stands in its place.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+        """
+        ...
+
     def set_replace_owned(self, followed_id: int) -> None:
         """Raise the §5 replacement authorisation of a film follow (``askReplacement``)."""
         ...
@@ -417,6 +425,19 @@ class WantedSubStore(Protocol):
 
     def tried_a_removed(self, wanted_id: int) -> bool:
         """Tell whether a torrent this item took was removed, rather than given up as failed."""
+        ...
+
+    def say_unreadable(self, wanted_id: int, now: int, *, every: int) -> bool:
+        """Claim the log line of a row whose criteria cannot be read.
+
+        Args:
+            wanted_id: The ``wanted`` row.
+            now: Epoch seconds of the pass.
+            every: The shortest time between two lines, in seconds.
+
+        Returns:
+            True when the line is this pass's to write.
+        """
         ...
 
     def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:

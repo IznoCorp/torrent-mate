@@ -24,7 +24,6 @@ from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMix
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.arriving import read_arriving
 from personalscraper.acquire.cadence import is_past_cutoff
-from personalscraper.acquire.desired import source_criteria_from_json
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     HOLD_REASONS,
@@ -44,6 +43,7 @@ from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_
 from personalscraper.acquire.reconcile import missing_of_season, season_ownership
 from personalscraper.acquire.refusals import TAKEN_CAUSES
 from personalscraper.acquire.season import SeasonRecovery
+from personalscraper.acquire.stored_criteria import taken_by_episodes
 from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import release_key
@@ -456,7 +456,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         refused = None
         if any(row.status != _SPLIT_SEASON for row in ended):
             refused = "ended"
-        elif any(source_criteria_from_json(row.criteria_json).by_episodes for row in ended):
+        elif any(taken_by_episodes(row.criteria_json) for row in ended):
             refused = "taken_by_episodes"
         elif ended[-1].id in self._store.wanted.ids_with_grab_reason(HOLD_REASONS - {CHOSEN_RELEASE_GONE}):
             refused = "choice_awaited"

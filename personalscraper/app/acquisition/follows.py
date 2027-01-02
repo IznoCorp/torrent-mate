@@ -89,6 +89,7 @@ from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME
 from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.season import without_covered
+from personalscraper.acquire.stored_criteria import unreadable
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -399,6 +400,8 @@ class FollowView:
         refused_by_profile: How many of its requests a change of the profile searches again, and downloads when a
             release then suits; 0 while the follow is paused.
         search_unread: What stopped the latest search of a waiting row that concluded nothing; ``None`` otherwise.
+        criteria_unreadable: A waiting request's stored criteria cannot be read: no pass searches it until a search
+            is asked again.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
     """
@@ -431,6 +434,7 @@ class FollowView:
     pick_held: str | None = None
     search_key_refused: bool = False
     search_unread: str | None = None
+    criteria_unreadable: bool = False
     release_date: str | None = None
     release_undated: bool = False
     release_unread: bool = False
@@ -2662,6 +2666,7 @@ class FollowService:
             ask_counts=asks,
             search_key_refused=self._search_key_refused(store, row),
             search_unread=self._search_unread(store, row),
+            criteria_unreadable=self._criteria_unreadable(store, row),
             search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
@@ -2960,6 +2965,18 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
+
+    def _criteria_unreadable(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a waiting request of a running follow holds criteria nothing can read.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            True when one does; False for a paused follow, which no pass searches anyway.
+        """
+        return row.active and any(unreadable(item, row) for kind in _ROW_KINDS for item in self._rows(store, row, kind))
 
     def _search_unread(self, store: AcquireStore, row: FollowedSeries) -> str | None:
         """What stopped the latest search of a waiting row that concluded nothing.

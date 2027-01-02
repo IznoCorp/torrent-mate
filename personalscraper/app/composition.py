@@ -1893,6 +1893,7 @@ def _build_acquisition_services(
             open_ownership=open_ownership,
             removed=removed,
             on_its_way=on_its_way.taken_now,
+            rights=partial(account_rights, app_store),
         ),
     )
 

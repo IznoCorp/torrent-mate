@@ -332,6 +332,8 @@ class Acquisition:
             hold of a release a person picked among them; ``None`` when it left none.
         grab_failed: Why it still waits after a grab, while nothing searched it since
             (:func:`~personalscraper.acquire.domain.grab_failure_of`); ``None`` when no grab left a reason.
+        criteria_unreadable: It waits, and its stored criteria or its follow's profile do not decode: no pass
+            searches it until a search is asked again.
         search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
             queue, not started, and the row is still ``pending``: its ask is in the queue.
         search_under_way: A search was asked of its follow and has not reached the row yet, or searches it now:
@@ -376,6 +378,7 @@ class Acquisition:
     last_search_refusals: SearchRefusals | None = None
     search_queued: bool = False
     search_under_way: bool = False
+    criteria_unreadable: bool = False
     take_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
@@ -810,6 +813,8 @@ class Card:
         grab_failed: Why it still waits after a grab that took nothing, or a download that ended before its time.
         search_queued: The pass asked for its follow waits in the supervisor's queue, not started: its ask is
             in the queue, said on the season's row as long as it waits.
+        criteria_unreadable: Its request waits with stored criteria nothing can read: asking a search again repairs
+            them.
         tracker_key_refused: Its last search was refused by every tracker for the identifier it gave
             (``tracker_auth``): the block waits on the trackers' settings, and the card says so.
     """
@@ -862,6 +867,7 @@ class Card:
     searched_at: int | None = None
     search_queued: bool = False
     tracker_key_refused: bool = False
+    criteria_unreadable: bool = False
     #: Every episode or video its folder holds, when the folder holds more than the card's release; empty else.
     folder_holds: tuple[str, ...] = ()
     #: Every journey at rest on its folder as it is, itself among them, the oldest first; empty for one alone there.
@@ -1850,6 +1856,9 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     handed = acquisition.status == _SEARCHING and acquisition.grabbed_hash is not None
     if (acquisition.search_under_way or acquisition.take_under_way or handed) and not acquisition.owned:
         return _Bucket.IN_FLIGHT
+    # NOTHING CAN SEARCH IT: only a hand's ask lifts it.
+    if acquisition.criteria_unreadable and not acquisition.owned:
+        return _Bucket.BLOCKED
     unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
         owned=acquisition.owned,
@@ -3202,6 +3211,7 @@ class CardReads:
             searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,
             search_queued=acquisition.status == _PENDING and acquisition.search_queued,
             tracker_key_refused=concluded and acquisition.last_search_outcome == KEY_REFUSED_OUTCOME,
+            criteria_unreadable=acquisition.criteria_unreadable,
         )
 
     @staticmethod
@@ -3252,9 +3262,15 @@ class CardReads:
                 resumes=BlockReason.TRACKER_UNREACHABLE.resumes,
                 details={_TRACKER: _TRACKERS_JOINED.join(one.tracker for one in holding)},
             )
-        elif grabbed or was_searched(acquisition.last_search_at, acquisition.last_search_outcome):
-            # EVERY TRACKER REFUSED ITS IDENTIFIER: nothing was searched, and the row waits to be.
-            refused = not grabbed and acquisition.last_search_outcome == KEY_REFUSED_OUTCOME
+        elif (
+            acquisition.criteria_unreadable
+            or grabbed
+            or was_searched(acquisition.last_search_at, acquisition.last_search_outcome)
+        ):
+            # EVERY TRACKER REFUSED ITS IDENTIFIER, OR ITS CRITERIA CANNOT BE READ: nothing searches it.
+            refused = acquisition.criteria_unreadable or (
+                not grabbed and acquisition.last_search_outcome == KEY_REFUSED_OUTCOME
+            )
             state = StageState.WAITING if refused else StageState.DONE
             searched = Stage(LadderRung.SEARCHED, state, at=acquisition.last_search_at)
         else:

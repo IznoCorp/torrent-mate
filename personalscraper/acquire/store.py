@@ -891,6 +891,15 @@ class _FollowSubStore:
                 (1 if active else 0, followed_id),
             )
 
+    def clear_quality_profile(self, followed_id: int) -> None:
+        """Drop a follow's stored profile, so the permissive default stands in its place.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute("UPDATE followed_series SET quality_profile_json = NULL WHERE id = ?", (followed_id,))
+
     def set_replace_owned(self, followed_id: int) -> None:
         """Raise the §5 replacement authorisation of a film follow (``askReplacement``, row 1012).
 

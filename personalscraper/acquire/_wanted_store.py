@@ -844,6 +844,25 @@ class _WantedSubStore:
         ).fetchone()
         return row is not None and (holds_removed_mark(row[0]) or row[1] == TORRENT_GONE)
 
+    def say_unreadable(self, wanted_id: int, now: int, *, every: int) -> bool:
+        """Claim the log line of a row whose criteria cannot be read, so one pass in many says it.
+
+        Args:
+            wanted_id: The ``wanted`` row.
+            now: Epoch seconds of the pass.
+            every: The shortest time between two lines, in seconds.
+
+        Returns:
+            True when the line is this pass's to write.
+        """
+        with self._write_tx(self._conn):
+            said = self._conn.execute(
+                "UPDATE wanted SET unreadable_said_at = ? WHERE id = ? "
+                "AND (unreadable_said_at IS NULL OR unreadable_said_at <= ?)",
+                (now, wanted_id, now - every),
+            )
+        return said.rowcount > 0
+
     def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:
         """Write a row's search criteria (``criteria_json``), whole.
 

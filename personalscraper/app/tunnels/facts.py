@@ -39,6 +39,7 @@ from personalscraper.acquire.download_readings import DownloadStanding, standing
 from personalscraper.acquire.film_release import followed_film_awaited, other_film_taken, released_at
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import without_covered
+from personalscraper.acquire.stored_criteria import unreadable
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.follow_repository import requester_of
@@ -849,6 +850,7 @@ class AcquireFacts:
         since = searches.of(item)
         under_way = awaited is None and searched_since(item, since)
         held = store.wanted.grab_reason(item.id)
+        cannot_read = follow is not None and follow.active and unreadable(item, follow)
         return Acquisition(
             wanted_id=item.id,
             title=title,
@@ -866,7 +868,7 @@ class AcquireFacts:
             last_search_found=item.last_search_found,
             # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
             next_search_at=None
-            if awaited is not None or item.status != _PENDING_ROW
+            if awaited is not None or cannot_read or item.status != _PENDING_ROW
             else next_search_of(
                 (item,), follow, card, cadence=self._cadence, search_fire=self._search_fire, now=self._clock()
             ),
@@ -889,6 +891,8 @@ class AcquireFacts:
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
             subtitles_accepted=follow is not None and accepts_subtitles(follow.quality_profile_json),
             last_grab_reason=held,
+            # A paused follow is searched by no pass: its card says the pause.
+            criteria_unreadable=cannot_read,
             # A paused follow is tried by no pass: the card says the pause, never a next try.
             grab_failed=grab_failure_of(store.wanted.grab_failure(item.id))
             if follow is not None and follow.active

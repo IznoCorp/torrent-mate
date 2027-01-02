@@ -710,6 +710,7 @@ class QueueCardModel(ContractModel):
             on a search that kept none (row 886); left out otherwise.
         search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
         tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
+        criteria_unreadable: Its stored criteria cannot be read, so nothing searches it; left out otherwise.
         folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's
             release; left out otherwise.
         folder_journeys: Every journey at rest on its staged folder as it is, itself among them; left out for one alone.
@@ -761,6 +762,7 @@ class QueueCardModel(ContractModel):
     search_refusals: SearchRefusalsModel | None = None
     search_queued: bool | None = None
     tracker_key_refused: bool | None = None
+    criteria_unreadable: bool | None = None
     folder_holds: list[str] | None = None
     folder_journeys: list[FolderJourneyModel] | None = None
     remarks: list[StepReason] | None = None
@@ -845,6 +847,7 @@ class QueueCardModel(ContractModel):
             "subtitles_accepted": card.subtitles_accepted,
             "search_queued": card.search_queued,
             "tracker_key_refused": card.tracker_key_refused,
+            "criteria_unreadable": card.criteria_unreadable,
             "release_undated": card.release_undated,
             "release_unread": card.release_unread,
         }

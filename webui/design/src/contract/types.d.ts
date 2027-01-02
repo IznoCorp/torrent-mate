@@ -3167,6 +3167,8 @@ export interface components {
             searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise. */
             searchQueued?: boolean;
+            /** @description its request waits with stored criteria nothing can read: no pass searches it until a search is asked again, which writes ordinary ones in their place. Served only when true */
+            criteriaUnreadable?: boolean;
             /** @description the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true */
             trackerKeyRefused?: boolean;
             /**
@@ -3375,6 +3377,8 @@ export interface components {
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
             searchInconclusive?: boolean;
+            /** @description a waiting row holds stored criteria nothing can read: no pass searches it until a search is asked (`searchForFollow`), which writes ordinary ones in their place. Left out otherwise */
+            criteriaUnreadable?: boolean;
             /** @description a row waiting on a search was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): served beside `searchInconclusive`, so the card says the identifier is refused and never the outage's sentence. Left out otherwise */
             searchKeyRefused?: boolean;
             /**

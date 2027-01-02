@@ -113,6 +113,23 @@ def legacy_settings(row: FollowedSeries) -> InForce:
     return InForce(floor=QualityFloor(int(floor)), paused=not row.active)
 
 
+def _settings_read(row: FollowedSeries) -> InForce:
+    """:func:`legacy_settings` for a read: a damaged profile names no floor, so every list still reads.
+
+    Its card says it cannot be read; the reprise, which carries the settings, keeps refusing it.
+
+    Args:
+        row: The ``followed_series`` row.
+
+    Returns:
+        The settings.
+    """
+    try:
+        return legacy_settings(row)
+    except (ValueError, TypeError, AttributeError):
+        return InForce(floor=None, paused=not row.active)
+
+
 class FollowRepository:
     """Loads and saves :class:`Follow` aggregates on the acquire store."""
 
@@ -203,7 +220,7 @@ class FollowRepository:
             scope=Scope(row.scope),
             requesters=requesters,
             removed_at=row.removed_at,
-            legacy=None if requesters or row.removed_at is not None else legacy_settings(row),
+            legacy=None if requesters or row.removed_at is not None else _settings_read(row),
         )
 
     def left_ask(self, follow_id: FollowId) -> Requester | None:
