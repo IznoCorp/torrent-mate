@@ -30,6 +30,7 @@ export type SameIdFolder = Schemas["SameIdFolder"];
 export const sameIdQuery = {
   queryKey: SAME_ID_KEY,
   queryFn: async () => read<SameIdMedium[]>("/api/v1/library/duplicates"),
+  right: "library.delete" as const,
 };
 
 /** The identifiers several folders hold, for the page. */
