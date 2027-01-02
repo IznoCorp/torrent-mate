@@ -201,7 +201,7 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
 def test_the_passes_are_every_job_with_the_environment_cadence(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """The switch, then fifteen cadences and their switches; an unset key follows the environment."""
+    """The switch, then sixteen cadences and their switches; an unset key follows the environment."""
     (config_dir / "schedules.json5").write_text(
         '{ schedules: { enabled: false, jobs: { grab: { cron: "5 1 * * *" } } } }', encoding="utf-8"
     )
