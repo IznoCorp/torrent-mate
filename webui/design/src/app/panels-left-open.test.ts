@@ -41,7 +41,7 @@ const FOLLOW = { ...SHOW, status: "to_grab", owned: 0, aired: 46, nextAirDate: n
   addedAt: 1_925_000_000, requesters: [{ id: "b", name: "Somebody Else" }] };
 const ROSTER = { accounts: [{ id: "c", name: "A Third", email: "", signInKind: "local", role: { id: "r", name: "R", kind: "ordinary", rights: [] } }], roles: [] };
 
-const server = { rights: [] as string[], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false };
+const server = { rights: [] as string[], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41" as string | null, seen: true, suggestions: [suggestion("one"), suggestion("two")], down: false, accountAfter: 0 };
 
 /** What the network answers: the queue and the journey cut by the reader's right, as the server cuts them. */
 function served(address: string): { status: number; body: unknown } {
@@ -69,6 +69,7 @@ function served(address: string): { status: number; body: unknown } {
   return { status: 200, body: [] };
 }
 vi.stubGlobal("fetch", async (address: string) => {
+  if (server.accountAfter > 0 && address.includes("/auth/me")) await new Promise((done) => setTimeout(done, server.accountAfter));
   const { status, body } = served(address);
   const answer = { ok: status < 400, status, json: async () => body, clone: () => answer, headers: new Headers() };
   return answer;
@@ -107,7 +108,7 @@ const settled = () => new Promise((done) => setTimeout(done, 30));
 beforeEach(async () => {
   doors.panel.close();
   client.clear();
-  Object.assign(server, { rights: [], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, suggestions: [suggestion("one"), suggestion("two")] });
+  Object.assign(server, { rights: [], followed: true, manages: true, ladder: DOWNLOADING, journeyId: "tunnel-41", seen: true, down: false, accountAfter: 0, suggestions: [suggestion("one"), suggestion("two")] });
   said.length = 0;
 });
 
@@ -140,6 +141,22 @@ describe("a journey's panel left open", () => {
     tell("AccountRightsChanged");
 
     await vi.waitFor(() => expect(isOpen()).toBe(false));
+    expect(said).toEqual([i18next.t("navigation.panelWithdrawn")]);
+  });
+
+  // THE PAGE UNDER IT READS THE QUEUE TOO: the event's own read of it lands first, and the panel was said « no longer in
+  // progress » (two runs of the played journeys, 2027-01-02).
+  it("says that the right left, not that its medium did, when the account answers after the queue", async () => {
+    const leave = new QueryObserver(client, currentQueueQuery() as never).subscribe(() => undefined);
+    await doors.panel.produce("ladder", "wanted-41");
+    // THE CASE BEFORE HAS JUST READ THE QUEUE: the event's read would wait, and land after the account.
+    await new Promise((done) => setTimeout(done, LIVE_EVERY_MS));
+    Object.assign(server, { seen: false, accountAfter: 100 });
+    tell("AccountRightsChanged");
+
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    await new Promise((done) => setTimeout(done, 300));
+    leave();
     expect(said).toEqual([i18next.t("navigation.panelWithdrawn")]);
   });
 

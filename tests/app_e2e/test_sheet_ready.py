@@ -163,6 +163,11 @@ def _open_list(page: Page, origin: str, where: str, *, wide: str = WIDE) -> None
         page.locator("[data-part=screen] input").first.fill("Heat")
         page.locator("[data-part=screen] input").first.press("Enter")
     expect(page.locator(LINK).first).to_be_visible()
+    # THE ROW IS THERE BEFORE ITS POSTER: what the sheet draws first is the picture the list has already drawn.
+    page.wait_for_function(
+        "(poster) => [...document.images].some((one) => one.src.endsWith(poster) && one.complete && one.naturalWidth)",
+        arg=POSTER,
+    )
 
 
 def _asked(page: Page) -> list[str]:

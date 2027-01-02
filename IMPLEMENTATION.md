@@ -150,8 +150,8 @@ moves to v1 on his word, once these are delivered:
    - the encrypted backup of the secrets: **done** on 2026-12-26, an archive made on the machine and
      opened by him with his private key;
    - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
-     command is built, it runs on the day; he takes every key but c411's cross-seed and publication,
-     off on the day (his ruling of 2026-12-26);
+     command is built, it runs on the day; he takes every key but c411's publication, off on the
+     day (his ruling of 2026-12-26), and cross-seed and RatioWormKeeper go on with it (his ruling of 2027-01-01);
    - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
      rehearsed on copies of his real data on 2026-12-26;
 4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
@@ -262,9 +262,9 @@ of his replaced, is not here.
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
     each key that differs and checks the secrets file by name, and carries them on the day alone; the
     day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
-    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». c411's cross-seed and
-    publication stay off on the day; the cross-seed engine is tried on the preprod right after, then
-    proposed (his ruling of 2026-12-26). Missing: the run of the day.
+    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». c411's publication
+    stays off on the day; cross-seed and RatioWormKeeper, on in the preprod since 2027-01-01, are carried if
+    he has validated them and says nothing else (his ruling of that day). Missing: the run of the day.
   - *What stands in the way of the promotion* (read on 2026-12-26): v1's clone is built on an older
     commit than `staging`'s; the day's order rebuilds it.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,

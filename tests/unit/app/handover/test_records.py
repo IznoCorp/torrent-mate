@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
+from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.acquisition.seasons import SeasonAsk
 from personalscraper.app.handover import carry
+from personalscraper.app.handover.selection import Side
 from personalscraper.conf.models.config import Config
-from tests.unit.app.handover.world import AFTER, BEFORE, World, build, film, show
+from personalscraper.core.identity import MediaRef
+from tests.unit.app.handover.world import AFTER, BEFORE, GUEST_PLEX, World, build, film, show
 
 SHOW = '{"tvdb_id": 101, "tmdb_id": null, "imdb_id": null}'
 FILM = '{"tvdb_id": null, "tmdb_id": 202, "imdb_id": null}'
@@ -212,3 +220,109 @@ def test_what_else_is_recorded_of_a_carried_torrent_and_medium_goes_along(world:
     ):
         world.sql(world.prod, store, f"DELETE FROM {table}")
         assert any(table in line for line in world.verify()), table
+
+
+_MARKS = "SELECT account_id, provider_id, rejected_at, also_ids FROM suggestion_rejection ORDER BY 1, 2"
+
+
+def _refuse(world: World, side: Side, account_id: str, provider_id: str, at: float, also: str = "") -> None:
+    """Write one « not interested » mark of an environment."""
+    world.sql(
+        side,
+        "app",
+        "INSERT INTO suggestion_rejection (account_id, provider, provider_id, kind, rejected_at, also_ids)"
+        " VALUES (?, 'tmdb', ?, 'movie', ?, ?)",
+        account_id,
+        provider_id,
+        at,
+        also,
+    )
+
+
+def test_a_title_refused_in_the_preprod_stays_refused_in_production(world: World) -> None:
+    """Each mark goes to the same person's production account, is added to hers and never replaces one."""
+    _refuse(world, world.preprod, "account-owner", "1", 10.0, "imdb:tt1")
+    _refuse(world, world.preprod, "account-owner", "2", 20.0)
+    _refuse(world, world.preprod, "account-guest", "3", 30.0)
+    _refuse(world, world.prod, "account-prod-owner", "2", 5.0)
+    world.index()
+
+    assert world.preview().problems == []
+    assert world.run().problems == []
+
+    held = [("account-prod-owner", "1", 10.0, "imdb:tt1"), ("account-prod-owner", "2", 5.0, "")]
+    assert world.sql(world.prod, "app", _MARKS) == held
+    assert world.verify() == []
+    assert world.run().problems == []
+    assert world.sql(world.prod, "app", _MARKS) == held
+
+    world.sign_in_to_production("account-prod-guest", "Guest", "g@x.test", GUEST_PLEX)
+    assert any("suggestion_rejection" in line for line in world.verify())
+    assert world.run().problems == []
+    assert world.sql(world.prod, "app", _MARKS) == [("account-prod-guest", "3", 30.0, ""), *held]
+    assert world.verify() == []
+
+
+def _season_asked_again(world: World, side: Side, followed_id: int) -> None:
+    """A season split into its episodes, then asked whole again, each row by the application's own writer."""
+    ref = MediaRef(tvdb_id=101)
+    with closing(build_acquire_store(side.config.acquire)) as store:
+        first = store.wanted.add(
+            WantedItem(
+                media_ref=ref, kind="season", status="pending", enqueued_at=AFTER, followed_id=followed_id, season=1
+            )
+        )
+        assert store.wanted.fallback_season(first)
+        subject = SimpleNamespace(follow=SimpleNamespace(id=followed_id), row=SimpleNamespace(media_ref=ref))
+        SeasonAsk._write_season(store, cast(Any, subject), 1, AFTER + 1)
+
+
+_SEASON_ROWS = "SELECT status FROM wanted WHERE kind = 'season' ORDER BY status"
+
+
+def test_a_season_asked_whole_again_stays_asked(world: World) -> None:
+    """Its closed row and its open one stand at one key: the open one is never lost to the closed one."""
+    world.follow(2, "Kitchen", SHOW)
+    _season_asked_again(world, world.preprod, 2)
+    world.index()
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", _SEASON_ROWS) == [("fallback_episodes",), ("pending",)]
+    assert world.verify() == []
+    world.run()
+    assert world.sql(world.prod, "acquire", _SEASON_ROWS) == [("fallback_episodes",), ("pending",)]
+
+    world.sql(world.prod, "acquire", "DELETE FROM wanted WHERE status = 'pending'")
+    assert any("season 1" in line for line in world.verify())
+
+
+@pytest.mark.parametrize("held", ["fallback_episodes", "done", "pending"])
+def test_an_open_season_request_wins_over_production_s_closed_row(world: World, held: str) -> None:
+    """Production's closed row of the season does not hide the preprod's open one; its open one stands alone."""
+    world.follow(2, "Kitchen", SHOW)
+    _season_asked_again(world, world.preprod, 2)
+    world.sql(
+        world.prod,
+        "acquire",
+        "INSERT INTO followed_series (id, media_ref_json, title, active, added_at, kind)"
+        " SELECT 7, ?, 'Kitchen', 1, ?, 'show'",
+        SHOW,
+        BEFORE,
+    )
+    world.sql(
+        world.prod,
+        "acquire",
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, status, enqueued_at)"
+        " VALUES (7, ?, 'season', 1, ?, ?)",
+        SHOW,
+        held,
+        BEFORE,
+    )
+    world.index()
+
+    assert world.run().problems == []
+
+    rows = world.sql(world.prod, "acquire", _SEASON_ROWS)
+    assert rows == ([("pending",)] if held == "pending" else sorted([(held,), ("pending",)]))
+    assert world.verify() == []
