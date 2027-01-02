@@ -94,6 +94,14 @@ describe("one medium's passage", () => {
     expect(renderToStaticMarkup(createElement(RunBody, { run: { ...passage, steps: [] } }))).toContain('data-part="run/log"');
   });
 
+  it("says that its text left with age, its steps drawn or not", () => {
+    for (const steps of [passage.steps, []]) {
+      const markup = renderToStaticMarkup(createElement(RunBody, { run: { ...passage, steps, outputRemoved: true } }));
+      expect(markup.replaceAll("&#x27;", "'")).toContain(i18next.t("screens.run.logRemoved"));
+      expect(markup).not.toContain(i18next.t("screens.run.noLog"));
+    }
+  });
+
   it("words the Plex check and a step left unfinished", () => {
     const row = drawn({ name: "plex", status: "unfinished", successCount: 0 });
     expect(row).toContain("Vérification dans Plex"); // french-ok: the rendered words

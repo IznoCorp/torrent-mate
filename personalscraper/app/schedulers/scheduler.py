@@ -50,6 +50,13 @@ ON_TIME_S: Final = 900.0
 #: A missed boundary of a job that fires less than hourly is caught up while younger than this (O-1 A).
 CATCH_UP_S: Final = 86_400.0
 
+#: The same for a job that fires once a week or less: a machine off from Sunday to Tuesday otherwise goes two weeks
+#: without its full index. Less than half a week, so that it never runs beside its next time.
+WEEKLY_CATCH_UP_S: Final = 3 * 86_400.0
+
+#: From this long between two times on, a job is a weekly one: a week, less the hour the spring change takes.
+_WEEKLY: Final = timedelta(days=6, hours=12)
+
 #: A job's first fill is looked at this long after the first tick, once the start is over.
 FIRST_FILL_AFTER_S: Final = 60.0
 
@@ -289,8 +296,8 @@ class Scheduler:
         """Ask *job* once if a boundary passed since the last one handled, whatever the number missed.
 
         The latest boundary passed is the one judged: on time, it is asked; missed, it is asked while
-        under a day old, never for a job that fires hourly or more often (it waits for its next time);
-        else it is written as passed.
+        under a day old (three for a job that fires weekly or less), never for a job that fires hourly or
+        more often, which waits for its next time; else it is written as passed.
 
         Args:
             job: The job.
@@ -303,9 +310,11 @@ class Scheduler:
             return
         at = boundary.timestamp()
         late = now - at
-        hourly = next_fire(cron, boundary) - boundary <= timedelta(hours=1)
+        apart = next_fire(cron, boundary) - boundary
+        hourly = apart <= timedelta(hours=1)
+        kept = WEEKLY_CATCH_UP_S if apart >= _WEEKLY else CATCH_UP_S
         passed = replace(state, last_boundary=at)
-        if late > ON_TIME_S and (hourly or late >= CATCH_UP_S):
+        if late > ON_TIME_S and (hourly or late >= kept):
             self._store.schedules.save(passed)
             log.info("scheduler.missed", job=job, boundary=boundary.isoformat())
             return

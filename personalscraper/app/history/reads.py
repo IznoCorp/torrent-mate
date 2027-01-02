@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -30,6 +31,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.history.passages import TUNNEL_COMMAND
+from personalscraper.app.history.printed_text import text_left
 from personalscraper.app.history.run_reader import PipelineStepRecord as PipelineStepRecord
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunRow
 from personalscraper.app.library.listing import library_unavailable
@@ -169,6 +171,7 @@ class RunDetail:
         error_params: The facts that code's words name; ``None`` without a code.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its output.
+        output_removed: Its text was there and left: a successful pass keeps it 90 days.
         subject: For one medium's passage, its title; ``None`` otherwise.
         failed_reason: The step's own reason for the failure, when the step said one (a passage's skipped dispatch);
             ``None`` otherwise.
@@ -195,6 +198,7 @@ class RunDetail:
     failed_reason: StepReason | None = None
     journey_id: str | None = None
     filing: FilingProgress | None = None
+    output_removed: bool = False
 
 
 def error_code_of(value: str | None) -> RunErrorCode | None:
@@ -503,6 +507,7 @@ class RunHistory:
         journey: Callable[[RunRow], str | None] = _no_journey,
         follow_titles: Callable[[frozenset[int]], Mapping[int, str]] = _no_follow_titles,
         filing: Callable[[RunRow], FilingProgress | None] = _no_filing,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -518,6 +523,7 @@ class RunHistory:
             follow_titles: The title of each follow, by id: an acquisition pass asked for one follow
                 records the follow's id, never a title.
             filing: Where the copy a running run makes stands; the list and one run read it alike.
+            clock: The epoch clock.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
@@ -527,6 +533,7 @@ class RunHistory:
         self._journey = journey
         self._follow_titles = follow_titles
         self._filing = filing
+        self._clock = clock
 
     def page(
         self,
@@ -702,6 +709,7 @@ class RunHistory:
             failed_reason=failed_reason,
             journey_id=self._journey_of(row),
             filing=self._filing_of(row),
+            output_removed=text_left(row.outcome, row.ended_at, row.output_tail, self._clock()),
         )
 
     def _filing_of(self, row: RunRow) -> FilingProgress | None:

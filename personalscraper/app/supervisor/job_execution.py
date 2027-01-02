@@ -213,6 +213,22 @@ def _plex_watchlist(config: Config, settings: Settings, event_bus: EventBus) -> 
     return plex_watchlist.run(config, settings, event_bus=event_bus, row=None)
 
 
+def _old_traces(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
+    """Remove what nobody reads any more: old printed texts, old copies of the stores.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the job emits.
+
+    Returns:
+        The pass's result.
+    """
+    from personalscraper.app.jobs import old_traces  # noqa: PLC0415
+
+    return old_traces.run(config, settings, event_bus=event_bus, row=None)
+
+
 #: Every job the worker runs, by id: all but the acquisition passes.
 SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
     {
@@ -227,5 +243,6 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.CROSS_SEED_SWEEP: ScheduledBody("cross-seed-sweep", _cross_seed_sweep),
         JobId.OWED_RETRY: ScheduledBody("owed-retry", _owed_retry),
         JobId.PLEX_WATCHLIST: ScheduledBody("plex-watchlist-refresh", _plex_watchlist),
+        JobId.OLD_TRACES: ScheduledBody("old-traces", _old_traces),
     }
 )

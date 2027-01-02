@@ -88,6 +88,7 @@ _SPECS: Final = (
     JobSpec(JobId.OWED_RETRY, "35 * * * *", "55 * * * *", quiet=True),
     # Hourly: one read per account and hundred titles of its Plex watchlist, which publishes no limit.
     JobSpec(JobId.PLEX_WATCHLIST, "5 * * * *", "55 * * * *", quiet=True),
+    JobSpec(JobId.OLD_TRACES, "45 1 * * *", "15 2 * * *", quiet=True),
     # RWK's pass: every four hours, and asked only while ``rwk.mode`` is not off and a tracker is on.
     JobSpec(JobId.RWK, "30 */4 * * *", "45 */4 * * *"),
 )

@@ -1,7 +1,7 @@
 """Media indexer sub-system config models.
 
 Defines pydantic models for the indexer block of ``config.json5``: scan-engine
-tunables, drift-detection thresholds, audit-table retention and the SQLite
+tunables, drift-detection thresholds and the SQLite
 ``db_path``. All defaults match the reference ``indexer.json5`` from DESIGN §5.3.
 
 The ``IndexerConfig._reject_external_mount`` validator resolves a relative
@@ -84,21 +84,6 @@ class IndexerDriftConfig(_StrictModel):
     )
 
 
-class IndexerLogConfig(_StrictModel):
-    """Retention policy for indexer audit tables.
-
-    Attributes:
-        deleted_item_retention_days: How many days to keep ``deleted_item``
-            tombstone rows before hard-purge by ``purge_old_tombstones``.
-    """
-
-    deleted_item_retention_days: int = Field(
-        default=365,
-        gt=0,
-        description="Days to retain deleted_item tombstone rows before hard-purge.",
-    )
-
-
 class PostDispatchMaintenanceConfig(_StrictModel):
     """Post-dispatch index maintenance tunables.
 
@@ -125,10 +110,9 @@ class IndexerConfig(_StrictModel):
             mount. Recommended: place the DB under ``paths.data_dir``.
         scan: Scan-engine tunables.
         drift: Drift detection tunables.
-        log: Audit-table retention policy.
     """
 
-    retired_keys: ClassVar[frozenset[str]] = frozenset({"spotlight"})
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"spotlight", "log"})
 
     db_path: Path | None = Field(
         default=None,
@@ -140,7 +124,6 @@ class IndexerConfig(_StrictModel):
     )
     scan: IndexerScanConfig = Field(default_factory=IndexerScanConfig)
     drift: IndexerDriftConfig = Field(default_factory=IndexerDriftConfig)
-    log: IndexerLogConfig = Field(default_factory=IndexerLogConfig)
     post_dispatch_maintenance: PostDispatchMaintenanceConfig = Field(
         default_factory=PostDispatchMaintenanceConfig,
     )

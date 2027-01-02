@@ -15,7 +15,7 @@ Layout:
 - ``scanner/`` — disk-walking modes (full / quick / incremental / enrich /
   verify / repair) with concurrent per-disk workers.
 - ``drift`` — per-file reconciliation, OSHash collision handling, soft-delete
-  + tombstone, ``purge_old_tombstones``.
+  + tombstone.
 - ``merkle`` — per-disk Merkle root for fast-skip on quick scans.
 - ``outbox`` — write-through event drainer (DESIGN §9).
 - ``release_linker`` — Stage B linker that pairs ``media_file`` rows to a

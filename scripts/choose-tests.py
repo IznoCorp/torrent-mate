@@ -117,6 +117,7 @@ FAIL_CLOSED = (
 # `tests/scripts/test_choose_tests.py` greps `personalscraper/` for every destroying call, and
 # fails on a file that is neither covered here (or by FAIL_CLOSED) nor in LEFT_OUT.
 DESTROYING = (
+    "personalscraper/app/jobs/old_traces.py",
     # The pipeline that moves the library, by package (the auditor, 2026-12-23: the list errs wide).
     "personalscraper/dispatch/",
     "personalscraper/ingest/",

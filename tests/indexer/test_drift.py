@@ -25,7 +25,6 @@ Sub-phase 3.2 example tests:
 - ``test_should_apply_drift_unmounted_returns_false`` — UNMOUNTED guard.
 - ``test_should_apply_drift_wrong_disk_returns_false`` — MOUNTED_WRONG_DISK guard.
 - ``test_should_apply_drift_verified_returns_true`` — MOUNTED_AND_VERIFIED allows drift.
-- ``test_purge_old_tombstones`` — old tombstones are deleted, recent ones survive.
 - ``test_3_scan_sequence_soft_deletes_on_third_miss`` — integration sequence.
 - ``test_unmounted_disk_no_strike_after_5_scans`` — unmounted guard returns False for all scans.
 
@@ -69,7 +68,6 @@ from personalscraper.indexer.drift import (
     detect_rename,
     mark_missed_files,
     pending_misses,
-    purge_old_tombstones,
     should_apply_drift_for_disk,
 )
 from personalscraper.indexer.fingerprint import oshash
@@ -539,45 +537,6 @@ def test_should_apply_drift_no_sentinel_returns_true() -> None:
     disk = _make_disk_row()
     result = should_apply_drift_for_disk(disk, DiskMountStatus.NO_SENTINEL)
     assert result is True
-
-
-def test_purge_old_tombstones() -> None:
-    """Old tombstones are deleted; recent ones survive.
-
-    Scenario:
-    1. Insert a deleted_item with deleted_at well in the past (100 days ago).
-    2. Insert a deleted_item with deleted_at 1 day ago (within retention).
-    3. Call purge_old_tombstones(retention_days=30).
-    4. Assert old row is gone; recent row survives.
-    """
-    conn = _open_mem_db()
-
-    now = int(time.time())
-    old_ts = now - 100 * 86400  # 100 days ago → older than 30-day retention
-    recent_ts = now - 1 * 86400  # 1 day ago → within retention
-
-    conn.execute(
-        "INSERT INTO deleted_item (kind, original_id, deleted_at, reason, payload_json) VALUES (?, ?, ?, ?, ?)",
-        ("file", 101, old_ts, "n_strikes", None),
-    )
-    old_row_id: int = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-
-    conn.execute(
-        "INSERT INTO deleted_item (kind, original_id, deleted_at, reason, payload_json) VALUES (?, ?, ?, ?, ?)",
-        ("file", 102, recent_ts, "n_strikes", None),
-    )
-    recent_row_id: int = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    conn.commit()
-
-    purged = purge_old_tombstones(conn, retention_days=30)
-    assert purged == 1, f"Expected 1 purged tombstone, got {purged}"
-
-    old_check = conn.execute("SELECT id FROM deleted_item WHERE id = ?", (old_row_id,)).fetchone()
-    assert old_check is None, "Old tombstone must be deleted"
-
-    recent_check = conn.execute("SELECT id FROM deleted_item WHERE id = ?", (recent_row_id,)).fetchone()
-    assert recent_check is not None, "Recent tombstone must survive retention window"
-    conn.close()
 
 
 def test_3_scan_sequence_soft_deletes_on_third_miss() -> None:

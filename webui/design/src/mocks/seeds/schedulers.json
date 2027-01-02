@@ -144,6 +144,18 @@
     "offBy": null
   },
   {
+    "id": "old-traces",
+    "enabled": true,
+    "cron": "45 1 * * *",
+    "lastAt": 1786343700,
+    "lastOutcome": "success",
+    "lastRunUid": "a-old-traces",
+    "nextAt": 1786347300,
+    "state": "on_time",
+    "command": "old-traces",
+    "offBy": null
+  },
+  {
     "id": "rwk",
     "enabled": true,
     "cron": "30 */4 * * *",

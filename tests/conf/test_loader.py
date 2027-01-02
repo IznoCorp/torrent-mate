@@ -394,7 +394,8 @@ class TestIndexerConfigRoundTrip:
         assert cfg.scan.budget_seconds == 3600
         assert cfg.scan.paranoia_window_seconds == 7200
         assert cfg.drift.merkle_delta_freeze_threshold == 0.75
-        assert cfg.log.deleted_item_retention_days == 180
+        # A file written before the setting left still loads: nothing applied it by itself, and the names stay.
+        assert not hasattr(cfg, "log")
 
         # Dump and re-parse must produce an equal model.
         restored = IndexerConfig.model_validate(cfg.model_dump())
