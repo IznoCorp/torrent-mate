@@ -495,7 +495,9 @@ class _ArchiveClient:
             releases: How many.
         """
         self.items = [
-            TorrentItem(hash=f"{number:040x}", name=f"Unknown.Set.{number}", size_bytes=1, progress=1.0, state="uploading")
+            TorrentItem(
+                hash=f"{number:040x}", name=f"Unknown.Set.{number}", size_bytes=1, progress=1.0, state="uploading"
+            )
             for number in range(1, releases + 1)
         ]
 
