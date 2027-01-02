@@ -188,8 +188,8 @@ def oshash(path: Path) -> str:
         os.close(fd)
 
     # --- sum chunks as little-endian uint64 values ---
-    sum_head: int = sum(struct.unpack_from("<Q", head_raw, i * 8)[0] for i in range(_U64_COUNT))
-    sum_tail: int = sum(struct.unpack_from("<Q", tail_raw, i * 8)[0] for i in range(_U64_COUNT))
+    sum_head: int = sum(struct.unpack(f"<{_U64_COUNT}Q", head_raw))
+    sum_tail: int = sum(struct.unpack(f"<{_U64_COUNT}Q", tail_raw))
 
     hash_value: int = (filesize + sum_head + sum_tail) % _U64_MOD
     return f"{hash_value:016x}"

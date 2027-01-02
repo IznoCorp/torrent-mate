@@ -19,7 +19,7 @@ from personalscraper.acquire.obligation_backfill import (
     is_filed_video,
     recorded_already,
 )
-from personalscraper.acquire.unplaced_obligations import TorrentTraces, may_be_filed_in
+from personalscraper.acquire.unplaced_obligations import FolderReadings, TorrentTraces, may_be_filed_in
 from personalscraper.api.torrent._base import is_ratio, lookup_scoped, scoped_hashes
 from personalscraper.api.torrent._contracts import TorrentLister
 from personalscraper.core.media_types import is_sample_path
@@ -183,6 +183,8 @@ class _Shelves:
             held: The sizes of the videos of each media folder.
         """
         self.folders = sorted(held)
+        # Every release in archives asks about every folder: their sheets and names are read once for them all.
+        self.readings = FolderReadings()
         self._by_size: dict[int, set[Path]] = {}
         for folder, sizes in held.items():
             for size in sizes:
@@ -241,9 +243,11 @@ def _look_for(
         moved = {one for places in elsewhere if not any(_same_place(recorded, one) for one in places) for one in places}
         return _Found(item, tuple(sorted(moved)), recorded)
     places = [shelves.holding(size) for size in videos]
-    named = {one for one in shelves.folders if may_be_filed_in(one, _named(item.name))} if archives else set()
+    named: set[Path] = set()
+    if archives:
+        named = {one for one in shelves.folders if may_be_filed_in(one, _named(item.name), shelves.readings)}
     # A folder whose sheet cannot be read may be anybody's: it is held, and settles nothing.
-    sure = any(not may_be_filed_in(one, _named()) for one in named)
+    sure = any(not may_be_filed_in(one, _named(), shelves.readings) for one in named)
     lost = False
     for size in archives:
         # By weight and by name both: in thousands of videos one often weighs as much, which proves nothing alone. Its
