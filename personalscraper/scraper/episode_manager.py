@@ -26,6 +26,7 @@ from personalscraper.episode_names import covered_episodes, episode_span, episod
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
+from personalscraper.scraper._name_keyed import episode_named_by_title, says_another_title
 from personalscraper.scraper._pieces import episode_pieces
 from personalscraper.scraper._subtitle_episodes import same_episodes
 from personalscraper.text_utils import media_processor
@@ -635,8 +636,13 @@ def match_episode_files(
     coverage_unknown: list[Path] | None = None,
     titled_for_another: Collection[Path] = (),
     pieces: dict[Path, StepReason] | None = None,
+    show_titles: Collection[str] | None = None,
+    diverging: list[Path] | None = None,
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
+
+    The number is the key wherever a name says one. A file that says none is matched by its title, when the caller
+    gives ``show_titles`` (:func:`~personalscraper.scraper._name_keyed.episode_named_by_title`).
 
     A special whose own name says something else than the provider's title keeps its words
     (:func:`own_special_title`). Every other file is resolved in three cascading passes:
@@ -697,6 +703,9 @@ def match_episode_files(
             for: their words are that one's, and are not kept.
         pieces: When given, receives each file that is no whole episode (a bonus, a part whose others are missing)
             with why: it is left out, for named after the episode it would take its place.
+        show_titles: The titles the show goes by; given, a file whose name says no number takes the episode whose
+            title it says, unless another file holds that episode. ``None`` (default) never matches by name.
+        diverging: When given, receives every file matched by its number whose name says another episode's title.
 
     Returns:
         Dict mapping video path to match info:
@@ -720,6 +729,16 @@ def match_episode_files(
     known_seasons = available_seasons | (provider_seasons or set())
     # Never the specials: an episode of a season nobody lists is no special of the show.
     max_season = max(available_seasons - {0}, default=None)
+    by_title = (
+        {}
+        if show_titles is None
+        else _episodes_by_title(
+            [video for video in video_files if video not in whole.held],
+            api_episodes,
+            show_titles,
+            episode_default_name,
+        )
+    )
 
     for video_path in video_files:
         if video_path in whole.held:
@@ -765,6 +784,21 @@ def match_episode_files(
                 if pack is not None:
                     matched[video_path] = pack
                     continue
+            named = by_title.get(video_path)
+            if named is not None:
+                ep_info = api_episodes[named]
+                log.info("episode_matched_by_title", filename=video_path.name, season=named[0], episode=named[1])
+                matched[video_path] = {
+                    "season": named[0],
+                    "episode": named[1],
+                    "api_title": ep_info["title"],
+                    "still_path": ep_info.get("still_path", ""),
+                    "fallback": False,
+                    "title_fallback": bool(ep_info.get("title_fallback")),
+                    **part,
+                    **_episode_facts(ep_info),
+                }
+                continue
             log.warning("episode_se_not_found", filename=video_path.name)
             continue
 
@@ -791,6 +825,12 @@ def match_episode_files(
 
         # Pass 1: direct API match.
         if key in api_episodes:
+            if (
+                diverging is not None
+                and not episode_range
+                and says_another_title(video_path, api_episodes, episode_default_name)
+            ):
+                diverging.append(video_path)
             ep_info = api_episodes[key]
             matched[video_path] = {
                 "season": season,
@@ -880,6 +920,40 @@ def match_episode_files(
         }
 
     return matched
+
+
+def _episodes_by_title(
+    video_files: list[Path],
+    api_episodes: dict[tuple[int, int], dict[str, Any]],
+    show_titles: Collection[str],
+    episode_default_name: str,
+) -> dict[Path, tuple[int, int]]:
+    """The files with no number that say one free episode's title, each the only one to say it.
+
+    Args:
+        video_files: Every video of the show.
+        api_episodes: ``(season, episode)`` to the provider's episode.
+        show_titles: The titles the show goes by.
+        episode_default_name: The prefix a title the provider did not give is made of.
+
+    Returns:
+        File to ``(season, episode)``.
+    """
+    held: set[tuple[int, int]] = set()
+    numberless: list[Path] = []
+    for video in video_files:
+        season, episode = first_episode(video.name)
+        if season is None or episode is None:
+            numberless.append(video)
+        else:
+            held.update(covered_episodes(video.name) or ((season, episode),))
+    named = {
+        video: key
+        for video in numberless
+        if (key := episode_named_by_title(video, api_episodes, show_titles, episode_default_name)) is not None
+    }
+    said = list(named.values())
+    return {video: key for video, key in named.items() if key not in held and said.count(key) == 1}
 
 
 #: What the destructive journal says of an episode's sheet or thumbnail left under its former name.

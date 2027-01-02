@@ -902,7 +902,12 @@ class TvServiceMixin:
         if self.config is not None and self.config.metadata.season_pack_policy.enabled:
             season_pack_markers = self.config.metadata.season_pack_policy.markers
         coverage_unknown: list[Path] = []
+        diverging: list[Path] = []
         pieces: dict[Path, StepReason] = {}
+        show_titles = [
+            re.sub(r"\s*\(\d{4}\)$", "", show_dir.name),
+            *(str(show_data[key]) for key in ("name", "original_name") if show_data.get(key)),
+        ]
         matched = match_episode_files(
             video_files,
             api_episodes,
@@ -913,6 +918,8 @@ class TvServiceMixin:
             coverage_unknown=coverage_unknown,
             titled_for_another=titled_for_another,
             pieces=pieces,
+            show_titles=show_titles,
+            diverging=diverging,
         )
         reasons = [] if reasons is None else reasons
         unknown_warnings: list[str] = []
@@ -924,6 +931,10 @@ class TvServiceMixin:
             reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN, {"files": unknown}))
             log.warning("show_episodes_coverage_unknown", show=show_dir.name, files=unknown)
         reasons.extend(pieces.values())
+        if diverging:
+            differing = [video.name for video in diverging]
+            reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODE_TITLE_DIFFERS, {"files": differing}))
+            log.warning("show_episodes_title_differs", show=show_dir.name, files=differing)
         if not matched:
             return 0, unknown_warnings
         needed_seasons = sorted({info["season"] for info in matched.values()})

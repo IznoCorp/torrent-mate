@@ -126,6 +126,7 @@
       "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
       "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
       "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
+      "episode_title_differs": "{{name}} : le titre écrit dans le nom est celui d’un autre épisode que son numéro, qui a été gardé : {{filesSaid}}",
       "piece_held": "{{name}} : {{file}} {{causeSaid}} ({{minutesSaid}}). Ce fichier n'est pas rangé et n'a rien remplacé.",
       "names_another": "{{name}} : fichier(s) gardé(s) sous leur nom — il dit une autre œuvre de ce titre (une autre année ou une autre partie) : {{filesSaid}}",
       "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à actualiser",

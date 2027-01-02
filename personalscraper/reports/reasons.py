@@ -153,6 +153,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
+    # The number is the key: the file is filed under it, and said.
+    SCRAPE_EPISODE_TITLE_DIFFERS = "step.scrape.episode_title_differs"  # name, files: list, filed by their number
     # The cause is a Piece (bonus, part, short, unread, beside); each length in minutes, absent when unknown.
     # release: only for a short film in place of which another one can be looked for (``app/tunnels/real_audio.py``).
     SCRAPE_PIECE_HELD = "step.scrape.piece_held"  # name, file, cause, minutes, expected, release: kept as named
@@ -328,6 +330,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
+        StepReasonCode.SCRAPE_EPISODE_TITLE_DIFFERS,
         StepReasonCode.SCRAPE_NAMES_ANOTHER,
         StepReasonCode.SCRAPE_FOLDER_UNREADABLE,
         StepReasonCode.SCRAPE_FOLDER_REMOVED,
