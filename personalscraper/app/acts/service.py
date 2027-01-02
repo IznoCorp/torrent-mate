@@ -117,8 +117,11 @@ _NOT_DONE_WHEN_GONE: Final = frozenset(
     }
 )
 
-#: The acts that take one journey's files out of a folder others use: those they stopped go on after.
-_TAKES_ONE_JOURNEY: Final = frozenset({ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED, ActVerb.RECLASSIFY_STAGED})
+#: The acts that may leave a journey they stopped its folder (another's files there, or some that could not go): it
+#: goes on after.
+_MAY_LEAVE_THE_FOLDER: Final = frozenset(
+    {ActVerb.DISCARD_STAGED, ActVerb.DELETE_STAGED, ActVerb.RECLASSIFY_STAGED, ActVerb.RESTORE_RECLASSIFIED}
+)
 
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
 _STOPPED: Final = "killed"
@@ -1103,7 +1106,7 @@ class HandActs:
             What became of it.
         """
         end = self._perform(actor, request.hand_act, begin)
-        if request.hand_act.verb in _TAKES_ONE_JOURNEY:
+        if request.hand_act.verb in _MAY_LEAVE_THE_FOLDER:
             with self._store.immediate():
                 # Its end with the letting go: never an act said done whose neighbour stays stopped with nothing said.
                 self._store.runs.record_outcome(request.uid, end.to_json())

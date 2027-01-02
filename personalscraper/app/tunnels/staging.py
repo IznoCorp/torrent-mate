@@ -1533,13 +1533,14 @@ class StagedMedia:
         if entry is None:
             raise UnknownDestination(f"no staging destination {destination!r}")
         act = f"reclassification of staged medium {media_id}"
-        self._refuse_if_run(staged.folder, act)
+        # WHAT WOULD REFUSE IT ANYWAY IS SAID FIRST: a journey at work makes it wait, and is stopped for it.
         alone = self._touched(actor, staged.folder, journey_id, journeys)
         self._refuse_others(actor, staged.folder, alone)
         root = staging_path(self._config, entry)
         if alone is None and (root / staged.folder.name).exists():
             raise PlaceTaken(f"{folder_name(entry)} already holds a folder of that name")
         self._guard(staged.folder, root / staged.folder.name)
+        self._refuse_if_run(staged.folder, act)
         with self._claimed(staged.folder, "reclassification"):
             mine = self._acting(staged.folder, journey_id, journeys)
             # UNDER ITS RELEASE'S NAME: the folder's own is left to the journey that will take it whole.
@@ -1915,7 +1916,6 @@ class StagedMedia:
         if record is None:
             raise NotReclassified(f"staged medium {media_id} was never reclassified")
         act = f"restore of staged medium {media_id}"
-        self._refuse_if_run(staged.folder, act)
         origin, before = Path(record.from_path), Before.of(record)
         if before.part_of is not None:
             return self._restore_own(actor, staged.folder, record, before, ask_again, dismiss)
@@ -1930,6 +1930,8 @@ class StagedMedia:
         if origin.exists():
             raise PlaceTaken(f"the place staged medium {media_id} came from is taken")
         self._guard(staged.folder, origin)
+        # LAST: a journey at work makes it wait, and is stopped for it.
+        self._refuse_if_run(staged.folder, act)
         with self._claimed(staged.folder, "restore"):
             claim = self._claim_for_move(staged.folder, act)
             try:
@@ -1986,24 +1988,16 @@ class StagedMedia:
         opened = self._journeys_on(filed)
         self._refuse_others(actor, filed, [*opened, *([] if mine is None else [mine])])
         self._guard(filed, origin)
+        act = f"restore of {filed.name!r}"
+        self._to_put_back(filed, origin, before)
+        # LAST: a journey at work makes it wait, and is stopped for it.
+        self._refuse_if_run(filed, act)
         with self._claimed(filed, "restore"), self._claimed(origin, "restore"):
             for one in self._journeys_on(origin):
                 if runs(one, self._store.runs.open_for_tunnel(one.id)):
                     raise WriterRunning(f"restore into {origin.name!r} refused: tunnel {one.id} runs on it")
-            there = [one for one in map(Path, before.files) if os.path.lexists(filed / one)]
-            taken = {one for one in there if os.path.lexists(origin / one)}
-            videos = [one for one in there if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
-            if not there and not any(os.path.lexists(origin / one) for one in map(Path, before.files)):
-                raise NotReclassified(f"no file {filed.name!r} was given is there any more")
-            if videos and taken.issuperset(videos):
-                raise PlaceTaken(f"the places of the videos of {filed.name!r} are taken")
-            kept = taken | {
-                one
-                for one in there
-                for video in taken.intersection(videos)
-                if one.parent == video.parent and (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
-            }
-            claim = self._claim_for_move(filed, f"restore of {filed.name!r}")
+            there, kept = self._to_put_back(filed, origin, before)
+            claim = self._claim_for_move(filed, act)
             try:
                 self._move_files([one for one in there if one not in kept], filed, origin)
             except _NothingMoved as exc:
@@ -2036,6 +2030,37 @@ class StagedMedia:
         log.info("app.tunnels.staging.own_restored", folder=str(origin), left=len(left), account_id=actor.account_id)
         media_id = media_id_for(origin.relative_to(self._config.paths.staging_dir).as_posix())
         return Restored(media_id=media_id, left=left)
+
+    @staticmethod
+    def _to_put_back(filed: Path, origin: Path, before: Before) -> tuple[list[Path], set[Path]]:
+        """What of one journey's files is to go back into the folder it shared, and what stays.
+
+        Args:
+            filed: Where the files are.
+            origin: The folder they came from.
+            before: What the move ended.
+
+        Returns:
+            The files still there, by path below the folder, and those of them that stay.
+
+        Raises:
+            NotReclassified: None of them is there any more.
+            PlaceTaken: Another file has the place of each of its videos.
+        """
+        there = [one for one in map(Path, before.files) if os.path.lexists(filed / one)]
+        taken = {one for one in there if os.path.lexists(origin / one)}
+        videos = [one for one in there if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+        if not there and not any(os.path.lexists(origin / one) for one in map(Path, before.files)):
+            raise NotReclassified(f"no file {filed.name!r} was given is there any more")
+        if videos and taken.issuperset(videos):
+            raise PlaceTaken(f"the places of the videos of {filed.name!r} are taken")
+        kept = taken | {
+            one
+            for one in there
+            for video in taken.intersection(videos)
+            if one.parent == video.parent and (after_prefix(one.name, video.stem) or "").startswith((".", "-"))
+        }
+        return there, kept
 
     def _claim_for_move(self, folder: Path, act: str) -> _Claim:
         """Claim the journeys on their way with a folder about to go back where it came from.

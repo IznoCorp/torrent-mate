@@ -927,6 +927,34 @@ class TestAFolderFiledOutOfTheMediaUnderATunnel:
         tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is TunnelState.DONE
 
+    @pytest.mark.parametrize("act", ["reclassify", "restore"])
+    @pytest.mark.parametrize("why", ["right.missing", "staging.place_taken"])
+    def test_what_would_refuse_it_anyway_is_said_at_once_and_stops_nobody(
+        self, v1_client: Callable[..., TestClient], staging: Config, act: str, why: str
+    ) -> None:
+        """Waiting would change nothing: refused now, the journey at work on the folder never told to stop."""
+        client = v1_client(rights=_CONTROL)
+        label, home = self._ebooks(staging)
+        if act == "restore":
+            origin, filed, media_id = self._filed(client, staging)
+            uid = self._carried_there(client, filed, TunnelState.RUNNING)
+            taken = origin
+        else:
+            carried = _Carried(client, staging)
+            media_id, uid, taken = carried.media_id, carried.uid, home / "Dune (2021)"
+        assert uid is not None
+        if why == "staging.place_taken":
+            taken.mkdir(parents=True)
+        else:
+            client = _with_rights(v1_client, frozenset({Right.PIPELINE_CONTROL}))
+
+        address = f"/staging/media/{media_id}/reclassify"
+        response = client.delete(address) if act == "restore" else client.post(address, json={"destination": label})
+
+        assert (response.status_code, response.json()["code"]) == (403 if why == "right.missing" else 409, why)
+        assert not kill_mark(staging.paths.data_dir, uid).exists()
+        assert _acts(client) == []
+
     def test_taken_back_the_folder_stays_and_the_tunnel_goes_on(
         self, v1_client: Callable[..., TestClient], staging: Config
     ) -> None:
