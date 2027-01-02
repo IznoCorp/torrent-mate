@@ -71,7 +71,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, list_recent
 from personalscraper.ingest.ingest import STAGING_TMP_PREFIX
 from personalscraper.lock import is_tunnel_lock_held, tunnel_locks_dir_for
 from personalscraper.pipeline_events import ItemProgressed
@@ -408,7 +408,9 @@ class TestDiscard:
         assert not folder.exists()
         assert (quarantine / "video.mkv").read_bytes() == b"x"
         rows = _journal_rows(config)
-        assert [(row["op"], row["path"], row["actor"]) for row in rows] == [(OP_DELETE, str(folder), "web")]
+        # A line before the move, which says where it came from if the process stops there, and one after.
+        assert [(row["op"], row["path"], row["actor"]) for row in rows] == [(OP_DELETE, str(folder), "web")] * 2
+        assert [str(row["detail"]).startswith(INTENT_PREFIX) for row in rows] == [False, True]
         assert str(quarantine) in str(rows[0]["detail"])
 
     def test_a_second_discard_of_the_same_id_takes_a_suffix(
@@ -1672,7 +1674,8 @@ class TestDeleteSafety:
         done = getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
 
         assert done.journaled and not folder.exists()
-        assert [row["path"] for row in list_recent(config.app_db_path)] == [str(folder)]
+        # « Abandonner » writes one line before its move, and one after.
+        assert [row["path"] for row in list_recent(config.app_db_path)] == [str(folder)] * (1 + (act == "discard"))
         assert [one.media_id for one in moved] == [media_id]
         assert store.tunnels.get(tunnel.id) is not None
 
@@ -1858,4 +1861,4 @@ class TestAParkedFilmIsAnsweredByItsOwnFolder:
         assert not parked.exists()
         assert (place / "video.mkv").read_bytes() == b"the film in place"
         assert (discarded.quarantine_path / "video.mkv").read_bytes() == b"the parked copy"
-        assert [(row["op"], row["path"]) for row in _journal_rows(config)] == [(OP_DELETE, str(parked))]
+        assert [(row["op"], row["path"]) for row in _journal_rows(config)] == [(OP_DELETE, str(parked))] * 2

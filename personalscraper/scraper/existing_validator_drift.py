@@ -247,17 +247,6 @@ def verify_tvshow_scrape_drift(
     if unicodedata.normalize("NFC", show_dir.name) != unicodedata.normalize("NFC", canonical):
         return False, f"folder_name_drift:{show_dir.name}!={canonical}"
 
-    # 5. Show-level artwork — canonical presence detection (F5 / INDEXER-03):
-    # the drift gate agrees with verify and the rescraper on what counts as a
-    # poster/landscape. Accepts the bare / Kodi ``folder`` / scraper-prefixed /
-    # MediaElch spellings and excludes per-season posters, instead of the old
-    # strict bare-filename check.
-    artwork = artwork_status(show_dir, "tvshow")
-    if not artwork.poster:
-        return False, "poster_missing"
-    if not artwork.background:
-        return False, "landscape_missing"
-
     # 3 + 4. Episode naming + sibling NFO.
     for season_dir in show_dir.iterdir():
         if not (season_dir.is_dir() and SEASON_DIR_RE.match(season_dir.name)):
@@ -295,5 +284,19 @@ def verify_tvshow_scrape_drift(
             # ``scrape_fast_skip`` would perpetuate the broken state.
             if not _episode_nfo_has_canonical_uniqueid(sibling_nfo, family):
                 return False, f"episode_nfo_missing_canonical_uniqueid:{sibling_nfo.name}"
+
+    # 5. Show-level artwork — canonical presence detection (F5 / INDEXER-03):
+    # the drift gate agrees with verify and the rescraper on what counts as a
+    # poster/landscape. Accepts the bare / Kodi ``folder`` / scraper-prefixed /
+    # MediaElch spellings and excludes per-season posters, instead of the old
+    # strict bare-filename check.
+    #
+    # AFTER THE EPISODES: a scrape killed once they have their names and before their sheets lacks its images too, and
+    # the first reason found decides whether the seasons are gone through again. Said for its poster, it never was.
+    artwork = artwork_status(show_dir, "tvshow")
+    if not artwork.poster:
+        return False, "poster_missing"
+    if not artwork.background:
+        return False, "landscape_missing"
 
     return True, "ok"

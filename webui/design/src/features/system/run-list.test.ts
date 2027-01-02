@@ -22,6 +22,14 @@ describe("whatItDid", () => {
     expect(whatItDid(run({}), say, now)).toBe(i18next.t("screens.system.runRunningSince", { count: 7 }));
   });
 
+  it("says hours and minutes past the hour, going or ended", () => {
+    const now = Date.parse(STARTED) + 457 * 60_000;
+    expect(whatItDid(run({}), say, now)).toBe(
+      i18next.t("screens.system.runRunningSinceHours", { hours: 7, minutes: "37" }));
+    expect(whatItDid(run({ outcome: "success", durationS: 65 * 60 }), say, now))
+      .toContain(i18next.t("screens.system.runHoursMinutes", { hours: 1, minutes: "05" }));
+  });
+
   it("says under a minute in words, never « 0 min »", () => {
     const now = Date.parse(STARTED) + 20_000;
     expect(whatItDid(run({}), say, now)).toBe(i18next.t("screens.system.runRunningJustNow"));

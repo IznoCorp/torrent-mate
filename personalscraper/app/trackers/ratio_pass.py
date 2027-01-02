@@ -809,6 +809,8 @@ class RatioRunner:
         try:
             with store.transaction():
                 grab_obligation.reserve(store, row)
+                # COUNTED BEFORE THE ADD: stopped right after it, the day would allow one more than its batch.
+                store.ratio.record_take(info_hash, tracker.value, now)
         except sqlite3.Error as exc:
             log.warning("ratio_obligation_unwritten", info_hash=info_hash, error=str(exc))
             return "obligation_unwritten"
@@ -831,10 +833,11 @@ class RatioRunner:
             # Withdrawn only on a true refusal AND a client read that does not list it: otherwise the mark stays,
             # and the obligation sweep reads the client and keeps or withdraws the row.
             if refused and held is False:
-                grab_obligation.withdraw(store, info_hash)
+                with store.transaction():
+                    grab_obligation.withdraw(store, info_hash)
+                    store.ratio.forget_take(info_hash)
             return "add_failed"
         grab_obligation.confirm(store, info_hash)
-        store.ratio.record_take(info_hash, tracker.value, now)
         store.grab_costs.record(GrabCost(info_hash, now, tracker.value, RatioCost(size, 0.0)))
         return None
 

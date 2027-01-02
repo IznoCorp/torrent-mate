@@ -971,7 +971,8 @@
         "obligation_unwritten": "son obligation de partage n'a pas pu être notée",
         "add_failed": "l'ajout au client de torrents a échoué ou n'a pas pu être confirmé",
         "no_free_release": "aucun tracker n'a proposé de release gratuite à prendre",
-        "library_unreadable": "ce que la médiathèque contient ne peut pas être lu"
+        "library_unreadable": "ce que la médiathèque contient ne peut pas être lu",
+        "interrupted": "la recherche s'est arrêtée avant la fin"
       },
       "candidatesTitle": "Releases repérées, la meilleure d'abord",
       "candidatesNote": "Les trackers passent à tour de rôle, chacun dans son ordre.",
@@ -2039,6 +2040,8 @@
       "runCommand": "commande « {{command}} »",
       "runRunningSince_one": "en cours depuis {{count}} min",
       "runRunningSince_other": "en cours depuis {{count}} min",
+      "runHoursMinutes": "{{hours}} h {{minutes}}",
+      "runRunningSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "runRunningJustNow": "en cours depuis moins d'une minute",
       "trigger": {
         "completion": "un téléchargement terminé",

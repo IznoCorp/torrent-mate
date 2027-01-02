@@ -78,6 +78,30 @@ def test_the_page_reads_the_last_pass_and_what_is_pending(v1_client: Callable[..
     assert (after["pendingRunUid"], after["pendingCandidateId"]) == (asked.json()["runUid"], "v3x:1")
 
 
+@pytest.mark.usefixtures("_listed")
+def test_a_pass_nobody_is_at_any_more_is_said_interrupted(v1_client: Callable[..., TestClient]) -> None:
+    """Its process died before its end: the page said « not finished yet » until the next pass, a day later."""
+    last = v1_client(rights=VIEW).get(PASS).json()["last"]
+
+    assert last["endedAt"] is not None
+    assert last["stoppedReason"] == "interrupted"
+
+
+def test_a_pass_under_way_is_not_said_interrupted(v1_client: Callable[..., TestClient], test_config: Config) -> None:
+    """Its request is still open."""
+    client = v1_client(rights=CONTROL)
+    uid = client.post(PASS).json()["runUid"]
+    store = build_acquire_store(test_config.acquire)
+    try:
+        store.ratio.save_pass(uid, NOW, RatioPass(run_uid=uid, mode="on", by_hand=True, started_at=NOW).dump())
+    finally:
+        store.close()
+
+    last = client.get(PASS).json()["last"]
+
+    assert (last["endedAt"], last["stoppedReason"]) == (None, None)
+
+
 def test_look_now_queues_one_pass(v1_client: Callable[..., TestClient]) -> None:
     """Two taps are one request."""
     client = v1_client(rights=CONTROL)

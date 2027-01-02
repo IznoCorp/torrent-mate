@@ -472,6 +472,30 @@ def test_a_filing_cut_anywhere_is_taken_up_and_said_once(world: World, name: str
     assert _at_each_cut(world, case, taken_up) >= 5
 
 
+#: How far into the taking up the second stop falls, one after the other: each first stop meets one of them.
+_SECOND_STOPS = (1, 2, 3, 5, 8, 13)
+
+
+@pytest.mark.parametrize("name", ["a new film", "a film replaced", "a season pack", "an episode replaced"])
+def test_a_filing_cut_again_while_it_is_taken_up_is_still_whole(world: World, name: str) -> None:
+    """Killed before one of its changes, then again on the way of what repairs that: the third goes to its end."""
+    case = CASES[name]
+    cut_twice: list[str] = []
+
+    def again(source: Path, filed: Path, where: str) -> None:
+        """Kill the taking up, then take it up."""
+        second = _SECOND_STOPS[len(cut_twice) % len(_SECOND_STOPS)]
+        ended = world.file(source, case.category, at=second)
+        cut_twice.append(f"{where}, then {second}")
+        assert ended in (0, -signal.SIGKILL), cut_twice[-1]
+        _whole(case, filed, cut_twice[-1])
+        if ended != 0:
+            assert world.file(source, case.category) == 0, cut_twice[-1]
+        _filed_once(world, case, source, filed, cut_twice[-1])
+
+    assert _at_each_cut(world, case, again) > len(_SECOND_STOPS)
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_a_disk_lost_among_the_renames_is_finished_at_its_return(world: World, name: str) -> None:
     """Its worker lives: files are set aside, the undoing fails too, and the show was refused for its own backup."""
