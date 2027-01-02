@@ -114,17 +114,17 @@ export function AccountPage(): ReactElement | null {
           fact: "web.session_idle_days",
           secondaryLine: t("screens.accountPage.durationSub"),
         },
-        {
+        // HOW IT TRAVELS AND WHERE IT LIVES are advanced information: nobody else of the home reads them.
+        ...(rights.holds("library.details") ? [{
           label: t("screens.accountPage.transport"),
           value: t("screens.accountPage.transportValue"),
           fact: "web.cookie_secure",
           secondaryLine: t("screens.accountPage.transportSub"),
-        },
-        {
+        }, {
           label: t("screens.accountPage.where"),
           value: t("screens.accountPage.whereValue"),
           secondaryLine: t("screens.accountPage.whereSub"),
-        },
+        }] : []),
       ])}
       {underAll ? (
         <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1"

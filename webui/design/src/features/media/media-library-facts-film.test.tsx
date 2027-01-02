@@ -13,6 +13,11 @@ import fr from "../../i18n/fr.json";
 import { MediaLibraryFacts } from "./media-library-facts";
 
 // THE SEASON LIST is not under test and reads its own stores.
+// WHO READS ADVANCED INFORMATION: a file's name is.
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("./season-list", () => ({ SeasonList: () => null }));
 
 type Props = Parameters<typeof MediaLibraryFacts>[0];

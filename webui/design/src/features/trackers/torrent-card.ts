@@ -74,7 +74,7 @@ export type Code = { kind: "chip" | "dot"; tone: LegendTone; word: string };
 type MarkWithWord = CardMark & { word?: string };
 
 /** What an entry's transfer says: which of the three states, and its words. */
-export type Transfer = { mode: "downloading" | "uploading" | "volumes"; text: string };
+export type Transfer = { mode: "downloading" | "uploading" | "volumes"; text: string; isKnown: boolean };
 
 /**
  * The obligation one entry owes on its own tracker.
@@ -111,18 +111,20 @@ export function transferOf(entry: Download): Transfer {
   if (entry.state === "downloading") {
     return {
       mode: "downloading",
+      isKnown: entry.downloadRate !== null,
       text: entry.downloadRate === null ? say("rateUnknown") : say("downloadRate", { rate: rateOf(entry.downloadRate) }),
     };
   }
   // SENDING IS A RATE ABOVE ZERO: a seed nobody asks for is at rest.
   if (entry.uploadRate !== null && entry.uploadRate > 0) {
-    return { mode: "uploading", text: say("uploadRate", { rate: rateOf(entry.uploadRate) }) };
+    return { mode: "uploading", isKnown: true, text: say("uploadRate", { rate: rateOf(entry.uploadRate) }) };
   }
   if (entry.downloadedBytes === null || entry.uploadedBytes === null) {
-    return { mode: "volumes", text: say("volumesUnknown") };
+    return { mode: "volumes", isKnown: false, text: say("volumesUnknown") };
   }
   return {
     mode: "volumes",
+    isKnown: true,
     text: say("volumes", { downloaded: sizeOf(entry.downloadedBytes), uploaded: sizeOf(entry.uploadedBytes) }),
   };
 }
@@ -159,18 +161,6 @@ export function errorOf(entry: Download): string | null {
  */
 export function notAskedOf(entry: Download): string | null {
   return notAskedSaid(entry.kind, entry.askedFor);
-}
-
-/**
- * The day the client added the entry, or « unknown ».
- *
- * @param entry The download client's entry.
- * @returns The date in words.
- */
-export function addedOf(entry: Download): string {
-  return entry.addedAt === null
-    ? i18next.t("screens.torrents.addedUnknown")
-    : i18next.t("screens.torrents.added", { date: dayOf(entry.addedAt) });
 }
 
 /**
@@ -415,9 +405,12 @@ export function torrentItemMarkup(
       ...(entry.errorCode === null ? [] : [{ label: errorOf(entry)!, attributes: { "data-part": "torrents/error" } }]),
       // THE FILM TAKEN IN PLACE OF ANOTHER says so where its removal is offered, not on the request's card alone.
       ...(notAsked === null ? [] : [{ label: notAsked, attributes: { "data-part": "torrents/not-asked" } }]),
-      { label: transfer.text, attributes: { "data-part": "torrents/transfer", "data-transfer": transfer.mode } },
-      { label: sourcesOf(entry), attributes: { "data-part": "torrents/sources" } },
-      { label: addedOf(entry), attributes: { "data-part": "torrents/added" } },
+      // A FIGURE THAT IS NOT KNOWN is its panel's to say: three « inconnu » filled a phone's card.
+      ...(transfer.isKnown
+        ? [{ label: transfer.text, attributes: { "data-part": "torrents/transfer", "data-transfer": transfer.mode } }] : []),
+      ...(entry.swarmSeeds === null ? [] : [{ label: sourcesOf(entry), attributes: { "data-part": "torrents/sources" } }]),
+      ...(entry.addedAt === null ? []
+        : [{ label: say("added", { date: dayOf(entry.addedAt) }), attributes: { "data-part": "torrents/added" } }]),
     ],
     marks: marksOf(entry, obligation, breached),
   });

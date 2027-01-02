@@ -226,3 +226,17 @@ describe("a library row with neither a TVDB nor a TMDB id", () => {
     expect(panel?.title).toBe("Paper Moon");
   });
 });
+
+describe("a title of a list whose place in the library nobody could read", () => {
+  const listed = (state: string) => ({ items: [{
+    title: "The Quiet Tin Orchard", kind: "movie", tmdbId: 9002, ids: { tmdb: 9002 }, year: 2031, poster: null, state,
+  }] });
+  const notes = async () => ((await tap('<a data-panel="media:movie:tmdb:9002"></a>')).panel?.blocs ?? [])
+    .flatMap((block) => (block?.type === "note" ? [String(block.text)] : []));
+
+  it.each([["unknown", true], ["none", false]] as const)("says so in its panel, its card being silent: %s", async (state, isSaid) => {
+    hold([]);
+    client.setQueryData(["/api/v1/people", "1", "titles"], { pages: [listed(state)] });
+    expect((await notes()).includes(i18next.t("panels.follow.possessionUnknown"))).toBe(isSaid);
+  });
+});
