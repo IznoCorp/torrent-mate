@@ -977,6 +977,7 @@
       },
       "seenBy": "Vu par",
       "seenByNone": "Personne ne l'a encore regardé.",
+      "noDevice": "Aucun lecteur n'est à cette adresse.",
       "nowOn": "{{code}}, en ce moment",
       "nowFilm": "En ce moment",
       "lastOn": "{{code}}, le {{date}}",
@@ -6579,6 +6580,7 @@
     "noSeedNext": "Rangez ou suivez un premier film ou une première série pour en recevoir.",
     "noSourceLead": "Aucune suggestion ne peut arriver.",
     "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
+    "noSourceUnset": "Les sources de suggestions ne sont pas mises en place.",
     "noSourceCause": {
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
@@ -6598,6 +6600,7 @@
     "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
+    "sourceRefusedQuiet": "Aucune nouvelle suggestion ne peut arriver pour le moment.",
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",
     "allSeenRestExhausted": "Les {{count}} suggestions chargées ont toutes été vues — la réserve est épuisée.",

@@ -22,6 +22,7 @@ import { SECRETS_KEY, SETTINGS_KEY, SETTINGS_STATUS_KEY } from "../../lib/query-
  */
 export const settingsQuery = {
   queryKey: SETTINGS_KEY,
+  right: ["configuration.view", "trackers.view", "system.view"] as const,
   queryFn: async () =>
     read<SettingsTopic[]>("/api/v1/config/schema"),
 };
@@ -56,6 +57,7 @@ export function heldSettings(): Setting[] {
 /** Which secrets exist, and whether each is defined — as a definition. */
 export const secretsQuery = {
   queryKey: SECRETS_KEY,
+  right: "configuration.view" as const,
   queryFn: async () =>
     read<Secret[]>("/api/v1/config/secrets"),
 };

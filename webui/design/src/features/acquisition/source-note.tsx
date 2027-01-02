@@ -15,6 +15,7 @@ import {
   sourcesFailedAlone,
   type RecommendationSource,
 } from "../../lib/recommendation-sources";
+import { useRights } from "../../lib/account";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { sourceNoteBox } from "./variants";
 
@@ -37,6 +38,7 @@ export function SourceNote({
 }): ReactElement | null {
   const { t } = useTranslation();
   const refused = refusingSource(sources);
+  const configures = useRights().holds("configuration.view");
   if (refused !== undefined) {
     // ANOTHER SOURCE FED THE DECK (row 924's TMDB beside Trakt): « alone » and « no suggestion will come » would be
     // false; the refusal is a warning that says where the deck comes from meanwhile. THE FEEDER, NEVER « ANSWERED »:
@@ -50,6 +52,15 @@ export function SourceNote({
     // NO OTHER SOURCE FED IT BUT THE SOURCE IS NOT ALONE: « alone » is true of one source only; with several, the
     // others that gave nothing to show (an outage, never asked, an answer with no title) are named instead.
     const silentOthers = sources.filter((other) => other !== refused);
+    // THE KEY, AND WHERE IT IS REPLACED, are the configuration's: another account is told only what it loses, and
+    // nothing where another source feeds the deck.
+    if (!configures) {
+      return feeder !== undefined ? null : (
+        <div className={sourceNoteBox()} data-part="discover/source-refused">
+          <SurfaceError tone="warning" part="notice">{t("discover.sourceRefusedQuiet")}</SurfaceError>
+        </div>
+      );
+    }
     const others = feeder !== undefined ? providerName(feeder) : sourceNames(silentOthers);
     const values = { provider: sourceName(refused), time: askedAt(refused), others };
     const rest =
