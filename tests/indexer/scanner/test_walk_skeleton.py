@@ -21,6 +21,7 @@ from pathlib import Path
 
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import disk_repo, log_repo
+from personalscraper.indexer.scanner._modes.full import FullVisitor
 from personalscraper.indexer.scanner._walker import (
     ScanVisitor,
     WalkBudget,
@@ -282,3 +283,29 @@ class TestWalkShutdownCallable:
 
         assert visitor.files_visited[0] == 5
         assert budget.budget_exhausted[0] is False
+
+
+def test_a_full_walk_writes_a_folder_s_row_once_however_many_files(tmp_path: Path) -> None:
+    """The row of a folder was written again for each of its files."""
+    season = tmp_path / "Show" / "Saison 01"
+    season.mkdir(parents=True)
+    for number in range(5):
+        (season / f"E{number}.nfo").write_text("")
+    conn = _open_db()
+    disk = _insert_disk(conn, str(tmp_path))
+    written: list[str] = []
+    conn.set_trace_callback(lambda sql: written.append(sql) if "INSERT INTO path" in sql else None)
+
+    visitor = FullVisitor(conn, disk, 1, [0], [0])
+    walk(
+        str(tmp_path),
+        visitor,
+        budget=WalkBudget(),
+        shutdown=lambda: False,
+        checkpoint=WalkCheckpoint(scan_run_id=_insert_scan_run(conn)),
+    )
+
+    # One at the folder's first file, one when it is left, and one when its parent is.
+    assert len(written) == 3
+    assert [row[2] for row in visitor.insert_buffer] == [f"E{number}.nfo" for number in range(5)]
+    assert len({row[1] for row in visitor.insert_buffer}) == 1

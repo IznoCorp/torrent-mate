@@ -106,6 +106,14 @@ class NoTunnels:
         """
         return None
 
+    def by_hashes(self, hashes: object) -> dict[str, object]:
+        """Return no tunnel for any.
+
+        Args:
+            hashes: The torrents' hashes.
+        """
+        return {}
+
 
 class Session:
     """The borrowing of a client, as ``shared_torrent_client`` is borrowed."""
