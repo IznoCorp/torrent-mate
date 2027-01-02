@@ -374,7 +374,7 @@ def _plex_list(page: Page) -> None:
     page.locator('#sugitems [data-part="card"]').first.wait_for()
     page.locator("[data-discover-filter-pill]").click()
     page.locator('[data-discover-kind="plex"]').first.click()
-    page.locator("#sugitems").get_by_text("You put it aside on Plex.").first.wait_for()
+    page.locator("#sugitems").get_by_text("It is on your Plex watchlist.").first.wait_for()
 
 
 def _titles(page: Page) -> list[str]:
@@ -453,9 +453,9 @@ def test_the_count_line_names_the_kind_filtered_in_the_readers_language(world: W
     page = _as(context, world, "member", "/add?q=tables")
     _card_said(page, "The Tide Tables")
 
-    page.locator('[data-part="view/switch"] button').filter(has_text="Series").first.click()
+    page.locator('[data-part="view/switch"] button').filter(has_text="Shows").first.click()
 
-    page.locator('[data-part="result/count"]').filter(has_text="filtered on “Series”").wait_for()
+    page.locator('[data-part="result/count"]').filter(has_text="filtered on “Shows”").wait_for()
 
 
 def test_a_card_of_the_pile_is_named_in_the_readers_language(world: World, context: BrowserContext) -> None:
