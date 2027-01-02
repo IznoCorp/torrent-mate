@@ -21,6 +21,7 @@ from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.arrivals import PlexWord
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf import ids as CID
@@ -132,6 +133,7 @@ class _Filing:
             AppStoreSwitches(store),
             self.push,
             defer=lambda send: send(),
+            plex_word=lambda _journey, _episodes: PlexWord.SHOWN,
             asked_by=lambda ref, kind: (_FOLLOWER,),
         ).subscribe(bus)
         self.index = MediaIndex(db_path, event_bus=EventBus())
