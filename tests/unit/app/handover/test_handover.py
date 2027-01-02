@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -200,6 +203,29 @@ def test_a_run_after_the_undo_carries_the_follows_again(world: World) -> None:
     assert world.verify() == []
 
 
+def _titles(world: World) -> list[tuple[Any, ...]]:
+    """Production's indexed titles."""
+    with closing(sqlite3.connect(world.prod.stores.library_db)) as conn:
+        return conn.execute("SELECT kind, title, category_id FROM media_item ORDER BY title").fetchall()
+
+
+def test_a_run_after_the_undo_gives_the_filed_titles_back_to_the_index(world: World) -> None:
+    """The index put back holds no title of what was filed, and the scan of a filed folder creates none."""
+    _populate(world)
+    world.index()
+    world.run()
+    filed = _titles(world)
+    assert filed
+    aside = json.loads((world.prod.config.paths.data_dir / "handover.json").read_text())["aside"]
+    (world.prod.config.paths.data_dir / ".tm-environment").write_text("prod", encoding="utf-8")
+    undo_reprise(world.prod.config, Path(aside))
+    assert _titles(world) != filed
+
+    assert world.run().problems == []
+
+    assert _titles(world) == filed
+
+
 def _cross_seeded(world: World) -> None:
     """The film's torrent seeded a second time, from the same file."""
     folder = film(world.pre_disk, "Sight (2021)", 202)
@@ -226,6 +252,51 @@ def test_two_torrents_on_one_file_are_moved_once_and_both_handed_over(world: Wor
 
     assert not [line for line in world.lines if "stay where they are" in line]
     assert [world.client.items[one].category for one in ("bbbb2222", "cccc3333")] == ["", ""]
+
+
+def _cross_seed_debt(world: World) -> Path:
+    """The second torrent's debt, which names the downloaded file, as a cross-seed's does."""
+    _cross_seeded(world)
+    downloaded = world.client.items["cccc3333"].content_path
+    assert downloaded is not None
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO seed_obligation (info_hash, source_tracker, dispatched_path, min_seed_time_s, min_ratio,"
+        " added_at, seed_rule, cross_seed_of) VALUES ('cccc3333', 'v3x', ?, 172800, 1.0, ?, 'time_only', 'bbbb2222')",
+        str(downloaded),
+        AFTER,
+    )
+    return downloaded
+
+
+_DEBT_PATH = "SELECT dispatched_path FROM seed_obligation WHERE info_hash = 'cccc3333'"
+
+
+def test_a_debt_naming_the_downloaded_files_follows_them_to_production(world: World) -> None:
+    """The delete guard refuses only a path that still exists: the preprod's path would protect nothing."""
+    downloaded = _cross_seed_debt(world)
+
+    assert world.run().problems == []
+
+    moved = world.prod.config.paths.torrent_complete_dir / downloaded.name
+    assert moved.is_file()
+    assert world.sql(world.prod, "acquire", _DEBT_PATH) == [(str(moved),)]
+    assert world.verify() == []
+
+
+def test_a_debt_of_files_that_stay_keeps_their_path(world: World) -> None:
+    """Production already holds a file of that name: the torrent's files do not move, nor does what they owe."""
+    downloaded = _cross_seed_debt(world)
+    clash = world.prod.config.paths.torrent_complete_dir / downloaded.name
+    clash.parent.mkdir(parents=True, exist_ok=True)
+    clash.write_bytes(b"x")
+
+    world.run()
+
+    assert downloaded.is_file()
+    assert world.sql(world.prod, "acquire", _DEBT_PATH) == [(str(downloaded),)]
+    assert world.verify() == []
 
 
 def test_a_move_half_reported_hands_over_both_or_neither(world: World) -> None:

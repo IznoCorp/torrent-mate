@@ -16,7 +16,7 @@ import secrets
 import sqlite3
 import tempfile
 import time
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -60,7 +60,7 @@ from personalscraper.core.sqlite import connect_read_only, open_db
 from personalscraper.dispatch import filesystem_type, linking
 from personalscraper.dispatch.commit_record import settle_cut_filings
 from personalscraper.dispatch.dispatcher import Dispatcher, DispatchResult
-from personalscraper.dispatch.media_index import MediaIndex
+from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
@@ -401,6 +401,8 @@ def _file_title(
         "dest": str(forecast.destination),
         "files": {**(entry or {}).get("files", {}), **inventory(title.source)},
         "follows": list(title.follow_ids),
+        "category": title.category,
+        "media_type": title.media_type,
     }
     atomic_write_json(journal_path(prod), journal)
     with linking(allow_copy) if linked else nullcontext():
@@ -429,6 +431,33 @@ def _disk_of(prod: Side, dest: Path) -> str | None:
     return next((one.id for one in prod.config.disks if dest.is_relative_to(one.path)), None)
 
 
+def _name_filed(prod: Side, entries: Iterable[Mapping[str, Any]], event_bus: EventBus) -> None:
+    """Write each filed folder's title in production's index, as its filing did.
+
+    The scan that follows reads files and creates no title: after ``reprise --undo`` put an older index back, a
+    folder already filed would stay one nobody sees. Writing a title the index holds changes nothing of it.
+
+    Args:
+        prod: Production.
+        entries: The journal's entries of those folders.
+        event_bus: The bus.
+    """
+    index_path = prod.config.indexer.db_path
+    assert index_path is not None, "indexer.db_path must be resolved"
+    with MediaIndex(index_path, config=prod.config, auto_rebuild=False, event_bus=event_bus) as index:
+        for entry in entries:
+            dest = Path(entry["dest"])
+            index.add(
+                IndexEntry(
+                    name=dest.name,
+                    disk=_disk_of(prod, dest) or "",
+                    category=entry["category"],
+                    path=str(dest),
+                    media_type=entry["media_type"],
+                )
+            )
+
+
 def _index_filed(prod: Side, journal: dict[str, Any], plex: Plex | None, report: Report, event_bus: EventBus) -> None:
     """Index, and have Plex scan, every folder filed by this run or an earlier one and not yet.
 
@@ -442,6 +471,8 @@ def _index_filed(prod: Side, journal: dict[str, Any], plex: Plex | None, report:
     filed = {source: entry for source, entry in journal["titles"].items() if entry["state"] == "moved"}
     # The index is asked too: ``reprise --undo`` puts an older one back under a journal that says it was done.
     owed = {s: entry for s, entry in filed.items() if not entry.get("indexed") or unindexed(prod, entry)}
+    if owed:
+        _name_filed(prod, owed.values(), event_bus)
     results = [
         DispatchResult(
             source=Path(source),
@@ -768,9 +799,8 @@ def _carry_records(
                 ).fetchone()
                 if held is None:
                     kept = {key: value for key, value in row.items() if key != "id"}
-                    insert(
-                        conn, "seed_obligation", {**kept, "dispatched_path": rebased(row["dispatched_path"], journal)}
-                    )
+                    path = _debt_path(preprod, prod, info_hash, row["dispatched_path"], journal)
+                    insert(conn, "seed_obligation", {**kept, "dispatched_path": path})
             for row in of("staging_provenance", "info_hash"):
                 dest = rebased(row["dispatch_path"], journal)
                 insert(
@@ -808,6 +838,29 @@ def _carry_records(
         date=datetime.now().isoformat(timespec="seconds"),
         dest_path=dest,
     )
+
+
+def _debt_path(preprod: Side, prod: Side, info_hash: str, path: str | None, journal: dict[str, Any]) -> str | None:
+    """The path a torrent's debt names, in production.
+
+    A debt names the folder the torrent was filed in, or, a cross-seed's, its downloaded files. The delete
+    guard refuses only a path that still exists: either follows what the handover moved.
+
+    Args:
+        preprod: The preprod.
+        prod: Production.
+        info_hash: The torrent, lower case.
+        path: The preprod's path.
+        journal: The journal.
+
+    Returns:
+        Production's path, or the path as it was when what it names did not move.
+    """
+    old = preprod.config.paths.torrent_complete_dir
+    moved = journal["torrents"].get(info_hash)
+    if moved is not None and not moved["stays"] and is_under(path, old):
+        return str(prod.config.paths.torrent_complete_dir) + nfc(path)[len(nfc(old)) :]
+    return rebased(path, journal)
 
 
 def _recorded_paths(preprod: Side, info_hash: str) -> list[str]:
@@ -1339,7 +1392,7 @@ def _wrong_torrent(
             continue
         if any(carried[name] != value for name, value in row.items() if name not in ignored):
             yield f"{debt} differs"
-        if carried["dispatched_path"] != rebased(row["dispatched_path"], journal):
+        if carried["dispatched_path"] != _debt_path(preprod, prod, info_hash, row["dispatched_path"], journal):
             yield f"{debt} names another folder"
     sql = "SELECT dispatch_path FROM loose_filing WHERE lower(info_hash) = ? AND dispatch_path IS NOT NULL"
     filed = {row["dispatch_path"] for row in rows(prod.stores.acquire_db, sql, info_hash)}
