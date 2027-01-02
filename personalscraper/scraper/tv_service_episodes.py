@@ -19,13 +19,15 @@ via re-exports in the parent module.
 
 from __future__ import annotations
 
+from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher
-from personalscraper.core._contracts import ApiError
+from personalscraper.core._contracts import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
+from personalscraper.scraper._match import to_wait_for
 from personalscraper.scraper.image_sources import told_of, whole_still
 
 if TYPE_CHECKING:
@@ -215,14 +217,31 @@ def ordered_episode_providers(
             # for this show, or the lock contract neutralized it.
             continue
         candidates.append((name, _rank(name), _make_fetch(provider, provider_id)))
+    # HELD OFF BY ITS CIRCUIT, a provider is not asked: the season it would have given is unread, never empty.
+    for name in registry.held_off(EpisodeFetcher):
+        if provider_ids.get(name) is not None:
+            candidates.append((name, _rank(name), partial(_held_off, name)))
     candidates.sort(key=lambda c: c[1])
     return [(name, fetch) for name, _, fetch in candidates]
+
+
+def _held_off(provider: str, _season: int) -> NoReturn:
+    """Stand for the season of a provider whose circuit is open.
+
+    Args:
+        provider: Its name.
+        _season: The season.
+
+    Raises:
+        CircuitOpenError: Always.
+    """
+    raise CircuitOpenError(provider, 0.0)
 
 
 def fetch_season_with_fallback(
     season: int,
     providers: list[tuple[str, Callable[[int], list[tuple[int, dict[str, Any]]]]]],
-    unread: list[Exception] | None = None,
+    unread: list[tuple[str, Exception]] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """Iterate providers in priority order, return the first non-empty result.
 
@@ -235,20 +254,21 @@ def fetch_season_with_fallback(
         season: Season number to fetch.
         providers: Ordered ``(name, fetch)`` list from
             :func:`ordered_episode_providers`.
-        unread: When given, receives the first failure of a season no provider gave an episode of. A provider that
-            answers it has no such season did not fail: the season has no episode there.
+        unread: When given, receives the provider and the failure of a season none gave an episode of, a silent one
+            before one that answered an error. A provider that answers it has no such season did not fail: the
+            season has no episode there.
 
     Returns:
         ``{(season, episode): payload}`` mapping. Empty when all
         providers came back empty or raised.
     """
-    failed: list[Exception] = []
+    failed: list[tuple[str, Exception]] = []
     for name, fetch in providers:
         try:
             items = fetch(season)
         except Exception as e:  # provider clients raise a wide variety
             if not (isinstance(e, ApiError) and e.http_status == HTTPStatus.NOT_FOUND):
-                failed.append(e)
+                failed.append((name, e))
             log.warning(
                 "show_season_fetch_failed",
                 provider=name,
@@ -262,8 +282,8 @@ def fetch_season_with_fallback(
             continue
         log.info("show_season_fetched", provider=name, season=season, count=len(items))
         return {(season, e_num): payload for e_num, payload in items}
-    if unread is not None:
-        unread.extend(failed[:1])
+    if unread is not None and failed:
+        unread.append(to_wait_for(failed))
     return {}
 
 

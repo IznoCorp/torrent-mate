@@ -14,6 +14,7 @@ from datetime import date
 import pytest
 
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
+from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.library.provider_episodes import EPISODES_MAX, EPISODES_TTL_S, FAILED_TTL_S, ProviderEpisodes
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import World, catalogued
@@ -84,15 +85,25 @@ def test_a_provider_that_does_not_answer_leaves_the_dates_unknown_and_the_sheet_
     whole = _serving(world, down=True)
 
     sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show")
-    facts = world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show")
 
     assert sheet.episodes is None and sheet.seasons is not None
-    assert facts.seasons == ()
+    with pytest.raises(AppUnavailable) as refused:
+        world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show")
+    assert refused.value.code is RefusalCode.PROVIDER_UNAVAILABLE, "an empty list said the show had no season"
     assert len(whole.asked) == 1
 
     world.clock[0] += FAILED_TTL_S + 1
     whole.down = False
+    assert len(world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show").seasons) == 2
     assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show").episodes is not None
+
+
+def test_a_provider_that_lists_no_episode_is_not_said_silent(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It answered: refused, the read would be asked again for ever."""
+    _serving(world)
+    monkeypatch.setitem(globals(), "_EPISODES", [])
+
+    assert world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show").seasons == ()
 
 
 @pytest.mark.parametrize(

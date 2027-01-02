@@ -1736,7 +1736,7 @@ def test_lookup_series_emits_fallback_when_tvdb_primary_fails(tmp_path: Path) ->
 
     mixin._registry.emit_provider_fallback.side_effect = _record_fallback
 
-    # TVDB (primary) errors; TMDB returns a below-threshold match so the lookup
+    # TVDB (primary) stays silent; TMDB returns a below-threshold match, which settles nothing: the lookup
     # returns early after the match step (no details fetch needed here).
     tmdb_match = MatchResult(api_id=99, api_title="Show", api_year=2020, confidence=0.0, source="tmdb")
 
@@ -1755,7 +1755,7 @@ def test_lookup_series_emits_fallback_when_tvdb_primary_fails(tmp_path: Path) ->
         out = mixin._lookup_series("Show", 2020, {1}, result)
 
     assert out is None
-    assert result.action == "skipped_low_confidence"
+    assert (result.action, result.decision_trigger) == ("error", None)
     # The TVDB→TMDB fallback was observable on the bus at parity with movies.
     tvdb_fallbacks = [e for e in emitted if e.from_provider == "tvdb"]
     assert len(tvdb_fallbacks) == 1

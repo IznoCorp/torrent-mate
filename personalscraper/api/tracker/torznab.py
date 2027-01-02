@@ -32,7 +32,7 @@ extract the same tokens through one regex table.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Final, NoReturn, Self, cast
 from xml.parsers.expat import ExpatError
@@ -319,6 +319,7 @@ class TorznabClient(TorrentSearchable, CategoryListable):
         event_bus: EventBus,
         required: list[str],
         provider_cfg: TrackerProviderConfig,
+        retry: RetryPolicy | None = None,
     ) -> Self:
         """Build the client from its single API key (the uniform factory contract).
 
@@ -333,13 +334,15 @@ class TorznabClient(TorrentSearchable, CategoryListable):
             event_bus: Event bus propagated to the HTTP transport.
             required: Ordered credential env-var names (e.g. ``[C411_API_KEY]``).
             provider_cfg: Per-tracker config — unused for api-key trackers.
+            retry: The attempts each call gets; ``None`` keeps the policy's own.
 
         Returns:
             A network-ready client wrapping the authed transport.
         """
         del provider_cfg  # api-key tracker: no extra construction options
         api_key = env.get(required[0], "") if required else ""
-        transport = HttpTransport(cls.policy(api_key), event_bus=event_bus)
+        policy = cls.policy(api_key)
+        transport = HttpTransport(policy if retry is None else replace(policy, retry=retry), event_bus=event_bus)
         return cls(transport)
 
     def __init__(self, transport: HttpTransport, descriptor: TorznabDescriptor | None = None) -> None:

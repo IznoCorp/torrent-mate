@@ -25,7 +25,7 @@ from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._extras import set_aside
 from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtitles
 from personalscraper.scraper._loose_subtitles import attach_film_subtitles
-from personalscraper.scraper._match import run_chain
+from personalscraper.scraper._match import details_failed, run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._other_works import refuse_another_film
 from personalscraper.scraper._pieces import FilmVideos, film_videos, name_parts
@@ -974,8 +974,7 @@ class MovieServiceMixin:
             movie_data = provider.get_movie(str(provider_id))
         except Exception as exc:  # noqa: BLE001 — surfaced as a fail-soft result
             result.error = f"Get details failed: {exc}"
-            result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(exc).__name__
-            result.action = "error"
+            details_failed(self._registry, MovieDetailsProvider, "tmdb", exc, result)
             log.error("forced_movie_details_failed", provider_id=provider_id, error=str(exc))
             return result
         # Build the forced match from the fetched details so ``_resolve_title``

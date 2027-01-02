@@ -14,6 +14,12 @@ detects a durable outage.
   later does not mend).
 - States: `CLOSED`, then `OPEN` after the failures, `HALF_OPEN` when the cooldown has elapsed, which lets one test call
   through: a success closes it, a failure reopens it.
+- The providers' registry that serves web requests holds an open circuit one minute at most
+  (`REQUEST_COOLDOWN_S`, `app/composition.py`), so a page is not told « not answering » long after the provider is
+  back.
+- TVDB signs in before its first read, on a circuit of its own (`tvdb-bootstrap`) kept from one try to the next.
+- A provider held off by its open circuit was not asked: a scrape the others answer nothing to ends as « providers
+  unavailable », never as an unknown medium, and its journey waits for that provider (`provider_unreachable`).
 - `guard()` is the check-then-raise (`CircuitOpenError`) the clients call, in place of `can_proceed()` plus a
   hand-built exception.
 - Every breaker is built with an `EventBus` and emits `CircuitBreakerOpened`, `CircuitBreakerClosed` and
