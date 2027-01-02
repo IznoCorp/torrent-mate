@@ -41,7 +41,8 @@ def info(ctx: typer.Context) -> None:
 
 
 @info_app.command(
-    "providers", help=t("cli_core.info.providers.help", name="<name>", state="<state>", failures="<count>")
+    "providers",
+    help=t("cli_core.info.providers.help", name="<name>", state="<state>", failures="<count>", health="<health>"),
 )
 def info_providers(
     ctx: typer.Context,
@@ -51,10 +52,12 @@ def info_providers(
         help=t("cli_core.info.providers.config_help"),
     ),
 ) -> None:
-    """Print per-provider circuit state snapshot from the ProviderRegistry.
+    """Print per-provider circuit state and health score from the ProviderRegistry.
 
     Output: one line per configured provider, format:
-        <name>  circuit=<state>  failures=<count>
+        <name>  circuit=<state>  failures=<count>  health=<health>
+
+    The health score is that of the calls this process made: the command makes none.
 
     Exits non-zero if RegistryConfigError is raised during boot validation
     (missing credentials or broken config).
@@ -103,6 +106,9 @@ def info_providers(
                     name=f"{name:<20}",
                     state=s.circuit_state.value,
                     failures=s.failure_count_recent,
+                    health=(
+                        t("cli_core.info.providers.no_health") if s.health_score is None else f"{s.health_score:.0%}"
+                    ),
                 )
             )
     finally:

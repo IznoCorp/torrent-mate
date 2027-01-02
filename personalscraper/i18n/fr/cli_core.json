@@ -46,9 +46,10 @@
   "info": {
     "help": "Affiche la version, les chemins de configuration et l'état des disques.\n\nLe format de sortie respecte l'option globale ``--format``\n(par ex. ``personalscraper --format json info``).\n\nExemples :\n    personalscraper info\n    personalscraper --format json info",
     "providers": {
-      "help": "Affiche l'instantané de l'état du disjoncteur de chaque fournisseur du ProviderRegistry.\n\nSortie : une ligne par fournisseur configuré, au format :\n    {{name}}  circuit={{state}}  failures={{failures}}\n\nSort avec un code non nul si RegistryConfigError est levée pendant la validation\nau démarrage (identifiants manquants ou configuration cassée).",
+      "help": "Affiche l'état du disjoncteur et le score de santé de chaque fournisseur du ProviderRegistry.\n\nSortie : une ligne par fournisseur configuré, au format :\n    {{name}}  circuit={{state}}  failures={{failures}}  health={{health}}\n\nLe score de santé est celui des appels faits par ce processus : la commande n'en fait aucun.\n\nSort avec un code non nul si RegistryConfigError est levée pendant la validation\nau démarrage (identifiants manquants ou configuration cassée).",
       "config_help": "Remplace config/providers.json5 par défaut pour la validation au démarrage.",
-      "line": "{{name}} circuit={{state}}  failures={{failures}}"
+      "line": "{{name}} circuit={{state}}  failures={{failures}}  health={{health}}",
+      "no_health": "aucun appel"
     }
   },
   "torrents": {

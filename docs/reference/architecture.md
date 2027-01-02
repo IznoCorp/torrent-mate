@@ -345,13 +345,21 @@ one; a rate limit counts for nothing. With at least four calls and a score under
 failures are five minutes old. An open circuit still leaves a provider out of `chain()` altogether.
 
 **The provider that names a medium is never moved**: TVDB in `TvDetailsProvider` and `EpisodeFetcher`, TMDB in
-`MovieDetailsProvider`. With TMDB and TVDB alone, the order that health moves is therefore that of `Searchable`,
-`ArtworkProvider` and `RecommendationProvider`. `fan_out()` keeps the configured order.
+`MovieDetailsProvider`.
+
+What health moves today, with TMDB and TVDB (and Trakt for recommendations):
+
+- the order artwork is read in (`ArtworkProvider`), each time an image is picked;
+- in one run of the suggestions job, the order the watched titles' recommendations are asked in: the job reads it again
+  after the deck's asks. The deck's own asks use the order read at the job's start, on a registry just built, so the
+  score never moves them.
+
+`Searchable` has no production caller. `fan_out()` keeps the configured order.
 
 The score lives in the process that makes the calls: it is not stored, and the System page does not show it.
 
 `reorder(capability, names)` replaces a capability's configured order, whole: the names must be the same providers, and
-a reader gets the former order or the new one, never a mix.
+a reader gets the former order or the new one, never a mix. It has no production caller yet.
 
 ### Configuration
 
@@ -371,8 +379,8 @@ A lower number is a higher precedence. The model is strict (`extra="forbid"`): a
 
 ### Introspection
 
-`registry.status()` returns the circuit state and health score of each provider; `personalscraper info providers` prints it and the
-System page of the interface reads it.
+`registry.status()` returns the circuit state and health score of each provider, and `personalscraper info providers`
+prints both. The command runs in a process of its own that makes no call, so its score reads « no call yet ».
 
 ### Registry events on the `Event` contract
 
