@@ -194,13 +194,17 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(follow);
   const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
-  const sorted = (followedTitle !== null && completenessRead.data !== undefined
+  // A FOLLOW WHOSE CATALOGUE LISTS NO SEASON YET knows nothing of what is held: « Relancer le suivi » on a show held
+  // turned « 2 » held into « 0 » and dropped its seasons, until the provider answered. The seasons read keeps saying it.
+  const noSeasonListed = completenessRead.data !== undefined && completenessRead.data.seasons.length === 0;
+  const ofFollow = followedTitle !== null && !noSeasonListed;
+  const sorted = (ofFollow && completenessRead.data !== undefined
     ? completenessHeld(completenessRead.data)
     : seasonsHeld(catalogue))
     .slice()
     .sort((slice, index) => index[0] - slice[0]);
   // A SHOW NOBODY FOLLOWS PRINTS THE SEASONS READ'S TALLY, the server's « Incomplets » figure (row 801).
-  const { owned: own, aired, percent: pct } = seasonTally(sorted, followedTitle !== null ? null : catalogue?.tally);
+  const { owned: own, aired, percent: pct } = seasonTally(sorted, ofFollow ? null : catalogue?.tally);
   // OVER AND HELD WHOLE: the server refuses its follow, nothing being left to bring.
   const isOver = sheet?.status === "ended" || sheet?.status === "canceled";
   const nothingToFollow = isOver && aired != null && aired > 0 && own >= aired;
