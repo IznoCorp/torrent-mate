@@ -1,8 +1,7 @@
 """The ceiling on a request's body.
 
-FastAPI reads a body whole before any dependency runs, the perimeter's included: without a ceiling
-anyone could have the process hold what they send. The body is counted as it comes, declared length
-or not, and refused before a byte of it is read as JSON.
+The body is counted as it comes, declared length or not, and refused before a byte of it is read as
+JSON. The largest v1 takes, a whole show's files, stays well under it.
 """
 
 from __future__ import annotations

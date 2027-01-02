@@ -85,3 +85,25 @@ class TestOneLineTexts:
         )
 
         _refused(answer, "body.edits")
+
+
+class TestUnreadableBodies:
+    """A body nobody can read is the sender's mistake, never a failure of the server."""
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b'{"email": "\xff\xfe", "password": "p"}',
+            b'{"email": ' + b"9" * 6000 + b', "password": "p"}',
+            b"[" * 100_000,
+            b'{"email": "a@example.org", "password": "\\ud800"}',
+            b'{"email": "a@example.org", "password": "' + b"a" * 1025 + b'"}',
+        ],
+        ids=["not-utf-8", "endless-number", "endless-nesting", "half-a-character", "endless-password"],
+    )
+    def test_is_answered_400(self, v1_client: Callable[..., TestClient], body: bytes) -> None:
+        """The refusal is the contract's, whatever the reader of JSON raised."""
+        answer = v1_client(role=None).post("/auth/login", content=body, headers={"Content-Type": "application/json"})
+
+        assert answer.status_code == 400, answer.text
+        assert answer.json()["code"] == "request.invalid"

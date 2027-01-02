@@ -17,6 +17,8 @@ from pydantic import AfterValidator
 NAME_MAX: Final = 100
 #: The longest address mail takes.
 EMAIL_MAX: Final = 254
+#: A password, far over what anyone types.
+PASSWORD_MAX: Final = 1024
 #: A medium's title.
 TITLE_MAX: Final = 500
 #: What is typed in a search field.
@@ -85,9 +87,27 @@ def _no_control(value: Any) -> Any:
     return value
 
 
+def _writable(value: str) -> str:
+    """Refuse a password too long to be one, or holding half a surrogate pair, which no hash can read.
+
+    Args:
+        value: What was typed; any other character is its author's business.
+
+    Returns:
+        It, unchanged.
+
+    Raises:
+        ValueError: It is too long or holds half a surrogate pair.
+    """
+    if len(value) > PASSWORD_MAX or any(unicodedata.category(char) == "Cs" for char in value):
+        raise ValueError("not a password")
+    return value
+
+
 NameText = Annotated[str, AfterValidator(_line(NAME_MAX))]
 EmailText = Annotated[str, AfterValidator(_line(EMAIL_MAX))]
 TitleText = Annotated[str, AfterValidator(_line(TITLE_MAX))]
+PasswordText = Annotated[str, AfterValidator(_writable)]
 SearchText = Annotated[str, AfterValidator(_line(SEARCH_MAX))]
 PathText = Annotated[str, AfterValidator(_line(PATH_MAX))]
 

@@ -208,7 +208,7 @@ def create_v1_app(
     # The stream's client, built by ``v1_lifespan``; ``None`` where nothing relays.
     app.state.redis = None
     install_problem_handlers(app)
-    # Innermost: the body is counted before anything reads it, the perimeter not yet run.
+    # Innermost: the body is counted before anything reads it.
     app.add_middleware(BodyLimit)
     app.add_middleware(ProblemOnCrash)
     # Outside ``ProblemOnCrash``: a crash's 500 releases the key's claim instead of storing it.
