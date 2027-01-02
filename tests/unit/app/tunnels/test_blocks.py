@@ -442,6 +442,28 @@ def test_a_scrape_whose_providers_do_not_answer_blocks_provider_unreachable(
     assert block.details == {"provider": "tmdb"}
 
 
+@pytest.mark.parametrize(
+    ("reasons", "waited"),
+    [
+        (("circuit_open", "empty_result"), "tmdb"),
+        (("empty_result", "circuit_open"), "tvdb"),
+        (("empty_result", "network:ReadTimeout"), "tvdb"),
+    ],
+)
+def test_a_medium_one_provider_does_not_hold_waits_for_the_one_that_did_not_answer(
+    config: Config, monkeypatch: pytest.MonkeyPatch, reasons: tuple[str, ...], waited: str
+) -> None:
+    """« Not in my catalogue » from one settles nothing while the other is silent: it goes on once that one is back."""
+    bus = EventBus()
+    medium = _medium(config)
+    _exhausting(monkeypatch, bus, medium, *reasons)
+
+    block = _block(lambda: _kernels(config, event_bus=bus).scrape(_tunnel(), medium))
+
+    assert (block.reason, block.details) == (BlockReason.PROVIDER_UNREACHABLE, {"provider": waited})
+    assert block.reason.resumes is Resumes.AUTO
+
+
 @pytest.mark.parametrize("detail", ["ConnectionError", "ReadTimeout", "Timeout", "TimeoutError", "gaierror"])
 def test_a_transport_failure_with_no_response_counts_as_unanswered(
     config: Config, monkeypatch: pytest.MonkeyPatch, detail: str

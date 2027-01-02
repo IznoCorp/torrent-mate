@@ -39,7 +39,7 @@ PROVIDER_CACHE_TTL_S: Final[float] = 300.0
 #: How many provider answers the cache keeps.
 PROVIDER_CACHE_MAX: Final[int] = 256
 
-_NOT_FOUND: Final[int] = 404
+NOT_FOUND: Final[int] = 404
 _YOUTUBE_KEY: Final[re.Pattern[str]] = re.compile(r"(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{6,})")
 _PLAIN_HTTP: Final[re.Pattern[str]] = re.compile(r"^http://", re.IGNORECASE)
 
@@ -547,7 +547,7 @@ def fetch_details(
             with title_mode(TitleMode.AS_SERVED):
                 return call(provider_id), attempt
         except ApiError as exc:
-            if exc.http_status != _NOT_FOUND:
+            if exc.http_status != NOT_FOUND:
                 raise _refuse_unavailable(provider, exc) from exc
         except Exception as exc:  # a provider down is a 503, never a 500
             raise _refuse_unavailable(provider, exc) from exc

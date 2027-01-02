@@ -8,6 +8,7 @@
 // the operation.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
+import { askListed } from "../../lib/client-answer";
 import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { DialogBlock } from "../../ui/dialog/contract";
@@ -142,7 +143,7 @@ export function openRemoveConfirm(infoHash: string, tracker: string, control?: E
     client.ensureQueryData({ queryKey: [address], queryFn: async () => read<Result>(address) });
   // THE TAP IS SAID TAKEN while the entry is read: the control is busy until the confirmation opens.
   void whileTaken(`torrent-remove-read:${infoHash}:${tracker}`, say("reading"), control, () => Promise.all([
-    held<Schemas["Downloads"]>("/api/v1/acquisition/downloads"),
+    askListed(client, async () => read<Schemas["Downloads"]>("/api/v1/acquisition/downloads")),
     held<Schemas["Obligations"]>("/api/v1/acquisition/obligations"),
   ]).then(([downloads, obligations]) => {
     const entry = downloads.downloads.find((one) => entryKey(one) === `${infoHash}:${tracker}`);

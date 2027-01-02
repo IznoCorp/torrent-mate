@@ -20,8 +20,9 @@ from typing import Any, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
-from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     MediaDetails,
@@ -30,6 +31,8 @@ from personalscraper.api.metadata._base import (
     Video,
 )
 from personalscraper.api.metadata.tvdb import TVDBClient
+from personalscraper.api.transport._policy import CircuitPolicy, RetryPolicy
+from personalscraper.core.circuit import CircuitState
 from personalscraper.core.event_bus import EventBus
 
 SAMPLES = Path("docs/reference/_samples/tvdb")
@@ -139,6 +142,49 @@ class TestBootstrapLogin:
             assert first is second is main
             # Only the bootstrap + main pair were ever built (two calls total).
             assert MockTransport.call_count == 2
+
+    def test_a_tvdb_silent_at_its_sign_in_is_asked_five_times_then_left_alone(self) -> None:
+        """Each call signed in on a circuit of its own, so every sheet waited fifteen seconds while it was silent."""
+        asked: list[str] = []
+
+        def silent(_session: object, _method: str, url: str, **_kw: object) -> object:
+            asked.append(url)
+            raise requests.ReadTimeout("silent")
+
+        client = TVDBClient("key", retry=RetryPolicy(max_attempts=1), event_bus=EventBus())
+        with patch.object(requests.Session, "request", silent):
+            for _ in range(20):
+                with pytest.raises((requests.ReadTimeout, CircuitOpenError)):
+                    client.get_tv("1")
+
+        assert len(asked) == CircuitPolicy().failure_threshold
+        assert client.circuit is not None
+        assert client.circuit.state is CircuitState.OPEN
+
+    def test_a_tvdb_back_after_a_silent_sign_in_is_signed_in_and_read(self) -> None:
+        """The circuit of the sign-in lets one call through once its wait is over, and the client reads again."""
+        down = True
+
+        def answer(_session: object, _method: str, url: str, **_kw: object) -> requests.Response:
+            if down:
+                raise requests.ReadTimeout("silent")
+            response = requests.Response()
+            response.status_code = 200
+            response.headers["content-type"] = "application/json"
+            body = {"token": "jwt"} if url.endswith("/login") else {"id": 1}
+            response._content = json.dumps({"status": "success", "data": body}).encode()
+            return response
+
+        circuit = CircuitPolicy(failure_threshold=1, cooldown_seconds=0.0)
+        client = TVDBClient("key", circuit=circuit, retry=RetryPolicy(max_attempts=1), event_bus=EventBus())
+        with patch.object(requests.Session, "request", answer):
+            with pytest.raises(requests.ReadTimeout):
+                client._get_dict("/series/1")
+            down = False
+            assert client._get_dict("/series/1") == {"id": 1}
+
+        assert client.circuit is not None
+        assert client.circuit.state is CircuitState.CLOSED
 
 
 # ── policy + circuit property ─────────────────────────────────────────

@@ -23,6 +23,7 @@ from personalscraper.api.tracker._base import TrackerAccountStats, TrackerResult
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from personalscraper.api.transport._policy import RetryPolicy
     from personalscraper.conf.models.api_config import TrackerProviderConfig
     from personalscraper.core.event_bus import EventBus
 
@@ -105,6 +106,7 @@ class TrackerConstructible(Protocol):
         event_bus: EventBus,
         required: list[str],
         provider_cfg: TrackerProviderConfig,
+        retry: RetryPolicy | None = None,
     ) -> TorrentSearchable: ...
 
 

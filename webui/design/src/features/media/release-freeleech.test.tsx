@@ -3,11 +3,13 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The reading is asked of entries of two films and of a series; the row is read in
 // the RENDERED block, for a film owned and for one still on its way, and is absent where nothing says.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
-import { freeleechOfFilm } from "./release-freeleech";
+import { DOWNLOADS_KEY } from "../../lib/query-keys";
+import { freeleechOfFilm, saidOfRelease, useReleaseFreeleech } from "./release-freeleech";
 import { MediaLibraryFacts } from "./media-library-facts";
 
 // WHO READS ADVANCED INFORMATION: a file's name is.
@@ -47,6 +49,32 @@ describe("what the tracker stated of a film's release", () => {
   it("is unknown where no entry of the film says", () => {
     expect(freeleechOfFilm(ENTRIES, { tmdb: 999 })).toBeNull();
     expect(freeleechOfFilm(undefined, { tmdb: 653 })).toBeNull();
+  });
+});
+
+/** What the sheet of a film says of its release, over one answer of the downloads. */
+function saidOver(answer: object, taken: boolean) {
+  const client = new QueryClient();
+  client.setQueryData(DOWNLOADS_KEY, answer);
+  let said: unknown;
+  const Reader = () => {
+    said = saidOfRelease(useReleaseFreeleech({ tmdb: 653 }, true), taken);
+    return null;
+  };
+  renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Reader)));
+  return said;
+}
+
+describe("a client that does not answer", () => {
+  const silent = { clientAvailable: false, clientOff: false, downloads: [] };
+
+  it("leaves the line of a film held or on its way, unread, and gives none to a film never taken", () => {
+    expect(saidOver(silent, true)).toBe("unread");
+    expect(saidOver(silent, false)).toBeNull();
+  });
+
+  it("is not one switched off, which has nothing to say", () => {
+    expect(saidOver({ ...silent, clientOff: true }, true)).toBeNull();
   });
 });
 

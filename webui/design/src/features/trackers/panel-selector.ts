@@ -12,10 +12,19 @@ import { store } from "../../lib/store-access";
 import { CHOICES_STAND, registerProducer, type Choice, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
 import { type Tracker } from "./queries";
+import { listedEntries } from "../../lib/client-answer";
 import { trackerName } from "../../lib/tracker-name";
 import { sizeOf } from "../../lib/byte-size";
 import { OBLIGATION_FILTERS, roomOf, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
 import { DOWNLOADS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
+
+/**
+ * Why the choices carry no figure.
+ *
+ * @param off Whether the client is switched off rather than silent.
+ * @returns The sentence.
+ */
+const silence = (off: boolean): string => i18next.t(`screens.torrents.${off ? "clientOff" : "clientUnavailable"}`);
 
 /**
  * Builds the selector's descriptor.
@@ -26,17 +35,20 @@ import { DOWNLOADS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
  */
 function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
   const trackers = cache.held<Tracker[]>(TRACKERS_KEY);
-  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
-  if (trackers === undefined || downloads === undefined) return null;
+  const answer = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY);
+  if (trackers === undefined || answer === undefined) return null;
+  // THE CLIENT SILENT, a choice stands with no figure: nobody knows it.
+  const downloads = listedEntries(answer);
   const say = (key: string, values: Record<string, string | number> = {}) =>
     i18next.t(`screens.torrents.${key}`, values);
   // EACH CHOICE COUNTS WHAT THE LIST WOULD SHOW ONCE CHOSEN: the obligation in force stays.
   const { tracker: current, obligation } = torrentFilters(store.read().state);
-  const kept = (tracker: string): number => torrentsInView(downloads, { tracker, obligation }).length;
-  const choice = (name: string, label: string, count: number, off: string | null = null): Choice => ({
+  const kept = (tracker: string) => downloads && torrentsInView(downloads, { tracker, obligation }).length;
+  const choice = (name: string, label: string, count: number | undefined, off: string | null = null): Choice => ({
     text: label,
     // A TRACKER SWITCHED OFF SAYS SO beside its name, in the roster's own words.
-    hint: off === null
+    hint: count === undefined ? off ?? undefined
+      : off === null
       ? say("selectorCount", { count })
       : say("selectorCountOff", { count: say("selectorCount", { count }), state: off }),
     checked: current === name,
@@ -44,7 +56,7 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
   });
   // THE HEAD SAYS WHAT THE COUNTS ARE, and it keeps the first choice clear of
   // the band a finger drags the panel by.
-  return choicesDescriptor(say("selectorTitle"), say("selectorMeta"), [
+  return choicesDescriptor(say("selectorTitle"), downloads === undefined ? silence(answer.clientOff) : say("selectorMeta"), [
     choice("", say("selectorAll"), kept("")),
     ...trackers.map((tracker) =>
       choice(tracker.name, trackerName(tracker.name), kept(tracker.name), offWord(tracker))),
@@ -80,25 +92,28 @@ export function offWord(tracker: Tracker): string | null {
  * @returns The descriptor, or null while the entries have not landed.
  */
 function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
-  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
-  if (downloads === undefined) return null;
+  const answer = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY);
+  if (answer === undefined) return null;
+  const downloads = listedEntries(answer);
   const { tracker, obligation: current } = torrentFilters(store.read().state);
   return choicesDescriptor(
     i18next.t("screens.torrents.obligationFilter.title"),
-    i18next.t("screens.torrents.obligationFilter.meta"),
+    downloads === undefined ? silence(answer.clientOff) : i18next.t("screens.torrents.obligationFilter.meta"),
     OBLIGATION_FILTERS.map((obligation) => {
+      const text = i18next.t(`screens.torrents.obligationFilter.${obligation || "all"}`);
+      const chosen = { checked: current === obligation, target: { "obligation-choose": obligation } };
+      if (downloads === undefined) return { text, ...chosen };
       const kept = torrentsInView(downloads, { tracker, obligation });
       const { bytes, owedElsewhere } = obligation === "done"
         ? roomOf(kept, downloads) : { bytes: weightOf(kept), owedElsewhere: 0 };
       return {
-        text: i18next.t(`screens.torrents.obligationFilter.${obligation || "all"}`),
+        text,
         hint: [i18next.t("screens.torrents.selectorCount", { count: kept.length }),
           ...(bytes === 0 ? [] : [sizeOf(bytes)]),
           // A SIZE LEFT OUT IS SAID WHY.
           ...(owedElsewhere === 0 ? []
             : [i18next.t("screens.torrents.obligationFilter.owedElsewhere", { count: owedElsewhere })])].join(" · "),
-        checked: current === obligation,
-        target: { "obligation-choose": obligation },
+        ...chosen,
       };
     }),
   );

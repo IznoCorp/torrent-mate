@@ -57,6 +57,8 @@ class ProviderEpisodes:
         self._providers = providers
         self._clock = clock
         self._entries: OrderedDict[tuple[str, str], tuple[tuple[CatalogueEpisode, ...] | None, float]] = OrderedDict()
+        #: The shows whose last read the provider did not answer, and what it raised.
+        self._failed: dict[tuple[str, str], Exception] = {}
         self._lock = threading.Lock()
         self._reading: dict[tuple[str, str], Future[tuple[CatalogueEpisode, ...] | None]] = {}
 
@@ -101,6 +103,19 @@ class ProviderEpisodes:
             return None
         return None if episodes is None else list(episodes)
 
+    def failure_of(self, provider: str, provider_id: str) -> Exception | None:
+        """Tell « the provider did not answer » from « it lists no episode »: both leave the episodes unknown.
+
+        Args:
+            provider: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id at that provider.
+
+        Returns:
+            What the last read raised; ``None`` when it was answered, or none is kept.
+        """
+        with self._lock:
+            return self._failed.get((provider, provider_id))
+
     def _fill(
         self, key: tuple[str, str], seasons: Sequence[int], answer: Future[tuple[CatalogueEpisode, ...] | None]
     ) -> None:
@@ -112,15 +127,22 @@ class ProviderEpisodes:
             answer: What the readers wait on.
         """
         episodes: tuple[CatalogueEpisode, ...] | None = None
+        failure: Exception | None = None
         try:
             episodes = self._ask(*key, seasons)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the episodes stay unknown, the sheet answers
+            failure = exc
+            log.warning("app.library.provider_episodes_failed", provider=key[0], provider_id=key[1], error=str(exc))
         finally:
             with self._lock:
+                self._failed.pop(key, None)
+                if failure is not None:
+                    self._failed[key] = failure
                 kept_for = FAILED_TTL_S if episodes is None else EPISODES_TTL_S
                 self._entries[key] = (episodes, self._clock() + kept_for)
                 self._entries.move_to_end(key)
                 while len(self._entries) > EPISODES_MAX:
-                    self._entries.popitem(last=False)
+                    self._failed.pop(self._entries.popitem(last=False)[0], None)
                 self._reading.pop(key, None)
             answer.set_result(episodes)
 
@@ -133,19 +155,16 @@ class ProviderEpisodes:
             seasons: The seasons its sheet names.
 
         Returns:
-            The episodes, or ``None`` when the provider cannot answer them at once, fails, or lists none.
+            The episodes, or ``None`` when the provider cannot answer them at once, or lists none.
+
+        Raises:
+            Exception: What the client raises when the provider does not answer.
         """
         client = self._providers.get(provider)
         if not isinstance(client, WholeShowClient):
             return None
-        try:
-            with title_mode(TitleMode.AS_SERVED):
-                answered = client.get_every_episode(provider_id, seasons)
-        except Exception as exc:  # noqa: BLE001 — fail-soft: the episodes stay unknown, the sheet answers
-            log.warning(
-                "app.library.provider_episodes_failed", provider=provider, provider_id=provider_id, error=str(exc)
-            )
-            return None
+        with title_mode(TitleMode.AS_SERVED):
+            answered = client.get_every_episode(provider_id, seasons)
         found: dict[tuple[int, int], CatalogueEpisode] = {}
         for info in answered:
             place = (info.season_number, info.episode_number)

@@ -123,6 +123,15 @@ describe("a cross-seed", () => {
     expect(world.said).toEqual([words(i18next.t("verbs.crossSeed.endFailed", { tracker: "alpha", reason }))]);
   });
 
+  it("is still owed where the client was silent once: its empty list is no torrent gone", async () => {
+    world.reads = [
+      torrents({ searching: true }), { clientAvailable: false, clientOff: false, downloads: [] }, torrents({ state: "active" }),
+    ];
+    watchCrossSeed(HASH, ["alpha"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(world.said).toEqual([words(pair("alpha", "active"))]);
+  });
+
   it("is forgotten where the torrent left the client", async () => {
     world.reads = [{ downloads: [] }];
     watchCrossSeed(HASH, ["alpha"]);

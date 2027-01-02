@@ -142,6 +142,14 @@ class _Registry:
         """
         return [self._provider]
 
+    def held_off(self, _capability: object) -> list[str]:
+        """The providers whose circuit is open.
+
+        Returns:
+            None.
+        """
+        return []
+
 
 def _sheet(kind: str, provider_id: int, title: str, date: str = "") -> dict[str, Any]:
     """What the provider says of a medium.

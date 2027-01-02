@@ -31,7 +31,7 @@ class _Tracker:
     fail: Exception | None = None
 
     @classmethod
-    def from_env(cls, *, env: Any, event_bus: Any, required: Any, provider_cfg: Any) -> _Tracker:
+    def from_env(cls, *, env: Any, event_bus: Any, required: Any, provider_cfg: Any, retry: Any = None) -> _Tracker:
         """Build the stub through the uniform ``from_env`` contract.
 
         Returns:

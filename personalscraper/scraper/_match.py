@@ -21,6 +21,7 @@ error-swallowing stay in one place). ``run_chain`` only owns *who* iterates and
 
 from __future__ import annotations
 
+from socket import gaierror
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import requests
@@ -29,11 +30,13 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata.registry import AttemptOutcome, RegistryProviderName
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReasonCode
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
 
@@ -58,6 +61,97 @@ def failure_reason(exc: Exception) -> Literal["circuit_open", "network", "other"
     if isinstance(exc, CircuitOpenError):
         return "circuit_open"
     return "network" if isinstance(exc, (ApiError, requests.RequestException, OSError)) else "other"
+
+
+def went_unanswered(exc: BaseException | None) -> bool:
+    """Say whether a provider's failure is its silence: its circuit open, or no response at all.
+
+    Args:
+        exc: What asking it raised.
+
+    Returns:
+        Whether it is; an answered error (a 503, a refused key) is not.
+    """
+    silences = (CircuitOpenError, requests.ConnectionError, requests.Timeout, ConnectionError, TimeoutError, gaierror)
+    return isinstance(exc, silences)
+
+
+def to_wait_for(failures: Sequence[tuple[str, Exception]]) -> tuple[str, Exception]:
+    """Choose, of several failures, the one that says what a medium waits for.
+
+    Args:
+        failures: The providers, each with what it raised, in the order they were asked; one at least.
+
+    Returns:
+        The first that stayed silent, whose return is worth waiting for; else the first.
+    """
+    return next((one for one in failures if went_unanswered(one[1])), failures[0])
+
+
+def say_unanswered(
+    registry: ProviderRegistry,
+    capability: type,
+    item_context: dict[str, Any],
+    asked: Mapping[str, Exception | None] | None = None,
+) -> ProviderExhausted | None:
+    """Say that a chain settled nothing while some of its providers stayed silent.
+
+    What the others answer, nothing or a doubt, is no last word: :class:`ProviderExhaustedEvent` is emitted, the
+    silent ones first, so that the medium waits for them.
+
+    Args:
+        registry: The provider registry.
+        capability: The chain capability.
+        item_context: Diagnostic context carried on the event.
+        asked: The providers that were asked, each with what it raised, if it did.
+
+    Returns:
+        What the caller says or raises; ``None`` when no provider was held off by its circuit, nor asked in vain.
+    """
+    answers = dict(asked or {})
+    silent: dict[str, Exception] = {name: CircuitOpenError(name, 0.0) for name in registry.held_off(capability)}
+    silent = {name: exc for name, exc in answers.items() if exc is not None and went_unanswered(exc)} | silent
+    if not silent:
+        return None
+    attempted = [
+        AttemptOutcome(provider=RegistryProviderName(name), reason="circuit_open")
+        if isinstance(exc, CircuitOpenError)
+        else AttemptOutcome(provider=RegistryProviderName(name), reason="network", detail=type(exc).__name__)
+        for name, exc in silent.items()
+    ]
+    attempted += [
+        AttemptOutcome(provider=RegistryProviderName(name), reason="empty_result")
+        for name in answers
+        if name not in silent
+    ]
+    registry.emit_provider_exhausted(capability=capability.__name__, attempted=attempted, item=item_context)
+    return ProviderExhausted(
+        capability=capability,
+        attempted=attempted,
+        item_context=item_context,
+        last_exception=next(iter(silent.values())),
+    )
+
+
+def details_failed(
+    registry: ProviderRegistry, capability: type, source: str, exc: Exception, result: ScrapeResult
+) -> None:
+    """Write why the sheet of a medium whose identity is already known could not be read.
+
+    Its provider SILENT, the medium waits for it, as one still to be matched does: nobody has anything to settle.
+
+    Args:
+        registry: The provider registry.
+        capability: The chain capability its provider answers.
+        source: The provider.
+        exc: What asking it raised.
+        result: The medium's result, mutated in place.
+    """
+    result.action = "error"
+    result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(exc).__name__
+    if went_unanswered(exc):
+        result.code, result.error_class = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, None
+        say_unanswered(registry, capability, {"title": result.media_path.name}, {source: exc})
 
 
 def run_chain(
