@@ -25,6 +25,7 @@ from personalscraper.http_v1.models.playback import (
     ViewingModel,
     ViewingsAnswer,
 )
+from personalscraper.http_v1.models.text import SearchText
 from personalscraper.logger import get_logger
 
 router = APIRouter()
@@ -76,7 +77,7 @@ def read_viewings(
     since: Annotated[float | None, Query(alias="from", ge=0, description="epoch seconds")] = None,
     until: Annotated[float | None, Query(alias="to", ge=0, description="epoch seconds")] = None,
     device: _Id = None,
-    typed: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+    typed: Annotated[SearchText | None, Query(alias="q", max_length=200)] = None,
     provider: Annotated[Provider | None, Query()] = None,
     provider_id: Annotated[str | None, Query(alias="providerId", min_length=1, max_length=32)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,

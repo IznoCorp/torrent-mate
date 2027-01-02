@@ -29,6 +29,8 @@ import {
   deckActs, deckColumn, deckColumnFoot, deckColumnHead, deckColumnLine, deckColumnMore, deckColumnOpener,
   deckColumnRead, deckColumnSheetLine, deckColumnTitle, deckMeta, deckReason, deckTitle,
 } from "./variants";
+import { heldRights } from "../../lib/account";
+import { sheetsOpen } from "../../lib/rights";
 
 type Suggestion = Schemas["Suggestion"];
 type Sheet = Schemas["MediaSheet"];
@@ -58,7 +60,7 @@ export function sheetReads(slots: readonly Slot[], reserve: readonly Suggestion[
     const address = providerAddress(suggestion.ids, suggestion.kind);
     const query = {
       ...mediaSheetQuery(address?.provider ?? "", address?.id ?? "", address?.kind),
-      enabled: address !== null,
+      enabled: address !== null && sheetsOpen(heldRights()),
     };
     return [{ slot, suggestion, query }];
   });
@@ -270,7 +272,7 @@ export function DeckColumns({ about }: { about: AboutSheet }): ReactElement {
             suggestion={suggestion}
             sheet={read.data as Sheet | null | undefined}
             pending={query.enabled && read.isPending}
-            error={read.data === undefined ? read.error : null}
+            error={query.enabled && read.data === undefined ? read.error : null}
             retry={() => void read.refetch()}
             depth={slot.depth}
             about={about}

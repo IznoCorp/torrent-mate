@@ -27,6 +27,8 @@ import { PosterArtwork, useFailedPicture } from "../poster";
 import { Icon } from "../../ui/icon";
 import { AFTER_A_DOT, Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
+import { heldRights } from "../../lib/account";
+import { sheetsOpen } from "../../lib/rights";
 import { actionButton, actionDetail, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, mentionedAction, option, optionGroupLabel, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
@@ -144,8 +146,9 @@ function ActionsBlock({
 }: {
   block: Extract<PanelBlock, { type: "actions" }>;
 }) {
+  // NO DOOR TO A SHEET THAT WOULD BE REFUSED (§ 17): whichever panel names it, here is where its button is drawn.
   const list = (block.actions ?? []).filter((action): action is Action =>
-    Boolean(action),
+    Boolean(action) && (action?.target?.mediasheet === undefined || sheetsOpen(heldRights())),
   );
   if (!list.length) return null;
   return (

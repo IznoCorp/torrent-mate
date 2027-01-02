@@ -3,7 +3,7 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18next from "../../i18n";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
@@ -73,12 +73,16 @@ const read = (devices: Devices, one: Remote = remote()): [readonly unknown[], un
 const SHEET = createElement(PlayOnTelevision, { provider: "tvdb", providerId: "990101", kind: "show", title: "Les Veilleurs de brume" });
 
 beforeEach(async () => {
+  // A VIEWING'S PLACE MOVES WITH THE CLOCK: two draws either side of a second differed, once in a while.
+  vi.useFakeTimers({ toFake: ["Date"], now: 1_800_000_000_000 });
   ui.remoteOn = true;
   await i18next.changeLanguage("fr");
   resetRemoteSession();
   ui.rights = ["playback.view", "playback.command"];
   ui.beside = false;
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe("while the remote is off", () => {
   it("draws nothing of it: no card, no strip, no start button, and « Lecture » is the page without it", () => {

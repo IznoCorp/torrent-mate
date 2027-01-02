@@ -32,7 +32,15 @@ fi
 # (webui/gate_pages.py): the venv's comes first, so PM2's PATH does not choose the interpreter.
 (
   cd webui/design
-  timeout 600 npm ci --no-audit --no-fund
+  # `npm ci` removes node_modules and writes it whole again: only where the dependencies named, or the
+  # node that installs them, differ from the last install that went through. The stamp is inside
+  # node_modules, so an install that fails or is removed leaves none.
+  wanted="$( { node --version 2>/dev/null || :; cat package.json package-lock.json; } | git hash-object --stdin)"
+  if [ "$(cat node_modules/.installed 2>/dev/null)" != "$wanted" ]; then
+    timeout 600 npm ci --no-audit --no-fund
+    mkdir -p node_modules
+    printf '%s\n' "$wanted" > node_modules/.installed
+  fi
   PATH="$VENV/bin:$PATH" timeout 600 npm run build:app
   timeout 120 npm run check:app-bundle
 )

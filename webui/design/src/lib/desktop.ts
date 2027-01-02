@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 /** The `desk:` variant's own width (`styles/theme.css`). */
-const QUERY = "(min-width: 64rem)";
+export const DESKTOP_QUERY = "(min-width: 64rem)";
 
 /**
  * Tells React when the threshold is crossed.
@@ -12,7 +12,7 @@ const QUERY = "(min-width: 64rem)";
  * @returns The way to stop.
  */
 function subscribe(changed: () => void): () => void {
-  const media = matchMedia(QUERY);
+  const media = matchMedia(DESKTOP_QUERY);
   media.addEventListener("change", changed);
   return () => media.removeEventListener("change", changed);
 }
@@ -23,5 +23,5 @@ function subscribe(changed: () => void): () => void {
  * @returns True from the desktop threshold up; false where there is no window.
  */
 export function useDesktop(): boolean {
-  return useSyncExternalStore(subscribe, () => matchMedia(QUERY).matches, () => false);
+  return useSyncExternalStore(subscribe, () => matchMedia(DESKTOP_QUERY).matches, () => false);
 }

@@ -317,7 +317,10 @@ export function AddScreen() {
                 ? t("screens.add.foundPlural")
                 : t("screens.add.found")}
               {addKind !== "Tout"
-                ? ` ${t("screens.add.filteredOn", { kind: addKind })}`
+                // THE WORD THE SWITCH SHOWS, never the value it keeps: that one is French in every language.
+                ? ` ${t("screens.add.filteredOn", {
+                    kind: t(kindAsked(addKind) === "movie" ? "screens.add.kindFilms" : "screens.add.kindSeries"),
+                  })}`
                 : ""}
               {" — "}
               {t("screens.add.mostRelevant")}
