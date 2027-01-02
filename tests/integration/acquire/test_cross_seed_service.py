@@ -834,6 +834,42 @@ def _scoped_check_scenario(
     return svc, fake_client, _derive_injected_hash(candidate_torrent)
 
 
+class TestTheNameSearched:
+    """A tracker lists a release by its name, never by the name of its file."""
+
+    @pytest.mark.parametrize(
+        ("name", "files", "asked"),
+        [
+            ("Film.2024.1080p-GROUP.mkv", ["Film.2024.1080p-GROUP.mkv"], "Film.2024.1080p-GROUP"),
+            ("Film.2024.1080p-GROUP", ["Film.2024.1080p-GROUP/Film.2024.1080p-GROUP.mkv"], "Film.2024.1080p-GROUP"),
+            ("Film.2024.TS", ["Film.2024.TS/film.mkv"], "Film.2024.TS"),
+        ],
+        ids=["a single file", "a folder", "a folder whose last word is an extension too"],
+    )
+    def test_the_extension_of_a_single_file_is_left_out(
+        self, tmp_path: Path, store: ConcreteAcquireStore, name: str, files: list[str], asked: str
+    ) -> None:
+        """A search with the extension finds nothing where the release is listed without it."""
+        client = FakeTorrentClient(completed=[_source_item(name=name)])
+        client.seed_files(_SOURCE_HASH, [(path, 2_000_000_000) for path in files])
+        client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
+        registry = make_registry(
+            {_TRACKER_DRAUPNIRR: FakeTracker(provider=_TRACKER_DRAUPNIRR, results=[])}, priority=[_TRACKER_DRAUPNIRR]
+        )
+        queries: list[str] = []
+        search = registry.search_candidates
+
+        def recording(query: str, *args: Any, **kwargs: Any) -> SearchOutcome:
+            """Keep what is asked, then search."""
+            queries.append(query)
+            return search(query, *args, **kwargs)
+
+        registry.search_candidates = recording  # type: ignore[method-assign]
+        _build_service(make_config(tmp_path), store, client, registry).check(_SOURCE_HASH)
+
+        assert queries == [asked]
+
+
 class TestInjectionCarriesScope:
     """A cross-seed injected under a client scope is filed in the scope's category with its tags."""
 
