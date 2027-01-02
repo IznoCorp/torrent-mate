@@ -239,9 +239,9 @@ describe("a title being replaced", () => {
 
     held.follow = { ...DUNE, replacing: true, profileOverride: { prefers: { resolution: "720p" } } };
     expect((await readQualityScreen()).text).toContain(said);
-    expect(said).toContain("seule une version meilleure que la vôtre sera prise"); // french-ok: his words for it
+    expect(said).toContain("seule une version meilleure que celle en place sera prise"); // french-ok: his words for it
     // A HIGHER FLOOR IS HOW ANOTHER QUALITY IS ASKED: the page never says the profile can only set releases aside.
-    expect(said).toContain("résolution minimale plus haute que la vôtre"); // french-ok: the way to another quality
+    expect(said).toContain("résolution minimale plus haute que celle en place"); // french-ok: the way to another quality
     expect(said).not.toContain("jamais en faire accepter"); // french-ok: the sentence that was false
     // A COPY WHOSE QUALITY WAS NEVER READ IS COMPARED WITH NOTHING: said as the confirmation says it.
     for (const language of ["fr", "en"]) {

@@ -11,7 +11,9 @@
         "Ninja Turtles",
         "Supergirl"
       ],
-      "count": 4
+      "count": 4,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 618354,
@@ -33,7 +35,9 @@
         "Ninja Turtles",
         "Supergirl"
       ],
-      "count": 3
+      "count": 3,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 399579,
@@ -55,7 +59,9 @@
         "Supergirl",
         "Disclosure Day"
       ],
-      "count": 3
+      "count": 3,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 46529,
@@ -77,7 +83,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 299534,
@@ -99,7 +107,9 @@
         "Ninja Turtles",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 1724,
@@ -121,7 +131,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 49521,
@@ -143,7 +155,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 320288,
@@ -165,7 +179,9 @@
         "Marjorie Prime",
         "Disclosure Day"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 329865,
@@ -187,7 +203,9 @@
         "Ninja Turtles",
         "Supergirl"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 640146,
@@ -209,7 +227,9 @@
         "Batman Caped Crusader (2024)",
         "President Curtis (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 2418,
@@ -232,7 +252,9 @@
         "On l'appelait Robin des Bois",
         "Margin Call"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 945937,
@@ -254,7 +276,9 @@
         "Batman Caped Crusader (2024)",
         "President Curtis (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 202224,
@@ -277,7 +301,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 348350,
@@ -299,7 +325,9 @@
         "Batman Caped Crusader (2024)",
         "Furious (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 262352,
@@ -322,7 +350,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 305470,
@@ -344,7 +374,9 @@
         "Batman Caped Crusader (2024)",
         "President Curtis (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 110126,
@@ -367,7 +399,9 @@
         "Batman Caped Crusader (2024)",
         "President Curtis (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 111312,
@@ -390,7 +424,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 7288,
@@ -412,7 +448,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 76489,
@@ -434,7 +472,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 11890,
@@ -456,7 +496,9 @@
         "Disclosure Day",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 4965,
@@ -478,7 +520,9 @@
         "Supergirl",
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 17445,
@@ -500,7 +544,9 @@
         "Ninja Turtles",
         "Supergirl"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 887357,
@@ -522,7 +568,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 10411,
@@ -544,7 +592,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Scary Movie"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 24109,
@@ -566,7 +616,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 1477170,
@@ -588,7 +640,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 119738,
@@ -610,7 +664,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 931461,
@@ -632,7 +688,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 32450,
@@ -654,7 +712,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 108930,
@@ -676,7 +736,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 15251,
@@ -698,7 +760,9 @@
         "Alison Wheeler La Promesse d'un soir",
         "Alexandre Kominek Bâtard sensible"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 101449,
@@ -719,7 +783,9 @@
       "titles": [
         "Ninja Turtles"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": "969681",
@@ -740,7 +806,9 @@
       "titles": [
         "Furious (2026)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 4057,
@@ -762,7 +830,9 @@
       "titles": [
         "Supergirl"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 299536,
@@ -783,7 +853,9 @@
       "titles": [
         "Batman Caped Crusader (2024)"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 1412,
@@ -805,7 +877,9 @@
       "titles": [
         "The Mandalorian and Grogu"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": 83533,
@@ -826,7 +900,9 @@
       "titles": [
         "The Bombing of Pan Am 103"
       ],
-      "count": null
+      "count": null,
+      "season": null,
+      "airsOn": null
     },
     "ids": {
       "tmdb": "155533",

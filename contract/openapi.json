@@ -3567,10 +3567,11 @@
             "schema": {
               "type": "string",
               "enum": [
-                "plex"
+                "plex",
+                "seasons"
               ]
             },
-            "description": "read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it"
+            "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02)"
           }
         ],
         "x-seeded-from": [
@@ -15225,9 +15226,10 @@
               "similar_to_owned",
               "similar_to_followed",
               "on_plex_watchlist",
-              "popular_now"
+              "popular_now",
+              "new_season"
             ],
-            "description": "`popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
+            "description": "`new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
           },
           "titles": {
             "type": "array",
@@ -15242,11 +15244,28 @@
               "null"
             ],
             "description": "how many titles recommend this one, which the words then emphasise; null when they were not counted"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the season a `new_season` title is proposed for; null for any other reason"
+          },
+          "airsOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "the day that season starts, or started; null for any other reason"
           }
         },
         "required": [
+          "airsOn",
           "code",
           "count",
+          "season",
           "titles"
         ]
       },
@@ -23364,12 +23383,17 @@
           "plex": {
             "type": "integer",
             "description": "the titles of the reader's own Plex watchlist, the list read apart; 0 when they have none"
+          },
+          "seasons": {
+            "type": "integer",
+            "description": "the shows of the library with a new season to propose, the other list read apart"
           }
         },
         "required": [
           "movies",
           "shows",
-          "plex"
+          "plex",
+          "seasons"
         ]
       },
       "SameIdFolder": {

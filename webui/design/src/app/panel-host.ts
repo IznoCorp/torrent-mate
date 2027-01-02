@@ -218,6 +218,10 @@ function isPanelOpen(): boolean {
    (`notOpenedWords`). */
 let redrawing = false;
 
+/* HOW MANY RIGHTS MOVED are still being read again. A panel whose subject leaves meanwhile left with the right: read
+   by the event's other path first, where the account answered after the queue, it was said « no longer in progress ». */
+let withdrawals = 0;
+
 function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   const produce = producerFor(kind);
   if (produce === null) refuseProducer(kind);
@@ -283,7 +287,9 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
         if (unread) return;
         closePanel();
         // THE ACT THAT ENDED IT SAYS ITS OWN, where one did.
-        if (toast?.read?.()?.shown !== true) toast?.show({ message: subjectGoneWords(queryClient, kind, subject) });
+        if (toast?.read?.()?.shown !== true) toast?.show({
+          message: withdrawals > 0 ? i18next.t("navigation.panelWithdrawn") : subjectGoneWords(queryClient, kind, subject),
+        });
         return;
       }
       console.warn(
@@ -415,9 +421,12 @@ fillPanelDoor({
   redraw: redrawPanel,
   standAgain: () => {
     beside.standAgain();
+    withdrawals += 1;
     void standAgain(queryClient, onScreen, () => {
       closePanel();
       toast?.show({ message: i18next.t("navigation.panelWithdrawn") });
+    }).finally(() => {
+      withdrawals -= 1;
     });
   },
   holds: panelHolds,

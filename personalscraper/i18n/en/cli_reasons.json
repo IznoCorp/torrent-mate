@@ -197,7 +197,7 @@
     },
     "follow": {
       "film_ended": "“{{name}}” is in the library: this film leaves your follows.",
-      "show_ended": "“{{name}}” is over and complete in the library: this show leaves your follows."
+      "show_ended": "“{{name}}” is complete in the library and nothing else is announced: this show leaves your follows."
     },
     "trailers": {
       "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

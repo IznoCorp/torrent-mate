@@ -10,7 +10,7 @@ import { redraw, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
 import { restartFeed } from "./discover-feed";
-import { discoverKindInForce } from "./discover-kind";
+import { discoverKindInForce, isListApart } from "./discover-kind";
 import { restartReserve, suggestions } from "./queries";
 import { sendVerb } from "./verb-outcome";
 
@@ -25,8 +25,8 @@ const ADDRESS = "/api/v1/acquisition/suggestions/others";
  */
 export async function turnDeck(): Promise<string> {
   const state = store.read().state;
-  // THE READER'S PLEX LIST HAS NO OTHERS: a pull reads it again.
-  if (discoverKindInForce(state) === "plex") {
+  // A LIST APART HAS NO OTHERS: a pull reads it again.
+  if (isListApart(discoverKindInForce(state))) {
     restartFeed();
     await restartReserve();
     redraw();

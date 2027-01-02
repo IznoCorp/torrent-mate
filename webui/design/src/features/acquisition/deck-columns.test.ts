@@ -38,7 +38,7 @@ function suggestion(number: number): Schemas["Suggestion"] {
     year: 2020,
     kind: "movie",
     rating: 7.1,
-    why: { code: "similar_to_owned", titles: ["Supergirl"], count: 4 },
+    why: { code: "similar_to_owned", titles: ["Supergirl"], count: 4, season: null, airsOn: null },
     ids: { tmdb: number },
     poster: null,
     posterHighDefinition: null,

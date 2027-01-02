@@ -11,7 +11,7 @@ import { CHOICES_STAND, registerProducer } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
 import type { Schemas } from "../../lib/contract-schemas";
 import { restartFeed } from "./discover-feed";
-import { DISCOVER_KIND_MEMORY, DISCOVER_KINDS, discoverKindInForce, discoverKindWord, type DiscoverKind } from "./discover-kind";
+import { DISCOVER_KIND_MEMORY, DISCOVER_KINDS, discoverKindInForce, discoverKindWord, isListApart, type DiscoverKind } from "./discover-kind";
 import { discoverCounts } from "./panel-discover-header";
 import { restartReserve, suggestionsQuery } from "./queries";
 
@@ -24,8 +24,8 @@ registerProducer("discover-filter", {
     return choicesDescriptor(
       i18next.t("screens.acquisition.discoverFilterTitle"),
       i18next.t("screens.acquisition.discoverFilterMeta"),
-      // THE PLEX LIST IS OFFERED TO WHO HAS ONE, and to who stands on it: the way back stays in sight.
-      DISCOVER_KINDS.filter((kind) => kind !== "plex" || current === kind || (counts?.plex ?? 0) > 0).map((kind) => ({
+      // A LIST APART IS OFFERED WHERE IT HOLDS A TITLE, and to who stands on it: the way back stays in sight.
+      DISCOVER_KINDS.filter((kind) => !isListApart(kind) || current === kind || (counts?.[kind] ?? 0) > 0).map((kind) => ({
         text: i18next.t(discoverKindWord(kind)),
         ...(counts === undefined ? {} : { hint: i18next.t("screens.acquisition.discoverFilterCount", { count: counts[kind] }) }),
         checked: current === kind,
