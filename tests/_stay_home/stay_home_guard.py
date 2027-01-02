@@ -25,6 +25,9 @@ __all__ = ["LEDGER", "OUTSIDE", "OutsideConnection", "install", "open_ledger", "
 LEDGER = "TM_TESTS_STAY_HOME"
 #: The variable set while a test that reaches a real service runs, for its children too.
 OUTSIDE = "TM_TESTS_OUTSIDE"
+#: The ledger this process opened. Kept apart from the environment: a test that replaces ``os.environ`` whole, or a
+#: thread of its own that outlives it, leaves the variable absent for an instant.
+_opened: Path | None = None
 _REFUSED = "refused"
 _SERVED = "served"
 #: The frames of the tests' tools, of the HTTP transport and of the metadata clients, which say nothing of who asked.
@@ -41,6 +44,8 @@ def open_ledger(folder: Path) -> None:
     Args:
         folder: Where it is kept.
     """
+    global _opened
+    _opened = folder
     folder.mkdir(parents=True, exist_ok=True)
     os.environ[LEDGER] = str(folder)
     os.environ["PYTHONPATH"] = os.pathsep.join(
@@ -57,8 +62,12 @@ def refused_since(read: int) -> tuple[list[str], int]:
     Returns:
         Each refusal, and how much of the ledger is read now.
     """
+    named = os.environ.get(LEDGER)
+    folder = Path(named) if named else _opened
+    if folder is None:
+        return [], read
     try:
-        with (Path(os.environ[LEDGER]) / _REFUSED).open("rb") as ledger:
+        with (folder / _REFUSED).open("rb") as ledger:
             ledger.seek(read)
             new = ledger.read()
     except FileNotFoundError:

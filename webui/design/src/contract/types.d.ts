@@ -2774,7 +2774,7 @@ export interface paths {
         };
         /**
          * Who saw a film or a show
-         * @description The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.
          */
         get: operations["readMediumViewings"];
         put?: never;
@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * The devices that may be commanded here
-         * @description The players Plex lists as controllable, and those heard of in the last 30 days: the ready ones first, Apple TVs before the others. `seen` is a device heard of and not controllable, the normal case of a recent Apple TV. Empty while the remote is off (`playback.remote`). A device the environment does not list (`playback.remote_devices`) is left out. Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
+         * @description The televisions that may be commanded here: those ready, those that were ready within the last 30 days, and those whose Plex application is too old (`outdated`). The ready ones first, Apple TVs before the others. Phones, tablets, browsers, devices away from home and devices the environment does not list (`playback.remote_devices`) are left out. Empty, with `everReady` false, while the remote is off (`playback.remote`). Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
          */
         get: operations["readRemoteDevices"];
         put?: never;
@@ -2914,7 +2914,7 @@ export interface paths {
         };
         /**
          * One device's remote
-         * @description What the device plays and what may be done: only `controls` is drawn. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. Refused 409 `remote.off`, 404 `remote.device_gone`, 403 `right.missing` when somebody the reader may not see is watching on it. Refreshed on `RemoteMoved` and `PlaybackChanged`.
+         * @description What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.
          */
         get: operations["readRemote"];
         put?: never;
@@ -2936,7 +2936,7 @@ export interface paths {
         put?: never;
         /**
          * Send one command
-         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503).
+         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.outdated`, `remote.not_accepted`, `remote.no_answer` (503): an unanswered command is said so, never taken.
          */
         post: operations["commandRemote"];
         delete?: never;
@@ -2976,7 +2976,7 @@ export interface paths {
         put?: never;
         /**
          * Change a device's queue
-         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again.
+         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again. `stopAfter` takes out what follows the item playing and keeps it; `on` false puts it back. `order` puts an order back after a shuffle or a removal.
          */
         post: operations["changeRemoteQueue"];
         delete?: never;
@@ -2999,6 +2999,46 @@ export interface paths {
          * @description The server ends it, with `message` shown on the screen. Refused 404 `playback.ended`, also for a playback the reader may not see.
          */
         post: operations["stopPlayback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What « continue » would start on a device
+         * @description For the profile open on the television, as far as its last playback there says, naming nobody: the episode and the time, or the time left unfinished of a film. Empty when nothing is known: the button then says « continue » alone. Refused 409 `remote.off`, 404 `remote.device_gone` or `media.not_found`, 403 `remote.not_listed`.
+         */
+        get: operations["readRemoteResume"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{provider}/{providerId}/episodes/{season}/{episode}/still": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex's picture of an episode
+         * @description The episode's picture relayed from Plex, the show matched by its provider id. Refused 404 `media.not_found` when Plex holds no picture of it.
+         */
+        get: operations["readEpisodeStill"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3438,7 +3478,7 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, starts within a month or is lately out, told to who watches the show; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
             code: "similar_to_viewed" | "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now" | "new_season";
@@ -4121,6 +4161,8 @@ export interface components {
             airDate?: string | null;
             /** @description minutes, where known */
             duration?: number | null;
+            /** @description the episode's picture, an address of TorrentMate, for a reader of the playback while the remote is on; it may answer 404 */
+            still?: string | null;
         };
         /** @description a season as the PROVIDER knows it — how many episodes, and when it began. `Season` beside it is what the LIBRARY holds of one, which is a different question and a different endpoint. */
         SeasonSummary: {
@@ -5518,7 +5560,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed" | "remote.outdated";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -6464,6 +6506,8 @@ export interface components {
             showTitle?: string | null;
             title?: string | null;
             year?: number | null;
+            /** @description an episode's picture, an address of TorrentMate; it may answer 404, then the poster stands */
+            still?: string | null;
         };
         /** @description One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand. */
         Viewing: {
@@ -6694,13 +6738,25 @@ export interface components {
             /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
             keptFrom?: string;
         };
-        /** @description One device of the remote's list. */
+        /** @description One device of the remote's list. It names nobody. */
         RemoteDevice: {
             device: components["schemas"]["PlaybackDevice"];
             playing?: components["schemas"]["MediumPlayed"];
+            /**
+             * @description whether `playing` runs or is paused; absent when nothing plays
+             * @enum {string}
+             */
+            playingState?: "playing" | "paused";
             seenAt: number;
-            /** @enum {string} */
-            state: "ready" | "seen";
+            /**
+             * @description `ready`: it takes commands now. `seen`: it has taken them before and does not answer for now (Plex closed, television off). `outdated`: its Plex application is older than the first one that takes commands; `version` and `requiredVersion` say which.
+             * @enum {string}
+             */
+            state: "ready" | "seen" | "outdated";
+            /** @description the application's version, for `outdated` */
+            version?: string | null;
+            /** @description the first version that takes commands, for `outdated` */
+            requiredVersion?: string | null;
         };
         /** @description An audio or subtitle track; `id` counts from 1. */
         RemoteTrack: {
@@ -6709,15 +6765,16 @@ export interface components {
             selected: boolean;
         };
         /**
-         * @description A command a person gives a device.
+         * @description A command a person gives a device. `next` and `previous` are offered whenever the server can honour them, by the device's own command, by the queue or by starting the neighbouring episode; `previous` is always the previous episode, never a restart.
          * @enum {string}
          */
         RemoteVerb: "play" | "pause" | "stop" | "seek" | "next" | "previous" | "jump" | "audio" | "subtitles" | "volume";
-        /** @description The last command the device took, and who gave it. */
+        /** @description The last command the device took. It names nobody: `mine` says whether it was the reader's. */
         RemoteLastAct: {
             at: number;
-            by?: string | null;
             verb: components["schemas"]["RemoteVerb"] | "queue";
+            /** @description whether the reader gave it */
+            mine: boolean;
         };
         /** @description What the device says it plays: what a command expects. */
         RemoteNow: {
@@ -6733,6 +6790,10 @@ export interface components {
             mayShuffle: boolean;
             shuffled: boolean;
             version: number;
+            /** @description the playback stops after the item playing: what followed is held by the server until `stopAfter` is put off */
+            stopAfter: boolean;
+            /** @description the queue may be changed; when false draw no handle, no shuffle, no stop-after */
+            editable: boolean;
         };
         /** @description One item of the queue; `item` names its place. */
         RemoteQueueItem: {
@@ -6763,19 +6824,39 @@ export interface components {
             /** @enum {string} */
             scope: "film" | "next" | "show" | "season" | "episode";
             season?: number | null;
+            /** @description where the first item starts. Absent: where the profile open on the television left it, else the beginning */
+            positionMs?: number | null;
         };
         RemoteQueueRequest: {
             /** @enum {string} */
-            act: "add" | "remove" | "move" | "shuffle";
+            act: "add" | "remove" | "move" | "shuffle" | "stopAfter" | "order";
+            /** @description `move`: the place it goes behind, absent for the head. `add`: absent adds at the end, `now.item` makes it the next one */
             after?: string | null;
             episode?: number | null;
             expectsVersion: number;
+            /** @description the place removed or moved */
             item?: string | null;
             medium?: components["schemas"]["MediaRef"];
             season?: number | null;
+            /** @description `order`: what follows the item playing, in order, as `queue.items` named it before a shuffle or a removal; the item playing and those before it are ignored, and what is not listed is taken out */
+            items?: string[] | null;
+            /** @description `stopAfter`: true (default) to stop after the item playing, false to put back what followed */
+            on?: boolean | null;
         };
         StopPlaybackRequest: {
             message: string;
+        };
+        /** @description One chapter of what plays; going to it is a `seek`. */
+        RemoteChapter: {
+            title?: string | null;
+            startMs: number;
+        };
+        /** @description The opening or end credits of what plays, where Plex's analysis found them; skipping them is a `seek` to `endMs`. */
+        RemoteMarker: {
+            /** @enum {string} */
+            kind: "intro" | "credits";
+            startMs: number;
+            endMs: number;
         };
     };
     responses: {
@@ -8531,7 +8612,7 @@ export interface operations {
                 cursor?: string;
                 /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
                 kind?: "movie" | "show";
-                /** @description read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02) */
+                /** @description read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library the reader watches with a season newer than the last one held, starting within a month or lately out, the latest first, those they follow or rejected left out (operator, 2027-01-02) */
                 of?: "plex" | "seasons";
             };
             header?: never;
@@ -13097,6 +13178,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         devices: components["schemas"]["RemoteDevice"][];
+                        /** @description whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry */
+                        everReady: boolean;
                     };
                 };
             };
@@ -13135,9 +13218,14 @@ export interface operations {
                         played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };
@@ -13262,9 +13350,14 @@ export interface operations {
                         played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };
@@ -13305,6 +13398,76 @@ export interface operations {
                         /** @constant */
                         taken?: true;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRemoteResume: {
+        parameters: {
+            query: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                kind: "movie" | "show";
+            };
+            header?: never;
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description where it would start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        season?: number | null;
+                        episode?: number | null;
+                        positionMs?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readEpisodeStill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                season: number;
+                episode: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
                 };
             };
             400: components["responses"]["Problem"];

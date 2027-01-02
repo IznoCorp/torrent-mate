@@ -141,3 +141,9 @@ def test_only_a_test_of_a_real_service_leaves(mark: str, leaves: bool) -> None:
     with pytest.raises(StopIteration):
         running.send(None)
     assert stay_home_guard.OUTSIDE not in os.environ
+
+
+def test_the_ledger_is_read_while_the_environment_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test, or a thread it left, that empties ``os.environ`` for an instant does not fail the next teardown."""
+    monkeypatch.delenv(stay_home_guard.LEDGER)
+    assert stay_home_guard.refused_since(10**9)[0] == []

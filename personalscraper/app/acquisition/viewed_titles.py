@@ -7,12 +7,13 @@ carry, never by a title: a viewing no id names is no seed. Which title is a seed
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.viewed_seeds import TRIED_EPISODES, Viewed, weigh
 from personalscraper.acquire.viewed_suggestions import ViewedSeed, viewed_keys
-from personalscraper.app.playback.history import MARKED_S
+from personalscraper.app.playback.history import MARKED_S, OWNER_ACCOUNT, OWNER_SHOWS_SETTING, item_ids
 from personalscraper.app.playback.service import people_of
 from personalscraper.core.identity import MediaRef
 
@@ -57,6 +58,7 @@ def viewed_seeds(store: AppStore, account_id: str, catalogue: CatalogueStore, *,
 def seen_titles(store: AppStore, account_id: str) -> set[str]:
     """Name the titles an account has seen, which are no suggestion to it: a mark by hand says it as a viewing does.
 
+    The server's owner is also told by Plex's own count of each show, which holds marks its history has no row of.
     A film given up is not seen, nor a show of which no more than :data:`TRIED_EPISODES` episodes were watched.
 
     Args:
@@ -66,10 +68,16 @@ def seen_titles(store: AppStore, account_id: str) -> set[str]:
     Returns:
         The names :func:`~personalscraper.acquire.viewed_suggestions.viewed_keys` gives each, under every id known.
     """
-    rows = store.playback.watched(people_of(store, account_id), marked_within=MARKED_S)
-    if not rows:
-        return set()
+    people = people_of(store, account_id)
     seen: set[str] = set()
+    if any(one.id in people and one.server_account_id == OWNER_ACCOUNT for one in store.playback.people()):
+        for guids, count in json.loads(store.settings.setting(OWNER_SHOWS_SETTING) or "[]"):
+            counted = _ref(dict(item_ids(tuple(guids)))) if count > TRIED_EPISODES else None
+            if counted is not None:
+                seen |= viewed_keys(counted, "show")
+    rows = store.playback.watched(people, marked_within=MARKED_S)
+    if not rows:
+        return seen
     for kind, ref, viewings, _ in _titles(rows, store.playback.every_item_id()):
         done = {(one.season, one.episode) for one in viewings if one.finished or one.marked}
         if len(done) > (0 if kind == "movie" else TRIED_EPISODES):

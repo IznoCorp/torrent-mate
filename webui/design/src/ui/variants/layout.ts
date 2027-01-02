@@ -523,7 +523,7 @@ export const connectionNoticeOverScreen = cva("[:root:has(.screen)_&]:z-[46]");
  * OPAQUE: the page passes under it.
  */
 export const connectionNotice = cva(
-  "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] z-[29] "
+  "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-strip-h,0px)+var(--tm-save-bar-h,0px))] z-[29] "
     + "flex items-center gap-4 min-h-[44px] py-3 px-6 text-2 border-t border-border "
     + "[:root:has(#fab:not([hidden]))_&]:pr-[calc(var(--mq-fab-size)+2*var(--mq-fab-offset))] "
     // A desktop's « Ajouter » is in the top bar: nothing floats over the notice's end.

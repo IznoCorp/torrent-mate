@@ -81,6 +81,7 @@ LOCAL_DETAILS = {
     ("rowControls", 1): "a row's own controls beside the panel, over the body that answers for the whole row",
     ("stripDot", 1): "the same dot, drawn by its variant, over the stepper's own connector line",
     ("sheetDragBand", 1): "the sheet's drag band over the sheet's own head",
+    ("remotePanel", 2): "the remote's short panels over the sheet's drag band, whose height covers their first choice",
     ("sheetGrab", 1): "the side sheet's upright grip over its own content's left padding, on a desktop",
     (
         "::view-transition-group(shell-tab-bar)",

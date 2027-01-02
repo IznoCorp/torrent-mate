@@ -286,7 +286,7 @@ export function SeasonList({
               // An episode still to air is no part of what its season's recovery brings.
               const episodeState = episode.airDate != null && episode.airDate > TODAY ? own : episodeInSeason(own, standing);
               present.add(episodeState);
-              return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
+              return <EpisodeRow episode={episode} state={episodeState} season={row.n} key={episode.number} />;
             })}
           </div>
         ) : bound && held ? (

@@ -40,6 +40,7 @@ def _held(season: int, count: int) -> set[tuple[int, int]]:
 
 
 _TWO_YEARS_AGO = date(2025, 1, 2)
+_THREE_YEARS_AGO = date(2024, 1, 2)
 _LATELY = date(2026, 11, 2)
 
 
@@ -51,14 +52,34 @@ _LATELY = date(2026, 11, 2)
         ),
         pytest.param(
             _held(1, 10),
-            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 6, 1)),
-            (2, date(2027, 6, 1)),
-            id="announced",
+            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 2, 1)),
+            (2, date(2027, 2, 1)),
+            id="a-month-ahead",
+        ),
+        pytest.param(
+            _held(1, 10),
+            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 2, 2)),
+            None,
+            id="announced-too-far-ahead",
+        ),
+        # The one announced does not bring back, months before, an older one nobody took; its month does.
+        pytest.param(
+            _held(1, 10),
+            _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _THREE_YEARS_AGO) + _season(3, 8, date(2027, 7, 9)),
+            None,
+            id="an-old-one-waits-for-the-next",
         ),
         # TWO EPISODES IN ONE FILE, or one missing: the show is kept up, and what it lacks is not what is proposed.
         pytest.param(
             _held(1, 9), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), (2, _LATELY), id="one-short"
         ),
+        pytest.param(
+            _held(1, 7),
+            _season(1, 10, _THREE_YEARS_AGO) + _season(2, 8, _TWO_YEARS_AGO),
+            (2, _TWO_YEARS_AGO),
+            id="set-on-73-shows",
+        ),
+        pytest.param(_held(1, 6), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="too-many-missing"),
         pytest.param(_held(1, 3), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="merely-tried"),
         pytest.param(_held(1, 9), _season(1, 10, _LATELY), None, id="a-hole-is-no-season"),
         pytest.param(
@@ -78,7 +99,7 @@ _LATELY = date(2026, 11, 2)
             id="one-season-in-four",
         ),
         pytest.param(
-            _held(1, 10), _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _TWO_YEARS_AGO), None, id="out-long-ago"
+            _held(1, 10), _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _THREE_YEARS_AGO), None, id="out-long-ago"
         ),
         pytest.param(_held(1, 10), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, None), None, id="no-date"),
         pytest.param(_held(0, 2), _season(1, 10, _LATELY), None, id="specials-alone"),
@@ -88,7 +109,7 @@ _LATELY = date(2026, 11, 2)
 def test_which_season_is_proposed(
     held: set[tuple[int, int]], listed: list[tuple[int, int, date | None]], expected: tuple[int, date] | None
 ) -> None:
-    """A season after the last one held, announced or lately out, of a show that is kept up."""
+    """A season after the last one held, about to start or lately out, of a show that is kept up."""
     assert season_to_propose(held, listed, _TODAY) == expected
 
 
@@ -140,8 +161,13 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _service(
-    tmp_path: Path, rejections: _Rejections, watched: dict[str, list[ViewedSeed]] | None = None
+    tmp_path: Path,
+    rejections: _Rejections,
+    watched: dict[str, list[ViewedSeed]] | None = None,
+    seen: dict[str, set[str]] | None = None,
 ) -> Suggestions:
+    """The service; every account has seen both shows unless told otherwise."""
+
     def open_store() -> ConcreteAcquireStore:
         return build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
 
@@ -155,6 +181,7 @@ def _service(
         bus=EventBus(),
         new_seasons=NewSeasons(open_index=lambda: nullcontext(_Index()), open_store=open_store).read,
         viewed=lambda actor, _store: (watched or {}).get(actor.account_id, []),
+        seen=lambda actor: {"show:tvdb:1", "show:tvdb:2"} if seen is None else seen.get(actor.account_id, set()),
     )
 
 
@@ -203,22 +230,13 @@ def test_a_library_that_cannot_be_read_proposes_nothing(tmp_path: Path, acquire:
     assert len(found.read()) == 2
 
 
-def test_a_season_out_for_months_is_proposed_to_who_watches_the_show_alone(
-    tmp_path: Path, acquire: ConcreteAcquireStore
-) -> None:
-    """The second show's season started 200 days ago: the account that watches it is told, by any id of the show."""
-    listed = _season(1, 10, date.today() - timedelta(days=700)) + _season(2, 8, date.today() - timedelta(days=200))
-    acquire.catalogue.replace_show(
-        "tvdb",
-        "2",
-        status="Continuing",
-        episodes=[CatalogueEpisode(season=s, episode=e, air_date=d, title=None) for s, e, d in listed],
-        fetched_at=int(time.time()),
-    )
+def test_a_season_is_proposed_to_who_watches_the_show_alone(tmp_path: Path, acquire: ConcreteAcquireStore) -> None:
+    """By any id of the show, and each account by its own viewings; nobody saw the first show, nobody is told of it."""
     watching = ViewedSeed(MediaRef(tmdb_id=102), "show", SeedWeight.PART, time.time(), "Show 2")
-    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]})
+    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]}, {"account-c": {"show:tvdb:2"}})
 
     def read(account: str) -> list[str]:
         return [card.provider_id for card in service.read(_actor(account), None, apart="seasons").items]
 
-    assert (read("account-a"), read("account-b")) == (["1", "2"], ["1"])
+    assert (read("account-a"), read("account-b"), read("account-c")) == (["2"], [], ["2"])
+    assert service.read(_actor("account-b"), None).seasons_total == 0

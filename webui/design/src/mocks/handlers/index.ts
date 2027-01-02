@@ -17,6 +17,7 @@ import { exploreRoutes } from "./explore";
 import { libraryRoutes } from "./library";
 import { offCatalogueRoutes } from "./off-catalogue";
 import { playbackRoutes } from "./playback";
+import { remoteRoutes } from "./remote";
 import { maintenanceRoutes } from "./maintenance";
 import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
@@ -45,6 +46,7 @@ export function routes(): MockRoute[] {
     ...owedRoutes(),
     ...offCatalogueRoutes(),
     ...playbackRoutes(),
+    ...remoteRoutes(),
     ...queuedActRoutes(),
     ...membershipRoutes(),
     ...mediaRoutes(),

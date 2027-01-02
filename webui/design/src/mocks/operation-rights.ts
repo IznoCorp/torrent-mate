@@ -251,6 +251,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // The remote, « Lire sur » and the queue; ending anybody's playback is its own right.
   readRemoteDevices: "playback.command",
   readRemote: "playback.command",
+  readRemoteResume: "playback.command",
+  // An episode's picture: drawn by the history and by the remote alike.
+  readEpisodeStill: ["playback.view", "playback.command"],
   commandRemote: "playback.command",
   playOnDevice: "playback.command",
   changeRemoteQueue: "playback.command",
