@@ -30,6 +30,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.credentials import OwnerPlexIdentity
 from personalscraper.app.composition import build_app_services
+from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.loader import load_config
@@ -256,6 +257,7 @@ class Play:
     server: lane.AppServer
     library: Library
     supervisor: Supervisor
+    services: AppServices
 
     def open_requests(self) -> list[tuple[object, ...]]:
         """The requests the queue still holds."""
@@ -383,7 +385,7 @@ def play(
         with lane.running(app) as origin:
             seeded = lane.AppServer(origin=origin, owner_session=token, library=lane.SeededLibrary())
             try:
-                yield Play(server=seeded, library=library, supervisor=supervisor)
+                yield Play(server=seeded, library=library, supervisor=supervisor, services=services)
             finally:
                 supervisor.stop()
     finally:

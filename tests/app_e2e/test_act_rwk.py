@@ -1,4 +1,4 @@
-"""RWK played whole at a phone's width: from the switch to the end of a take's seeding.
+"""RWK played whole at a phone's width: from the switch to the end of a take's seeding, by hand and by itself.
 
 The taps are made on the built application over the real v1 server; the requests they queue are admitted by the real
 supervisor and run by the real worker body, in this process, over a stand-in tracker and torrent client (those of
@@ -27,6 +27,7 @@ from personalscraper.app import torrent_session
 from personalscraper.app.jobs import seed_sweep
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import ratio_execution, worker
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunTrigger
 from personalscraper.app.trackers.ratio_pass import RatioDeps
 from personalscraper.app.trackers.ratio_rules import Titles
 from personalscraper.conf.loader import load_config, resolve_config_path
@@ -232,34 +233,44 @@ def _sweep(play: Play, engine: Engine) -> None:
     assert result.code == 0, result
 
 
+@pytest.mark.parametrize("mode", ["trial", "on"])
 def test_a_take_from_the_switch_to_the_end_of_its_seeding(
-    play: Play, engine: Engine, signed_in_page_of_the_play: Page
+    play: Play, engine: Engine, signed_in_page_of_the_play: Page, mode: str
 ) -> None:
-    """Off, then on trial, one tracker on, a search, one take by hand, a day of seeding, then the full 48 hours."""
+    """Off, then one tracker on, a take, a day of seeding, then the full 48 hours.
+
+    On trial the take is made by hand from what a search named; in automatic mode the scheduled pass takes by itself.
+    """
     page = signed_in_page_of_the_play
     page.goto(f"{play.server.origin}/trackers?list=rwk")
     _until(page, play, "RWK is off: it looks for nothing")
     _keep(page, "0-off")
 
-    page.locator('[data-rwk-mode="trial"]').click()
+    page.locator(f'[data-rwk-mode="{mode}"]').click()
     page.wait_for_timeout(_READ_MS)
-    page.locator('[data-part="dialog"]').get_by_role("button", name="Switch to trial").click()
-    _until(page, play, "RWK is on trial")
+    switched = "Switch to trial" if mode == "trial" else "Switch to automatic"
+    page.locator('[data-part="dialog"]').get_by_role("button", name=switched).click()
+    _until(page, play, "RWK is on trial" if mode == "trial" else "RWK is automatic")
     page.locator('[data-rwk-tracker="v3x"]').first.click()
     _until(page, play, "RWK now takes V3X in.")
-
-    page.wait_for_timeout(_READ_MS)
-    page.locator("[data-rwk-search]").first.click()
-    _until(page, play, _TITLE, "Not taken: on trial, RWK takes nothing by itself", "9.37 bonus points a day")
-    _keep(page, "1-searched")
-    assert engine.client.added == []
-
-    page.locator("[data-rwk-take]").first.click()
-    page.wait_for_timeout(_READ_MS)
-    page.locator('[data-part="dialog"]').get_by_role("button", name="Take").click()
-    _until(page, play, "Space taken 1.0 GiB", "1 still owes seeding", "Kept by RWK for the ratio", "Taken")
+    if mode == "trial":
+        page.wait_for_timeout(_READ_MS)
+        page.locator("[data-rwk-search]").first.click()
+        _until(page, play, _TITLE, "Not taken: on trial, RWK takes nothing by itself", "9.37 bonus points a day")
+        _keep(page, "1-searched")
+        assert engine.client.added == []
+        page.locator("[data-rwk-take]").first.click()
+        page.wait_for_timeout(_READ_MS)
+        page.locator('[data-part="dialog"]').get_by_role("button", name="Take").click()
+    else:
+        # THE SCHEDULED PASS, asked as the scheduler asks it: nobody taps.
+        play.services.runs.ask_acquisition(
+            play.services.credentials.system_actor(), AcquisitionJob(JobKind.RATIO), trigger=RunTrigger.SCHEDULE
+        )
+    said = _until(page, play, "Space taken 1.0 GiB", "1 still owes seeding", "Kept by RWK for the ratio", "Taken")
+    assert ("asked by hand" if mode == "trial" else "scheduled") in said, said
     assert [one["hash"] for one in engine.client.added] == [f"{7:040x}"]
-    _keep(page, "2-taken")
+    _keep(page, f"2-taken-{mode}")
 
     engine.client.seeded(24)
     _sweep(play, engine)
