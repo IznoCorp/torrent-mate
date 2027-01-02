@@ -4481,6 +4481,13 @@
       "possessionUnknown": "La médiathèque n’a pas pu être lue : ce qui s’y trouve déjà n’est peut-être pas marqué.",
       "incomplete": "La liste s’arrête avant la fin du catalogue : un titre de la médiathèque peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
+      "notYet": "Aucun titre de ce filtre dans ce qui est déjà lu : la suite peut en contenir.",
+      "notKnown": {
+        "person": "Le catalogue ne connaît pas cette personne.",
+        "studio": "Le catalogue ne connaît pas ce studio.",
+        "network": "Le catalogue ne connaît pas cette chaîne.",
+        "saga": "Le catalogue ne connaît pas cette saga."
+      },
       "noneSaid": "Le catalogue n’en cite aucun ici.",
       "none": "Aucun titre connu.",
       "only": {
@@ -6620,6 +6627,9 @@
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
     "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestUnconfigured": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant que la clé n'est pas renouvelée.",
+    "sourceRefusedRestSeveralUnconfigured": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand la clé sera renouvelée, ou dès qu'une autre source répondra.",
+    "sourceRefusedOthersUnconfigured": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",

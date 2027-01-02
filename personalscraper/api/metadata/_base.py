@@ -136,6 +136,21 @@ class SeasonInfo:
 
 
 @dataclass(frozen=True)
+class TrailerRef:
+    """One trailer a provider lists for a medium.
+
+    Attributes:
+        url: Its YouTube address.
+        name: Its title, ``None`` when the provider names it not.
+        language: Its language code as the provider gives it, or ``None``.
+    """
+
+    url: str
+    name: str | None = None
+    language: str | None = None
+
+
+@dataclass(frozen=True)
 class NamedRef:
     """A person, a studio, a network or a collection, as the provider numbers it.
 
@@ -216,6 +231,8 @@ class MediaDetails:
             ``None`` when there is no trailer or the provider names it not.
         trailer_language: That trailer's language code as the provider gives it
             (TMDB ISO 639-1), or ``None``.
+        next_trailers: The trailers that come after it, in the order they are preferred: a video is removed
+            from YouTube while its provider still lists it.
         original_language: The medium's original language, folded to its two letter
             code by :func:`personalscraper.core.languages.language_code` (TMDB
             ``original_language``, TVDB ``originalLanguage``), or ``None`` when the
@@ -281,6 +298,7 @@ class MediaDetails:
     studios: list[NamedRef] = field(default_factory=list)
     networks: list[NamedRef] = field(default_factory=list)
     collection: NamedRef | None = None
+    next_trailers: list[TrailerRef] = field(default_factory=list)
 
 
 def names_in_order(names: Iterable[object]) -> list[str]:

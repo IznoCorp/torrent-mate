@@ -8,6 +8,7 @@ import i18next from "../../i18n";
 import { studioQuery, studioTitlesQuery, type StudioOf } from "./queries";
 import { sagaLists } from "./saga-screen";
 import { StudioScreen } from "./studio-screen";
+import { PageUnread } from "./title-list";
 import { aTitle } from "./title-sample";
 import type { ExploreView } from "./view";
 
@@ -21,7 +22,7 @@ vi.mock("../../lib/account", () => ({
 }));
 
 /** The page drawn over what the server answered. */
-function drawn(of: StudioOf, view: ExploreView = {}, shows = 2, refused?: "undated"): string {
+function drawn(of: StudioOf, view: ExploreView = {}, shows = 2, refused?: "undated", held = true): string {
   const client = new QueryClient();
   client.setQueryData(studioQuery("4", of).queryKey,
     { id: 4, of, name: "Grand Large", logo: null, country: "FR", headquarters: "", parent: null, movies: 3000, shows } as never);
@@ -30,7 +31,7 @@ function drawn(of: StudioOf, view: ExploreView = {}, shows = 2, refused?: "undat
       pageParams: [1],
       pages: [{
         kind, section: "released", all: false, year: null, page: 1, pageCount: kind === "movie" ? 2 : 1, total: kind === "movie" ? 40 : 2,
-        items: kind === "movie" ? [aTitle({ tmdbId: 1, state: "held" }), aTitle({ tmdbId: 2, releaseDate: "2015-01-01" })]
+        items: kind === "movie" ? [aTitle({ tmdbId: 1, state: held ? "held" : "none" }), aTitle({ tmdbId: 2, releaseDate: "2015-01-01" })]
           : [aTitle({ kind, tmdbId: 3, releaseDate: "2018-01-01" }), aTitle({ kind, tmdbId: 4, releaseDate: "2009-01-01" })],
         complete: true, possessionUnknown: false,
       }],
@@ -121,5 +122,23 @@ describe("a saga's list", () => {
       film(5, "2028-01-01", true)] as never);
     expect(list.released.map((title) => title.tmdbId)).toEqual([2, 1]);
     expect(list.ahead.map((title) => title.tmdbId)).toEqual([5, 4, 3]);
+  });
+});
+
+describe("a filter that keeps nothing of what is read so far", () => {
+  it("says so over the rest to read, and only then", () => {
+    ui.rights = ["library.read", "acquisition.request"];
+    expect(drawn("studio", { only: "held", kind: "movie" }, 2, undefined, false)).toContain("la suite peut en contenir"); // french-ok: the words drawn
+    expect(drawn("studio", { only: "held", kind: "movie" })).not.toContain("la suite peut en contenir"); // french-ok: the words drawn
+  });
+});
+
+describe("a page the catalogue does not know", () => {
+  it("names the page, and offers no second try", () => {
+    const page = (code: string) => renderToStaticMarkup(createElement(PageUnread,
+      { page: "person", subject: "x", failure: { code }, onRetry: () => {} }));
+    expect(page("media.not_found")).toContain("ne connaît pas cette personne"); // french-ok: the words drawn
+    expect(page("media.not_found")).not.toContain("surface-error/retry");
+    expect(page("provider.unavailable")).toContain("surface-error/retry");
   });
 });
