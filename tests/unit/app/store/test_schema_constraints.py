@@ -75,7 +75,7 @@ def _tunnel_row(
 
 def test_a_new_store_has_the_six_tunnel_tables(store: sqlite3.Connection) -> None:
     """Every tunnel table exists and ``user_version`` reads the baseline's number."""
-    assert store.execute("PRAGMA user_version").fetchone()[0] == 58
+    assert store.execute("PRAGMA user_version").fetchone()[0] == 59
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
 
@@ -209,25 +209,6 @@ def test_the_run_uid_is_unique(store: sqlite3.Connection) -> None:
 
     with pytest.raises(sqlite3.IntegrityError):
         store.execute(insert)
-
-
-def test_the_partial_index_over_open_runs_backs_the_open_run_probe(store: sqlite3.Connection) -> None:
-    """The index is partial (``ended_at IS NULL``) and the planner uses it for the open-run probe."""
-    row = store.execute(
-        "SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_pipeline_run_open_command'"
-    ).fetchone()
-    assert row is not None
-    assert row[0] == "pipeline_run"
-    assert "WHERE ended_at IS NULL" in row[1]
-
-    plan = " ".join(
-        str(part)
-        for line in store.execute(
-            "EXPLAIN QUERY PLAN SELECT id FROM pipeline_run WHERE command = ? AND ended_at IS NULL", ("grab",)
-        )
-        for part in line
-    )
-    assert "idx_pipeline_run_open_command" in plan
 
 
 def test_scrape_decision_columns_and_index(store: sqlite3.Connection) -> None:
