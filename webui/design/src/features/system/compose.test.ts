@@ -205,8 +205,8 @@ describe("a scheduled job", () => {
   it("composes its cadence and its last pass", () => {
     const row = schedulerRow(job({}));
     // french-ok: the rendered words
-    expect(row).toMatchObject({ label: "Récupération des releases", value: "à l'heure", tone: "success" });
-    expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
+    expect(row).toMatchObject({ label: "Téléchargement des titres trouvés", value: "à l'heure", tone: "success" });
+    expect(row.secondaryLine).toBe(`à 3 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
   describe("a refresh of the suggestions", () => {
@@ -236,7 +236,7 @@ describe("a scheduled job", () => {
   it("says how long ago a late job last ran, and that a failed pass failed", () => {
     const now = (SINCE + AGO_3_DAYS) * 1000;
     expect(schedulerRow(job({ state: "late" }), now).secondaryLine)
-      .toBe("à 03 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
+      .toBe("à 3 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
     expect(schedulerRow(job({ lastOutcome: "error" })).secondaryLine)
       .toContain("dernier passage en échec : "); // french-ok: the rendered words
     // A PASS THAT ONLY DEFERRED did not fail, and is not a whole pass either.
@@ -251,7 +251,7 @@ describe("a scheduled job", () => {
     expect(own.secondaryLine).toBe("arrêté par la configuration · dernier passage : aucun"); // french-ok: the rendered line
     expect(schedulerRow(job({ ...off, offBy: "scheduler" })).secondaryLine)
       .toBe("tous les planificateurs sont arrêtés par la configuration · dernier passage : aucun"); // french-ok: the rendered line
-    expect(own.secondaryLine).not.toContain("03 h"); // french-ok: the hours a stopped job does not promise
+    expect(own.secondaryLine).not.toContain("3 h"); // french-ok: the hours a stopped job does not promise
   });
 
   it("names a job by its run's name, the two index jobs adding their mode", () => {
@@ -274,7 +274,7 @@ describe("the errors", () => {
     // health checks. It says failed runs, whatever failed them.
     expect(rows[0]).toMatchObject({ label: "Des exécutions ont", value: "échoué", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
-      `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
+      `14 exécutions sur 425 en 7 jours · la dernière : fin ${momentOf(SINCE)} — Téléchargement des titres trouvés, ` // french-ok: the rendered line
       + "étape « Récupération », une étape a échoué"); // french-ok: the rendered line
   });
 
@@ -288,8 +288,8 @@ describe("the errors", () => {
 
   it("says the latest failed run was dry", () => {
     const latest = { at: SINCE, runUid: "a", command: "library-gc", dryRun: true, step: null, code: null };
-    expect(errorRows({ total: 1, outOf: 9, latest })[0].secondaryLine).toContain("», à blanc"); // french-ok: the rendered line
-    expect(errorRows({ total: 1, outOf: 9, latest: { ...latest, dryRun: false } })[0].secondaryLine).not.toContain("à blanc"); // french-ok: the rendered line
+    expect(errorRows({ total: 1, outOf: 9, latest })[0].secondaryLine).toContain(", essai sans modification"); // french-ok: the rendered line
+    expect(errorRows({ total: 1, outOf: 9, latest: { ...latest, dryRun: false } })[0].secondaryLine).not.toContain("essai"); // french-ok: the rendered line
   });
 
   it("names a command recorded with its arguments", () => {
@@ -421,33 +421,27 @@ describe("what the review asked of the system page's lines", () => {
 
   it("names a command by its words: an action's title, a job's name, a command's own", () => {
     expect(commandName("library-clean")).toBe("Supprimer les restes des disques"); // french-ok: the rendered words
-    expect(commandName("follow-detect")).toBe("Détection des suivis"); // french-ok: the rendered words
+    expect(commandName("follow-detect")).toBe("Recherche des nouveaux épisodes"); // french-ok: the rendered words
     expect(commandName("prime")).toBe("Première recherche d'un suivi"); // french-ok: the rendered words
     expect(commandName("no-such-command")).toBe("no-such-command");
   });
 
   it("words the command a job holds the lock with", () => {
     expect(lockHolderLine({ held: true, ageS: 1, stale: false, pid: null, holder: "maintenance", command: "follow-detect", runUid: null }))
-      .toBe("tenu par la commande « Détection des suivis »"); // french-ok: the rendered words
+      .toBe("tenu par la commande « Recherche des nouveaux épisodes »"); // french-ok: the rendered words
   });
 
   it("words the command of the errors row and of a passage", () => {
     const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", dryRun: false, step: null, code: null } });
-    expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
+    expect(rows[0].secondaryLine).toContain("Supprimer les restes des disques"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
-      .toBe("commande « Première recherche d'un suivi »"); // french-ok: the rendered words
+      .toBe("Première recherche d'un suivi"); // french-ok: the rendered words
   });
 
   // « Nouvelle identification d'un titre » named no title, and nothing had been identified again.
   it("names what a command about one medium did, and the medium", () => {
     expect(whatRan({ subject: "Silo", kind: "maintenance", command: "library-rescrape-item", trigger: "system" }, say as never))
       .toBe("Actualisation des métadonnées · Silo"); // french-ok: the rendered words
-  });
-
-  it("keeps a command's closing mark on its word in the history's row name", () => {
-    const label = runLabel({ startedAt: "2026-08-14T05:08:22+00:00", subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never);
-    expect(label).toContain("suivi\u00a0»");
-    expect(label).toContain("«\u00a0Première");
   });
 
   it("names no step for a failed command whose step is its own argument line", () => {

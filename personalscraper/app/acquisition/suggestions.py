@@ -661,12 +661,13 @@ class Suggestions:
             if rows
             else set()
         )
+        follows = self._follows(actor, store)
         return [
             (row, one)
             for row, one in rows
             if (one.out_lately(today) or not row_tokens(row).isdisjoint(watches))
             and rejected.isdisjoint(_every_key(row))
-            and not self._follows(actor, store, row)
+            and not follows(row)
         ]
 
     def _watched(
@@ -692,10 +693,11 @@ class Suggestions:
         )
         offered: list[_Served] = []
         standing: list[_Served] = []
+        follows = self._follows(actor, store)
         for row in rows:
             if not rejected.isdisjoint(_every_key(row)):
                 continue
-            stands = self._standing(actor, store, ownership, row)
+            stands = self._standing(actor, store, ownership, row, follows)
             if stands is None:
                 offered.append((row, f"w{row.id}", None))
             else:
@@ -703,7 +705,12 @@ class Suggestions:
         return offered, standing
 
     def _standing(
-        self, actor: Actor, store: AcquireStore, ownership: HeldReader, row: SuggestionRow
+        self,
+        actor: Actor,
+        store: AcquireStore,
+        ownership: HeldReader,
+        row: SuggestionRow,
+        follows: Callable[[SuggestionRow], bool],
     ) -> Standing | None:
         """Say what already stands of a title of the reader's watchlist.
 
@@ -715,6 +722,7 @@ class Suggestions:
             store: The acquire store.
             ownership: The library's ownership.
             row: The title.
+            follows: Whether a follow of the reader's own holds a title.
 
         Returns:
             ``"held"``, ``"followed"``, ``"requested"``, or ``None``.
@@ -722,7 +730,7 @@ class Suggestions:
         owned = is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         if row.kind == "movie" and owned:
             return "held"
-        if self._follows(actor, store, row):
+        if follows(row):
             return "followed"
         ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
         if row.kind == "movie" and ref is not None:
@@ -781,13 +789,14 @@ class Suggestions:
         seen = set() if self._seen is None else set(self._seen(actor))
         # UNDER EVERY ID: a title refused on an exploration page is known by its TMDB id, its card by a slug.
         rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
+        follows = self._follows(actor, store)
         return [
             row
             for row in rows
             if rejected.isdisjoint(_every_key(row))
             and on_watchlist.isdisjoint(_every_key(row))
+            and not follows(row)
             and seen.isdisjoint(_names_of(row))
-            and not self._follows(actor, store, row)
             and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]
 
@@ -1022,10 +1031,12 @@ class Suggestions:
             return seed.title or None
         return self._titles.book().of(seed.ref, "movie" if seed.kind == "movie" else "show", seed.title) or None
 
-    def _follows(self, actor: Actor, store: AcquireStore, row: SuggestionRow) -> bool:
-        """Whether a standing follow of the reader's own holds the title's provider id.
+    def _follows(self, actor: Actor, store: AcquireStore) -> Callable[[SuggestionRow], bool]:
+        """Read the reader's own standing follows once, to tell which titles they hold by a provider id.
 
-        The lookup is within the title's kind (TMDB numbers films and shows apart). A row stands when its
+        READ ONCE FOR THE WHOLE DECK: asked title by title, the follows were searched hundreds of times for a page.
+
+        The comparison is within the title's kind (TMDB numbers films and shows apart). A row stands when its
         scope is ``follow`` and it is not removed; a paused follow stands. Another account's follow hides
         nothing: a title missing from a reader's deck told it what its neighbour follows, and one the reader may
         see is offered to be followed too (operator, 2026-12-30).
@@ -1033,15 +1044,23 @@ class Suggestions:
         Args:
             actor: The reader.
             store: The acquire store.
-            row: The deck row.
 
         Returns:
-            ``True`` when at least one such follow stands; ``False`` for an id no follow can hold.
+            Whether at least one such follow holds a deck row's title; ``False`` for an id no follow can hold.
         """
-        ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
-        if ref is None:
-            return False
-        return any(_stands(f) and self._asks(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind))
+        held = {
+            token
+            for follow in store.follow.list_all()
+            if _stands(follow) and self._asks(actor, store, follow)
+            for token in _ref_tokens(follow.media_ref, follow.kind)
+        }
+
+        def holds(row: SuggestionRow) -> bool:
+            """Whether one of them holds a deck row's title."""
+            ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+            return ref is not None and not held.isdisjoint(_ref_tokens(ref, row.kind))
+
+        return holds
 
     def _asks(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether the reader is one of a follow's own requesters.
@@ -1070,6 +1089,22 @@ class Suggestions:
         """
         follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
         return follow is not None and follow.readable_by(actor, self._owner())
+
+
+def _ref_tokens(ref: MediaRef, kind: str) -> set[tuple[str, ...]]:
+    """Name a medium by each of its ids, as ``FollowStore.find_all_by_ref`` compares them.
+
+    Args:
+        ref: Its ids.
+        kind: ``"movie"`` or ``"show"``: TVDB and TMDB number them apart, IMDb together.
+
+    Returns:
+        One token per id it carries.
+    """
+    numbered = {
+        (kind, name, str(one)) for name, one in (("tvdb", ref.tvdb_id), ("tmdb", ref.tmdb_id)) if one is not None
+    }
+    return numbered | ({("imdb", ref.imdb_id)} if ref.imdb_id is not None else set())
 
 
 def _whole(store: AcquireStore) -> list[SuggestionRow]:

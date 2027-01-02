@@ -259,6 +259,16 @@ class ActVerb(StrEnum):
     RECLASSIFY_STAGED = "reclassify_staged"
     #: Put such a folder back where it came from.
     RESTORE_RECLASSIFIED = "restore_reclassified"
+    #: Say that the match Plex made of a filed medium is the medium.
+    CONFIRM_PLEX = "confirm_plex"
+    #: Match it again in Plex with the identity held.
+    CORRECT_PLEX = "correct_plex"
+
+
+#: The acts on a journey whose medium is filed: they wait for its check, and never stop it.
+WAITS_FOR_THE_CHECK: Final = frozenset({ActVerb.ABANDON_JOURNEY, ActVerb.CONFIRM_PLEX, ActVerb.CORRECT_PLEX})
+#: Those of them that answer the match the check ends on.
+ANSWERS_PLEX: Final = frozenset({ActVerb.CONFIRM_PLEX, ActVerb.CORRECT_PLEX})
 
 
 @dataclass(frozen=True)

@@ -16,9 +16,10 @@ import { useEngineDrawing } from "../lib/engine-drawing";
 import { bridge } from "../lib/shell-doors";
 import { Icon } from "../ui/icon";
 import { backAction, body, screen, screenBar, scrollport } from "../ui/variants";
-import type { Right } from "../lib/rights";
+import type { Right, Rights } from "../lib/rights";
 import { opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
+import { useWithdrawal } from "./withdrawal";
 
 /**
  * What stands in a screen's place for an account that does not open its page.
@@ -53,7 +54,7 @@ function ScreenRefused(): ReactElement {
  * @param asks The rights the screen itself asks, any of them, when they are not its page's.
  * @returns True when nothing is asked, or the account holds one of the rights asked.
  */
-export function screenOpens(page: string, rights: ReturnType<typeof useRights>, asks?: Right[]): boolean {
+export function screenOpens(page: string, rights: Rights, asks?: Right[]): boolean {
   if (asks !== undefined) return rights.holdsAny(asks);
   const row = rowFor(page);
   return row === undefined || opensFor(row, rights);
@@ -79,6 +80,7 @@ export function gatedScreen(
     const everReady = useRemoteEverReady();
     useDay();
     const page = pageOf();
+    useWithdrawal((held) => screenOpens(page, held, asks), Withdrawn !== undefined);
     const row = rowFor(page);
     if (!rights.known && row?.opens !== undefined) return null;
     if (everReady === undefined && row?.alsoOpens && !opensFor(row, rights)) return null;

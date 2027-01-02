@@ -652,3 +652,31 @@ def test_a_cross_seeds_old_stamp_holds_no_taking_back(world: World) -> None:
     world.runner().run("r1", by_hand=False)
 
     assert "tracker_breached" not in reasons(world)
+
+
+class _Stopped(BaseException):
+    """The process ends here."""
+
+
+def test_a_take_stopped_right_after_the_client_has_it_counts_in_the_day(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uncounted, the next pass would take one more than the day allows; what it owes is written."""
+    world.set(batch=1)
+    world.trackers["v3x"] = Listing([release(1), release(2)])
+    add = Client.add
+
+    def added_then_stopped(self: Client, *args: object, **kwargs: object) -> str:
+        """The client holds it, and nothing else is written."""
+        add(self, *args, **kwargs)  # type: ignore[arg-type]
+        raise _Stopped
+
+    with monkeypatch.context() as patch, pytest.raises(_Stopped):
+        patch.setattr(Client, "add", added_then_stopped)
+        world.runner().run("r1", by_hand=False)
+    assert owed(world, 1) == 1
+
+    world.runner().run("r2", by_hand=False)
+
+    assert [one["hash"] for one in world.client.added] == [f"{1:040x}"]
+    assert reasons(world) == ["batch_reached"]

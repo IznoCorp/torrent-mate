@@ -20,6 +20,7 @@ import { drawnTab } from "./tab-memory";
 /** The acts this page asks, which it shows while they wait and says the end of. */
 const STAGED_ACTS = [
   "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "reclassify_staged", "restore_reclassified",
+  "confirm_plex", "correct_plex",
 ] as const;
 
 export function AcquisitionPage(): ReactElement | null {

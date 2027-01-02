@@ -7,8 +7,9 @@ its answer, so it is read once more after the scan just asked, then blocks again
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 from personalscraper.app.tunnels.model import MOVING_STATES, Rung, Tunnel
 
@@ -17,10 +18,12 @@ __all__ = [
     "DETAIL_CAUSE",
     "DETAIL_MATCH_SENT",
     "DETAIL_RATING_KEY",
+    "DETAILS_JUDGED",
     "PLEX_WAIT_S",
     "RECHECK_WAIT_S",
     "PlexCheck",
     "asked_again_only",
+    "judged",
     "plex_check",
 ]
 
@@ -47,6 +50,22 @@ CAUSE_NOT_FOUND: Final = "not_found"
 
 #: The detail of a lifted ``plex_match`` block saying a correction was sent to Plex when it was lifted.
 DETAIL_MATCH_SENT: Final = "match_sent"
+
+#: The keys of a ``plex_match`` block that name the medium held and the one Plex matched: what a person judges.
+DETAILS_JUDGED: Final = ("held_key", "match_key", "match_guid", "match_title", "match_year")
+
+
+def judged(details: Mapping[str, Any]) -> dict[str, Any]:
+    """What a person judges of a ``plex_match`` block: the medium held, and the one Plex matched.
+
+    Args:
+        details: The block's details.
+
+    Returns:
+        Each key of :data:`DETAILS_JUDGED`, ``None`` where the block names none: two blocks that say the same
+        pose the same question.
+    """
+    return {key: details.get(key) for key in DETAILS_JUDGED}
 
 
 @dataclass(frozen=True, slots=True)

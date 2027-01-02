@@ -25,8 +25,8 @@ operator's word, under the conditions of § 4.
 
 ## 2. What v1 holds
 
-Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 155
-operations and the server serves the 155. This is what a person can do on `develop` and on the preprod.
+Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 173
+operations and the server serves them all. This is what a person can do on `develop` and on the preprod.
 
 **Ask for a medium.**
 
@@ -40,13 +40,32 @@ operations and the server serves the 155. This is what a person can do on `devel
   only the copy already held.
 - Follow a show after asking one of its seasons: the request joins the follow, and « Abandonner la demande »
   never ends a follow. A request left by a removed follow is ended from its card.
+- Follow what somebody else follows: one follow, several followers, one copy in the highest quality asked.
+  It pauses once all of them paused it, and who leaves takes only themselves off.
+- Have a season with no pack taken episode by episode, in the same search.
+- Leave the follows without an act: an ended show held whole leaves, and so does one between two seasons, a
+  month after its last episode when none is announced. Its new season is proposed once, in « Découvrir ». A
+  follow silent for two years asks, in « À traiter », whether to keep it.
+
+**Find something to watch.**
+
+- « Découvrir », as a list, posters or a pile of cards: suggestions drawn from what the account watched on
+  Plex, from the library and from its own follows, its Plex list apart, the new seasons apart. « Passer »
+  goes to the next title and refuses nothing, « Pas intéressé » takes the title away for that account alone.
+- Open a person, a studio, a channel or a saga from a media sheet: its titles, those held marked, with their
+  filters. Only a medium is followed from there.
+
+**See what Plex plays.**
+
+- « Lecture »: what plays now and its history, for who holds `playback.view` (the Admin by default). The
+  remote control is in `develop`, switched off (§ 5).
 
 **Follow a medium to its place.**
 
 - Read each step on its card, the copy to the disk included: how much, onto which disk, the time left, and
   « nothing copied since » when it stalls.
-- Act without being told « busy »: a deletion, an act on a staged medium and an abandon say « En file »,
-  can be taken back while they wait, and say how they ended.
+- Act without being told « busy »: a deletion, an act on a staged medium, its undo, an abandon and the answer
+  to a Plex match say « En file », can be taken back while they wait, and say how they ended.
 - Answer what stopped a journey, with its reason: choose the identity, type the year of a film no source
   dates or correct the one typed, relaunch, set aside. « Relancer » says whether something keeps it from
   starting. A step cut short by a restart finds its folder again.
@@ -62,7 +81,8 @@ operations and the server serves the 155. This is what a person can do on `devel
 
 **Look after the library.**
 
-- Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
+- Browse it with an index beside each long list (a table with sortable columns on a desktop), open any
+  medium's sheet, delete one after a confirmation.
 - Correct a film or a show wherever it stands, staged, under way or filed. Only the choice changes anything;
   a refused or failed correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
   index, Plex, its torrent and what is published of it then name one medium, and a file a person put there stays.
@@ -71,8 +91,8 @@ operations and the server serves the 155. This is what a person can do on `devel
 - Read the quality of a medium as soon as it is filed, so that « Remplacer… » compares with it.
 - Settle the ids several folders hold.
 - In Maintenance, answer « Épisodes hors catalogue »: say a file is right, or rename it as another episode
-  of its show, every new name shown first, with an undo for thirty days. A file that holds several episodes
-  keeps them all. A video filed under its raw name is listed there.
+  of its show or of another one, every new name shown first, with an undo for thirty days. A file that holds
+  several episodes keeps them all. A video filed under its raw name is listed there.
 - Empty the quarantine, each entry with its size, its origin and what keeps it.
 - Read a maintenance run in words, a trial and a check that found something told apart from a failure.
 
@@ -82,11 +102,15 @@ operations and the server serves the 155. This is what a person can do on `devel
 - Read every seeding obligation: kept, met, or broken with its cause. Files deleted by hand break it until
   the client seeds them again.
 - Rely on the obligation following its torrent when a staged folder is renamed, merged in part, or was
-  added by hand: the library folder is then refused to a deletion while its seeding is owed.
+  added by hand: the library folder is then refused to a deletion while its seeding is owed. A cross-seed
+  owes nothing of its own, and says where it comes from.
+- Let RWK (Ratio Warm Keeper) download free releases to seed them, tracker by tracker, under a disk ceiling:
+  off, in trial (it says what it would take), or automatic.
 
 **Run the server.**
 
-- Sign in by password or with Plex, under a role whose rights are set on the Comptes page.
+- Sign in by password or with Plex, under a role whose rights are set on the Comptes page. What an account
+  may not do is not drawn for it.
 - Read and pilot the runs and schedules in Système, and pause the filing.
 - Change the settings from Réglages, told of a restart only when one is owed.
 - Receive a push: a filing, an item that waits for a hand (« À traiter »), an obligation broken, a job
@@ -98,8 +122,9 @@ The product is done when each works end to end on the preprod (§ 4, « Done »)
 for real on the application since 2026-12-25. The ten were played end to end on dev between
 2026-12-25 and 2026-12-26, then rehearsed there at phone width on 2026-12-27, slow and refused answers
 included, and read on the preprod the same day. Replays on dev and on isolated copies of the preprod's data
-followed on 2026-12-28; what they found is fixed, save what `BUGS.md` and § 4 name. None of this is the
-operator's own test of the preprod (§ 4). The table says what no session is recorded to have played for
+followed on 2026-12-28, and dev was replayed whole on 2027-01-02 as the Admin, a member and a guest, at 390 and
+1440, without a download, a search or a grab; what they found is fixed, save what `BUGS.md` and § 4 name. None
+of this is the operator's own test of the preprod (§ 4). The table says what no session is recorded to have played for
 real.
 
 | Journey | Not played for real |
@@ -107,13 +132,15 @@ real.
 | Sign-in: password, Plex | nothing: he played and validated the Plex sign-in on the preprod on 2026-12-26 |
 | Add a film: search, download, filing, Plex | played whole on dev; « Remplacer » a held film; a film refused by the size ceiling or the freeleech-only list |
 | Follow a show and receive its episodes | played on dev; an episode that airs, is taken, filed and seen in Plex on the preprod |
-| Acquisition's three tabs tell the truth | « Vérifier maintenant » against real trackers; the pause and removal of a running download |
+| Acquisition's three tabs tell the truth | « Vérifier maintenant » against real trackers; the removal of a running download |
 | Library: browse, sheet, delete | played on dev; a deletion after an NFO corrected outside the application, held by tests on real folders alone |
 | Trackers, ratio, seeding obligations | a real change of a tracker's switch or threshold from its panel |
 | Settings: quality profile, ranking, trackers | a secret written or removed from its panel |
 | Système and Maintenance | the maintenance commands other than « Indexer la médiathèque » |
 | Notifications | a push received on his phone for a filing on the preprod (§ 5) |
-| Accounts | a person signed in with a role other than Admin |
+| Accounts | read on dev as a member and as a guest (2027-01-02); a real person's sign-in with such a role on the preprod |
+| « Découvrir », explorations, « Lecture » | read on dev; a person's own Plex list (empty there); a saga's page |
+| RWK | read on dev, off there; an automatic pass read from its take to the end of its seeding |
 
 ## 4. What comes next
 
@@ -125,7 +152,7 @@ livraison ». They are the plan; nothing is announced « ready » without the pr
 
 His word: « 2 vagues, A puis C ».
 
-- **Wave 1 — delivered on Saturday 2026-12-26.** The ten journeys of § 3 played end to end by the session
+- **Wave 1 — delivered on Saturday 2026-12-26.** The first ten journeys of § 3 played end to end by the session
   on dev, then read on the preprod at phone width; no known defect that loses a file or touches the ratio.
 - **Wave 2 — brought forward from Tuesday 2026-12-29 to Sunday 2026-12-27, 20:00**, for his test of the
   preprod in real conditions. `BUGS.md` was emptied, cosmetics included, on 2026-12-28 (torrent-mate#1584);
@@ -133,7 +160,7 @@ His word: « 2 vagues, A puis C ».
 
 ### The proof page, at each delivery
 
-One page per delivery: the ten journeys, each with a phone-width screenshot taken on the preprod, what
+One page per delivery: the journeys of § 3, each with a phone-width screenshot taken on the preprod, what
 was really played, and what is left. He validates, or sends back the faulty journey.
 
 ### The switchover
@@ -151,7 +178,8 @@ moves to v1 on his word, once these are delivered:
      opened by him with his private key;
    - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
      command is built, it runs on the day; he takes every key but c411's publication, off on the
-     day (his ruling of 2026-12-26), and cross-seed and RatioWormKeeper go on with it (his ruling of 2027-01-01);
+     day (his ruling of 2026-12-26), and cross-seed and RWK (Ratio Warm Keeper) go on with it if he has
+     validated them on the preprod (his ruling of 2027-01-01);
    - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
      rehearsed on copies of his real data on 2026-12-26;
 4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
@@ -168,13 +196,10 @@ What the session still finishes before it proposes the switchover to him. His ow
 conditions are the four above; items 1 and 2 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. The play of the correction of an episode to another show, on tm-design (torrent-mate#1796).
+1. The play of the correction of an episode to another show, on tm-design.
 2. The 22 duplicate groups of production's library.
 3. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
-   deployed. It checks that each of production's open seeding obligations reaches v1 with its library
-   folder: v0's own rows hold no path, the take-over fills it from the provenance
-   (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
-   (torrent-mate#1614).
+   deployed. The last one, with what the preprod holds carried along, is torrent-mate#1852's.
 
 What he asked and is in neither list is built afterwards, on v1 in production (§ 5).
 
@@ -193,11 +218,12 @@ What he asked and is in neither list is built afterwards, on v1 in production (�
 
 He ticked the four groups; none is dropped (detail in § 5):
 
-- **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
+- **A** — never « busy », and the dispatch readable during the copy: delivered; what a journey
+  or a run holds waits its turn, the filing outside the media, its undo and the Plex answer included.
 - **B** — the quality profile per acquisition: delivered (torrent-mate#1593), for a season asked once
-  included. The follow rules by criterion were delivered, then removed on his word (2027-01-01).
-- **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
-  download-to-seed class once measured.
+  included.
+- **C** — cross-seed and the publication on c411 played for real. The download-to-seed class is built: it is
+  RWK.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
   (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the 22 duplicate
   groups.
@@ -206,7 +232,7 @@ He ticked the four groups; none is dropped (detail in § 5):
 
 One line per goal: the goal, his words with their date where a document quotes them, what is missing.
 Read in the code at `143e3897b` on 2026-12-25 against every request found in his documents and in the
-earlier plans; what was delivered since is taken out, last on 2026-12-28. A goal that is delivered, or that a later word
+earlier plans; what was delivered since is taken out, last on 2027-01-02. A goal that is delivered, or that a later word
 of his replaced, is not here.
 
 ### Before the switchover
@@ -237,7 +263,8 @@ of his replaced, is not here.
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
   `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
   2026-12-28, found by hand on the preprod's data and fixed since (torrent-mate#1625,
-  torrent-mate#1636). Nothing schedules them; missing: one run of both on the preprod once he has filled it.
+  torrent-mate#1636). Nothing schedules them; both were run on the preprod at each delivery of the
+  night of 2027-01-02, with no anomaly.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
   screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
   the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
@@ -253,8 +280,15 @@ of his replaced, is not here.
   settled by him; the repair command (`library-idless`) on production's library, which waits for v1 there
   (its rows, read on 2026-12-26, all carry an id; its dry run on dev finds none without one).
 - **Accounts, profiles and rights.** Built: an account reads and settles its own acquisitions only, in the
-  lists, the counts, the suggestions and the pushes, an Admin all of them; an Admin deletes an account.
-  Missing: the journey played with an account that is not Admin.
+  lists, the counts, the suggestions and the pushes, an Admin all of them; an Admin deletes an account. Played
+  on dev as a member and as a guest. Missing: the same by a real person on the preprod.
+- **Shows between two seasons** — his rulings of 2027-01-02
+  ([`shows-between-seasons-2027-01-02.md`](docs/reference/rulings/shows-between-seasons-2027-01-02.md)). Built.
+  Missing: his answers on examples, which settle which seasons already out are worth proposing; until then the
+  rule is the four constants of `new_seasons.py`.
+- **The remote control of Plex** — « on lance maintenant ! » (2027-01-01). A first one is in `develop`
+  (torrent-mate#1843), off by default (`playback.remote`). The drawing he chose, on by default, is
+  torrent-mate#1855, open. Missing: its merge, then a command given to a real television.
 - **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
   for one acquisition on its quality screen, French releases still ranked first; its card says it.
 - **The switchover's own needs:**
@@ -263,7 +297,7 @@ of his replaced, is not here.
     each key that differs and checks the secrets file by name, and carries them on the day alone; the
     day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
     of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». c411's publication
-    stays off on the day; cross-seed and RatioWormKeeper, on in the preprod since 2027-01-01, are carried if
+    stays off on the day; cross-seed and RWK, on in the preprod since 2027-01-01, are carried if
     he has validated them and says nothing else (his ruling of that day). Missing: the run of the day.
   - *What stands in the way of the promotion* (read on 2026-12-26): v1's clone is built on an older
     commit than `staging`'s; the day's order rebuilds it.
@@ -306,9 +340,8 @@ one row per tracker and Paris day (`tracker_day`, migration 053), folded from th
 they are pruned at thirty days. The account's volumes are never presented as one environment's: the
 three environments and the torrents added by hand share it.
 The ratio cost of each release and the yield of each torrent are measured and shown (form B, points 2
-and 4 below); they decide nothing. Nothing downloads to seed. The module left the plans
-on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
-are still open.
+and 4 below); they decide nothing by themselves. What downloads to seed is RWK, form C below. The issues
+torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 
 - **Form B** — pilot, and spend less. Parts 1, 2 and 4 are merged (torrent-mate#1559,
   torrent-mate#1560); part 3 comes after the switchover:
@@ -331,23 +364,16 @@ are still open.
      figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 054; the days kept 90
      days, a removed torrent two years), the yield since the add and over the last 7 days on the
      torrent's panel, « pas assez de relevés » under a day of history.
-- **Form C, after the switchover (group C), on his word only** — his original request: a « downloaded
-  to seed » class, freeleech only, under a disk ceiling he sets, per tracker, switched on by him. It
-  is sized on the measures of form B and brought back to him with figures before anything is built;
-  only he spends his ratio.
-
-### After the switchover — A: never « busy »
-
-- **A legitimate act never answers « busy »**: it runs, or it is visibly queued (« En file »).
-  Runs, pipeline requests, the library deletion, the correction of an episode file, the staged media's
-  acts, the quarantine's deletions and the abandon of a filed journey queue. Still refused while a tunnel carries the medium:
-  the reclassify and the restore of a staged folder, and the Plex match of a running journey.
+- **Form C** — his original request, a class « downloaded to seed »: **built**, ahead of the switchover, as RWK
+  (Ratio Warm Keeper, `personalscraper/app/trackers/ratio_pass.py`, job `rwk`). It takes free releases alone, on
+  c411, v3x and draupnirr, each switched on apart with its number a day, under a disk ceiling shared by every
+  environment (100 GiB by default) and a floor of free space; each torrent is owed its tracker's seeding like
+  any other. Off by
+  default (`rwk.mode`); on in the preprod since 2027-01-01. Missing: its yield read over weeks on real
+  accounts, then his word for production.
 
 ### After the switchover — B: the copy taken
 
-- **Follow rules by criterion** (studio, director, franchise, title, IMDb id): built
-  (torrent-mate#1594), then ended by him on 2027-01-01 and deleted, back and front. What a rule asked for
-  stays, an ordinary follow of the account the rule belonged to.
 - **« The copy taken »** — his ruling A of 2026-12-23: between two copies of one release his ranking
   chooses, and the preview shows exactly the copy that would be taken. Built (`CopyChoice`,
   `acquire/_dedup.py`): the ranking's own score, then freeleech, the shorter seeding time, the
@@ -356,15 +382,14 @@ are still open.
 
 ### After the switchover — C: cross-seed, publication, download-to-seed
 
-- **Cross-seed visible and decidable, on by default, a switch per tracker.** Built, and never run on
-  a real pair: cross-seed is on for c411 alone. Missing: a second tracker switched on beside it, one
-  real injection and one real refusal read on the sheet and on Trackers; the switch's default (off in
-  the code, « activé par défaut » in his words) settled with him.
+- **Cross-seed visible and decidable, on by default, a switch per tracker.** Built, and on in the preprod for
+  c411, draupnirr and v3x. Missing: one real injection and one real refusal read on the sheet and on
+  Trackers; each tracker's default (off in the code, « activé par défaut » in his words) settled with him.
 - **Publication on a tracker** to open a cross-seed (dictated 2026-09-27), deferred by him:
   « La publication c'est pas la priorité, on prouvera P19 quand l'app fonctionnera correctement déjà
   sur le reste » (2026-12-21). Built and unproven; missing: a draft written on c411 and read back,
   then one real publication. The act is reachable on the preprod, where uploads are switched on.
-- **Download-to-seed** — the ratio module's form C, above.
+- **Download-to-seed** — RWK, the ratio module's form C, above.
 
 ### After the switchover — D: finishing
 
@@ -387,4 +412,4 @@ are still open.
   `BUGS.md`'s (« enters here the same day, in their words »); missing: the two testers' reports left
   « taken » since October closed or entered.
 - **Not asked by him, listed by the earlier sessions:** admin impersonation,
-  pausing or stopping one download from a screen.
+  pausing one download from a screen.

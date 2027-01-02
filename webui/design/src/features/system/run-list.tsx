@@ -37,6 +37,7 @@ type RunSummary = components["schemas"]["RunSummary"];
 const MINUTE = 60;
 /** Seconds in an hour: from there on, a duration is said in minutes alone. */
 const HOUR = 60 * MINUTE;
+const HOUR_MINUTES = HOUR / MINUTE;
 
 /** The step whose success count is what a passage RANGED. */
 const DISPATCH = "dispatch";
@@ -45,40 +46,36 @@ const MAINTENANCE = "maintenance";
 /** The command a veille runs, as the history records it. */
 const DETECTION_COMMAND = "follow-detect";
 
+/** When a run started, and when it ended once it has. */
+type Dated = Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt">>;
+
 /**
- * When a passage ran, as the row says it.
+ * When a passage ran, as its page says it: its end, or its start while it runs.
  *
- * COMPOSED FROM THE INSTANT, never printed raw. An ISO timestamp is a machine's
- * way of writing a date, and this interface's reader is not a machine.
- *
- * ONE MEDIUM'S PASSAGE IS DATED BY ITS FILING (row 414 D22). Eight seasons of a
- * show opened in the same minute all read that minute; what tells them apart is
- * when each was filed, and the history lists them in that order.
- *
- * AN HOUR SAYS WHAT IT IS: « début » for the start, « fin » for the filing. One run read
- * « 02 h 17 » in the list and « 02 h 18 » in its header, two instants taken for one.
+ * AN HOUR SAYS WHAT IT IS: « début » or « fin ». One run read « 2 h 17 » in the list and « 2 h 18 » in its header, two
+ * instants taken for one.
  *
  * @param run The run.
  * @returns The moment, in the page's one date style, led by its meaning.
  */
-export function whenItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
-  const filed = Boolean(run.subject && run.endedAt);
-  return i18next.t(filed ? "screens.system.runEnd" : "screens.system.runStart", { when: momentItRan(run) });
+export function whenItRan(run: Dated): string {
+  return i18next.t(run.endedAt ? "screens.system.runEnd" : "screens.system.runStart", { when: momentItRan(run) });
 }
 
 /**
- * The instant a passage is dated by, in the one date style of the page.
+ * The instant a passage is dated by: its end, or its start while it runs.
  *
- * ONE DATE STYLE ON SYSTÈME (preprod reading of 2026-12-26): the history read « 26/12 05 h 55 » beside the
- * services' « depuis le 23 décembre à 21 h 02 » and the schedulers' « le 25 décembre à 06 h 30 ». Every moment
- * of the page is said by the clock's one wording: the hour alone today, the day and the hour before.
+ * ONE KIND OF HOUR (dev replay, 2027-01-02): the list mixed « début » and « fin ». Eight seasons of a show opened in the
+ * same minute are told apart by their filing alone (row 414 D22), so the end is what every row says.
+ *
+ * ONE DATE STYLE ON SYSTÈME (preprod reading of 2026-12-26): every moment of the page is said by the clock's one
+ * wording, the hour alone today, the day and the hour before.
  *
  * @param run The run.
  * @returns The moment, with no word of what it is.
  */
-export function momentItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
-  const filed = Boolean(run.subject && run.endedAt);
-  return momentOf(Date.parse(filed && run.endedAt ? run.endedAt : run.startedAt) / 1000);
+export function momentItRan(run: Dated): string {
+  return momentOf(Date.parse(run.endedAt ?? run.startedAt) / 1000);
 }
 
 /**
@@ -89,11 +86,11 @@ export function momentItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<Ru
  * @returns The duration in words, or an empty string.
  */
 export function durationInWords(seconds: number | null | undefined,
-                         say: (key: string, options?: { count: number; seconds?: string }) => string): string {
+                         say: (key: string, options?: { count?: number; hours?: number; minutes?: string; seconds?: string }) => string): string {
   if (seconds === null || seconds === undefined) return "";
   const total = Math.round(seconds);
   if (total < MINUTE) return say("screens.system.runSeconds", { count: total });
-  if (total >= HOUR) return say("screens.system.runMinutes", { count: Math.round(seconds / MINUTE) });
+  if (total >= HOUR) return say("screens.system.runHoursMinutes", hoursAndMinutes(Math.round(seconds / MINUTE)));
   // UNDER AN HOUR THE SECONDS ARE SAID. Rounded to the minute, 104 s read
   // « 2 min » and 439 s « 7 min »: a passage's length is what the row reports,
   // and a figure a minute off is not that length.
@@ -104,27 +101,38 @@ export function durationInWords(seconds: number | null | undefined,
 }
 
 /**
+ * A count of minutes past the hour, as its sentence takes it.
+ *
+ * @param count The minutes.
+ * @returns Its hours, and the minutes left in two figures.
+ */
+function hoursAndMinutes(count: number): { hours: number; minutes: string } {
+  return { hours: Math.floor(count / HOUR_MINUTES), minutes: String(count % HOUR_MINUTES).padStart(2, "0") };
+}
+
+/**
  * How long a passage still going has been going, as its row says it.
  *
  * THE RUNNING ROW HAD NOTHING ON ITS SECOND LINE (B-538): its duration is null
  * until it ends, so it read one text line shorter than the same row once ended.
  * It says the time elapsed instead, in the words the rungs use for a step under
  * way — « en cours » — counted in whole minutes, and in words under the first
- * one: « 0 min » would read as a passage that has not begun.
+ * one: « 0 min » would read as a passage that has not begun. Past the hour it is
+ * said in hours and minutes: « 457 min » is a sum the reader was left to do.
  *
  * @param startedAt When the run started, as the history answers it.
  * @param say The translator.
  * @param now The instant it is read at, in milliseconds.
  * @returns The elapsed time in words, or an empty string when the start does not parse.
  */
-function runningSince(startedAt: string, say: (key: string, options?: { count: number }) => string,
+function runningSince(startedAt: string, say: (key: string, options?: { count?: number; hours?: number; minutes?: string }) => string,
                       now: number): string {
   const started = Date.parse(startedAt);
   if (Number.isNaN(started)) return "";
   const count = Math.floor(Math.max(0, now - started) / 1000 / MINUTE);
-  return count === 0
-    ? say("screens.system.runRunningJustNow")
-    : say("screens.system.runRunningSince", { count });
+  if (count === 0) return say("screens.system.runRunningJustNow");
+  if (count < HOUR_MINUTES) return say("screens.system.runRunningSince", { count });
+  return say("screens.system.runRunningSinceHours", hoursAndMinutes(count));
 }
 
 /**
@@ -136,7 +144,7 @@ function runningSince(startedAt: string, say: (key: string, options?: { count: n
  * @returns The composite line.
  */
 export function whatItDid(run: RunSummary,
-                   say: (key: string, options?: { count?: number; step?: string; defaultValue?: string }) => string,
+                   say: (key: string, options?: { count?: number; hours?: number; minutes?: string; step?: string; defaultValue?: string }) => string,
                    now: number = Date.now()): string {
   const steps = run.steps ?? [];
   const duration = run.outcome === "running"
@@ -223,13 +231,15 @@ function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatR
     return season === null ? run.subject : `${run.subject} · ${season}`;
   }
   if (run.kind === MAINTENANCE && run.command) {
-    return say("screens.system.runCommand", { command: commandName(run.command) });
+    return commandName(run.command);
   }
   return say(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger });
 }
 
 /**
- * A passage's row name: when it ran, and what it was.
+ * A passage's row name: when it ended, and what it was.
+ *
+ * ONE THAT RUNS HAS NO END TO SAY: its second line counts since when it does.
  *
  * @param run The run.
  * @param say The translator.
@@ -238,7 +248,7 @@ function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatR
 export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">
                            & Partial<Pick<RunSummary, "endedAt" | "season" | "dryRun">>,
                          say: (key: string, options?: Record<string, string>) => string): string {
-  return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
+  return unbroken([run.endedAt ? whenItRan(run) : null, whatRan(run, say)].filter(Boolean).join(" · "));
 }
 
 /**

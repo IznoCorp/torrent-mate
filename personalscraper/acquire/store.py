@@ -1031,7 +1031,7 @@ class _FollowSubStore:
 
         return FollowCard(
             poster_url=row[0],
-            series_status=CatalogueStore.over(self._conn).followed(followed_id).status,
+            series_status=CatalogueStore.over(self._conn).status_of(followed_id),
             release_date=row[1],
             unreleased=bool(row[2]),
             release_read_at=row[3],

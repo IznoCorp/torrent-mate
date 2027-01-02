@@ -43,7 +43,7 @@ from personalscraper.acquire.store import (
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.sqlite import connect_read_only, rows_at_once
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -566,6 +566,20 @@ class CatalogueStore:
         )
         return FollowedCatalogue(episodes=episodes, undated_seasons=undated, status=said, fetched_at=fetched_at)
 
+    def status_of(self, followed_id: int) -> str | None:
+        """Read a followed show's production status alone: its card needs none of its episodes.
+
+        Args:
+            followed_id: The follow's row.
+
+        Returns:
+            What :meth:`followed` says of it, in the show's own numbering; ``None`` when nothing says it.
+        """
+        conn = self._ensure_open()
+        row = conn.execute("SELECT media_ref_json FROM followed_series WHERE id = ?", (followed_id,)).fetchone()
+        keys = [] if row is None else follow_keys(_media_ref_from_json(row[0]))
+        return self._show(conn, keys[0])[0] if keys else None
+
     @staticmethod
     def _show(conn: sqlite3.Connection, key: tuple[str, str]) -> tuple[str | None, float | None, frozenset[int]]:
         """Read one show's row.
@@ -596,11 +610,13 @@ class CatalogueStore:
         Returns:
             Them, by season then number.
         """
-        rows = conn.execute(
-            "SELECT season, episode, air_date, title FROM catalogue_episode "
-            "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
+        rows = rows_at_once(
+            conn,
+            "SELECT season, episode, air_date, title FROM catalogue_episode WHERE provider = ? AND provider_id = ?",
             key,
-        ).fetchall()
+            width=4,
+        )
+        rows.sort(key=lambda row: (row[0], row[1]))
         return [CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows]
 
     def record_failure(self, provider: str, provider_id: str, attempted_at: float) -> None:

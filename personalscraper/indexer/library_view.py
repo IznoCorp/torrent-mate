@@ -45,7 +45,7 @@ from personalscraper.core.media_types import (
     media_folder_of,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.sqlite import connect_read_only, rows_at_once
 from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.core.track_titles import SaidLanguage, said_by_title
 from personalscraper.core.visible_text import visible
@@ -58,7 +58,7 @@ from personalscraper.indexer.duplicates import (
 )
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
-from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL
+from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL, bound_id
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.unidentified_repo import list_all
 from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
@@ -545,9 +545,10 @@ def read_holders(
     """
     rows = conn.execute(
         f"SELECT {_COLUMNS} FROM media_item m"
-        f" WHERE CAST(json_extract(m.external_ids_json, '$.{provider}.series_id') AS TEXT) = ?"
+        # Bare, as the index of each provider's ids covers it: under a cast, every card asked the whole library.
+        f" WHERE json_extract(m.external_ids_json, '$.{provider}.series_id') IN (?, ?)"
         " ORDER BY m.id",
-        (provider_id,),
+        bound_id(provider_id),
     ).fetchall()
     holders = [_to_item(row) for row in rows]
     shows = [row for row in holders if row.kind == "show"]
@@ -650,7 +651,7 @@ def live_episode_pairs(conn: sqlite3.Connection) -> dict[ItemId, set[tuple[int, 
         ``{item_id: pairs}`` for the show rows holding at least one live episode.
     """
     pairs: dict[ItemId, set[tuple[int, int]]] = {}
-    for item_id, season, episode in conn.execute(_LIVE_PAIRS_SQL):
+    for item_id, season, episode in rows_at_once(conn, _LIVE_PAIRS_SQL, width=3):
         pairs.setdefault(item_id, set()).add((int(season), int(episode)))
     return pairs
 
@@ -1346,10 +1347,13 @@ class LibraryReader:
         named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
         french = [lang for lang in named if language_code(lang) == "fr"]
         rows = self._conn.execute(
+            # THE FILES WITH A FRENCH TRACK LEAVE FIRST, before any track is gathered: they are nearly all of them.
+            # ``+`` keeps to each file's own tracks: by its language, a track is looked for among half the library's.
             "SELECT p.rel_path, f.filename, json_group_array(json_array(s.lang, s.lang_ietf, s.title)) AS tracks"
-            " FROM media_stream s JOIN media_file f ON f.id = s.file_id JOIN path p ON p.id = f.path_id"
-            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id"
-            f" HAVING SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) = 0",
+            " FROM media_file f JOIN media_stream s ON s.file_id = f.id AND +s.kind = 'audio'"
+            " JOIN path p ON p.id = f.path_id WHERE f.deleted_at IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM media_stream t WHERE t.file_id = f.id AND +t.kind = 'audio'"
+            f" AND +t.lang IN ({_marks(french)})) GROUP BY f.id",
             french,
         )
         without = unsaid = 0

@@ -352,6 +352,22 @@ const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndPro
 };
 
 /**
+ * The short word of the profile's demand that refused every release: the one its sentence names.
+ *
+ * « HORS PROFIL » BESIDE « AUCUNE EN FRANÇAIS » named one cause twice, in two ways. // french-ok: the UI's words
+ *
+ * @param refusals What the search stored.
+ * @returns The word's key; the profile's own where several demands refused, or one its sentence says by the profile.
+ */
+function demandWord(refusals: SearchRefusals): string {
+  const cause = soleCause(besideHeldCopy(refusals));
+  if (cause === "stereo_3d") return "surfaces.ladder.allStereo";
+  const accepted = [...refusals.acceptedAudio].sort().join(",");
+  if (cause === LANGUAGE_CAUSE && accepted === "VF") return "surfaces.ladder.noneInFrench";
+  return cause === LANGUAGE_CAUSE && accepted === "VF,VOSTFR" ? "surfaces.ladder.noneInFrenchNorSubtitled" : REASON_WORDS.profile;
+}
+
+/**
  * The short word of a search that found releases and kept none.
  *
  * ONE WORD for the queue's chip, the follow's card, the panel and the season's row, of the reason their sentence says
@@ -365,6 +381,7 @@ const REASON_WORDS: Readonly<Record<Exclude<Reason["is"], "limit" | "limitAndPro
 export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFunction): string {
   if (refusals == null) return t(REASON_WORDS.profile);
   const { is, limit } = reasonOf(refusals);
+  if (is === "profile") return t(demandWord(refusals));
   if (is !== "limit" && is !== "limitAndProfile") return t(REASON_WORDS[is]);
   const said = limitWord(limit ?? null, refusals, t);
   if (said === null) return t(REASON_WORDS.profile);

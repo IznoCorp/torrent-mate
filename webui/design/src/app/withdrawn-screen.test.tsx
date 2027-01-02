@@ -25,6 +25,10 @@ vi.hoisted(() => {
 });
 vi.stubGlobal("location", { pathname: "/playback/1" });
 
+/** What the gate asked to be said of each withdrawal. */
+const told = vi.hoisted(() => [] as unknown[]);
+vi.mock("./withdrawal", () => ({ useWithdrawal: (_opens: unknown, saidInPlace: unknown) => { told.push(saidInPlace); } }));
+
 const { gatedScreen } = await import("./screen-gate");
 const { RemoteWithdrawn } = await import("../features/playback/remote-withdrawn");
 const screen = () => createElement("div", { "data-part": "the/screen" });
@@ -55,5 +59,13 @@ describe("a screen open when its right is removed", () => {
   it("is drawn as usual while the right is held", () => {
     account.answers = [true];
     expect(drawn()).toContain("the/screen");
+  });
+
+  it("is said once: by the screen that has words for it, by a message for the others", () => {
+    account.answers = [true];
+    told.length = 0;
+    drawn();
+    renderToStaticMarkup(createElement(gatedScreen(() => "play", screen, ["playback.command"])));
+    expect([...new Set(told)]).toEqual([true, false]);
   });
 });

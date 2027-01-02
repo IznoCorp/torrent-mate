@@ -446,9 +446,9 @@ class RunHistoryReader:
         """
         quiet = sorted(quiet_commands)
         way = "ASC" if ascending else "DESC"
-        # A tunnel's passage is dated by its filing: its row is written settled, and two seasons of one
-        # show opened together are filed one after the other (row 414 D22).
-        at = "COALESCE(CASE WHEN command = 'tunnel' THEN ended_at END, started_at)"
+        # EVERY RUN IS DATED BY ITS END, as the list says it: one kind of hour, in order. Two seasons of one show
+        # opened together are filed one after the other (row 414 D22).
+        at = "COALESCE(ended_at, started_at)"
         marks = ", ".join("?" for _ in quiet)
         # The newest real run of each quiet command, as ``last_run_of`` orders them.
         newest = "ROW_NUMBER() OVER (PARTITION BY command ORDER BY started_at DESC, id DESC)"

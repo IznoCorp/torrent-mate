@@ -36,6 +36,7 @@ const REASONS: Record<Why, () => string> = {
   add_failed: () => i18next.t("screens.rwk.reason.add_failed"),
   no_free_release: () => i18next.t("screens.rwk.reason.no_free_release"),
   library_unreadable: () => i18next.t("screens.rwk.reason.library_unreadable"),
+  interrupted: () => i18next.t("screens.rwk.reason.interrupted"),
 };
 
 const REFUSALS: Record<Refusal, (count: number) => string> = {

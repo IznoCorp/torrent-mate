@@ -67,8 +67,8 @@ describe("how often the deck is rebuilt", () => {
   }
 
   it("says the schedule's own frequency, never a fixed one", async () => {
-    expect(await rebuilt({ cron: "0 6 * * *" })).toBe("La liste est refaite chaque jour à 06 h 00."); // french-ok: the rendered line
-    expect(await rebuilt({ cron: "30 4 * * 1" })).toMatch(/^La liste est refaite le lundi à 04 h 30\.$/); // french-ok: the rendered line
+    expect(await rebuilt({ cron: "0 6 * * *" })).toBe("La liste est refaite chaque jour à 6 h 00."); // french-ok: the rendered line
+    expect(await rebuilt({ cron: "30 4 * * 1" })).toMatch(/^La liste est refaite le lundi à 4 h 30\.$/); // french-ok: the rendered line
   });
 
   it("says nothing rebuilds it where its job is off, and nothing at all where the server does not tell", async () => {

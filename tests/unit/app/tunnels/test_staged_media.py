@@ -71,7 +71,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, list_recent
 from personalscraper.ingest.ingest import STAGING_TMP_PREFIX
 from personalscraper.lock import is_tunnel_lock_held, tunnel_locks_dir_for
 from personalscraper.pipeline_events import ItemProgressed
@@ -408,7 +408,9 @@ class TestDiscard:
         assert not folder.exists()
         assert (quarantine / "video.mkv").read_bytes() == b"x"
         rows = _journal_rows(config)
-        assert [(row["op"], row["path"], row["actor"]) for row in rows] == [(OP_DELETE, str(folder), "web")]
+        # A line before the move, which says where it came from if the process stops there, and one after.
+        assert [(row["op"], row["path"], row["actor"]) for row in rows] == [(OP_DELETE, str(folder), "web")] * 2
+        assert [str(row["detail"]).startswith(INTENT_PREFIX) for row in rows] == [False, True]
         assert str(quarantine) in str(rows[0]["detail"])
 
     def test_a_second_discard_of_the_same_id_takes_a_suffix(
@@ -579,16 +581,34 @@ class TestReclassify:
 
         assert folder.is_dir()
 
-    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.BLOCKED, TunnelState.RUNNING])
-    def test_restore_is_refused_while_a_tunnel_carries_the_new_place(
+    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.BLOCKED])
+    def test_restore_ends_the_tunnel_that_waits_on_the_new_place(
         self, config: Config, store: AppStore, tracker: Path, state: TunnelState
     ) -> None:
-        """A tunnel on its way where it was filed holds it there: refused as reclassify is, nothing moved."""
+        """No worker is on it: the folder goes back, its tunnel ends, and the decision it asked is dismissed."""
         origin, media_id = _folder(config, "001-MOVIES", "Book")
         media = _media(config, store, tracker)
         moved = media.reclassify(_OPERATOR, media_id, "autres")
         target = config.paths.staging_dir / "098-AUTRES" / "Book"
         _tunnel_on(store, target, state=state, info_hash=None)
+        dismissed: list[Path] = []
+
+        media.restore(_OPERATOR, moved.media_id, dismiss=lambda _actor, folder: bool(dismissed.append(folder)))
+
+        assert origin.is_dir() and not target.exists()
+        assert dismissed == [target]
+        ended = store.tunnels.get(TunnelId("tunnel-1"))
+        assert ended is not None and ended.state is TunnelState.DONE
+
+    def test_restore_is_refused_while_a_tunnel_runs_on_the_new_place(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A tunnel at work holds the folder by its path: refused as reclassify is, nothing moved."""
+        origin, media_id = _folder(config, "001-MOVIES", "Book")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "autres")
+        target = config.paths.staging_dir / "098-AUTRES" / "Book"
+        _tunnel_on(store, target, state=TunnelState.RUNNING, info_hash=None)
 
         with pytest.raises(IllegalMove) as refused:
             media.restore(_OPERATOR, moved.media_id)
@@ -597,7 +617,7 @@ class TestReclassify:
         assert target.is_dir() and not origin.exists()
         assert store.tunnels.reclassification_to(str(target)) is not None
         carrying = store.tunnels.get(TunnelId("tunnel-1"))
-        assert carrying is not None and carrying.state is state
+        assert carrying is not None and carrying.state is TunnelState.RUNNING
 
     def test_restore_goes_through_once_the_tunnel_on_the_new_place_closed(
         self, config: Config, store: AppStore, tracker: Path
@@ -1654,7 +1674,8 @@ class TestDeleteSafety:
         done = getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
 
         assert done.journaled and not folder.exists()
-        assert [row["path"] for row in list_recent(config.app_db_path)] == [str(folder)]
+        # « Abandonner » writes one line before its move, and one after.
+        assert [row["path"] for row in list_recent(config.app_db_path)] == [str(folder)] * (1 + (act == "discard"))
         assert [one.media_id for one in moved] == [media_id]
         assert store.tunnels.get(tunnel.id) is not None
 
@@ -1840,4 +1861,4 @@ class TestAParkedFilmIsAnsweredByItsOwnFolder:
         assert not parked.exists()
         assert (place / "video.mkv").read_bytes() == b"the film in place"
         assert (discarded.quarantine_path / "video.mkv").read_bytes() == b"the parked copy"
-        assert [(row["op"], row["path"]) for row in _journal_rows(config)] == [(OP_DELETE, str(parked))]
+        assert [(row["op"], row["path"]) for row in _journal_rows(config)] == [(OP_DELETE, str(parked))] * 2

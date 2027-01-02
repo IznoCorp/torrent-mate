@@ -58,8 +58,8 @@ describe("the journey sheet over a download whose replacement is held back", () 
   it("says since when, then the cause last read, right under the « téléchargement » rung", () => {
     const lines = linesOver(ladder(WITHHELD));
     const at = lines.indexOf(i18next.t("surfaces.ladder.rungs.downloading"));
-    expect(lines[at + 1]).toMatch(/^Remplacement suspendu depuis le \d+(?:er)?\s\S+,\s\d{2}\sh\s\d{2}$/);
-    expect(lines[at + 2]).toMatch(/^Cause constatée le \d+(?:er)?\s\S+,\s\d{2}\sh\s\d{2} : le disque de téléchargement est plein$/);
+    expect(lines[at + 1]).toMatch(/^Remplacement suspendu depuis le \d+(?:er)?\s\S+,\s\d{1,2}\sh\s\d{2}$/);
+    expect(lines[at + 2]).toMatch(/^Cause constatée le \d+(?:er)?\s\S+,\s\d{1,2}\sh\s\d{2} : le disque de téléchargement est plein$/);
     expect(lines[at + 3]).toBe(i18next.t("surfaces.ladder.rungs.arrived"));
   });
 

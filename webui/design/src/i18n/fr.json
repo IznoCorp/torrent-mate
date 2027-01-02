@@ -1166,6 +1166,7 @@
       },
       "nothingTaken": "Rien n'a été pris : {{why}}.",
       "nothingMore": "Rien de plus n'a été pris : {{why}}.",
+      "interrupted": "Cette recherche s'est arrêtée avant la fin. La prochaine reprend tout.",
       "nothingJudged": "Rien n'a été pris : chaque release dit ci-dessous pourquoi.",
       "reason": {
         "trial": "en essai, RWK ne prend rien de lui-même",
@@ -1197,7 +1198,8 @@
         "obligation_unwritten": "son obligation de partage n'a pas pu être notée",
         "add_failed": "l'ajout au client de torrents a échoué ou n'a pas pu être confirmé",
         "no_free_release": "aucun tracker n'a proposé de release gratuite à prendre",
-        "library_unreadable": "ce que la médiathèque contient ne peut pas être lu"
+        "library_unreadable": "ce que la médiathèque contient ne peut pas être lu",
+        "interrupted": "la recherche s'est arrêtée avant la fin"
       },
       "candidatesTitle": "Releases repérées, la meilleure d'abord",
       "candidatesNote": "Les trackers passent à tour de rôle, chacun dans son ordre.",
@@ -1742,7 +1744,7 @@
       "underOnePercent": "moins de 1 %",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
-      "metadataRefreshedValue": "10 août, 04 h 12",
+      "metadataRefreshedValue": "10 août, 4 h 12",
       "rescrape": "Actualiser les métadonnées",
       "delete": "Supprimer de la médiathèque",
       "added": "Ajouté",
@@ -2262,9 +2264,10 @@
       "runMinutes_other": "{{count}} min",
       "runMinutesSeconds_one": "{{count}} min {{seconds}}",
       "runMinutesSeconds_other": "{{count}} min {{seconds}}",
-      "runCommand": "commande « {{command}} »",
       "runRunningSince_one": "en cours depuis {{count}} min",
       "runRunningSince_other": "en cours depuis {{count}} min",
+      "runHoursMinutes": "{{hours}} h {{minutes}}",
+      "runRunningSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "runRunningJustNow": "en cours depuis moins d'une minute",
       "trigger": {
         "completion": "un téléchargement terminé",
@@ -2434,14 +2437,14 @@
         "index-enrich": "Indexer la médiathèque · enrichissement",
         "backfill-ids": "Complétion des identifiants",
         "suggestions-refresh": "Rafraîchissement des suggestions",
-        "follow-detect": "Détection des suivis",
-        "search": "Recherche de releases",
-        "grab": "Récupération des releases",
-        "health-check": "Contrôle de santé",
-        "seed-sweep": "Suivi des obligations de partage",
+        "follow-detect": "Recherche des nouveaux épisodes",
+        "search": "Recherche des titres attendus",
+        "grab": "Téléchargement des titres trouvés",
+        "health-check": "Surveillance des pannes",
+        "seed-sweep": "Relevé des partages en cours",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-        "cross-seed-sweep": "Rattrapage du cross-seed",
+        "cross-seed-sweep": "Partage des mêmes fichiers sur d'autres trackers",
         "owed-retry": "Rattrapage de ce qui manque aux médias",
         "plex-watchlist-refresh": "Lecture des listes Plex",
         "rwk": "Recherche pour le ratio (RWK)"
@@ -2497,7 +2500,7 @@
         "lateBlockedAt": "réussi, puis {{step}} s'est bloquée, {{time}}"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
-      "dryRun": "à blanc",
+      "dryRun": "essai sans modification",
       "result": "Résultat",
       "steps": "Étapes",
       "step": {
@@ -2510,7 +2513,7 @@
         "verify": "Vérification",
         "trailers": "Bandes-annonces",
         "dispatch": "Rangement sur les disques",
-        "follow-detect": "Détection des suivis",
+        "follow-detect": "Recherche des nouveaux épisodes",
         "search": "Recherche sur les trackers",
         "grab": "Récupération",
         "plex": "Vérification dans Plex"
@@ -4056,7 +4059,7 @@
         "unreadLead": "Travail en cours inconnu.",
         "unread": "Le serveur n'a pas pu dire ce qui est en cours : un traitement peut être arrêté par le redémarrage, sans reprendre de lui-même.",
         "command": "« {{name}} »",
-        "dryRun": "{{name}}, à blanc",
+        "dryRun": "{{name}}, essai sans modification",
         "several": "{{name}}, {{count}} fois",
         "kinds": {
           "pipeline": "Un passage du pipeline",
@@ -4706,6 +4709,9 @@
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
+      "noneInFrench": "aucune en français",
+      "noneInFrenchNorSubtitled": "aucune en français ni en VOSTFR",
+      "allStereo": "en 3D",
       "nothingBetter": "rien de mieux",
       "tooFewSources": "pas assez de sources",
       "alreadyTried": "déjà essayée",
@@ -4950,6 +4956,7 @@
       }
     },
     "clock": {
+      "hourDigits": "1",
       "timeOfDay": "{{hour}} h {{minute}}",
       "dayAndTime": "le {{day}} à {{time}}",
       "stamp": "{{day}}, {{time}}",
@@ -5022,7 +5029,6 @@
       "5": "vendredi",
       "6": "samedi"
     },
-    "clockTime": "{{hour}} h {{minute}}",
     "duration": {
       "s_one": "{{count}} seconde",
       "s_other": "{{count}} secondes",
@@ -5113,6 +5119,7 @@
     "detailNone": "Choisissez une ligne de la liste : son détail s’affiche ici.",
     "detailFailed": "Ce détail n’a pas pu être lu.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
+    "pageWithdrawn": "Vos droits ont changé : cette page n'est plus accessible.",
     "panelSubjectGone": "Ce panneau s’est fermé : ce qu’il montrait n’est plus en cours, ou n’existe plus.",
     "journeyOver": "Ce n’est plus en cours : c’est arrivé au bout, ou quelqu’un l’a réglé.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
@@ -6450,6 +6457,8 @@
       "return_quarantined": "remise au dossier",
       "reclassify_staged": "rangement hors des médias",
       "restore_reclassified": "retour dans les acquisitions",
+      "confirm_plex": "confirmation du match Plex",
+      "correct_plex": "correction du match Plex",
       "correct_identity": "identification"
     },
     "wait": {
@@ -6500,6 +6509,9 @@
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
       "reclassify_staged": "« {{title}} » est rangé hors des médias : il quitte les acquisitions.",
       "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",
+      "confirm_plex": "Le match de « {{title}} » est confirmé : rien n'attend plus dans Plex.",
+      "correct_plex": "La correction de « {{title}} » est envoyée : Plex vérifie le nouveau match.",
+      "nothingLeftPlex": "La vérification de « {{title}} » dans Plex est terminée : il n'y avait plus rien à répondre.",
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
         "episode_gone": "« {{title}} » : des images d'épisodes qui ne sont plus dans le dossier restent gardées. Tout ce qui pouvait revenir est de retour dans le dossier.",
@@ -6913,7 +6925,8 @@
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
       "audio_not_awaited": "Ce parcours ne pose aucune question sur ses fichiers, ou n'en pose plus.",
-      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé.",
+      "plex_match_changed": "Plex montre maintenant un autre titre que celui que vous aviez vu : regardez-le, puis répondez."
     },
     "tunnel": {
       "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans la zone de tri."

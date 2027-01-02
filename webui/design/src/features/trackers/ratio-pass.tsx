@@ -45,7 +45,9 @@ export function RatioPassView({ keeper, state, pilot }: Props): ReactElement {
   const tookSome = last.candidates.some((one) => one.taken);
   // WHILE IT TAKES, nothing is concluded: a pass still running has no « nothing was taken » yet.
   const over = last.endedAt !== null;
-  const conclusion = !over ? null : last.stoppedReason !== null
+  // STOPPED IN THE MIDDLE, it may have taken one it had no time to write: « nothing was taken » is not known.
+  const conclusion = !over ? null : last.stoppedReason === "interrupted" ? t("screens.rwk.interrupted")
+    : last.stoppedReason !== null
     ? t(tookSome ? "screens.rwk.nothingMore" : "screens.rwk.nothingTaken", { why: reasonWords(last.stoppedReason) })
     : tookSome || last.candidates.length === 0 ? null : t("screens.rwk.nothingJudged");
   return (

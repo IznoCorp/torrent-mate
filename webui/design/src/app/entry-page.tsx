@@ -16,8 +16,10 @@ import { HOME_PAGE, PAGE_PATHS, setEntryPage } from "../lib/addresses";
 import type { Rights } from "../lib/rights";
 import { useUiState } from "../lib/store-access";
 import { landSignedIn } from "./frame-verbs";
+import { entryUnwinding } from "./layers";
 import { replacePath, walk } from "./page-switch";
 import { standingIndex } from "./trail";
+import { useWithdrawal } from "./withdrawal";
 
 // The button that raises the menu, in the header's static markup.
 const MENU_BUTTON = '[data-part="shell/header"] [data-drawer]';
@@ -65,13 +67,21 @@ export function EntryPage(): null {
     const button = document.querySelector<HTMLElement>(MENU_BUTTON);
     if (button) button.hidden = entry === NO_ACCESS;
   }, [entry]);
+  const row = rowFor(page);
+  useWithdrawal((held) => row === undefined || opensFor(row, held));
   const moved = movedFromHome(rights, page, typeof location === "undefined" ? "" : location.pathname);
   useLayoutEffect(() => {
     if (moved === undefined) return;
-    // THROUGH THE GATE'S OWN LANDING: only `frame-verbs.ts` switches a page.
-    landSignedIn(moved);
-    // THE ENTRY STOOD ON BECOMES THE ENTRY PAGE'S, and it is the floor: Retour from it arms the exit, as on any other.
-    if (replacePath([{ page: moved, at: standingIndex() }])) walk.homeFloorExists = true;
+    const land = (): boolean => {
+      // THROUGH THE GATE'S OWN LANDING: only `frame-verbs.ts` switches a page.
+      landSignedIn(moved);
+      // THE ENTRY STOOD ON BECOMES THE ENTRY PAGE'S, and it is the floor: Retour from it arms the exit, as on any other.
+      if (replacePath([{ page: moved, at: standingIndex() }])) walk.homeFloorExists = true;
+      return true;
+    };
+    // A PANEL'S OWN ENTRY IS STILL BEING TAKEN BACK (`useWithdrawal`): the page's is written once it has landed.
+    if (entryUnwinding()) walk.afterUnwind = land;
+    else land();
   }, [moved]);
   return null;
 }

@@ -522,7 +522,7 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
   const what = [
     latest.command === null
       ? null
-      : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
+      : commandName(latest.command),
     latest.dryRun ? i18next.t("screens.run.dryRun") : null,
     // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named, as in the history.
     step === "" ? null : i18next.t("screens.system.errorStep", { step }),
@@ -544,8 +544,8 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
       count: errors.total,
       total: errors.total,
       over: errors.outOf,
-      // THE LATEST ERROR IS DATED BY ITS RUN'S START, and says so, as the history's rows do.
-      last: i18next.t("screens.system.runStart", { when: momentOf(latest.at) }),
+      // THE LATEST ERROR IS DATED BY ITS RUN'S END, and says so, as the history's rows do.
+      last: i18next.t("screens.system.runEnd", { when: momentOf(latest.at) }),
       what,
     }),
   }];

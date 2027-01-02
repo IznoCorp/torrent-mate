@@ -69,7 +69,7 @@ describe("settingInWords", () => {
       said("schedules.jobs.search.cron"),
     ]).toEqual([
       "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "aucune valeur", "72 heures", // french-ok: rendered output
-      "à 03 h 10 et 15 h 10", // french-ok: rendered output
+      "à 3 h 10 et 15 h 10", // french-ok: rendered output
     ]);
   });
 
@@ -130,23 +130,23 @@ describe("the schedules, as a list", () => {
 describe("scheduleInWords", () => {
   it("says the four shapes the data holds", () => {
     expect(scheduleInWords("15 * * * *")).toBe("toutes les heures, à la 15ᵉ minute");  // french-ok: the app's rendered output
-    expect(scheduleInWords("0 3 * * *")).toBe("chaque jour à 03 h 00");  // french-ok: the app's rendered output
-    expect(scheduleInWords("10 3,15 * * *")).toBe("à 03 h 10 et 15 h 10");  // french-ok: the app's rendered output
-    expect(scheduleInWords("30 4 * * 0")).toBe("le dimanche à 04 h 30");  // french-ok: the app's rendered output
+    expect(scheduleInWords("0 3 * * *")).toBe("chaque jour à 3 h 00");  // french-ok: the app's rendered output
+    expect(scheduleInWords("10 3,15 * * *")).toBe("à 3 h 10 et 15 h 10");  // french-ok: the app's rendered output
+    expect(scheduleInWords("30 4 * * 0")).toBe("le dimanche à 4 h 30");  // french-ok: the app's rendered output
   });
 
   it("says every other schedule the scheduler takes, for the code typed by hand", () => {
     const said = {
       "* * * * *": "toutes les minutes", // french-ok: the app's rendered output
       "*/5 * * * *": "toutes les 5 minutes", // french-ok: the app's rendered output
-      "20 */6 * * *": "toutes les 6 heures, à partir de 00 h 20", // french-ok: the app's rendered output
+      "20 */6 * * *": "toutes les 6 heures, à partir de 0 h 20", // french-ok: the app's rendered output
       "0,30 8,9 * * *": "toutes les 30 minutes, pendant les heures 8 et 9", // french-ok: the app's rendered output
       "5,20 * * * *": "aux minutes 5 et 20 de chaque heure", // french-ok: the app's rendered output
-      "0 3 1 * *": "à 03 h 00, le 1er du mois", // french-ok: the app's rendered output
-      "0 3 * * 1-5": "à 03 h 00, les lundi, mardi, mercredi, jeudi et vendredi", // french-ok: the app's rendered output
-      "0 3 * * 7": "le dimanche à 03 h 00", // french-ok: the app's rendered output
-      "0 3 1 1,7 *": "à 03 h 00, le 1er du mois, en janvier et juillet", // french-ok: the app's rendered output
-      "0 3 1 * 1": "à 03 h 00, le 1er du mois ou le lundi", // french-ok: the app's rendered output
+      "0 3 1 * *": "à 3 h 00, le 1er du mois", // french-ok: the app's rendered output
+      "0 3 * * 1-5": "à 3 h 00, les lundi, mardi, mercredi, jeudi et vendredi", // french-ok: the app's rendered output
+      "0 3 * * 7": "le dimanche à 3 h 00", // french-ok: the app's rendered output
+      "0 3 1 1,7 *": "à 3 h 00, le 1er du mois, en janvier et juillet", // french-ok: the app's rendered output
+      "0 3 1 * 1": "à 3 h 00, le 1er du mois ou le lundi", // french-ok: the app's rendered output
     };
     for (const [code, words] of Object.entries(said)) expect(scheduleInWords(code)).toBe(words);
   });

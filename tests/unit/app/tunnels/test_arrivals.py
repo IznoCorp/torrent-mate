@@ -78,7 +78,6 @@ from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staged_contents import Confirmed, videos_in
 from personalscraper.app.tunnels.staging import (
     Copies,
-    InTunnel,
     LibraryUnavailable,
     NotReclassified,
     StagedMedia,
@@ -1675,17 +1674,16 @@ def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: Ap
     assert (blocked.staging_path, target.is_dir()) == (str(target), True)
 
 
-def test_a_reclassified_superseded_folder_is_not_restored_under_its_new_tunnel(store: AppStore, config: Config) -> None:
-    """The new place's tunnel is on its way: restoring would take the folder from under it."""
+def test_a_reclassified_superseded_folder_is_restored_and_its_new_tunnel_ends(store: AppStore, config: Config) -> None:
+    """The new place's tunnel waits, no worker on it: the folder goes back, and that tunnel goes with its place."""
     media, second, target, moved_id = _tunnelled_where_reclassified(store, config)
 
-    with pytest.raises(InTunnel):
-        media.restore(_ADMIN, moved_id)
+    media.restore(_ADMIN, moved_id)
 
-    assert target.is_dir()
-    assert store.tunnels.reclassification_to(str(target)) is not None
-    carrying = store.tunnels.get(second)
-    assert carrying is not None and carrying.state is TunnelState.QUEUED
+    assert not target.exists()
+    assert store.tunnels.reclassification_to(str(target)) is None
+    ended = store.tunnels.get(second)
+    assert ended is not None and ended.state is TunnelState.DONE
 
 
 # ---------------------------------------------------------------------------
@@ -3455,7 +3453,7 @@ def test_a_restore_the_store_cannot_record_still_takes_the_grab_records_back(
     def locked(*args: object, **kwargs: object) -> None:
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(store.tunnels, "undo_reclassification", locked)
+    monkeypatch.setattr(media, "_back_as_before", locked)
     with pytest.raises(sqlite3.OperationalError):
         media.restore(_ADMIN, moved.media_id)
 

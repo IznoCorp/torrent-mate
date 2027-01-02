@@ -22,6 +22,14 @@ describe("whatItDid", () => {
     expect(whatItDid(run({}), say, now)).toBe(i18next.t("screens.system.runRunningSince", { count: 7 }));
   });
 
+  it("says hours and minutes past the hour, going or ended", () => {
+    const now = Date.parse(STARTED) + 457 * 60_000;
+    expect(whatItDid(run({}), say, now)).toBe(
+      i18next.t("screens.system.runRunningSinceHours", { hours: 7, minutes: "37" }));
+    expect(whatItDid(run({ outcome: "success", durationS: 65 * 60 }), say, now))
+      .toContain(i18next.t("screens.system.runHoursMinutes", { hours: 1, minutes: "05" }));
+  });
+
   it("says under a minute in words, never « 0 min »", () => {
     const now = Date.parse(STARTED) + 20_000;
     expect(whatItDid(run({}), say, now)).toBe(i18next.t("screens.system.runRunningJustNow"));
@@ -45,7 +53,7 @@ describe("one medium's tunnel passage", () => {
   });
   const clock = (instant: string) => {
     const at = new Date(instant);
-    return `${String(at.getHours()).padStart(2, "0")}\u00a0h\u00a0${String(at.getMinutes()).padStart(2, "0")}`;
+    return `${at.getHours()}\u00a0h\u00a0${String(at.getMinutes()).padStart(2, "0")}`;
   };
 
   it("is dated by its filing and names its season", () => {
@@ -64,14 +72,15 @@ describe("one medium's tunnel passage", () => {
     const live = passage({ outcome: "running", endedAt: null, durationS: null, steps: [{ name: "dispatch", status: "running" }] });
     expect(whatItDid(live, say, now))
       .toBe(`${i18next.t("screens.run.step.dispatch")} · ${i18next.t("screens.system.runRunningSince", { count: 7 })}`);
-    expect(runLabel(live, say as never)).toContain(clock(STARTED));
+    // IT HAS NO END TO SAY, and its second line says since when it runs.
+    expect(runLabel(live, say as never)).toBe(`The Rookie · ${i18next.t("screens.system.runSeason", { season: 4 })}`);
   });
 });
 
-// One run, two instants: the header said « 02 h 18 » (its filing) where the run list said
-// « 02 h 17 » (its start), each bare. An hour now says what it is.
+// One run, two instants: the header said « 2 h 18 » (its filing) where the run list said
+// « 2 h 17 » (its start), each bare. An hour now says what it is.
 describe("the hour a passage shows", () => {
-  // Preprod reading of 2026-12-26: « début 26/12 05 h 55 » in the history beside « le 25 décembre à 06 h 30 » on the
+  // Preprod reading of 2026-12-26: « début 26/12 5 h 55 » in the history beside « le 25 décembre à 6 h 30 » on the
   // schedulers of the same page.
   it("is said in the page's one date style, never as digits and a slash", () => {
     const said = whenItRan(run({ startedAt: "2026-07-14T10:01:00+00:00" }));
@@ -79,12 +88,15 @@ describe("the hour a passage shows", () => {
     expect(said).not.toMatch(/\d\d\/\d\d/);
   });
 
-  it("says it is the start when the passage is dated by its start", () => {
-    expect(whenItRan(run({}))).toMatch(/^début /); // french-ok: the rendered word
+  it("says it is the start while the passage runs", () => {
+    expect(whenItRan(run({ endedAt: null }))).toMatch(/^début /); // french-ok: the rendered word
   });
 
-  it("says it is the end when the passage is dated by its filing", () => {
-    const filed = run({ subject: "The Rookie", endedAt: "2026-08-14T07:41:05+00:00" });
-    expect(whenItRan(filed)).toMatch(/^fin /); // french-ok: the rendered word
+  // Dev replay, 2027-01-02: one list said « début » of some rows and « fin » of others.
+  it("says it is the end of every passage that ended, whatever it was", () => {
+    const endedAt = "2026-08-14T07:41:05+00:00";
+    for (const one of [{ subject: "The Rookie" }, { kind: "maintenance", command: "grab" }, {}]) {
+      expect(runLabel(run({ ...one, endedAt }), say as never)).toMatch(/^fin /); // french-ok: the rendered word
+    }
   });
 });
