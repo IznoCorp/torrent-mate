@@ -268,9 +268,7 @@ _KEPT = "SELECT followed_id, account_id, last_aired, kept_at FROM long_wait_kept
 
 def _keep(world: World, side: Side, followed_id: int, account_id: str, aired: str, at: int) -> None:
     """Write one « Garder » of an environment."""
-    world.sql(
-        side, "acquire", "INSERT INTO long_wait_kept VALUES (?, ?, ?, ?)", followed_id, account_id, last_aired, at
-    )
+    world.sql(side, "acquire", "INSERT INTO long_wait_kept VALUES (?, ?, ?, ?)", followed_id, account_id, aired, at)
 
 
 def test_a_show_kept_in_the_preprod_is_not_proposed_again_in_production(world: World) -> None:
