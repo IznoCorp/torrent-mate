@@ -3917,7 +3917,8 @@
           "showSame": "La même série : {{title}}",
           "search": "Chercher une autre série",
           "notHeld": "{{title}} · nouvelle",
-          "searchNone": "Aucune série ne porte ce titre."
+          "searchNone": "Aucune série ne porte ce titre.",
+          "seasonsNone": "Les saisons de cette série ne peuvent pas être lues : le fournisseur ne répond pas, ou n'en liste aucune."
         },
         "lately": "Corrections récentes",
         "was": "{{title}} · avant : {{name}}",

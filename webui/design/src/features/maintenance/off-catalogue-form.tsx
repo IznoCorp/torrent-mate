@@ -157,6 +157,8 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
           <option value="">{say("form.choose")}</option>
           {offered.map((one) => <option key={one.season} value={one.season}>{one.name}</option>)}
         </select>
+        {other !== null && !seasons.isFetching && (seasons.isError || seasons.data?.seasons.length === 0)
+          ? <p className={fieldHint()} role="status">{say("form.seasonsNone")}</p> : null}
       </div>
       <div className={formField()}>
         <label htmlFor={`off-episode-${file.id}`}>{say(file.lastEpisode > file.episode ? "form.firstEpisode" : "form.episode")}</label>
