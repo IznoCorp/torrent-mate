@@ -23,3 +23,15 @@ Replaces « a show merely up to date stays followed » (2026-12-29).
   proposées à sortir du suivi. » Two years with nothing aired nor announced, counted from the later of the last aired episode and the day
   the person followed it: one card in « À traiter », « Garder » or « Ne plus suivre » in its panel, each follower for itself, no
   notification, nothing left by itself. « Garder » holds until a new episode airs (`personalscraper/app/acquisition/long_waits.py`).
+
+## A profile shared by several people
+
+Two people watch together on one Plex profile they share, beside their own: « [nous] avons aussi un compte en commun
+[…] peut-être qu'il faudrait prendre ça en compte ».
+
+- An Admin gives an account the shared profiles, none, one or several, on its panel in « Comptes »; one profile may be
+  given to several accounts. Only a profile of the owner's Plex Home that is no account's own identity is offered.
+- What is watched on it counts as the account's own viewing for the new seasons proposed, the suggestions drawn from
+  viewings and the titles seen, here as above.
+- It counts for nothing else: who sees what in « Lecture », the remote and the notifications stay on the account's own
+  Plex identity (`personalscraper/app/playback/shared.py`).

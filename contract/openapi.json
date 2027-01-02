@@ -10906,6 +10906,93 @@
         "x-unseeded": "invented: no account but the Plex owner exists yet (§ 17, demand D). The layer records the cut, ends the account's sessions — the maquette's one session is the identity dialled, whose next request then answers 401 — and refuses the account's sign-ins until the switch is back on"
       }
     },
+    "/accounts/{accountId}/shared-profiles/{profileId}": {
+      "put": {
+        "operationId": "setAccountSharedProfile",
+        "x-rights": "accounts.manage",
+        "summary": "Give an account a shared Plex profile, or take it back",
+        "description": "SEVERAL PEOPLE WATCH ON ONE PLEX PROFILE BESIDE THEIR OWN (the operator, 2027-01-02): what is watched on a profile an account was given counts as watched by that account, for the new seasons proposed, the suggestions drawn from viewings and the titles seen — never for who is shown what in « Lecture », the remote or the notifications. One profile may be given to several accounts. ADMIN ONLY: a caller whose role is not Admin is refused `account.profiles_admin_only` even holding `accounts.manage`, checked FIRST, before `account.unknown` (404). Giving a profile that is not in `Roster.plexProfiles` is refused `account.profile_unknown` (404); taking one back is not.",
+        "tags": [
+          "authentication"
+        ],
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the account"
+          },
+          {
+            "name": "profileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "the Plex profile"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shared": {
+                    "type": "boolean",
+                    "description": "true to give the account the profile, false to take it back; refused `request.invalid` when absent"
+                  }
+                },
+                "required": [
+                  "shared"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the account, with the profiles it now has",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer invents the profiles, as no account but the Plex owner exists yet, and keeps what each account was given"
+      }
+    },
     "/library/duplicates": {
       "get": {
         "operationId": "readLibraryDuplicates",
@@ -20480,6 +20567,13 @@
           "signInAllowed": {
             "type": "boolean",
             "description": "WHETHER THE ACCOUNT MAY SIGN IN — true for every account until an Admin cuts it in « Comptes » (`setAccountAccess`; the operator, 2026-10-04: « un toggle qui par défaut est actif (connexion autorisée) »). A new account, created or met at its first Plex sign-in, starts true. False: its sessions were all ended when it was cut, and every sign-in it attempts is refused `auth.access_disabled` until it is true again. The owner's is always true."
+          },
+          "sharedProfiles": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "THE SHARED PLEX PROFILES IT WAS GIVEN, by number (`Roster.plexProfiles`; the operator, 2027-01-02): what is watched on them counts as watched by this account. Absent for a caller who is not Admin"
           }
         },
         "required": [
@@ -20506,6 +20600,13 @@
             "items": {
               "$ref": "#/components/schemas/Role"
             }
+          },
+          "plexProfiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlexProfile"
+            },
+            "description": "the Plex profiles an account may be given; absent for a caller who is not Admin"
           }
         },
         "required": [
@@ -21559,6 +21660,8 @@
           "account.email_taken",
           "account.admin_untouchable",
           "account.last_admin",
+          "account.profiles_admin_only",
+          "account.profile_unknown",
           "account.access_admin_only",
           "account.owner_access",
           "account.own_access",
@@ -26163,6 +26266,23 @@
           "kind",
           "startMs",
           "endMs"
+        ]
+      },
+      "PlexProfile": {
+        "type": "object",
+        "description": "A Plex profile of the owner's Plex Home that is no account's own identity: one that accounts may share (`setAccountSharedProfile`).",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name in Plex"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ]
       }
     },

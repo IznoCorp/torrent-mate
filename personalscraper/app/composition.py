@@ -1973,7 +1973,8 @@ def _build_playback(
     from personalscraper.api.plex_playback import PlexPlayback  # noqa: PLC0415 — loaded where Plex is read
     from personalscraper.api.plex_remote import PlexRemote  # noqa: PLC0415 — idem
     from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — the library tree loads here
-    from personalscraper.app.playback.service import Link, PlaybackService, PlaybackView  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.service import PlaybackService, PlaybackView  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.shared import Link  # noqa: PLC0415 — idem
     from personalscraper.app.playback.shelf import PlexShelf  # noqa: PLC0415 — idem
     from personalscraper.app.remote.service import RemoteService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests

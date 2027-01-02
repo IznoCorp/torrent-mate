@@ -160,6 +160,40 @@ class PlaybackRepository:
         ).fetchone()
         return int(row[0])
 
+    # -- Shared profiles ----------------------------------------------------
+
+    @serialised
+    def shared_with(self, account_id: str) -> set[int]:
+        """Read the profiles an account was given beside its own.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            TorrentMate's numbers of them.
+        """
+        rows = self._conn.execute("SELECT person_id FROM shared_plex_profile WHERE account_id = ?", (account_id,))
+        return {int(row[0]) for row in rows}
+
+    @serialised
+    def set_shared(self, account_id: str, person_id: int, *, shared: bool) -> bool:
+        """Give an account a shared profile, or take it back.
+
+        Args:
+            account_id: The account.
+            person_id: TorrentMate's number of the profile.
+            shared: Give, or take back.
+
+        Returns:
+            Whether anything changed.
+        """
+        statement = (
+            "INSERT OR IGNORE INTO shared_plex_profile (account_id, person_id) VALUES (?, ?)"
+            if shared
+            else "DELETE FROM shared_plex_profile WHERE account_id = ? AND person_id = ?"
+        )
+        return self._conn.execute(statement, (account_id, person_id)).rowcount > 0
+
     # -- Devices ------------------------------------------------------------
 
     @serialised

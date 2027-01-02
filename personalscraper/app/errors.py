@@ -53,6 +53,8 @@ class RefusalCode(StrEnum):
     ACCOUNT_ADMIN_UNTOUCHABLE = "account.admin_untouchable"
     ACCOUNT_LAST_ADMIN = "account.last_admin"
     ACCOUNT_ACCESS_ADMIN_ONLY = "account.access_admin_only"
+    ACCOUNT_PROFILES_ADMIN_ONLY = "account.profiles_admin_only"
+    ACCOUNT_PROFILE_UNKNOWN = "account.profile_unknown"
     ACCOUNT_OWNER_ACCESS = "account.owner_access"
     ACCOUNT_OWN_ACCESS = "account.own_access"
     ACCOUNT_DELETE_ADMIN_ONLY = "account.delete_admin_only"

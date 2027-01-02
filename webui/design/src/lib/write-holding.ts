@@ -280,6 +280,11 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     saidAfterReload: true,
     why: "Cuts or restores an account's sign-in: it protects and destroys nothing that cannot be restored by the same operation.",
   },
+  setAccountSharedProfile: {
+    method: "PUT", template: "/accounts/{accountId}/shared-profiles/{profileId}", holding: "held",
+    settles: "/accounts/{accountId}/shared-profiles/{profileId}", replaces: true, saidAfterReload: true,
+    why: "Says whose viewings count for an account: nothing is lost, and the same button takes it back.",
+  },
   updateNotificationPreference: { method: "PUT", template: "/notifications/preferences/{type}", holding: "held", settles: "/notifications/preferences/{type}", replaces: true },
   registerPushDevice: { method: "POST", template: "/notifications/devices", holding: "held" },
   markNoticesRead: { method: "POST", template: "/notices/read", holding: "held" },

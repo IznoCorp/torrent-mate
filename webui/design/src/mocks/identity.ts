@@ -61,6 +61,8 @@ type Dialled = {
   accessCut: string[];
   /** Accounts whose sessions were ended by a cut, until their next sign-in opens one. */
   sessionsEnded: string[];
+  /** The shared Plex profiles each account was given, by account id. */
+  sharedProfiles: Record<string, number[]>;
   /** The languages accounts chose since the seed, by account id (`setOwnLanguage`). */
   languages: Record<string, Language>;
 };
@@ -126,6 +128,7 @@ function dials(): Dialled {
       assigned: {},
       accessCut: [],
       sessionsEnded: [],
+      sharedProfiles: {},
       languages: keptLanguages(),
     };
     dialled.set(held, found);
@@ -199,6 +202,11 @@ export const roster = {
     if (!state.sessionsEnded.includes(account.id)) state.sessionsEnded.push(account.id);
   },
   assign: (id: string, role: string) => { dials().assigned[id] = role; },
+  /** Gives an account a shared Plex profile, or takes it back. */
+  setShared: (id: string, profile: number, shared: boolean) => {
+    const given = (dials().sharedProfiles[id] ?? []).filter((one) => one !== profile);
+    dials().sharedProfiles[id] = shared ? [...given, profile] : given;
+  },
   /**
    * Cuts one account's access or gives it back (the operator, 2026-10-04). A
    * CUT ENDS EVERY SESSION OF THE ACCOUNT AT ONCE (Q4 = A); giving it back opens
@@ -212,6 +220,17 @@ export const roster = {
     if (!state.sessionsEnded.includes(id)) state.sessionsEnded.push(id);
   },
 };
+
+/**
+ * The shared Plex profiles one account was given.
+ *
+ * @param id The account.
+ * @returns Their numbers, in the order they are offered.
+ */
+export function sharedProfilesOf(id: string): number[] {
+  const given = dials().sharedProfiles[id] ?? [];
+  return ACCOUNTS.plexProfiles.map((one) => one.id).filter((one) => given.includes(one));
+}
 
 /**
  * Whether one account may sign in.
