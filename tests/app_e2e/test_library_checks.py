@@ -143,6 +143,9 @@ def test_a_check_launched_alone_lists_its_findings(
         _tap_in_panel(view, '[data-checkrun="poster_present"]')
         _work(play)
         view.until(_FILM, "Paper Lighthouse", sheet, part=_PANEL)
+        # The run over, the open panel offers it again without being opened again.
+        view.page.locator('[data-checkrun="poster_present"]').wait_for()
+        view.until(found, run, part=_PANEL)
         view.keep("findings")
         assert view.page.locator('[data-part="maintenance/check-finding"]').count() == 2
         assert view.page.evaluate(_OVERFLOWING) == 0
