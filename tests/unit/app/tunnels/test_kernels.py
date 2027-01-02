@@ -551,7 +551,7 @@ def test_a_sort_into_another_folder_than_the_one_held_tells_the_tunnel_nothing(c
 def test_a_sort_the_sorter_fails_tells_the_tunnel_nothing(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A sort that does not move the medium refuses the rung, and the tunnel learns nothing from it."""
     pack = _pack(config, "Silo.S01E01.mkv")
-    failed = SimpleNamespace(status="failed", message="disk full", source=pack, destination=None)
+    failed = SimpleNamespace(status="failed", message="disk full", source=pack, destination=None, code=None)
     monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
     tunnel = _tunnel()
 
@@ -660,7 +660,7 @@ def test_a_medium_already_in_its_category_passes_the_sort(config: Config) -> Non
 def test_the_sort_is_refused_on_a_medium_it_cannot_place(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A sort that does not move the medium refuses the rung."""
     medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
-    failed = MagicMock(status="error", message="disk read failed", source=medium)
+    failed = MagicMock(status="error", message="disk read failed", source=medium, error_class="OSError")
     monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
 
     with pytest.raises(RungRefused, match="sort error: disk read failed"):
@@ -1766,7 +1766,7 @@ def _refusing_sort(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[
         The call that refuses.
     """
     medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
-    failed = MagicMock(status="error", message="disk read failed", source=medium)
+    failed = MagicMock(status="error", message="disk read failed", source=medium, error_class="OSError")
     monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
     return lambda: _kernels(config).sort(_tunnel(), medium)
 
@@ -1932,6 +1932,88 @@ def test_each_refusal_the_engine_composed_carries_its_code_and_facts(
         refuse()
 
     assert (refused.value.code, refused.value.params) == (code, params)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "reason"),
+    [
+        (lambda config, mp: lambda: _kernels(config).ingest(_tunnel(), None), StepReasonCode.INGEST_NO_TORRENT_CLIENT),
+        (_refusing_a_torrent_still_downloading, StepReasonCode.INGEST_TORRENT_NOT_COMPLETED),
+    ],
+)
+def test_a_refused_ingest_says_why_where_the_journey_is_read(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: Callable[[Config, pytest.MonkeyPatch], Callable[[], object]],
+    reason: StepReasonCode,
+) -> None:
+    """The run's page named the cause, and the card of the same medium said only that the step failed.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        scenario: The refusal.
+        reason: What the card words.
+    """
+    refuse = scenario(config, monkeypatch)
+
+    with pytest.raises(RungRefused) as refused:
+        refuse()
+
+    assert refused.value.step_reason == StepReason(reason)
+
+
+@pytest.mark.parametrize(
+    ("status", "fields", "reason"),
+    [
+        (
+            "error",
+            {"error_class": "PermissionError", "code": None},
+            StepReason(StepReasonCode.SORT_FAILED, {"name": "Inception.2010", "errorClass": "PermissionError"}),
+        ),
+        (
+            "skipped",
+            {"error_class": None, "code": StepReasonCode.SORT_ALREADY_EXISTS},
+            StepReason(StepReasonCode.SORT_ALREADY_EXISTS, {"name": "Inception.2010"}),
+        ),
+    ],
+)
+def test_a_refused_sort_says_why_where_the_journey_is_read(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    fields: dict[str, object],
+    reason: StepReason,
+) -> None:
+    """The sorter knew why, and the card said only that the step failed.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        status: What the sorter answered.
+        fields: What it said beside.
+        reason: What the card words.
+    """
+    medium = _folder(config, "097-TEMP", "Inception.2010")
+    answer = MagicMock(status=status, message="refused", source=medium, **fields)
+    monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: answer)
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).sort(_tunnel(), medium)
+
+    assert refused.value.step_reason == reason
+
+
+def test_a_failed_enforce_says_its_first_problem_where_the_journey_is_read(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its report named the file, and the card said only that the step failed."""
+    refuse = _refusing_enforce(config, monkeypatch)
+
+    with pytest.raises(RungRefused) as refused:
+        refuse()
+
+    assert refused.value.step_reason == StepReason(StepReasonCode.ENFORCE_SANITIZE_FAILED, {"name": "a"})
 
 
 @pytest.mark.parametrize("scenario", [_refusing_verify, _refusing_verify_at_dispatch])

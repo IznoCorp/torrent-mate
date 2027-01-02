@@ -7,7 +7,7 @@ what plays and whether the last act was the reader's.
 
 A television is what it announces: a verb is offered when the server can honour it, by the device's own command,
 by its queue or by starting the neighbouring episode (``moving.py``), and an ability a device refused is withdrawn
-until its application changes; ``families.py`` holds what a device cannot announce. Nothing acts while
+until its application changes, and no brand, model nor version is a case of its own. Nothing acts while
 ``playback.remote`` is off, nor on a device the guard does not list (``conf/remote_scope.py``), nor on a phone, a
 tablet or a browser. Nothing here was tried on a real device.
 """
@@ -41,7 +41,6 @@ from personalscraper.app.playback.service import PlaybackView
 from personalscraper.app.playback.shelf import PlexShelf
 from personalscraper.app.remote.abilities import QUEUE_CHANGE, Abilities
 from personalscraper.app.remote.choosing import Chooser, Scope
-from personalscraper.app.remote.families import NOT_COMMANDED, required_version
 from personalscraper.app.remote.model import (
     Chapter,
     LastAct,
@@ -65,6 +64,9 @@ __all__ = ["RemoteService"]
 _LISTED_S: Final = 10.0
 #: How long a device not listed stays in the list after it was last heard of.
 _SEEN_S: Final = 30 * 86400.0
+
+#: The kinds that are watched on and never commanded.
+_NOT_COMMANDED: Final = frozenset({DeviceKind.PHONE, DeviceKind.TABLET, DeviceKind.BROWSER})
 #: Seconds a device's own word is good for, to the screens that only read it.
 _LINE_S: Final = 1.0
 #: Seconds during which a second « next » on the item just left is not sent: the device may not have moved yet.
@@ -215,14 +217,13 @@ class RemoteService:
     def read_devices(self, actor: Actor) -> list[RemoteDevice]:
         """List the televisions that may be commanded here.
 
-        One never ready is not listed, save one whose application is too old and that was heard playing at home.
-        Nor is one playing away from home.
+        One never ready is not listed: what Plex does not show does not exist here. Nor is one playing away from home.
 
         Args:
             actor: Who reads.
 
         Returns:
-            The ready ones first, Apple TVs before the others, then the latest heard of; none while the remote is off.
+            The ready ones first, then the latest heard of; none while the remote is off.
             A reader without ``playback.view`` is listed no screen away from home.
         """
         if self._remote is None:
@@ -237,18 +238,13 @@ class RemoteService:
             if not self._commanded_here(row):
                 continue
             away = now is not None and now.viewing.at_home is False
-            state: Literal["ready", "seen", "outdated"] = "ready"
-            needed = None
+            state: Literal["ready", "seen"] = "ready"
             if away or row.machine_id not in listed:
                 if row.seen_at <= self._clock() - _SEEN_S:
                     continue
-                needed = required_version(row)
-                if needed is not None and self._store.playback.last_at_home(row.id):
-                    state = "outdated"
-                elif row.listed_at is not None:
-                    state, needed = "seen", None
-                else:
+                if row.listed_at is None:
                     continue
+                state = "seen"
             # Without ``playback.view``, only the home's televisions: never a screen away from home.
             if not sees and away:
                 continue
@@ -258,17 +254,13 @@ class RemoteService:
                     state=state,
                     playing=None if now is None else self._reads.played(now.viewing, book, relayed=sees),
                     seen_at=row.seen_at,
-                    version=row.version if state == "outdated" else None,
-                    required_version=needed,
                     playing_state=None if now is None else _playing_state(now.state),
                 )
             )
-        return sorted(
-            found, key=lambda one: (one.state != "ready", one.device.kind is not DeviceKind.APPLE_TV, -one.seen_at)
-        )
+        return sorted(found, key=lambda one: (one.state != "ready", -one.seen_at))
 
     def ever_ready(self) -> bool:
-        """Say whether any television has ever taken commands here: until then there is no remote to offer.
+        """Say whether any television has ever taken commands here: until then a sheet offers nothing to start.
 
         Returns:
             That; ``False`` while the remote is off.
@@ -319,9 +311,7 @@ class RemoteService:
             self._listed_here(row)
             there = self._playing_on(row)
             away = there is not None and there.viewing.at_home is False
-            # A television whose application is too old is not listed by Plex, and its state is said all the same.
-            outdated = required_version(row) is not None and bool(self._store.playback.last_at_home(row.id))
-            if away or (row.machine_id not in self._listed() and not outdated and row.listed_at is None):
+            if away or (row.machine_id not in self._listed() and row.listed_at is None):
                 raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device cannot be commanded.")
         return self._remote_of(actor, row)
 
@@ -630,7 +620,7 @@ class RemoteService:
         Returns:
             Whether the guard lists it and it is no phone, tablet or browser.
         """
-        return self._may(row.machine_id) and row.kind not in NOT_COMMANDED
+        return self._may(row.machine_id) and row.kind not in _NOT_COMMANDED
 
     def _listed_here(self, row: DeviceRow) -> None:
         """Refuse a device that is not commanded here.
@@ -734,11 +724,8 @@ class RemoteService:
 
         Raises:
             AppNotFound: ``remote.device_gone``.
-            AppConflict: ``remote.outdated``.
         """
         found = self._listed().get(row.machine_id)
-        if found is None and required_version(row) is not None:
-            raise _refusal(AppConflict, RefusalCode.REMOTE_OUTDATED, "The device's application is too old.")
         if found is None:
             raise _refusal(AppNotFound, RefusalCode.REMOTE_DEVICE_GONE, "Plex does not list this device.")
         return found
@@ -832,10 +819,7 @@ class RemoteService:
             return empty
         player = self._listed().get(row.machine_id)
         if player is None:
-            needed = required_version(row)
-            if needed is None:
-                return empty
-            return _replace(empty, state="outdated", version=row.version, required_version=needed)
+            return empty
         sent, line = self._read_line(self._remote, row.machine_id)
         if sent is not Sent.ACCEPTED:
             return empty

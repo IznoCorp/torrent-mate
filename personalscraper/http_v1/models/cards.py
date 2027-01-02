@@ -296,7 +296,8 @@ class JourneyStageModel(ContractModel):
         ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).
         provider: For ``provider_unreachable``, the provider that does not answer.
         size: For ``library_full``, the bytes the medium needs.
-        disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.
+        disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma. For
+            ``library_full``, the one disk that must have the room, where a copy in place keeps its own.
         disk_state: For ``content_missing``, what is wrong with it.
         client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or
             its address, banned for a while; ``None`` when it does not answer.
@@ -916,7 +917,7 @@ def _details(details: BlockDetails) -> dict[str, Any]:
         # A block on a volume waits for its mount: the disk is known by its mount point's name.
         named["disk"] = volume.rsplit("/", 1)[-1]
         named["disk_state"] = "absent"
-    elif "disk_state" in named and isinstance(details.get("disk"), str):
+    elif ("disk_state" in named or "size_gb" in details) and isinstance(details.get("disk"), str):
         named["disk"] = details["disk"]
     return named
 

@@ -188,7 +188,7 @@ describe("the remote's right alone", () => {
     [remoteDevicesQuery.queryKey, { devices: [
       { device: { id: 2, name: "Télé de la chambre", kind: "television" }, state: "ready", seenAt: 0,
         playing: { kind: "movie", title: "Minuit à Port-Clair", year: 2024 } },
-      { device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", seenAt: 0 },
+      { device: { id: 1, name: "Télé du salon", kind: "television" }, state: "ready", seenAt: 0 },
     ] }],
   ]);
 

@@ -27,12 +27,13 @@
       "item_failed": "{{name}}: arrival failed ({{errorClass}})",
       "aborted_one": "Arrival stopped after {{count}} item ({{errorClass}})",
       "aborted_other": "Arrival stopped after {{count}} items ({{errorClass}})",
-      "no_torrent_client": "No torrent client is configured",
+      "no_torrent_client": "No torrent client is configured: nothing can be copied. Configure one, then run again.",
       "client_off": "The torrent client is switched off: no download to pick up",
       "client_locked_out": "The torrent client locked the access",
       "client_auth_refused": "The torrent client refused the sign-in (code {{status}})",
       "client_unreachable": "The torrent client does not answer",
-      "failed": "The arrival of downloads failed ({{errorClass}})"
+      "failed": "The arrival of downloads failed ({{errorClass}})",
+      "torrent_not_completed": "The download is not finished in the torrent client: it cannot be copied. Let it finish, then run again."
     },
     "sort": {
       "moved": "{{name}} → sorted into {{destination}}",
@@ -135,7 +136,9 @@
       "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
       "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun.",
       "identity_mismatch": "{{name}}: left as it was, nothing was changed. Its recorded id names “{{fetched}}”, not this folder. Correct its identification from its sheet.",
-      "low_confidence": "{{name}}: left as it was, no match is sure enough."
+      "low_confidence": "{{name}}: left as it was, no match is sure enough.",
+      "key_refused": "Identification impossible: {{providerSaid}} refuses the saved key. Replace it in Settings, then run again.",
+      "question_unwritten": "The identification needs your choice, but the question could not be saved. Run the step again: it will be asked anew."
     },
     "cleanup": {
       "removed": "Removed: {{path}}",
@@ -242,7 +245,8 @@
       "merge_backup_left": "The former files of an interrupted filing are kept in {{path}}: nothing proves they are duplicates. Compare them with the library's, put back those that are missing, delete this folder, then relaunch."
     },
     "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
-    "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was."
+    "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
+    "nfo_no_id": "“{{name}}”: its information file holds no identifier, so nothing tells whether Plex recognised it. Correct its identification, then run again."
   },
   "errorClass": {
     "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
@@ -305,6 +309,12 @@
       "ingest": {
         "size_differs": {
           "unknown": "the video is not its whole size on the disk; goes on by itself once it is"
+        },
+        "no_torrent_client": {
+          "unknown": "no torrent client is configured; configure one, then run again"
+        },
+        "torrent_not_completed": {
+          "unknown": "download not finished; let it finish, then run again"
         }
       },
       "not_a_medium": {
@@ -409,7 +419,16 @@
           "unread": "this file could not be read to its end",
           "beside": "the same episode is already there, cut another way",
           "unknown": "this file is not the whole work"
+        },
+        "key_refused": {
+          "unknown": "{{providerSaid}} refuses the saved key; replace it, then run again"
+        },
+        "question_unwritten": {
+          "unknown": "the question could not be saved; run again, it will be asked"
         }
+      },
+      "nfo_no_id": {
+        "unknown": "its information file holds no identifier to compare; correct its identification"
       }
     }
   },

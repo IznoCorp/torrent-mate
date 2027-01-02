@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from personalscraper.acquire.domain import SeasonReason
@@ -162,6 +164,29 @@ def test_a_disk_with_no_room_says_how_much_the_medium_needs() -> None:
     [rung] = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)["ladder"]
 
     assert rung["size"] == 4.5 * 1024**3
+
+
+def test_the_one_disk_that_lacks_the_room_is_named() -> None:
+    """A copy in place keeps its disk: the card said no disk had room, when that one alone was full."""
+    details = {"size_gb": 4.5, "needed_gb": 104.5, "disk": "disk_b"}
+    stage = Stage(
+        LadderRung.SHELVED,
+        StageState.BLOCKED,
+        at=5,
+        reason=BlockReason.LIBRARY_FULL,
+        resumes=Resumes.AUTO,
+        blocked_since=4,
+        details=details,
+    )
+    anywhere = dataclasses.replace(stage, details={**details, "disk": None})
+
+    [named] = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)["ladder"]
+    [any_disk] = QueueCardModel.from_card(_card(ladder=(anywhere,))).model_dump(by_alias=True, exclude_unset=True)[
+        "ladder"
+    ]
+
+    assert named["disk"] == "disk_b"
+    assert "disk" not in any_disk
 
 
 def test_the_rung_of_the_choice_names_the_trackers_that_did_not_answer() -> None:

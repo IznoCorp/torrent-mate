@@ -73,13 +73,29 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
     return state?.status === "error" && Date.now() - state.errorUpdatedAt < FAILED_REST_MS;
   };
 
+  // A PANEL OF FACTS OPENED BEFORE A NEED LANDED is drawn again once it has: a producer that answers without the read
+  // said « runs automatically » over a detection switched off, for as long as the panel stayed. ITS NEEDS ALONE: what
+  // it draws beyond them is read by the blocks that draw it.
+  const neverLanded = (kind: string, subject: string): Set<string> => new Set(followsEvents(kind)
+    ? needsFor(kind, subject)
+      .filter((need) => {
+        const state = queryClient.getQueryState(need.queryKey);
+        return state?.data === undefined && state?.status !== "error";
+      })
+      .map((need) => hashKey(need.queryKey))
+    : []);
+
   function readStaleNeeds(kind: string, subject: string, asked = false): void {
+    const unread = asked ? new Set<string>() : neverLanded(kind, subject);
     const stale = drawn(kind, subject)
-      .filter((need) => mayRead(need, heldRights) && isStale(need.queryKey) && (asked || !justFailed(need.queryKey)));
+      .filter((need) => mayRead(need, heldRights) && (isStale(need.queryKey) || unread.has(hashKey(need.queryKey)))
+        && (asked || !justFailed(need.queryKey)));
     if (stale.length === 0) return;
     void Promise.all(stale.map((required) => queryClient.prefetchQuery(required))).then(() => {
-      // A READ THAT FAILED IS STILL STALE: the panel keeps what it says, and is not asked again in a loop.
-      if (stale.every((required) => isStale(required.queryKey)) || isTypingInPanel()) return;
+      // A READ THAT FAILED IS STILL STALE, or has still not landed: the panel keeps what it says, and is not asked again
+      // in a loop.
+      if (stale.every((required) => isStale(required.queryKey)
+        || queryClient.getQueryData(required.queryKey) === undefined) || isTypingInPanel()) return;
       const open = host.open();
       if (open?.kind === kind && open.subject === subject) host.redraw();
     });

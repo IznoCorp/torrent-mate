@@ -27,12 +27,13 @@
       "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
       "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
       "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
-      "no_torrent_client": "Aucun client de torrents n'est configuré",
+      "no_torrent_client": "Aucun client de torrents n'est configuré : rien ne peut être copié. Configurez-en un, puis relancez.",
       "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
       "client_locked_out": "Le client de torrents a verrouillé l'accès",
       "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
       "client_unreachable": "Le client de torrents ne répond pas",
-      "failed": "L'arrivée des téléchargements a échoué ({{errorClass}})"
+      "failed": "L'arrivée des téléchargements a échoué ({{errorClass}})",
+      "torrent_not_completed": "Le téléchargement n'est pas terminé dans le client de torrents : impossible de le copier. Laissez-le finir, puis relancez."
     },
     "sort": {
       "moved": "{{name}} → rangé dans {{destination}}",
@@ -135,7 +136,9 @@
       "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
       "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez.",
       "identity_mismatch": "{{name}} : laissé tel quel, rien n'a été modifié. L'identifiant enregistré désigne « {{fetched}} », pas ce dossier. Corrigez son identification depuis sa fiche.",
-      "low_confidence": "{{name}} : laissé tel quel, aucune correspondance n'est assez sûre."
+      "low_confidence": "{{name}} : laissé tel quel, aucune correspondance n'est assez sûre.",
+      "key_refused": "Identification impossible : {{providerSaid}} refuse la clé enregistrée. Remplacez-la dans Réglages, puis relancez.",
+      "question_unwritten": "L'identification demande votre choix, mais la question n'a pas pu être enregistrée. Relancez l'étape : elle sera posée à nouveau."
     },
     "cleanup": {
       "removed": "Retiré : {{path}}",
@@ -242,7 +245,8 @@
       "merge_backup_left": "Les anciens fichiers d'un rangement interrompu sont gardés dans {{path}} : rien ne prouve qu'ils sont en double. Comparez-les à ceux de la médiathèque, remettez en place ceux qui manquent, supprimez ce dossier, puis relancez."
     },
     "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
-    "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était."
+    "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
+    "nfo_no_id": "« {{name}} » : sa fiche ne porte aucun identifiant, impossible de dire si Plex l'a bien reconnu. Corrigez son identification, puis relancez."
   },
   "errorClass": {
     "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",
@@ -305,6 +309,12 @@
       "ingest": {
         "size_differs": {
           "unknown": "la vidéo n'a pas sa taille entière sur le disque ; reprend seul quand elle l'aura"
+        },
+        "no_torrent_client": {
+          "unknown": "aucun client de torrents n'est configuré ; configurez-en un, puis relancez"
+        },
+        "torrent_not_completed": {
+          "unknown": "téléchargement pas terminé ; laissez-le finir, puis relancez"
         }
       },
       "not_a_medium": {
@@ -409,7 +419,16 @@
           "unread": "impossible de lire ce fichier jusqu'au bout",
           "beside": "le même épisode est déjà là, découpé autrement",
           "unknown": "ce fichier n'est pas l'œuvre entière"
+        },
+        "key_refused": {
+          "unknown": "{{providerSaid}} refuse la clé enregistrée ; remplacez-la, puis relancez"
+        },
+        "question_unwritten": {
+          "unknown": "la question n'a pas pu être enregistrée ; relancez, elle sera posée"
         }
+      },
+      "nfo_no_id": {
+        "unknown": "sa fiche ne porte aucun identifiant à comparer ; corrigez son identification"
       }
     }
   },
