@@ -18,6 +18,7 @@ before is not held.
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
@@ -244,6 +245,21 @@ class StandingProofs:
             log.warning("quiet_nights.proof_unread", proof=proof, exc_info=True)
             return True
 
+    def _still_held(self, arrival: str) -> bool:
+        """Whether what a filing brought is still there to be announced.
+
+        Args:
+            arrival: ``<journey, or nothing>|<folder, or nothing>``.
+
+        Returns:
+            ``False`` once its journey is closed, or once its folder is gone from a category's folder that is read.
+        """
+        journey, _, folder = arrival.partition("|")
+        if journey and not self._journey_word(journey):
+            return False
+        # Gone only where its category's folder is read without it: a disk not mounted says nothing.
+        return not folder or Path(folder).exists() or not Path(folder).parent.is_dir()
+
     def _stands(self, proof: str, held_at: float) -> bool:
         """Read what a proof names.
 
@@ -274,12 +290,12 @@ class StandingProofs:
             return row is None or getattr(row, field) is not None
         if kind == "to_handle" and self._waiting is not None:
             return any(item.key == subject for item in self._waiting())
-        if kind == "journey":
-            return self._journey_word(subject)
-        if kind == "file":
-            path = Path(subject)
-            # Gone only where its category's folder is read without it: a disk not mounted says nothing.
-            return path.exists() or not path.parent.is_dir()
+        if kind == "room":
+            needed, _, disk = subject.partition("|")
+            # A disk that cannot be read raises, and is told.
+            return shutil.disk_usage(disk).free < int(needed)
+        if kind == "arrival":
+            return self._still_held(subject)
         return True
 
 

@@ -1136,7 +1136,6 @@ class PushRelay:
                 waiting.forget(key)
             self._telling.discard(key)
 
-        gone_with = None if arrival.folder is None else f"file:{arrival.folder}"
         told = self._relay(
             _ARRIVED,
             code,
@@ -1147,7 +1146,8 @@ class PushRelay:
             settled=settled,
             resent=resent,
             only=lambda: arrival.accounts,
-            proof=gone_with if arrival.journey_id is None else f"journey:{arrival.journey_id}",
+            # Both: a journey that is done is never closed, whatever becomes of the folder it filed into.
+            proof=f"arrival:{arrival.journey_id or ''}|{arrival.folder or ''}",
         )
         if not told:
             self._telling.discard(key)
@@ -1432,6 +1432,8 @@ class PushRelay:
             object_key=f"{disk}:{said}",
             settled=settled,
             only=lambda: accounts,
+            # The floor is the download's, which the disk may be over its own of: the room is read again.
+            proof=None if unread else f"room:{event.threshold_bytes}|{event.disk_path}",
         )
 
     def _disk_settled(self, event: DiskFullWarning) -> Callable[[bool], None]:
@@ -1689,7 +1691,9 @@ class PushRelay:
             if taken and memory is not None:
                 memory.remember(HEALTH_FINDING, sorted({*told, *found}), UNTIL_REARMED_S)
 
-        service = params.get("service")
+        # One alone is about what it names, as it is when said among others: it takes the same place on a screen.
+        alone_of = found[0].partition(":")[2] if len(found) == 1 else ""
+        object_key = alone_of or (None if params.get("service") is None else str(params["service"]))
         link = _MAINTENANCE_LINK if code in _LISTED_BY_MAINTENANCE else _SYSTEM_LINK
         proofs = [None if memory is None else f"health:{fact}" for fact in found]
         parts = []
@@ -1704,7 +1708,7 @@ class PushRelay:
             code,
             lambda: params,
             link,
-            object_key=None if service is None else str(service),
+            object_key=object_key,
             settled=settled,
             proof=proofs[0] if len(proofs) == 1 else None,
             parts=parts,

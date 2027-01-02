@@ -315,7 +315,7 @@ def test_the_morning_reads_what_still_stands_from_the_environment_s_own_stores(
                 ),
             )
         channel.notify_account(
-            "account-admin", PushMessage(code="acquisition.arrived", tag="a", proof="journey:no-such-journey")
+            "account-admin", PushMessage(code="acquisition.arrived", tag="a", proof="arrival:no-such-journey|")
         )
     assert push.sent == []
     with closing(build_acquire_store(test_config.acquire)) as acquire:

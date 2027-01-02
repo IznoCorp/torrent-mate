@@ -46,6 +46,7 @@ from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import Language
+from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.push.dispatch import DispatchReport, PushDispatcher
 
 _HOUSEHOLD = ZoneInfo("Europe/Paris")
@@ -360,7 +361,7 @@ def test_what_is_no_longer_true_by_morning_is_not_told(night: _Night, tmp_path: 
     night.push(_OTHER, "system.run_failed.job", key="search", proof="job:search", job="search")
     night.push(_OTHER, "system.service_down.log_errors", proof="health:system.service_down.log_errors")
     night.push(_OTHER, "acquisition.to_handle", key="j1", proof="to_handle:j1", title="The Quiet Harbour")
-    night.push(_OTHER, "acquisition.arrived", key="a", proof=f"file:{folder}", title="Lantern Street")
+    night.push(_OTHER, "acquisition.arrived", key="a", proof=f"arrival:|{folder}", title="Lantern Street")
     night.push(_OTHER, "tracker.ratio_low", key="t1", proof="ratio:t1", tracker="t1")
     night.push(_OTHER, "tracker.disabled", key="t1", proof="tracker:t1", tracker="t1")
 
@@ -620,3 +621,35 @@ def test_the_event_bus_of_a_process_holds_too(night: _Night) -> None:
     relay.close()
 
     assert night.rung == []
+
+
+def test_a_disk_gone_alone_and_then_with_another_is_counted_once(night: _Night) -> None:
+    """Disk A unmounted at 23:00, then A and B at 2:00: two things in the morning, not three."""
+    relay = _relay(night)
+    relay.push_health_finding("system.service_down.disk_unmounted", {"disk": "disk_a"})
+    night.clock.now = _at(5, 2)
+    relay.push_health_finding("system.service_down.disks_unmounted", {"disk": "disk_a, disk_b"})
+    relay.close()
+
+    night.clock.now = _at(5, 8, 30)
+    night.tell()
+
+    assert [message.params["count"] for token, message in night.sender.sent if token == "tablet"] == [2]
+
+
+@pytest.mark.parametrize(("needed", "told"), [(1, False), (10**18, True)])
+def test_a_followed_download_whose_room_came_back_is_not_told(
+    night: _Night, tmp_path: Path, needed: int, told: bool
+) -> None:
+    """The room is read at 8:30 under the floor that download needs, which the disk's own floor says nothing of."""
+    relay = _relay(night)
+    relay.on_disk_full(
+        DiskFullWarning(disk_path=tmp_path, free_bytes=0, threshold_bytes=needed, items=("Lantern Street",))
+    )
+    relay.close()
+    assert night.rung == []
+
+    night.clock.now = _at(5, 8, 30)
+    night.tell()
+
+    assert bool(night.rung) is told
