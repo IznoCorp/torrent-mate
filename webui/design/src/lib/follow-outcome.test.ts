@@ -53,6 +53,10 @@ function expected(pair: readonly string[]): Said {
     const [limit] = limits;
     return { word: off ? `hors profil et ${LIMIT_WORDS[limit]}` : LIMIT_WORDS[limit], says: LIMIT_SAID[limit] }; // french-ok: idem
   }
+  // THE ONE DEMAND THAT REFUSED THEM ALL is named as its sentence names it.
+  const sole = left.length === left.filter((cause) => cause === left[0]).length ? left[0] : null;
+  if (sole === "language") return { word: "aucune en français", says: /aucune? en français|pas en français/ }; // french-ok: idem
+  if (sole === "stereo_3d") return { word: "en 3D", says: /en 3D/ };
   // french-ok: idem
   if (off) return { word: "hors profil", says: /profil|en français|gardée? pour ce titre|en 3D/ };
   // french-ok: idem

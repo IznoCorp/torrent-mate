@@ -14,7 +14,7 @@ describe("where a setting's value may break", () => {
   });
 
   it("adds no cut to a sentence: its spaces are its own", () => {
-    expect("chaque jour à 03 h 00".split(VALUE_BREAKS)).toEqual(["chaque jour à 03 h 00"]); // french-ok: a rendered schedule, as the row draws it
+    expect("chaque jour à 3 h 00".split(VALUE_BREAKS)).toEqual(["chaque jour à 3 h 00"]); // french-ok: a rendered schedule, as the row draws it
   });
 });
 

@@ -152,15 +152,21 @@ export const deckPile = cva(
 /**
  * One card of the pile. The cards behind say « there is more » without costing
  * a pixel of the card being read, and one joining the back rises from under the
- * deck. The two curves differ on purpose: the card settles a touch after it has
- * finished fading, which reads as picked up rather than snapped.
+ * deck. The two curves differ on purpose: the card settles a touch after its
+ * shade has gone, which reads as picked up rather than snapped.
+ *
+ * NO CARD DRAWN IS SEEN THROUGH (the operator, 2027-01-02): at 0.75 and 0.45 the one below showed while they came up.
+ * Their depth is their size, their place, and a veil of the page's own colour over what they hold. The third alone,
+ * wholly behind the others, fades in.
  */
 export const deckCardFrame = cva(
   "dcard absolute inset-0 flex flex-col border border-border rounded-4 bg-card overflow-hidden " +
     "[box-shadow:var(--mq-shadow-pop)] origin-[50%_100%] will-change-transform " +
     "[transition:transform_var(--duration-4)_var(--ease-emphasized),opacity_var(--duration-3)_var(--ease-standard)] " +
-    "data-[depth='1']:[transform:translateY(9px)_scale(0.955)] data-[depth='1']:opacity-75 " +
-    "data-[depth='2']:[transform:translateY(18px)_scale(0.91)] data-[depth='2']:opacity-45 " +
+    "after:content-[''] after:absolute after:inset-0 after:pointer-events-none after:bg-background after:opacity-0 " +
+    "after:[transition:opacity_var(--duration-3)_var(--ease-standard)] " +
+    "data-[depth='1']:[transform:translateY(9px)_scale(0.955)] data-[depth='1']:after:opacity-30 " +
+    "data-[depth='2']:[transform:translateY(18px)_scale(0.91)] data-[depth='2']:after:opacity-55 " +
     "data-[depth='3']:[transform:translateY(30px)_scale(0.86)] data-[depth='3']:opacity-0 " +
     // THE WORDS ARE THE TOP CARD'S ALONE: the strip a card behind shows under the pile says « there is more », and
     // the last line of its words was cut there by the pile's edge.

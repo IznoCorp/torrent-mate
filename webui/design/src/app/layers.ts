@@ -184,6 +184,15 @@ export function unwindLayer(name: string): void {
   }
 }
 
+/**
+ * Whether an entry is being taken back: what is written now would be overtaken by the move.
+ *
+ * @returns True until it lands.
+ */
+export function entryUnwinding(): boolean {
+  return unwindInProgress > 0;
+}
+
 /* A settlement of SEVERAL entries at once (the bridge's `rewind`) announces
    itself through the same latch — and raises it by ONE, never by the number of
    entries: the browser coalesces a multi-entry traversal into a SINGLE popstate,

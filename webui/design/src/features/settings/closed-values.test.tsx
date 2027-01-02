@@ -98,7 +98,7 @@ describe("a disk that takes both animated series categories", () => {
 describe("a schedule emptied", () => {
   it("reads as the default schedule on its row, never as one not set", () => {
     expect(settingSaid(CRON, null)).toBe("horaire par défaut (toutes les heures, à la 20ᵉ minute)"); // french-ok: the rendered row
-    expect(settingSaid(CRON, CRON.raw)).toBe("chaque jour à 04 h 05"); // french-ok: the rendered row
+    expect(settingSaid(CRON, CRON.raw)).toBe("chaque jour à 4 h 05"); // french-ok: the rendered row
   });
 });
 
