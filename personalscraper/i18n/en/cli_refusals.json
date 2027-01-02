@@ -184,20 +184,20 @@
     "not_at_plex": "This journey no longer awaits an answer about the Plex match.",
     "not_closed": "This journey is not closed: there is no closure to mark seen.",
     "running": "This journey is running: it is abandoned once it stops.",
-    "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
+    "not_filed": "This journey's title is not filed: its folder in the sorting area is discarded instead.",
     "year_not_awaited": "This journey waits on no year: another cause blocks it, or it goes on.",
     "audio_not_awaited": "This journey is not asking anything about its files (any more).",
     "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm.",
     "plex_match_changed": "Plex shows another match than the one you answered."
   },
   "tunnel": {
-    "medium_filed": "The tunnel's medium is filed: it left the sorting area."
+    "medium_filed": "This title is filed: it left the sorting area."
   },
   "decision": {
     "not_found": "No decision matches this id.",
     "not_pending": "This decision is already settled.",
     "not_settled": "This decision is not settled that way: no operator resolved it, or it still waits.",
-    "started": "The tunnel carrying this decision's medium has started its identification.",
+    "started": "The identification of this decision's title has already started.",
     "filing": "The title is being filed: it is corrected once it is in the library.",
     "folder_taken": "The title's library folder is another decision's.",
     "medium_gone": "Nothing being processed and no folder of the sorting area holds this decision's title."
