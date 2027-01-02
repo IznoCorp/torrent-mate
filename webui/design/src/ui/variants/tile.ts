@@ -61,7 +61,7 @@ export const tilePoster = cva(
 
 /** The title, whole: it wraps under the poster rather than being cut (§ 12). */
 export const tileTitle = cva("nm block text-2 mt-2 [overflow-wrap:anywhere]", {
-  variants: { muted: { true: "opacity-[0.55]" } },
+  variants: { muted: { true: "text-muted-foreground" } },
 });
 
 /** The line under the title, on one line, its figures aligned. */

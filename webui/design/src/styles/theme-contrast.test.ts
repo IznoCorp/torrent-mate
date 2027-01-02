@@ -64,6 +64,25 @@ describe("the notice of a lost connection", () => {
   });
 });
 
+const between = (word: number[], under: number[]) =>
+  (Math.max(luminance(word), luminance(under)) + 0.05) / (Math.min(luminance(word), luminance(under)) + 0.05);
+/** `part` of a tone over a ground, as the browser mixes them. */
+const tint = (tone: number[], part: number, under: number[]) =>
+  tone.map((v, at) => linear(part * encoded(v) + (1 - part) * encoded(under[at])));
+
+describe.each([["dark", dark], ["light", light]])("in the %s theme", (_, theme) => {
+  // A tone whose text is the mark itself is declared so, by reference.
+  const word = (tone: string) => token(theme.includes(`--color-${tone}-text: var(`) ? tone : `${tone}-text`, theme);
+
+  it.each(["success", "warning", "danger", "info", "waiting", "upcoming"])("the %s word reads at 4.5:1 on its own chip", (tone) => {
+    expect(between(word(tone), tint(token(tone, theme), 0.2, token("card", theme)))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the title written where a poster is missing reads at 4.5:1 halfway up its ground", () => {
+    expect(between(token("poster-word", theme), tint(token("primary", theme), 0.25, token("card", theme)))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 /* A SIGNAL IS NOT AN INK. The mark's amber, green and orange are made for a dot or a fill: as words on white they read
  * 2.2 to 3.7. Words take the tone's own text token; an icon keeps the mark.
  */

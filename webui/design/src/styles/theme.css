@@ -254,6 +254,8 @@
     --color-popover: oklch(0.186 0.005 286);
     --color-muted: oklch(0.246 0.006 286);
     --color-muted-foreground: oklch(0.7 0.012 286);
+    /* The title written where a poster is missing: on a ground half the mark's own, where the muted word read at 3. */
+    --color-poster-word: oklch(0.84 0.01 286);
     --color-border: oklch(0.279 0.008 286);
     --color-primary: oklch(0.808 0.158 79);
     /* The brand tone has two jobs one colour cannot do (the same lesson the
@@ -348,6 +350,7 @@
   --color-muted: oklch(0.967 0.002 286);
   /* 4.5:1 on the muted ground too, where a neutral chip writes it: a hundredth above, it read 4.38. */
   --color-muted-foreground: oklch(0.505 0.01 286);
+  --color-poster-word: oklch(0.42 0.01 286);
   --color-border: oklch(0.91 0.004 286);
   --color-primary: oklch(0.76 0.155 70);
   --color-primary-text: oklch(0.5 0.13 70);
