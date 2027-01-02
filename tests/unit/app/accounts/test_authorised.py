@@ -36,7 +36,7 @@ class _RecordingLimiter(SlidingWindowRateLimiter):
     """A password limiter recording every key it is asked about.
 
     Attributes:
-        asked: The keys passed to :meth:`allow` or :meth:`record_failure`, in order.
+        asked: The keys passed to :meth:`take`, in order.
     """
 
     def __init__(self) -> None:
@@ -44,7 +44,7 @@ class _RecordingLimiter(SlidingWindowRateLimiter):
         super().__init__()
         self.asked: list[str] = []
 
-    def allow(self, key: str) -> bool:
+    def take(self, key: str) -> float | None:
         """Record the key, then answer as the real limiter.
 
         Args:
@@ -54,16 +54,7 @@ class _RecordingLimiter(SlidingWindowRateLimiter):
             The real limiter's answer.
         """
         self.asked.append(key)
-        return super().allow(key)
-
-    def record_failure(self, key: str) -> None:
-        """Record the key, then count the failure as the real limiter.
-
-        Args:
-            key: The limited key.
-        """
-        self.asked.append(key)
-        super().record_failure(key)
+        return super().take(key)
 
 
 @pytest.fixture

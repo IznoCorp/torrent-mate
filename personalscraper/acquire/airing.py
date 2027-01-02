@@ -53,16 +53,16 @@ class TmdbTvPoller(TvDetailsProvider, EpisodeFetcher, Protocol):
     """The two capabilities the poll asks of the TMDB provider for a TMDB-only show."""
 
 
-def _is_tmdb(provider: object) -> bool:
-    """Return whether *provider* is the registry's TMDB provider (its own numbering, its own ids).
+def _is_tvdb(provider: object) -> bool:
+    """Return whether *provider* is the registry's TVDB provider, the one a TVDB id is asked of.
 
     Args:
         provider: A provider of a chain.
 
     Returns:
-        ``True`` for the ``"tmdb"`` provider.
+        ``True`` for the ``"tvdb"`` provider.
     """
-    return getattr(provider, "provider_name", None) == "tmdb"
+    return getattr(provider, "provider_name", None) == "tvdb"
 
 
 # ---------------------------------------------------------------------------
@@ -181,23 +181,22 @@ def poll_catalog(
             continue
 
         # The id handed to a provider is the one of ITS namespace. A show on
-        # TVDB keeps the TVDB chain; a show TMDB alone knows (L'empire LVMH,
+        # TVDB is asked of TVDB alone; a show TMDB alone knows (L'empire LVMH,
         # 2026-12-12) is polled through TMDB with its TMDB id — skipping it left
         # a requested show with no catalogue and no wanted row, for good.
         fetch_season: Callable[[int], list[EpisodeInfo]]
         try:
             if tvdb_id is not None:
-                # A show followed by its TVDB id is read in TVDB's numbering or not at all: with
-                # TVDB's circuit open the chain holds TMDB alone, and TMDB numbers the seasons and
-                # episodes otherwise, so the poll would hand back another numbering for the cache
-                # to replace the TVDB one with.
+                # A show followed by its TVDB id is read at TVDB or not at all: another source would
+                # read the id as its own, and TMDB numbers the seasons and episodes otherwise, so the
+                # poll would hand back another numbering for the cache to replace the TVDB one with.
                 tv_providers = [
                     p
                     for p in cast(
                         list[TvDetailsProvider],
                         list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
                     )
-                    if not _is_tmdb(p)
+                    if _is_tvdb(p)
                 ]
                 if not tv_providers:
                     log.warning(
@@ -334,13 +333,11 @@ def _fetch_season_with_fallback(
     season: int,
     registry: ProviderRegistry,
 ) -> list[EpisodeInfo]:
-    """Read one season of a TVDB-followed show, falling back through the TVDB-numbered chain.
+    """Read one season of a TVDB-followed show, from TVDB alone.
 
-    Tries each ``EpisodeFetcher`` of the chain in order with the show's TVDB id. The TMDB
-    provider is never asked: it numbers seasons and episodes its own way, and its answer would
-    sit in the cache under TVDB's numbers. A provider is considered successful only when it
-    returns a non-empty list — an empty response falls through to the next provider (mirrors
-    ``scraper.tv_service_episodes.fetch_season_with_fallback``).
+    Asks the chain's TVDB ``EpisodeFetcher`` with the show's TVDB id. No other source is asked:
+    it would read the id as its own, and TMDB numbers seasons and episodes its own way, so its
+    answer would sit in the cache under TVDB's numbers.
 
     Args:
         media_ref: The followed show's identifiers.
@@ -362,7 +359,7 @@ def _fetch_season_with_fallback(
             list[EpisodeFetcher],
             list(registry.chain(EpisodeFetcher)),  # type: ignore[type-abstract]
         )
-        if not _is_tmdb(f)
+        if _is_tvdb(f)
     ]
     if not fetchers:
         raise RuntimeError("no episode provider of TVDB's numbering is eligible")

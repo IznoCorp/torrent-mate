@@ -28,6 +28,7 @@ On macOS with Homebrew:
 ```bash
 brew install uv node redis ffmpeg media-info unrar
 npm install -g pm2          # there is no Homebrew formula for PM2
+brew services start redis
 ```
 
 ### External services
@@ -46,7 +47,8 @@ npm install -g pm2          # there is no Homebrew formula for PM2
 git clone <repository url> torrent-mate
 cd torrent-mate
 
-uv sync --locked --extra dev      # creates .venv from uv.lock; activate it, or prefix commands with `uv run`
+uv sync --locked --extra dev      # creates .venv from uv.lock; without activating it, prefix commands with `uv run`
+source .venv/bin/activate         # the commands below are then found as written
 ./hooks/install.sh                # once per clone: sets core.hooksPath to hooks/ (never the global git config)
 ```
 
@@ -64,9 +66,41 @@ personalscraper init-config          # copies config.example/ to ./config/, aski
 ```
 
 `--yes` accepts the defaults, `--output PATH` names another directory, `--force` overwrites an existing one (the old
-directory is kept beside it as `<name>.bak`) and `--dry-run` previews. The disks you store media on are declared in
-`config/disks.json5`; `dispatch` cannot file anything until they are. The layout is in
-[`config-overlay-layout.md`](config-overlay-layout.md).
+directory is kept beside it as `<name>.bak`) and `--dry-run` previews. The layout is in
+[`config-overlay-layout.md`](config-overlay-layout.md). Three files hold what only you know:
+
+| File | What to write |
+| --- | --- |
+| `config/disks.json5` | The disks you store media on: a name, the mounted path, the categories each takes. The template's disk is an example, and nothing is filed until yours replace it. |
+| `config/torrent.json5` | qBittorrent's `host` and `port`, and its `production_scope` (next section). |
+| `config/web.json5` | `plex_forward_url`, the address the interface is opened at. Opened without TLS, set `cookie_secure: false` too, or the browser may keep no session. |
+
+## Choose the environment
+
+Every command refuses to start until `PERSONALSCRAPER_ENV` names the environment, in `.env` or in the shell.
+
+**`prod` is an installation of your own.** It asks for two settings more, without which `web` and `supervise` stop with the
+reason: `web.plex_forward_url`, and a `production_scope` on the torrent client, which says which torrents are not its own.
+With no other installation on the same qBittorrent, the template's names are right as they are:
+
+```json5
+qbittorrent: { enabled: true, host: "localhost", port: 8080, production_scope: {
+  sandbox_categories: ["tm-preprod", "tm-dev"],
+  instance_tags: ["tm-prod"],
+  ratio_tag: "rwk-prod",
+}},
+```
+
+**`dev` is for working on the code**, beside an installation or alone. It writes only where a marker says it may, and each
+of these is refused with its reason while it is missing:
+
+```bash
+mkdir -p .data && echo dev > .data/.tm-environment    # paths.data_dir belongs to dev
+touch "/path/to/your/disk/.tm-dev-root"               # on each mounted disk or staging folder it may write to
+```
+
+then, in the configuration, a `web.stream_key` of its own (`"personalscraper:events:dev"`) and a `scope` on the torrent
+client in place of `production_scope` (the form is in `config/torrent.json5`).
 
 **A deployed environment** keeps its configuration **outside every git working tree**, in a directory of its own
 (`~/.torrentmate/config-<environment>`), named by `PERSONALSCRAPER_CONFIG` in its PM2 app; that directory is a local git
@@ -79,12 +113,16 @@ repository (no remote) in which the application commits each change it saves. Af
 cp .env.example .env
 ```
 
-Fill at least the credentials of the services you use:
+Name the environment and fill at least the credentials of the services you use. The first three are required: without them
+a command stops and names the one that is missing.
 
 ```ini
-QBIT_PASSWORD=<your qBittorrent password>
+PERSONALSCRAPER_ENV=prod
 TMDB_API_KEY=<your TMDB key>
 TVDB_API_KEY=<your TVDB key>
+QBIT_PASSWORD=<your qBittorrent password>
+PLEX_URL=http://localhost:32400
+PLEX_TOKEN=<your Plex server's token>
 ```
 
 `.env` holds credentials only; hosts and ports live in `config/torrent.json5` (`clients.qbittorrent.host` and `.port`). The
@@ -110,18 +148,38 @@ config when it is gone for good.
 
 ```bash
 personalscraper --version            # the CLI is reachable
-personalscraper run --dry-run        # previews the pipeline, changes nothing
+personalscraper run --dry-run        # previews the pipeline, changes nothing; qBittorrent must answer
 make lint                            # ruff check, ruff format --check, mypy
 ```
 
 The tests of what you touch run with `pytest`; the suites and their markers are in [`testing.md`](testing.md). A heavy local
 run goes through `scripts/heavy.sh`, which admits it against the machine's budget.
 
+## Open the interface
+
+Build it, publish it in a folder the server reads, then start the two processes, each in a terminal of its own:
+
+```bash
+(cd webui/design && npm ci && npm run build:app)
+python scripts/publish-interface.py webui/design/dist .data/interface
+
+personalscraper web --interface .data/interface       # http://127.0.0.1:8713
+personalscraper supervise                             # starts the runs, the downloads' follow-up and the scheduled jobs
+```
+
+The interface asks for a sign-in. In `prod` it is through Plex: the owner of the Plex server becomes the first Admin. In
+`dev`, where Plex may be absent, `personalscraper accounts create-owner EMAIL --name NAME --plex-id 1 --plex-uuid dev
+--plex-username dev` makes that account with a password, asked twice and hidden (12 characters or more, with a capital, a
+figure and a special character). The other accounts are made in the interface, « Comptes ».
+
+The scheduled jobs (the search for what you follow, the nightly scans) stay off until `schedules.enabled` is true in
+`config/schedules.json5`.
+
 ## Run it
 
 - **In development**, run a command directly (`personalscraper run`, `personalscraper library-scan`, …); the commands are in
-  [`commands.md`](commands.md). `personalscraper web` serves the API and, with `--interface`, a built interface on a port
-  of your own; do not use a port a deployed environment's proxy points to.
+  [`commands.md`](commands.md). `personalscraper web --port N` takes a port of your own; do not use one a
+  deployed environment's proxy points to.
 - **In a deployed environment**, PM2 keeps the web and the supervisor running, the poller keeps the clone current, and the
   supervisor starts the runs and the scheduled jobs. Setting that up (the clones, the venvs, the overlay and secrets files,
   the data directory's marker, the proxy, the first sign-in) is [`operations.md`](operations.md).

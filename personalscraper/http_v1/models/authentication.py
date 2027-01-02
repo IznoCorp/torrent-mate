@@ -17,6 +17,7 @@ from personalscraper.app.accounts.own_sessions import OwnSessionView
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.views import AccountView, Language, RoleView
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.text import EmailText, PasswordText
 
 
 class RoleModel(ContractModel):
@@ -113,8 +114,8 @@ class SignInBody(ContractModel):
         password: The password typed.
     """
 
-    email: str
-    password: str = Field(repr=False)
+    email: EmailText
+    password: PasswordText = Field(repr=False)
 
 
 class StartedPlexSignInModel(ContractModel):
@@ -157,8 +158,8 @@ class ChangeOwnPasswordBody(ContractModel):
         new_password: The password that replaces it.
     """
 
-    current_password: str = Field(repr=False)
-    new_password: str = Field(repr=False)
+    current_password: PasswordText = Field(repr=False)
+    new_password: PasswordText = Field(repr=False)
 
 
 class SetOwnLanguageBody(ContractModel):

@@ -22,13 +22,15 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.path_forms import after_prefix, fold_text
+from personalscraper.core.video_length import video_minutes
+from personalscraper.core.whole_work import said_by
 from personalscraper.episode_names import covered_episodes, episode_span, episodes_read, first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
-from personalscraper.scraper._pieces import episode_pieces
+from personalscraper.scraper._name_keyed import episode_named_by_title, one_spelling, says_another_title
+from personalscraper.scraper._pieces import episode_pieces, piece_reason
 from personalscraper.scraper._subtitle_episodes import same_episodes
-from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.reports.reasons import StepReason
@@ -387,18 +389,6 @@ def _words_of_special(name: str, episode: int) -> str | None:
     return named[1].strip()
 
 
-def _one_spelling(words: str) -> str:
-    """The form two titles are compared in: no space, no accent, no case, no punctuation.
-
-    Args:
-        words: A title.
-
-    Returns:
-        It; its folded text when it is all in another script, of which nothing would be left.
-    """
-    return "".join(media_processor(words).split()) or fold_text(words)
-
-
 def may_be_another_special(one: str, other: str) -> bool:
     """Whether two files of one number may be two different specials: neither may then be taken for a copy.
 
@@ -420,7 +410,7 @@ def may_be_another_special(one: str, other: str) -> bool:
     if all(season != 0 for season, _ in numbers):
         return False
     said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
-    return said[0] is None or said[1] is None or _one_spelling(said[0]) != _one_spelling(said[1])
+    return said[0] is None or said[1] is None or one_spelling(said[0]) != one_spelling(said[1])
 
 
 #: The element of a special's sheet that holds the name it was released under (tinyMediaManager's own).
@@ -512,7 +502,7 @@ def special_is_proved(name: str, released: str) -> bool:
     """
     _, episode = first_episode(name)
     own, given = _words_of_special(name, episode or 0), words_of_release(released)
-    return own is not None and given is not None and _one_spelling(own) == _one_spelling(given)
+    return own is not None and given is not None and one_spelling(own) == one_spelling(given)
 
 
 def is_one_release(one: str, other: str) -> bool:
@@ -528,7 +518,7 @@ def is_one_release(one: str, other: str) -> bool:
     if fold_text(one) == fold_text(other):
         return _NUMBER_AS_NAME_RE.fullmatch(Path(one).stem) is None
     said = [words_of_release(name) for name in (one, other)]
-    return said[0] is not None and said[1] is not None and _one_spelling(said[0]) == _one_spelling(said[1])
+    return said[0] is not None and said[1] is not None and one_spelling(said[0]) == one_spelling(said[1])
 
 
 def is_untitled_special(name: str) -> bool:
@@ -559,7 +549,7 @@ def bears_title(name: str, title: str) -> bool:
     span = _extract_season_episode_range(Path(name).stem)
     season, episode = first_episode(name)
     words = span[3] if span is not None else _words_of_special(name, episode or 0) if season == 0 else None
-    return bool(words) and bool(title) and _one_spelling(words or "") == _one_spelling(title)
+    return bool(words) and bool(title) and one_spelling(words or "") == one_spelling(title)
 
 
 def own_special_title(name: str, episode: int, listed: str | None) -> str | None:
@@ -578,7 +568,7 @@ def own_special_title(name: str, episode: int, listed: str | None) -> str | None
         Its own words; ``None`` for a name with no title but its number, a release's name, or the title listed.
     """
     words = _words_of_special(name, episode)
-    return None if words is None or _one_spelling(words) == _one_spelling(listed or "") else words
+    return None if words is None or one_spelling(words) == one_spelling(listed or "") else words
 
 
 def _own_special(
@@ -635,8 +625,13 @@ def match_episode_files(
     coverage_unknown: list[Path] | None = None,
     titled_for_another: Collection[Path] = (),
     pieces: dict[Path, StepReason] | None = None,
+    show_titles: Collection[str] | None = None,
+    diverging: list[Path] | None = None,
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
+
+    The number is the key wherever a name says one. A file that says none is matched by its title, when the caller
+    gives ``show_titles`` (:func:`~personalscraper.scraper._name_keyed.episode_named_by_title`).
 
     A special whose own name says something else than the provider's title keeps its words
     (:func:`own_special_title`). Every other file is resolved in three cascading passes:
@@ -697,6 +692,9 @@ def match_episode_files(
             for: their words are that one's, and are not kept.
         pieces: When given, receives each file that is no whole episode (a bonus, a part whose others are missing)
             with why: it is left out, for named after the episode it would take its place.
+        show_titles: The titles the show goes by; given, a file whose name says no number takes the episode whose
+            title it says, unless another file holds that episode. ``None`` (default) never matches by name.
+        diverging: When given, receives every file matched by its number whose name says another episode's title.
 
     Returns:
         Dict mapping video path to match info:
@@ -720,6 +718,22 @@ def match_episode_files(
     known_seasons = available_seasons | (provider_seasons or set())
     # Never the specials: an episode of a season nobody lists is no special of the show.
     max_season = max(available_seasons - {0}, default=None)
+    by_title = (
+        {}
+        if show_titles is None
+        else _episodes_by_title(
+            [video for video in video_files if video not in whole.held],
+            api_episodes,
+            show_titles,
+            episode_default_name,
+            provider_seasons or set(),
+            pieces,
+        )
+    )
+    # Every listed season may have been read for the titles: the highest is then no longer the files' own, and no
+    # phantom season is remapped to it.
+    if show_titles is not None and any(first_episode(video.name)[1] is None for video in video_files):
+        max_season = None
 
     for video_path in video_files:
         if video_path in whole.held:
@@ -765,6 +779,21 @@ def match_episode_files(
                 if pack is not None:
                     matched[video_path] = pack
                     continue
+            named = by_title.get(video_path)
+            if named is not None:
+                ep_info = api_episodes[named]
+                log.info("episode_matched_by_title", filename=video_path.name, season=named[0], episode=named[1])
+                matched[video_path] = {
+                    "season": named[0],
+                    "episode": named[1],
+                    "api_title": ep_info["title"],
+                    "still_path": ep_info.get("still_path", ""),
+                    "fallback": False,
+                    "title_fallback": bool(ep_info.get("title_fallback")),
+                    **part,
+                    **_episode_facts(ep_info),
+                }
+                continue
             log.warning("episode_se_not_found", filename=video_path.name)
             continue
 
@@ -791,6 +820,12 @@ def match_episode_files(
 
         # Pass 1: direct API match.
         if key in api_episodes:
+            if (
+                diverging is not None
+                and not episode_range
+                and says_another_title(video_path, api_episodes, episode_default_name)
+            ):
+                diverging.append(video_path)
             ep_info = api_episodes[key]
             matched[video_path] = {
                 "season": season,
@@ -880,6 +915,46 @@ def match_episode_files(
         }
 
     return matched
+
+
+def _episodes_by_title(
+    video_files: list[Path],
+    api_episodes: dict[tuple[int, int], dict[str, Any]],
+    show_titles: Collection[str],
+    episode_default_name: str,
+    listed_seasons: Collection[int],
+    pieces: dict[Path, StepReason] | None,
+) -> dict[Path, tuple[int, int]]:
+    """The files with no number that say one free episode's title, each the only one to say it.
+
+    Args:
+        video_files: Every video of the show.
+        api_episodes: ``(season, episode)`` to the provider's episode.
+        show_titles: The titles the show goes by.
+        episode_default_name: The prefix a title the provider did not give is made of.
+        listed_seasons: The seasons the provider lists for the show.
+        pieces: When given, receives each file with no number that says no episode and names a bonus or a part.
+
+    Returns:
+        File to ``(season, episode)``.
+    """
+    held: set[tuple[int, int]] = set()
+    numberless: list[Path] = []
+    for video in video_files:
+        season, episode = first_episode(video.name)
+        if season is None or episode is None:
+            numberless.append(video)
+        else:
+            held.update(covered_episodes(video.name) or ((season, episode),))
+    named: dict[Path, tuple[int, int]] = {}
+    for video in numberless:
+        key = episode_named_by_title(video, api_episodes, show_titles, episode_default_name, listed_seasons)
+        if key is not None:
+            named[video] = key
+        elif pieces is not None and (said_piece := said_by(video.stem)) is not None:
+            pieces[video] = piece_reason(None, video, said_piece.kind, video_minutes(video), None)
+    said = list(named.values())
+    return {video: key for video, key in named.items() if key not in held and said.count(key) == 1}
 
 
 #: What the destructive journal says of an episode's sheet or thumbnail left under its former name.
