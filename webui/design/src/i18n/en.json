@@ -3134,7 +3134,7 @@
         "notices": {
           "heading": "Notices",
           "holds": {
-            "signIns": "This list keeps the Plex sign-ins to your account. A password sign-in leaves no notice here.",
+            "signIns": "This list keeps the Plex sign-ins to your account, and the saved one Plex refuses. A password sign-in leaves no notice here.",
             "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
             "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
             "elsewhere": "The other notifications are not listed here: their screens keep them."
