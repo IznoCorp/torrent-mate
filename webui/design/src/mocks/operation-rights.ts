@@ -48,6 +48,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // The account's own sessions, listed and ended in Profil (ruling Q4 A): a session act, no right.
   readOwnSessions: null,
   revokeOwnSession: null,
+  readAssistantAccesses: null,
+  createAssistantAccess: null,
+  revokeAssistantAccess: null,
   readVersion: null,
   readHealth: null,
   // The account's own notification choices and its devices' tokens: each

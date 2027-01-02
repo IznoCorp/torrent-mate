@@ -90,6 +90,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/trackers/ratio-keeper/pass": ("readRatioPass",),
     "/api/v1/auth/me": ("readAccount",),
     "/api/v1/auth/sessions": ("readOwnSessions",),
+    "/api/v1/auth/assistant-accesses": ("readAssistantAccesses",),
     "/api/v1/notices": ("readNotices",),
     "/api/v1/acquisition/status": ("readAcquisitionStatus",),
     "/api/v1/accounts": ("readAccounts",),
@@ -118,7 +119,13 @@ _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
         "readQueuedActs",
         "readReleases",
     },
-    "OwnAccountMoved": {"readAccount", "readNotificationPreferences", "readOwnSessions", "readNotices"},
+    "OwnAccountMoved": {
+        "readAccount",
+        "readNotificationPreferences",
+        "readOwnSessions",
+        "readNotices",
+        "readAssistantAccesses",
+    },
     "SuggestionsChanged": {"readSuggestions"},
 }
 

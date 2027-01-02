@@ -214,9 +214,11 @@ class SessionRepository:
         now: float,
         because: SessionEndReason | None = None,
     ) -> int:
-        """Mark every live session of an account revoked, but one.
+        """Mark every live session of an account revoked, but one — and every assistant access of it.
 
-        Several statements when a reason is given: the caller holds the transaction.
+        Whatever ends an account's sessions together (its password set, changed or reset, its access cut) ends
+        its assistants' accesses with them; no access is spared. Several statements: the caller holds the
+        transaction.
 
         Args:
             account_id: The account.
@@ -229,6 +231,9 @@ class SessionRepository:
         """
         if because is not None:
             self._record_ended(because, account_id, live_only=True, now=now)
+        self._conn.execute(
+            "UPDATE assistant_access SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL", (now, account_id)
+        )
         # ``id IS NOT NULL`` holds for every row, so ``except_id=None`` spares none.
         cursor = self._conn.execute(
             "UPDATE session SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id IS NOT ?",

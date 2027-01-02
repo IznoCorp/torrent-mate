@@ -22,6 +22,7 @@ import { NotificationsSection } from "./notifications-section";
 import { InstallSection } from "./install-section";
 import { LanguageSection } from "./language-section";
 import { SessionsSection, useSessionsRead } from "./sessions-section";
+import { AccessSection, useAccesses } from "./access-section";
 import { useDrawnUnder } from "./late-blocks";
 import { usePreferences } from "./push-queries";
 import { AwaitedRoom } from "../../ui/state-surfaces";
@@ -44,6 +45,8 @@ export function AccountPage(): ReactElement | null {
   const read = useSessionsRead();
   const underNotifications = useDrawnUnder(notified);
   const underAll = useDrawnUnder(notified && read);
+  const accessesRead = !useAccesses().isPending;
+  const underAccesses = useDrawnUnder(notified && read && accessesRead);
   if (!ACCOUNT) return null;
   // WHAT THIS ACCOUNT CAN DO, from the model (R-L18-z), and nothing of what it
   // may not (product-intent § 17).
@@ -106,6 +109,8 @@ export function AccountPage(): ReactElement | null {
 
       <SessionsSection still={underNotifications} landed={underAll} />
 
+      <AccessSection still={underAccesses} />
+
       <h2 className={sectionHeading()} data-part="heading">{t("screens.accountPage.session")}</h2>
       {facts([
         {
@@ -126,7 +131,7 @@ export function AccountPage(): ReactElement | null {
           secondaryLine: t("screens.accountPage.whereSub"),
         }] : []),
       ])}
-      {underAll ? (
+      {underAccesses ? (
         <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1"
           disabled={leaving} aria-busy={leaving || undefined}>
           {t(leaving ? "screens.accountPage.signingOut" : "screens.accountPage.signOut")}

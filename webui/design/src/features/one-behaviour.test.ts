@@ -39,7 +39,7 @@ const PARTS: Record<string, Part> = {
   "a native select": {
     draws: /<select\b/, use: "`ui/pill-select.tsx` over a list; a native select is a form's field",
     holders: [
-      "account/account-create-screen.tsx", "maintenance/off-catalogue-form.tsx", "settings/panel-field.tsx", "settings/schedule-field.tsx",
+      "account/access-section.tsx", "account/account-create-screen.tsx", "maintenance/off-catalogue-form.tsx", "settings/panel-field.tsx", "settings/schedule-field.tsx",
     ],
   },
   "a search field": {

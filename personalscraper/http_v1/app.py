@@ -38,6 +38,7 @@ from personalscraper.http_v1.routes import (
     acquisition_reads,
     acquisition_runs,
     acts,
+    assistant,
     authentication,
     configuration,
     cross_seed,
@@ -72,6 +73,9 @@ _DOCUMENT_VERSION: Final = "0.1.0"
 
 #: The methods that write: a route taking one honours an ``Idempotency-Key``.
 _UNSAFE_METHODS: Final = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+#: The writes whose answer carries a secret shown once: no ``Idempotency-Key`` keeps it in ``app.db``.
+_ANSWER_NEVER_STORED: Final = frozenset({"createAssistantAccess"})
 
 #: What a write taking an ``Idempotency-Key`` may answer besides its own answers: the 409 of
 #: ``request.key_reused`` and ``request.in_progress``.
@@ -138,9 +142,12 @@ def _takes_idempotency_key(route: object) -> bool:
         route: One route of a route module's router.
 
     Returns:
-        True for an API route taking a mutating method whose operation is not public.
+        True for an API route taking a mutating method whose operation is not public and whose
+        answer may be stored.
     """
     if not isinstance(route, APIRoute) or not (route.methods or set()) & _UNSAFE_METHODS:
+        return False
+    if route.operation_id in _ANSWER_NEVER_STORED:
         return False
     return not isinstance(OPERATION_RIGHTS.get(route.operation_id or ""), Public)
 
@@ -217,6 +224,7 @@ def create_v1_app(
     app.add_middleware(SessionRenewalCookie, web=config.web)
     app.add_middleware(SecurityHeaders)
     include_v1_router(app, authentication.router)
+    include_v1_router(app, assistant.router)
     include_v1_router(app, accounts.router)
     include_v1_router(app, notifications.router)
     include_v1_router(app, system.router)

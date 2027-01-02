@@ -171,6 +171,7 @@
       "scraper.language": "Language targeted by the identification",
       "scraper.fallback_language": "Identification fallback language",
       "scraper.prefer_local_title": "Prefer the local title when identifying",
+      "mcp.enabled": "Assistants accepted (MCP server)",
       "web.enabled": "Web server enabled",
       "cron": "Schedule",
       "schedules.enabled": "Passes scheduled by the application",
@@ -500,6 +501,7 @@
       "thresholds.min_free_space_disk_gb": "Below it, nothing more is filed onto a storage disk.",
       "thresholds.circuit_breaker_threshold": "After this many errors in a row, a provider is no longer asked.",
       "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
+      "mcp.enabled": "On, /mcp answers assistants that present the key of an access created in the profile. Off, the address does not exist. Changing it asks for a restart.",
       "web.port": "The port the web server listens on, from 1 to 65535. Changing it needs a restart, and the proxy pointed at the new port.",
       "pipeline.tunnels.max_parallel": "How many media are processed at once, from the finished download to the filing. At least 1; the others wait their turn.",
       "playback.remote": "Command the televisions where Plex is open.",
@@ -3488,6 +3490,49 @@
         "mismatch": "The two new passwords are not the same.",
         "missing": "All three fields are required.",
         "refused": "The change was refused: nothing was changed."
+      },
+      "assistant": {
+        "heading": "Access for an assistant",
+        "intro": "An assistant (MCP client) acts with your account by means of a key: never more than the account can do.",
+        "loading": "Reading your accesses…",
+        "loadFailed": "The accesses could not be read.",
+        "retry": "Try again",
+        "off": "This installation accepts no assistant.",
+        "none": "No access.",
+        "of": "Account: {{name}}",
+        "reach": {
+          "read": "Read only",
+          "full": "All the account can do"
+        },
+        "until": "Expires on {{moment}}",
+        "expired": "Expired on {{moment}}",
+        "neverUsed": "Never used",
+        "lastUsed": "Last used: {{moment}}",
+        "revoke": "Revoke",
+        "revoked": "Access revoked.",
+        "revokeRefused": "The access could not be revoked.",
+        "confirm": {
+          "heading": "Revoke this access?",
+          "named": "Access: ",
+          "body": "The assistant using it is refused from its next call.",
+          "confirm": "Revoke",
+          "cancel": "Cancel"
+        },
+        "address": "Server address",
+        "copy": "Copy",
+        "copied": "Copied",
+        "howTo": "In the MCP client, add an HTTP server at this address, with the header “Authorization: Bearer” followed by the key.",
+        "name": "Name of the access",
+        "reachLabel": "What it may do",
+        "lifetime": "Lifetime",
+        "days_one": "{{count}} day",
+        "days_other": "{{count}} days",
+        "unnamed": "Give the access a name.",
+        "create": "Create an access",
+        "creating": "Creating…",
+        "refused": "The access could not be created.",
+        "once": "Copy this key now: it will not be shown again.",
+        "done": "I have copied the key"
       }
     },
     "notFound": {
@@ -7029,6 +7074,12 @@
     "quarantine": {
       "not_returnable": "This item does not say which library folder it came from: it cannot be given back.",
       "folder_gone": "The folder these files came from is no longer in its place: nothing was given back, they are still kept."
+    },
+    "access": {
+      "unknown": "This access is gone or is not yours.",
+      "limit": "The account already holds as many accesses as it may: revoke one.",
+      "read_only": "This access is read only.",
+      "closed": "This operation is not open to an assistant."
     }
   },
   "push": {

@@ -138,6 +138,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/assistant-accesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The assistant accesses of the account, and of every account for an Admin
+         * @description The accesses not revoked, the newest first, an expired one said `expired`; never a key. An Admin reads every account's, each carrying `account` when it is not its own. `enabled` false means this installation serves no assistant (`mcp.enabled`): `path` answers 404. A session act: no right. Never open to an assistant.
+         */
+        get: operations["readAssistantAccesses"];
+        put?: never;
+        /**
+         * Give the account a new assistant access
+         * @description Answers the access key ONCE: the server keeps only its hash, and this write takes no `Idempotency-Key` so no answer holding a key is ever stored. The key is accepted as `Authorization: Bearer` on the MCP endpoint only, acts as this account with its rights read at each call, and ends with its expiry, its revocation, or whatever ends the account's sessions together. Refused 409 `access.limit` past 20 accesses still valid. A session act: no right; refused on a read-only instance. Never open to an assistant.
+         */
+        post: operations["createAssistantAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/assistant-accesses/{accessId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an assistant access, at once
+         * @description The access's next call is refused 401. The account's own, or any for an Admin; any other number is refused 404 `access.unknown`, the same answer for all. A session act: no right; refused on a read-only instance. Never open to an assistant.
+         */
+        delete: operations["revokeAssistantAccess"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/preferences": {
         parameters: {
             query?: never;
@@ -597,7 +641,10 @@ export interface paths {
         /** Everything being followed */
         get: operations["readFollows"];
         put?: never;
-        /** Follow a title */
+        /**
+         * Follow a title
+         * @description Follows a film or a show, which is then searched and downloaded. The account joins the follow when one exists. Take `provider` and `providerId` from `searchProviders`: a title alone is no identity.
+         */
         post: operations["createFollow"];
         delete?: never;
         options?: never;
@@ -622,7 +669,10 @@ export interface paths {
         delete: operations["deleteFollow"];
         options?: never;
         head?: never;
-        /** Pause or resume a follow */
+        /**
+         * Pause or resume a follow
+         * @description `status` `disabled` pauses the follow; `pending` resumes a film, `up_to_date` a show. `followedId` is one of `readFollows`.
+         */
         patch: operations["updateFollow"];
         trace?: never;
     };
@@ -739,7 +789,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Claim now what the last search found for one follow */
+        /**
+         * Claim now what the last search found for one follow
+         * @description Queues a download for one follow. `releaseId` is a `Release.id` of `readReleases`; without it, what the last search marked takeable is taken.
+         */
         post: operations["grabForFollow"];
         delete?: never;
         options?: never;
@@ -948,7 +1001,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Put one journey back in the queue */
+        /**
+         * Put one journey back in the queue
+         * @description Puts one journey of `readAcquisitionQueue` back in the queue, from the step it stopped on.
+         */
         post: operations["requeueJourney"];
         delete?: never;
         options?: never;
@@ -1096,7 +1152,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a staged item back through the pipeline */
+        /**
+         * Send a staged item back through the pipeline
+         * @description Resumes a staged medium. `outcome` `left` leaves the folder as it is and dismisses the decision waiting on it; `resolved` agrees with a candidate. To pick a candidate use `resolveDecision`.
+         */
         post: operations["continueStagedMedia"];
         delete?: never;
         options?: never;
@@ -1150,7 +1209,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a run, or queue one visibly */
+        /**
+         * Start a run, or queue one visibly
+         * @description Queues a run of the pipeline, or joins the equal one already waiting: the answer is `queued` or `running`, never a finished run. `readPipeline` says how it goes.
+         */
         post: operations["runPipeline"];
         delete?: never;
         options?: never;
@@ -1278,7 +1340,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Leave the folder as it is */
+        /**
+         * Leave the folder as it is
+         * @description Dismisses a pending decision of `readDecisions`: the folder stays as it is and nothing is scraped again.
+         */
         post: operations["dismissDecision"];
         delete?: never;
         options?: never;
@@ -1295,7 +1360,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search the providers by hand for one decision */
+        /**
+         * Search the providers by hand for one decision
+         * @description Searches the providers with `query` for the candidates of one pending decision. Nothing is applied.
+         */
         post: operations["searchForDecision"];
         delete?: never;
         options?: never;
@@ -1431,7 +1499,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run one maintenance action */
+        /**
+         * Run one maintenance action
+         * @description Queues one action of `readMaintenanceActions`. Without `dryRun` the run is the preview where the action has one, which changes nothing; a real run is asked by `dryRun` false.
+         */
         post: operations["runMaintenanceAction"];
         delete?: never;
         options?: never;
@@ -1636,7 +1707,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Turn the automatic trigger on or off, and say which it now is */
+        /**
+         * Turn the automatic trigger on or off, and say which it now is
+         * @description Turns on or off the trigger that starts a run when a download completes.
+         */
         post: operations["setWatcher"];
         delete?: never;
         options?: never;
@@ -2190,7 +2264,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move one requester of an acquisition to another account */
+        /**
+         * Move one requester of an acquisition to another account
+         * @description Moves a follow or a queued card from the account `from` to the account `to`.
+         */
         post: operations["reassignRequester"];
         delete?: never;
         options?: never;
@@ -2224,7 +2301,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the caller's pause on one acquisition */
+        /**
+         * Set the caller's pause on one acquisition
+         * @description Sets or lifts the caller's own pause on a follow: it stops only once every follower has paused it.
+         */
         put: operations["setAcquisitionPause"];
         post?: never;
         delete?: never;
@@ -2268,7 +2348,10 @@ export interface paths {
         delete: operations["deleteAccount"];
         options?: never;
         head?: never;
-        /** Assign an account its one role */
+        /**
+         * Assign an account its one role
+         * @description Puts an account on its one role. `accountId` and the role ids are those of `readAccounts`.
+         */
         patch: operations["updateAccount"];
         trace?: never;
     };
@@ -2309,7 +2392,10 @@ export interface paths {
         delete: operations["deleteRole"];
         options?: never;
         head?: never;
-        /** Rename a role or set its rights */
+        /**
+         * Rename a role or set its rights
+         * @description Renames a role or replaces its rights. A system role is not renamed, and the Admin role holds no list of rights.
+         */
         patch: operations["updateRole"];
         trace?: never;
     };
@@ -5589,7 +5675,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.profiles_admin_only" | "account.profile_unknown" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.profiles_admin_only" | "account.profile_unknown" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "access.unknown" | "access.limit" | "access.read_only" | "access.closed" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -6889,6 +6975,31 @@ export interface components {
             /** @description its name in Plex */
             name: string;
         };
+        /** @description One access an account gave to an assistant; never its key. */
+        AssistantAccess: {
+            /** @description the one `revokeAssistantAccess` takes */
+            id: number;
+            /** @description what the account named it */
+            name: string;
+            /**
+             * @description `read`: reads only; `full`: all its account may do
+             * @enum {string}
+             */
+            reach: "read" | "full";
+            /** @description epoch seconds */
+            createdAt: number;
+            /** @description when it stops being accepted, epoch seconds */
+            expiresAt: number;
+            /** @description its last use, epoch seconds; left out while never used */
+            lastUsedAt?: number;
+            /** @description past its expiry */
+            expired: boolean;
+            /** @description the account it acts as, when that is not the reader's own (an Admin reads every account's) */
+            account?: {
+                id: string;
+                name: string;
+            };
+        };
     };
     responses: {
         /** @description the request failed, and the reason is the real one (NE-DOIT-PAS-4, NE-DOIT-PAS-5) */
@@ -7123,6 +7234,116 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description the session is ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readAssistantAccesses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the accesses, and where assistants connect */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description whether assistants are served */
+                        enabled: boolean;
+                        /** @description the path assistants connect to, on the interface's own origin */
+                        path: string;
+                        accesses: components["schemas"]["AssistantAccess"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    createAssistantAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description what the access is for */
+                    name: string;
+                    /**
+                     * @description `read` when left out
+                     * @enum {string}
+                     */
+                    reach?: "read" | "full";
+                    /** @description 7, 30, 90 (when left out) or 365 */
+                    days?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description the key, this once, and the access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key: string;
+                        access: components["schemas"]["AssistantAccess"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    revokeAssistantAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the access */
+                accessId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description revoked */
             200: {
                 headers: {
                     [name: string]: unknown;

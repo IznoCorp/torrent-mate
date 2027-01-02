@@ -29,6 +29,7 @@ from personalscraper.conf.models.categories import (
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 from personalscraper.conf.models.indexer import IndexerConfig
+from personalscraper.conf.models.mcp import McpConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.pipeline import PipelineConfig
 from personalscraper.conf.models.playback import PlaybackConfig
@@ -79,6 +80,7 @@ class Config(_StrictModel):
             Disabled by default (enabled=False).
         rwk: RWK's switches and the room its ratio torrents may take; off until a person turns it on.
         web: TorrentMate web UI server configuration (tm-shell feature).
+        mcp: The MCP server assistants connect to; without an access key it answers nothing.
         pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
         playback: PlexRemote's recording of the viewings. On by default.
         schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).
@@ -133,6 +135,7 @@ class Config(_StrictModel):
     watch: WatchConfig = Field(default_factory=WatchConfig)
     rwk: RwkConfig = Field(default_factory=RwkConfig)
     web: WebConfig = Field(default_factory=WebConfig)
+    mcp: McpConfig = Field(default_factory=McpConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     playback: PlaybackConfig = Field(default_factory=PlaybackConfig)
     schedules: SchedulesConfig = Field(default_factory=SchedulesConfig)

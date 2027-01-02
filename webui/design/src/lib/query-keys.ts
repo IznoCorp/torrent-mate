@@ -26,6 +26,8 @@ export const SUGGESTIONS_KEY = ["/api/v1/acquisition/suggestions"] as const;
 export const QUEUE_KEY = ["/api/v1/acquisition/to-handle"] as const;
 /** Who is signed in, and their rights. */
 export const ACCOUNT_KEY = ["/api/v1/auth/me"] as const;
+/** The accesses the account gave its assistants. */
+export const ACCESSES_KEY = ["/api/v1/auth/assistant-accesses"] as const;
 /** The account's open sessions. */
 export const SESSIONS_KEY = ["/api/v1/auth/sessions"] as const;
 /** The ranking's own file. */

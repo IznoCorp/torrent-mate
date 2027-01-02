@@ -19,6 +19,7 @@ const HISTORY = "/api/v1/pipeline/history";
 
 const NOTICES = "/api/v1/notices";
 const SESSIONS = "/api/v1/auth/sessions";
+const ACCESSES = "/api/v1/auth/assistant-accesses";
 const SEARCH_HOURS = "/api/v1/acquisition/status";
 const DOWNLOADS = "/api/v1/acquisition/downloads";
 
@@ -203,7 +204,7 @@ describe("the signed-in account", () => {
 
   it("OwnAccountMoved reads its devices, its notices, its language and its notifications again, and nothing else", () => {
     expect(refreshedBy("OwnAccountMoved"))
-      .toEqual([ACCOUNT, "/api/v1/notifications/preferences", SESSIONS, NOTICES].sort());
+      .toEqual([ACCOUNT, "/api/v1/notifications/preferences", SESSIONS, NOTICES, ACCESSES].sort());
   });
 });
 

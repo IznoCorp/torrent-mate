@@ -140,6 +140,10 @@ OWNED: dict[str, _Owned] = {
         "mediaId journeyId", f"{_HERE}::test_another_account_s_staged_files_are_answered_as_none"
     ),
     "readAcquisitionStatus": _Owned("runUid", f"{_HERE}::test_another_account_s_run_is_answered_as_none"),
+    "revokeAssistantAccess": _Owned(
+        "accessId",
+        "tests.http_v1.test_mcp::TestTheKey.test_an_admin_sees_and_revokes_every_access_and_a_member_only_its_own",
+    ),
     "revokeOwnSession": _Owned("sessionId", f"{_HERE}::test_another_account_s_session_is_answered_as_none"),
     "unregisterPushDevice": _Owned("token", f"{_HERE}::test_another_account_s_device_is_answered_as_none"),
     # A push token is the device's own secret, never served: whoever registers it holds the device.
@@ -174,6 +178,7 @@ _INSTANCE = "the instance's own object, opened by a right over it whoever asked"
 #: The other operations with an input: their inputs, and why none is an account's.
 NOT_OWNED: dict[str, tuple[str, str]] = {
     "signIn": ("email password", _DOOR),
+    "createAssistantAccess": ("name reach days", _SELF),
     "changeOwnPassword": ("currentPassword newPassword", _SELF),
     "setOwnLanguage": ("language", _SELF),
     "updateNotificationPreference": ("type enabled", _SELF),

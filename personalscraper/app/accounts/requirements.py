@@ -56,6 +56,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         # right; the revocation is a write, refused on a read-only instance.
         "readOwnSessions": SignedIn(),
         "revokeOwnSession": SignedIn(write=True),
+        # The accesses an account gives its assistants: session acts, no right; an Admin reads and revokes all.
+        "readAssistantAccesses": SignedIn(),
+        "createAssistantAccess": SignedIn(write=True),
+        "revokeAssistantAccess": SignedIn(write=True),
         # The account's own in-app notices (a new sign-in): a session act, no right.
         "readNotices": SignedIn(),
         # Marking them read is the same session act, a write: refused on a read-only instance.

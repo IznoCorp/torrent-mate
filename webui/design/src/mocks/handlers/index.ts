@@ -22,6 +22,7 @@ import { maintenanceRoutes } from "./maintenance";
 import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
 import { ownSessionRoutes } from "./own-sessions";
+import { assistantAccessRoutes } from "./assistant-accesses";
 import { mediaRoutes } from "./media";
 import { mediaFilesRoutes } from "./media-files";
 import { owedRoutes } from "./owed";
@@ -40,7 +41,7 @@ export function routes(): MockRoute[] {
     ...authenticationRoutes(),
     ...accountRoutes(),
     ...notificationRoutes(),
-    ...ownSessionRoutes(),
+    ...ownSessionRoutes(), ...assistantAccessRoutes(),
     ...libraryRoutes(),
     ...quarantineRoutes(),
     ...owedRoutes(),

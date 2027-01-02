@@ -26,6 +26,13 @@ from personalscraper.i18n import Language, configured_language
 StartKind = Literal["plexHome", "plexGuest"]
 
 
+class AccessReach(StrEnum):
+    """What an assistant access may do: read only, or all its account may do."""
+
+    READ = "read"
+    FULL = "full"
+
+
 class SignInKind(StrEnum):
     """How an account signs in — a fact of the account, never of its role (the contract's ``SignInKind``)."""
 
