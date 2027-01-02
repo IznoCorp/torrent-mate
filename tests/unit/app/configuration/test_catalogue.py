@@ -210,7 +210,7 @@ def test_the_passes_are_every_job_with_the_environment_cadence(
     passes = next(topic for topic in topics if topic.id is TopicId.SCHEDULES)
     values = {setting.key: setting.raw for setting in passes.settings}
     assert passes.file_names == ("schedules",)
-    assert len(passes.settings) == 31
+    assert len(passes.settings) == 33
     assert values["schedules.jobs.grab.cron"] == "5 1 * * *"
     assert values["schedules.jobs.grab.enabled"] is True
     assert values["schedules.jobs.search.cron"] == "10 3,15 * * *"
