@@ -141,6 +141,18 @@ def test_saving_again_replaces_the_rungs_and_blocks(repository: TunnelRepository
     assert repository.get(tunnel.id) == tunnel
 
 
+def test_an_instant_reads_back_to_its_last_digit(repository: TunnelRepository) -> None:
+    """A tunnel is read, moved and saved again: an instant rounded by its reading would be written so."""
+    tunnel = _blocked_tunnel()
+    tunnel.rungs = [RungEntry(Rung.SORT, RungState.DONE, 1700005188.912637, 1700005189.0123456)]
+    repository.save(tunnel)
+
+    read = repository.get(tunnel.id)
+
+    assert read is not None
+    assert read.rungs == tunnel.rungs
+
+
 def test_a_folder_seen_gone_reads_back(repository: TunnelRepository) -> None:
     """``folder_left_at`` is saved with its closed tunnel."""
     tunnel = Tunnel(id=TunnelId("t-1"), created_at=100, updated_at=100, staging_path="/staging/x")

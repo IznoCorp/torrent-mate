@@ -42,7 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.core.sqlite import connect_read_only, rows_at_once, safe_rollback, serialised
+from personalscraper.core.sqlite import connect_read_only, safe_rollback, serialised
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = ["ClosureSight", "QueueWalk", "TunnelRepository", "media_filed_at"]
@@ -297,14 +297,11 @@ class TunnelRepository:
             return []
         ids = json.dumps([row[0] for row in rows])
         rungs: dict[str, list[RungEntry]] = {}
-        entered = rows_at_once(
-            self._conn,
-            "SELECT entered_at, rowid, tunnel_id, rung, state, left_at FROM tunnel_rung"
-            " WHERE tunnel_id IN (SELECT value FROM json_each(?))",
+        for tunnel_id, rung_name, rung_state, entered_at, left_at in self._conn.execute(
+            "SELECT tunnel_id, rung, state, entered_at, left_at FROM tunnel_rung"
+            " WHERE tunnel_id IN (SELECT value FROM json_each(?)) ORDER BY entered_at, rowid",
             (ids,),
-            width=6,
-        )
-        for entered_at, _rowid, tunnel_id, rung_name, rung_state, left_at in sorted(entered):
+        ):
             rungs.setdefault(tunnel_id, []).append(
                 RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
             )

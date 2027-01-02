@@ -116,8 +116,49 @@ def test_a_show_s_catalogue_is_handed_over_in_one_row_and_in_order() -> None:
 
 
 def test_the_rows_keep_their_values_and_none_is_an_empty_list() -> None:
-    """Numbers, accents, quotes and NULL cross as they are."""
+    """Whole numbers, accents, quotes and NULL cross as they are."""
     conn = sqlite3.connect(":memory:")
 
-    assert rows_at_once(conn, "SELECT ?, 2.5, NULL", ('é "q"',), width=3) == [['é "q"', 2.5, None]]
+    assert rows_at_once(conn, "SELECT ?, ?, NULL", ('é "q"\x00', 2**63 - 1), width=3) == [
+        ['é "q"\x00', 2**63 - 1, None]
+    ]
     assert rows_at_once(conn, "SELECT 1 WHERE 0", width=1) == []
+
+
+@pytest.mark.parametrize("value", [1700005188.912637, 2.0, float("inf")])
+def test_a_decimal_is_refused_rather_than_rounded(value: float) -> None:
+    """SQLite writes one on fifteen digits: an instant would lose its microseconds, and be written back so."""
+    with pytest.raises(TypeError):
+        rows_at_once(sqlite3.connect(":memory:"), "SELECT ?", (value,), width=1)
+
+
+@pytest.mark.parametrize(
+    ("sql", "error"),
+    [("SELECT missing FROM media_file", "no such column"), ("SELECT CAST(x'ff41' AS TEXT)", "decode")],
+)
+def test_what_sqlite_refuses_is_refused_as_before(sql: str, error: str) -> None:
+    """The same error, raised where the rows are read, and the transaction it was read in still stands."""
+    conn = _library(1)
+    conn.execute("BEGIN")
+    conn.execute("UPDATE media_item SET title = 'U'")
+
+    with pytest.raises(sqlite3.OperationalError, match=error):
+        rows_at_once(conn, sql, width=1)
+
+    assert conn.in_transaction
+    conn.execute("ROLLBACK")
+    assert conn.execute("SELECT title FROM media_item").fetchone() == ("T",)
+
+
+def test_a_reader_that_writes_as_it_goes_reads_what_was_there_when_it_asked() -> None:
+    """The rows are all in hand before the first is given: what the loop writes moves none of them."""
+    conn = _library(6)
+    conn.execute("BEGIN")
+    read = []
+
+    for file_id, name in rows_at_once(conn, "SELECT id, filename FROM media_file", width=2):
+        read.append(name)
+        conn.execute("DELETE FROM media_file WHERE id > ?", (file_id,))
+
+    assert sorted(read) == [f"S01E{number:02}.mkv" for number in range(1, 7)]
+    assert conn.in_transaction
