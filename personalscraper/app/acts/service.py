@@ -1,8 +1,8 @@
 """``HandActs``: an act asked by hand runs at once, or waits its turn; it is never answered « busy ».
 
 Four families of acts meet a conflict while a run, a dispatch or a tunnel holds what they touch: deleting from the
-library, renaming an episode of it, acting on a staged medium, abandoning a journey. Each is tried first, as it always
-was. When the only thing in its way is somebody at work, it joins the queue of the supervisor as a request of kind
+library, renaming an episode of it, acting on a staged medium, abandoning a journey or answering its Plex match. Each
+is tried first, as it always was. When only somebody at work is in its way, it joins the queue as a request of kind
 ``act`` (:class:`~personalscraper.app.supervisor.model.HandAct`) carrying WHAT WAS CONFIRMED, and its turn comes once
 nothing holds it. Any other refusal is answered at once: waiting would change nothing.
 
