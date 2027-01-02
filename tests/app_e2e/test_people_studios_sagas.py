@@ -370,14 +370,18 @@ def test_each_account_reads_what_is_held_and_what_it_follows(
             expected = {"101": "held", "102": "missing", "103": "missing", "104": "missing", "107": "unknown"}
             expected[followed] = "followed"
             assert _marks(page) == expected
-            assert "1 in library · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
+            assert "1 in library · 1 followed · 2 to discover · 1 not checked" in _said(
+                page, '[data-part="explore/meter"]'
+            )
             assert _pill(page) == "All5"
 
             page.goto(f"{explored.origin}/studio/{SMALL_STUDIO}")
             page.locator(f'{_SCREEN} [data-part="tile"][data-mark]').first.wait_for()
             assert _marks(page)["9001"] == "partial"
             assert _marks(page)[followed] == "followed"
-            assert "2 in library · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
+            assert "2 in library · 1 followed · 2 to discover · 1 not checked" in _said(
+                page, '[data-part="explore/meter"]'
+            )
             assert _pill(page) == "All6"
 
             # A filter's figure is the number of titles its list holds.
