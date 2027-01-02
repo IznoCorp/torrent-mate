@@ -450,19 +450,21 @@ class RunHistoryReader:
         # opened together are filed one after the other (row 414 D22).
         at = "COALESCE(ended_at, started_at)"
         marks = ", ".join("?" for _ in quiet)
-        # The newest real run of each quiet command, as ``last_run_of`` orders them.
-        newest = "ROW_NUMBER() OVER (PARTITION BY command ORDER BY started_at DESC, id DESC)"
-        latest = (
-            f"SELECT id FROM (SELECT id, {newest} AS place FROM pipeline_run"  # noqa: S608 — placeholders only
-            f" WHERE dry_run = 0 AND COALESCE(command, '') IN ({marks})) WHERE place = 1"
+        # The newest real run of each quiet command, as ``last_run_of`` orders them: one look in the index for each.
+        newest = (
+            "(SELECT id FROM pipeline_run WHERE command = ? AND dry_run = 0 ORDER BY started_at DESC, id DESC LIMIT 1)"
         )
+        latest = ", ".join(newest for _ in quiet)
         # The count joins the page, so a page past the end still answers the total.
         rows = self._conn.execute(
-            f"WITH listed AS (SELECT {_RUN_COLUMNS}, {at} AS listed_at FROM pipeline_run WHERE (? IS NULL OR kind = ?)"  # noqa: S608 — fixed column names
+            # THE ROWS ARE CHOSEN FROM THE INDEX ALONE: each holds kilobytes, and a year writes tens of thousands.
+            f"WITH listed AS MATERIALIZED (SELECT id AS listed_id, {at} AS listed_at FROM pipeline_run"  # noqa: S608 — fixed column names
+            f" WHERE (? IS NULL OR kind = ?)"
             f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({marks}) AND id NOT IN ({latest})))"
-            " SELECT counted.total, page.* FROM (SELECT COUNT(*) AS total FROM listed) counted"
-            f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
-            f" ORDER BY page.listed_at {way}, page.id {way}",
+            f" SELECT counted.total, {_RUN_COLUMNS} FROM (SELECT COUNT(*) AS total FROM listed) counted"
+            f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, listed_id {way} LIMIT ? OFFSET ?) page ON 1"
+            " LEFT JOIN pipeline_run ON pipeline_run.id = page.listed_id"
+            f" ORDER BY page.listed_at {way}, page.listed_id {way}",
             (kind, kind, *quiet, *quiet, limit, offset),
         ).fetchall()
         return tuple(_run_row(row) for row in rows if row["id"] is not None), int(rows[0]["total"])

@@ -98,7 +98,7 @@ repair it or reconcile it with the disks.
 | `library-reconcile` | Detects index ↔ filesystem divergences without a rescan, read-only by default. `--scope` (repeatable: `merkle`, `dispatch_path`, `enrich`, `release`, `season`, `item`, `path_missing`), `--enqueue-repairs`, `--clean-fk-orphans`, `--read-only`/`--dry-run`. | DB with `--enqueue-repairs` |
 | `library-repair` | Drains the repair queue within a time budget (`--budget`, default 60 s; `--dry-run`). | FS, DB |
 | `library-doctor` | Health checks on the index: repair queue length, outbox lag, canonical-provider coverage, stuck scans, videos cut, damaged or far shorter than their film, among the files the index points at, filings the library has not finished reading, videos with no track read (`--repair-queue-threshold`, `--outbox-lag-threshold-s`, `--canonical-threshold-pct`, `--stuck-scan-threshold-s`). `--read-videos` reads every video in place instead, several hours: one line for each that is not whole, with what is wrong. | read-only |
-| `library-gc` | Garbage-collects the old `index_outbox` rows that are done (`--older-than-days`, default 30; `--dry-run`). | DB |
+| `library-gc` | Garbage-collects the old `index_outbox` rows that are done (`--older-than-days`, default 30; `--dry-run`); each drain does it at 30 days. | DB |
 | `library-ghost-audit` | Audits the disks for NTFS-via-macFUSE ghost directory entries (`--disk`). | read-only |
 | `library-catalogue-refresh` | Refreshes the aired-episodes catalogue of the shows that are due, at most `--max` (default 50). | DB, network |
 

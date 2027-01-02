@@ -96,13 +96,15 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
         store.close()
 
 
-def _refresh(app_store: AppStore, vault: TokenVault, plex: _Plex) -> tuple[dict[str, int], list[object]]:
+def _refresh(
+    app_store: AppStore, vault: TokenVault, plex: _Plex, now: int = 1_800_000_000
+) -> tuple[dict[str, int], list[object]]:
     bus = EventBus()
     told: list[object] = []
     from personalscraper.acquire.events import SuggestionsChanged
 
     bus.subscribe(SuggestionsChanged, told.append)
-    counts = refresh_watchlists(app_store, vault, plex, None, None, bus=bus, now=1_800_000_000)
+    counts = refresh_watchlists(app_store, vault, plex, None, None, bus=bus, now=now)
     return counts, [event.account_ids for event in told]  # type: ignore[attr-defined]
 
 
@@ -222,3 +224,29 @@ def test_a_forgotten_token_takes_its_watchlist_with_it(app_store: AppStore, vaul
 
     assert app_store.plex_watchlist.rows(_MINE) == []
     assert told == [(_MINE,)]
+
+
+def test_a_refused_token_is_told_to_its_account_once_until_it_signs_in_again(
+    app_store: AppStore, vault: TokenVault
+) -> None:
+    """The list emptied in silence. Its owner alone is told, once, and again for a token refused after a new sign-in."""
+    lists = {f"token-{_MINE}": PlexTokenRefused("401"), f"token-{_OTHER}": []}
+
+    def told(account: str) -> list[str]:
+        """What an account's notices say.
+
+        Args:
+            account: The account.
+
+        Returns:
+            Their codes.
+        """
+        return [notice.code for notice in app_store.notices.notices_of(account, limit=10)]
+
+    _refresh(app_store, vault, _Plex(lists))
+    _refresh(app_store, vault, _Plex(lists))
+    assert (told(_MINE), told(_OTHER)) == (["account.plex.refused"], [])
+
+    app_store.accounts.set_token_ciphertext(_MINE, vault.seal(_MINE, f"token-{_MINE}"), now=1_800_000_001.0)
+    _refresh(app_store, vault, _Plex(lists), now=1_800_003_600)
+    assert told(_MINE) == ["account.plex.refused"] * 2

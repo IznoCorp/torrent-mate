@@ -3134,7 +3134,7 @@
         "notices": {
           "heading": "Avis",
           "holds": {
-            "signIns": "Cette liste garde les connexions par Plex à votre compte. Une connexion par mot de passe n'y laisse pas d'avis.",
+            "signIns": "Cette liste garde les connexions par Plex à votre compte, et celle que Plex refuse. Une connexion par mot de passe n'y laisse pas d'avis.",
             "machine": "Elle garde les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue.",
             "replaced": "Elle garde le remplacement d'un téléchargement arrêté, pour les titres que vous suivez.",
             "elsewhere": "Les autres notifications n'y sont pas listées : leurs écrans les gardent."
@@ -7094,6 +7094,9 @@
   },
   "notices": {
     "account": {
+      "plex": {
+        "refused": "Plex a refusé votre connexion enregistrée : votre liste « à regarder plus tard » n'est plus lue. Déconnectez-vous, puis reconnectez-vous par Plex."
+      },
       "sign_in": {
         "device": "Nouvelle connexion sur {{device}}.",
         "unknown_device": "Nouvelle connexion sur un appareil inconnu."
