@@ -36,6 +36,12 @@
         "tests/test_config.py::test_repr_masks_secret_fields"
       ]
     },
+    "health-and-order": {
+      "tests": [
+        "tests/unit/api/metadata/registry/test_registry_health.py::test_a_failing_provider_goes_after_the_others_and_comes_back",
+        "tests/unit/api/metadata/registry/test_registry_health.py::test_the_provider_that_names_a_medium_keeps_its_place"
+      ]
+    },
     "introspection": {
       "tests": [
         "tests/unit/api/metadata/registry/test_registry_introspection.py::test_operations_returns_expected_shape",
