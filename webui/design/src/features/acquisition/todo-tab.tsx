@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useRights } from "../../lib/account";
-import { mediumCardMarkup, onSchedule } from "./card-markup";
+import { stoppedCardMarkup } from "./stopped-card";
 import { longWaitCardMarkup } from "./long-wait";
 import { lostSeedCardMarkup, outageCardMarkup, triggerHoldCardMarkup } from "./no-medium-cards";
 import { setAsideCards } from "../../lib/arrival-slots";
@@ -138,7 +138,7 @@ export function TodoTab(): ReactElement {
               className={`${sectionClass()} ${cardColumns()}`}
               data-part="section"
               html={drawn
-                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), { list: "stopped" })
+                .map((item) => (item.card ? stoppedCardMarkup(item.card, nextSearch)
                   : item.outage ? outageCardMarkup(item.outage)
                   : item.lost ? lostSeedCardMarkup(item.lost)
                   : item.wait ? longWaitCardMarkup(item.wait) : triggerHoldCardMarkup(item.hold)))
@@ -162,7 +162,7 @@ export function TodoTab(): ReactElement {
             >
               <Markup
                 className={`${foldedCards()} ${cardColumns()}`}
-                html={setAside.map((card) => mediumCardMarkup(card, { list: "stopped" })).join("")}
+                html={setAside.map((card) => stoppedCardMarkup(card, undefined)).join("")}
               />
             </Disclosure>
           </section>
