@@ -34,7 +34,7 @@
 //
 // A TEST POSES THE DEVICE — its environment and the answer its permission prompt gives.
 import type { QueryClient } from "@tanstack/react-query";
-import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import {
   applicationRegistration,
   currentEnvironment,
@@ -49,6 +49,7 @@ import {
   type PushEnvironment,
 } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
+import { pushConfigurationQuery } from "./push-queries";
 import { accountQuery } from "./queries";
 import { PUSH_CONFIGURATION_KEY } from "../../lib/query-keys";
 
@@ -399,7 +400,7 @@ export function installPushRefresh(client: QueryClient): void {
   void client
     .fetchQuery(accountQuery)
     .then(async (account) => {
-      const { web } = await read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config");
+      const { web } = await client.fetchQuery(pushConfigurationQuery);
       if (web) await refreshRegistration(web, account.id);
     })
     // Nothing to say at a start: a failed check has cleared the memory, and Profil offers the press.
