@@ -32,8 +32,9 @@ operations and the server serves them all. This is what a person can do on `deve
 
 - Follow a film or a show, or ask for one season, from the search, a suggestion or a media sheet. Every
   tracker is searched before a search concludes, under the spellings a release name uses.
-- Choose for one title what it changes in the quality profile: sources, codecs and French tracks it keeps
-  to, what comes first, a VOSTFR exception. The profile itself is never edited.
+- Choose for one title what it changes in the quality profile: minimum resolution, sources, codecs and
+  French tracks it keeps to, what comes first, a VOSTFR exception. The change holds for that title alone; the
+  general profile (1080p or better, every source, H.265 then H.264) is edited in « Réglages ».
 - Pick a release by hand, with its ratio cost shown. A film whose releases state no year is kept for a pick
   when another film bears its title.
 - Read why a request waits: a tracker silent, a key refused, no seeders, the size ceiling, freeleech only,

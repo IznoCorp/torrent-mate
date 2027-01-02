@@ -679,7 +679,7 @@
   "screens": {
     "playback": {
       "remote": {
-        "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Ceux qui sont ailleurs ne peuvent pas être commandés.",
+        "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Seules les applications Plex qui acceptent une télécommande apparaissent.",
         "msg": {
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",

@@ -679,7 +679,7 @@
   "screens": {
     "playback": {
       "remote": {
-        "network": "Plex players are looked for on the server's local network. Those elsewhere cannot be commanded.",
+        "network": "Plex players are looked for on the server's local network. Only the Plex applications that accept a remote appear.",
         "msg": {
           "notAnswered": "The television did not answer. Nothing changed here.",
           "retry": "Try again",
