@@ -10,6 +10,7 @@
     "moved": "What was expected has changed.",
     "not_accepted": "The device did not take the command.",
     "no_answer": "The device did not answer in time.",
+    "outdated": "The Plex application of the device is too old: nothing was sent.",
     "episode_needed": "Who watches is not known: choose an episode."
   },
   "request": {

@@ -132,7 +132,10 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlex]:
             "/library/sections/2/all",
             {"Metadata": [{"ratingKey": "900", "type": "show", "Guid": [{"id": "tvdb://77"}]}]},
         )
-        fake.json("/library/metadata/900", {"Metadata": [{"ratingKey": "900", "type": "show", "title": "A show"}]})
+        fake.json(
+            "/library/metadata/900",
+            {"Metadata": [{"ratingKey": "900", "type": "show", "title": "A show", "Guid": [{"id": "tvdb://77"}]}]},
+        )
         fake.json(
             "/library/metadata/900/allLeaves",
             {"Metadata": [_item("911", 0, 1), _item("901", 1, 1), _item("902", 1, 2), _item("903", 2, 1)]},
@@ -243,7 +246,6 @@ def test_the_remote_shows_what_the_television_takes_and_nothing_of_plex_s(server
         "stop",
         "seek",
         "next",
-        "previous",
         "jump",
         "audio",
         "subtitles",
@@ -269,7 +271,22 @@ def test_a_command_is_sent_once_the_screen_and_the_television_agree(server: Fake
     assert server.asked(f"{_PLAYER}/seekTo")[0].query["offset"] == "5000"
     assert server.asked(f"{_PLAYER}/setStreams")[0].query["audioStreamID"] == "9"
     act = service.read_remote(actor, _device(store)).last_act
-    assert act is not None and (act.verb, act.by) == ("audio", "Sam")
+    assert act is not None and (act.verb, act.mine) == ("audio", True)
+
+
+@pytest.mark.parametrize(
+    ("verb", "value", "sent"), [("seek", 5000, "seekTo"), ("audio", 2, "setStreams"), ("next", None, "skipNext")]
+)
+def test_a_command_that_expects_no_state_is_sent(
+    server: FakePlex, store: AppStore, verb: str, value: int | None, sent: str
+) -> None:
+    """Play and pause alone say the state they saw: another remote's pause refuses no other command."""
+    service, actor = _remote(server, store), _actor(*_ALL)
+    item = service.read_remote(actor, _device(store)).now.item
+
+    service.command(actor, _device(store), verb, value=value, expects=(item, None))
+
+    assert len(server.asked(f"{_PLAYER}/{sent}")) == 1
 
 
 def test_two_next_at_once_send_one(server: FakePlex, store: AppStore) -> None:
@@ -327,6 +344,7 @@ def test_a_television_that_refuses_or_says_nothing_is_said_so(
 def test_a_television_plex_does_not_list_is_seen_playing_and_not_commanded(server: FakePlex, store: AppStore) -> None:
     """The normal case of today's Apple TV."""
     server.json("/clients", {"size": 0})
+    store.playback.mark_listed(_device(store), ["playback"], _NOW - 100)
     service, actor = _remote(server, store), _actor(*_ALL)
 
     [device] = service.read_devices(actor)
@@ -380,13 +398,15 @@ def test_the_remote_alone_commands_and_says_nobody_s_name(server: FakePlex, stor
 
     [listed] = service.read_devices(actor)
     remote = service.read_remote(actor, device)
-    said = RemoteDevicesAnswer(devices=[RemoteDeviceModel.of(listed)]).model_dump_json(by_alias=True)
+    said = RemoteDevicesAnswer(devices=[RemoteDeviceModel.of(listed)], ever_ready=service.ever_ready()).model_dump_json(
+        by_alias=True
+    )
     said += RemoteAnswer.of(remote).model_dump_json(by_alias=True)
 
     assert listed.playing is not None and remote.played is not None and remote.now is not None
     for name in ("Alex", "Sam", "person", "profile"):
         assert name not in said
-    assert remote.last_act is not None and remote.last_act.by is None
+    assert remote.last_act is not None and remote.last_act.mine and not hasattr(remote.last_act, "by")
     service.command(actor, device, "play", expects=(remote.now.item, remote.now.state))
     # Ending somebody's playback means nothing to one who may not see who plays.
     stopper = _actor(Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
@@ -421,6 +441,17 @@ def test_stopping_ends_the_session_with_a_word(server: FakePlex, store: AppStore
 
     assert server.asked("/status/sessions/terminate")[0].query == {"sessionId": "session-1", "reason": "Dinner"}
     assert _refused(lambda: service.stop(_actor(*_ALL), "play-9", "x")) is RefusalCode.PLAYBACK_ENDED
+
+
+def test_a_playback_on_a_phone_is_ended_though_a_phone_is_never_commanded(server: FakePlex, store: AppStore) -> None:
+    """Its server ends it, and nothing is asked of the phone."""
+    with store.immediate():
+        store.playback._conn.execute("UPDATE plex_device SET platform = 'iOS', product = 'Plex for iOS'")
+    service = _remote(server, store)
+
+    service.stop(_actor(*_ALL), "play-1", "Dinner")
+
+    assert len(server.asked("/status/sessions/terminate")) == 1
 
 
 def test_a_show_is_played_in_the_order_asked_specials_left_out(server: FakePlex, store: AppStore) -> None:
@@ -465,7 +496,7 @@ def test_next_to_watch_is_the_first_unfinished_episode_of_the_profile_on_the_tel
     service.play(actor, device, MediaRef(tvdb_id=77), kind="show", scope="next", replaces=item)
 
     [made] = [one for one in server.asked("/playQueues") if one.method == "POST"]
-    assert made.query["uri"].endswith("/library/metadata/902")
+    assert made.query["uri"].endswith("%2Flibrary%2Fmetadata%2F902%2C903")
     other = store.playback.put_device("atv-2", seen_at=_NOW)
     nobody = _remote(server, store, listed=("atv-1", "atv-2"))
     server.json("/clients", {"Server": [{"machineIdentifier": "atv-2", "address": "192.0.2.6"}]})

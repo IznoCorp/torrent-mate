@@ -339,8 +339,9 @@ export const noInfo = cva(
  * neutral — it is what one reads first — and the date.
  */
 export const episodeRow = cva(
-  "eprow flex items-baseline gap-4 py-4 px-[0] [border-bottom:1px_solid_var(--color-border)] " +
-    "last:[border-bottom:0] text-3",
+  "eprow relative flex items-baseline gap-4 py-4 px-[0] [border-bottom:1px_solid_var(--color-border)] " +
+    // A ROW THAT OPENS ITS PANEL is a finger high.
+    "has-[button]:min-h-[44px] has-[button]:items-center last:[border-bottom:0] text-3",
   {
     variants: {
       state: {

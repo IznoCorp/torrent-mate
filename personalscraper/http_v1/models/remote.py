@@ -9,30 +9,32 @@ from pydantic import Field
 from personalscraper.app.remote.model import Remote, RemoteDevice, Verb
 from personalscraper.http_v1.contract import SQLITE_MAX_INTEGER, ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
-from personalscraper.http_v1.models.playback import (
-    MediumPlayedModel,
-    PlaybackDeviceModel,
-    PlayState,
-)
+from personalscraper.http_v1.models.playback import MediumPlayedModel, PlaybackDeviceModel, PlayState
 
 _Name = Annotated[str, Field(min_length=1, max_length=64)]
 _Count = Annotated[int, Field(ge=0, le=SQLITE_MAX_INTEGER)]
 
 
 class RemoteDeviceModel(ContractModel):
-    """One device of the remote's list.
+    """One device of the remote's list. It names nobody.
 
     Attributes:
         device: It.
-        state: ``ready`` when it can be commanded now, ``seen`` when only heard of.
+        state: ``ready``, ``seen`` when it has been and is not now, ``outdated`` when its application is too old.
         playing: What it plays.
         seen_at: When it was last heard of, epoch seconds.
+        version: The application's version, for ``outdated``.
+        required_version: The first version that takes commands, for ``outdated``.
+        playing_state: Whether what it plays runs or is paused.
     """
 
     device: PlaybackDeviceModel
-    state: Literal["ready", "seen"]
+    state: Literal["ready", "seen", "outdated"]
     playing: MediumPlayedModel | None = None
     seen_at: float
+    version: str | None = None
+    required_version: str | None = None
+    playing_state: Literal["playing", "paused"] | None = None
 
     @classmethod
     def of(cls, one: RemoteDevice) -> RemoteDeviceModel:
@@ -49,17 +51,22 @@ class RemoteDeviceModel(ContractModel):
             state=one.state,
             playing=None if one.playing is None else MediumPlayedModel.of(one.playing),
             seen_at=one.seen_at,
+            version=one.version,
+            required_version=one.required_version,
+            playing_state=one.playing_state,
         )
 
 
 class RemoteDevicesAnswer(ContractModel):
-    """The devices that may be commanded here.
+    """The televisions that may be commanded here.
 
     Attributes:
         devices: The ready ones first, Apple TVs before the others.
+        ever_ready: Whether any television has ever taken commands here.
     """
 
     devices: list[RemoteDeviceModel]
+    ever_ready: bool
 
 
 class RemoteTrackModel(ContractModel):
@@ -92,6 +99,46 @@ class RemoteNowModel(ContractModel):
     duration_ms: int | None = None
 
 
+class RemoteChapterModel(ContractModel):
+    """One chapter of what plays.
+
+    Attributes:
+        title: Its title.
+        start_ms: Where it starts.
+    """
+
+    title: str | None = None
+    start_ms: int
+
+
+class RemoteMarkerModel(ContractModel):
+    """The opening or end credits of what plays.
+
+    Attributes:
+        kind: ``intro`` or ``credits``.
+        start_ms: Where it starts.
+        end_ms: Where it ends.
+    """
+
+    kind: Literal["intro", "credits"]
+    start_ms: int
+    end_ms: int
+
+
+class RemoteResumeAnswer(ContractModel):
+    """Where « continue » would start. It names nobody; empty when nothing is known.
+
+    Attributes:
+        season: Season number.
+        episode: Episode number.
+        position_ms: Where it was left, if unfinished.
+    """
+
+    season: int | None = None
+    episode: int | None = None
+    position_ms: int | None = None
+
+
 class RemoteQueueItemModel(ContractModel):
     """One item of the queue.
 
@@ -114,25 +161,29 @@ class RemoteQueueModel(ContractModel):
         items: In the order played.
         shuffled: Whether it is shuffled.
         may_shuffle: Whether it may be.
+        stop_after: Whether the playback stops after the item playing.
+        editable: Whether the queue may be changed.
     """
 
     version: int
     items: list[RemoteQueueItemModel]
     shuffled: bool
     may_shuffle: bool
+    stop_after: bool
+    editable: bool
 
 
 class RemoteLastActModel(ContractModel):
-    """The last command the device took.
+    """The last command the device took. It names nobody.
 
     Attributes:
         verb: A command, or ``queue``.
-        by: The account's name; absent for a reader who may not see who watches.
+        mine: Whether the reader gave it.
         at: When, epoch seconds.
     """
 
     verb: Verb | Literal["queue"]
-    by: str | None = None
+    mine: bool
     at: float
 
 
@@ -141,7 +192,7 @@ class RemoteAnswer(ContractModel):
 
     Attributes:
         device: It.
-        state: ``ready`` when listed and answering, ``silent`` otherwise.
+        state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
         played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: The commands that may be offered, and no other.
@@ -150,10 +201,14 @@ class RemoteAnswer(ContractModel):
         volume: 0 to 100.
         queue: Its queue.
         last_act: The last command taken.
+        chapters: The chapters of what plays.
+        markers: Its credits.
+        version: The application's version, for ``outdated``.
+        required_version: The first version that takes commands, for ``outdated``.
     """
 
     device: PlaybackDeviceModel
-    state: Literal["ready", "silent"]
+    state: Literal["ready", "silent", "outdated"]
     played: MediumPlayedModel | None = None
     now: RemoteNowModel | None = None
     controls: list[Verb]
@@ -162,6 +217,10 @@ class RemoteAnswer(ContractModel):
     volume: int | None = None
     queue: RemoteQueueModel | None = None
     last_act: RemoteLastActModel | None = None
+    chapters: list[RemoteChapterModel]
+    markers: list[RemoteMarkerModel]
+    version: str | None = None
+    required_version: str | None = None
 
     @classmethod
     def of(cls, remote: Remote) -> RemoteAnswer:
@@ -174,44 +233,49 @@ class RemoteAnswer(ContractModel):
             The model.
         """
         now, queue, act = remote.now, remote.queue, remote.last_act
-        return cls.model_validate(
-            {
-                "device": PlaybackDeviceModel.of(remote.device),
-                "state": remote.state,
-                "played": None if remote.played is None else MediumPlayedModel.of(remote.played),
-                "now": None
-                if now is None
-                else RemoteNowModel.model_validate(
-                    {
-                        "item": now.item,
-                        "state": now.state,
-                        "position_ms": now.position_ms,
-                        "duration_ms": now.duration_ms,
-                    }
-                ),
-                "controls": list(remote.controls),
-                "audio": [RemoteTrackModel(id=one.id, label=one.label, selected=one.selected) for one in remote.audio],
-                "subtitles": [
-                    RemoteTrackModel(id=one.id, label=one.label, selected=one.selected) for one in remote.subtitles
+        return cls(
+            device=PlaybackDeviceModel.of(remote.device),
+            state=remote.state,
+            played=None if remote.played is None else MediumPlayedModel.of(remote.played),
+            now=None
+            if now is None
+            else RemoteNowModel.model_validate(
+                {
+                    "item": now.item,
+                    "state": now.state,
+                    "position_ms": now.position_ms,
+                    "duration_ms": now.duration_ms,
+                }
+            ),
+            controls=list(remote.controls),
+            audio=[RemoteTrackModel(id=one.id, label=one.label, selected=one.selected) for one in remote.audio],
+            subtitles=[RemoteTrackModel(id=one.id, label=one.label, selected=one.selected) for one in remote.subtitles],
+            volume=remote.volume,
+            queue=None
+            if queue is None
+            else RemoteQueueModel(
+                version=queue.version,
+                items=[
+                    RemoteQueueItemModel(
+                        item=one.item, played=MediumPlayedModel.of(one.played), duration_ms=one.duration_ms
+                    )
+                    for one in queue.items
                 ],
-                "volume": remote.volume,
-                "queue": None
-                if queue is None
-                else RemoteQueueModel(
-                    version=queue.version,
-                    items=[
-                        RemoteQueueItemModel(
-                            item=one.item, played=MediumPlayedModel.of(one.played), duration_ms=one.duration_ms
-                        )
-                        for one in queue.items
-                    ],
-                    shuffled=queue.shuffled,
-                    may_shuffle=queue.may_shuffle,
-                ),
-                "last_act": None
-                if act is None
-                else RemoteLastActModel.model_validate({"verb": act.verb, "by": act.by, "at": act.at}),
-            }
+                shuffled=queue.shuffled,
+                may_shuffle=queue.may_shuffle,
+                stop_after=queue.stop_after,
+                editable=queue.editable,
+            ),
+            last_act=None
+            if act is None
+            else RemoteLastActModel.model_validate({"verb": act.verb, "mine": act.mine, "at": act.at}),
+            chapters=[RemoteChapterModel(title=one.title, start_ms=one.start_ms) for one in remote.chapters],
+            markers=[
+                RemoteMarkerModel.model_validate({"kind": one.kind, "start_ms": one.start_ms, "end_ms": one.end_ms})
+                for one in remote.markers
+            ],
+            version=remote.version,
+            required_version=remote.required_version,
         )
 
 
@@ -254,6 +318,7 @@ class RemotePlayRequest(ContractModel):
         episode: For an episode.
         order: As aired, or at random.
         replaces: ``now.item`` of the device, when it already plays something.
+        position_ms: Where the first item starts; absent, where the profile on the television left it.
     """
 
     medium: MediaRefModel
@@ -263,28 +328,33 @@ class RemotePlayRequest(ContractModel):
     episode: _Count | None = None
     order: Literal["aired", "random"] = "aired"
     replaces: _Name | None = None
+    position_ms: _Count | None = None
 
 
 class RemoteQueueRequest(ContractModel):
     """One change of a queue.
 
     Attributes:
-        act: Add, remove, move or shuffle.
+        act: Add, remove, move, shuffle, stop after the item playing, or put an order back.
         item: The place removed or moved.
-        after: The place it goes behind; absent for the head.
+        after: The place it goes behind; absent, the head for a move and the end for an addition.
         medium: What is added: a film, or with a season and an episode, an episode.
         season: Its season.
         episode: Its number.
         expects_version: ``queue.version`` the person was looking at.
+        items: For ``order``: what follows the item playing, in order.
+        on: For ``stopAfter``: false to put back what followed.
     """
 
-    act: Literal["add", "remove", "move", "shuffle"]
+    act: Literal["add", "remove", "move", "shuffle", "stopAfter", "order"]
     item: _Name | None = None
     after: _Name | None = None
     medium: MediaRefModel | None = None
     season: _Count | None = None
     episode: _Count | None = None
     expects_version: _Count
+    items: Annotated[list[_Name], Field(max_length=200)] | None = None
+    on: bool | None = None
 
 
 class StopPlaybackRequest(ContractModel):

@@ -12,7 +12,8 @@ import { HistoryTab } from "./history-tab";
 import { PlaybackPage } from "./page";
 import { SeenBy } from "./seen-by";
 import { ViewingRow } from "./rows";
-import { latestQuery, playbacksQuery, remoteDevicesQuery, viewersQuery, type Now } from "./queries";
+import { latestQuery, playbacksQuery, viewersQuery, type Now } from "./queries";
+import { remoteDevicesQuery } from "./remote-queries";
 
 const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "", tab: "now", query: "", remoteOn: false }));
 
@@ -201,7 +202,7 @@ describe("the remote's right alone", () => {
     const html = page();
     expect(html).toContain("Télé de la chambre");
     expect(html).toContain("Minuit à Port-Clair");
-    expect(html).toContain("Rien en cours");
+    expect(html).toContain("Prête, rien ne joue");
     for (const not of ['role="tab"', "Historique", "En cours", "Théo", 'data-part="playback/face"', "réservé"]) {
       expect(html).not.toContain(not);
     }

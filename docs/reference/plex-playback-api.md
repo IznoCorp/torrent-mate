@@ -11,7 +11,7 @@ The supervisor's listener, one per environment, and nothing when `playback.recor
 | --- | --- |
 | `/:/eventsource/notifications?filters=playing` | one connection, kept open; reopened after 5, 15 then 60 s |
 | `/status/sessions` | after a notification, at most once a second; every 30 s while something plays; every 5 min otherwise |
-| `/library/metadata/{key}?includeGuids=1` | once per item that starts |
+| `/library/metadata/{key}?includeGuids=1&includeChapters=1&includeMarkers=1` | once per item that starts, and when the remote reads it |
 | `/status/sessions/history/all` | at start and every hour, from where the last reading ended |
 | `/library/all?type=2&includeGuids=1` | every hour: how many episodes of each show the server's owner has watched, marks included |
 | `/accounts`, `/devices`, plex.tv `/api/v2/home/users` | at start, once a day, and on an account or device never met |
@@ -31,14 +31,15 @@ no poster of, and what the remote asks (below).
 ## Who sees what
 
 `playback.view` sees who watches what: what plays now, the history, its filters and pictures, a sheet's « Vu par »,
-everybody's; without it none of it is read nor its events relayed. It is the Admin's alone by default, and everybody's
-history is recorded whoever may read it. `playback.command` is the remote, the home role's by default: the devices it
-may command and what is on the one commanded, through the remote's own reads, which name nobody (no watcher, no author
-of the last act) and list no device it cannot command (unlisted, or playing away from home). Own viewings are those of
-the plex.tv identity the account is linked to; without `playback.view`, « next episode » is offered only on a device
-whose last watcher is the account. `playback.stop` ends a playback, and means nothing without `playback.view`. The
-account says `remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on.
-Neither Plex's identifiers, session ids nor tokens are served.
+everybody's; without it none of it is read nor its events relayed. It is the Admin's alone by default, and
+everybody's history is recorded whoever may read it. `playback.command` is the remote, the home role's by default:
+the devices it may command and what is on the one commanded, through the remote's own reads, which name nobody (no
+watcher, no author of the last act, only whether it was the reader's) and list no screen playing away from home, nor
+a device never ready here (save one whose application is too old). Own viewings are those of the plex.tv identity
+the account is linked to; without `playback.view`, « next episode » is offered only on a device whose last watcher
+is the account. `playback.stop` ends a playback, and means nothing without `playback.view`. The account says
+`remoteOn`: « Lecture » is drawn for `playback.view`, or for `playback.command` once the remote is on. Neither
+Plex's identifiers, session ids nor tokens are served.
 
 A medium's viewings are asked by provider, id and kind (`readViewings`, « Vu par »): matched on the id the viewing
 names, or one its Plex item carries (`plex_item_id`, every guid kept when the item is read), a show's being its
@@ -51,15 +52,37 @@ reading of Plex Companion and on the study's trial script, against a fake server
 
 - Everything goes through the server, with `X-Plex-Target-Client-Identifier`, TorrentMate's own
   `X-Plex-Client-Identifier` (`torrentmate-remote-<environment>`) and a growing `commandID`.
-- `/player/playback/play|pause|stop|skipNext|skipPrevious|seekTo|skipTo|setStreams|setParameters|refreshPlayQueue`
+- `/player/playback/play|pause|stop|skipNext|seekTo|skipTo|setStreams|setParameters|refreshPlayQueue`
   (`type=video`), `/player/timeline/poll?wait=0`, `/player/playback/playMedia` with a temporary token from
   `/security/token` (never the owner's) and the server's address on the route to the device when `PLEX_URL` is a
   loopback, `/playQueues`, `/status/sessions/terminate`.
 - `/clients` at most every 10 s, and only when the remote, its devices or a playback is read by one who commands.
 - `conf/remote_scope.may_command` is asked before each request: a sandbox commands only the listed devices.
-- A device Plex does not list in `/clients` is seen playing and not commanded: the case of the Apple TV of
-  2027-01-01.
-- Televisions take the same protocol, with no code per brand; none was tried.
+- A device Plex does not list in `/clients` is not commanded. It is listed as `seen` when it was ready before, as
+  `outdated` when its application is older than the first that takes commands and it was heard at home, and not
+  listed otherwise. It becomes ready at the first listing after an update, with no restart.
+- Televisions take the same protocol, with no code per brand. What a family cannot announce (the first version
+  that takes commands, an ability to withhold) is one table, `app/remote/families.py`; a device of no family falls
+  back on what it announces. Phones, tablets and browsers are never commanded.
+- `everReady` (`GET /remote/devices`) says whether any television ever took commands here.
+
+### What the device takes, and what stands if it does not
+
+None of this was tried: each ability stands alone, and the log corrects it.
+
+| Ability | Read from | Without it, or refused |
+| --- | --- | --- |
+| Play, pause, seek, stop, volume | `controllable` of the timeline | the button leaves |
+| Language and subtitles | `audioStream`, `subtitleStream` | the button leaves; a refusal withdraws it for that application version |
+| Next, previous | `skipNext`; the play queue; the show's episodes | `skipTo` in the queue, then a new queue started at the neighbour; `skipPrevious` is never sent |
+| Start at a time | `offset` of `playMedia` | started at the beginning, then `seekTo` |
+| Queue in our order | `/playQueues` | at random, Plex's own `shuffle=1` |
+| Change the queue | `playqueues` among `protocolCapabilities` | `queue.editable` false: no handle, no shuffle, no stop-after |
+| Chapters, credits | `includeChapters`, `includeMarkers` [field names not verified] | none drawn; an entry that cannot be read is left out |
+
+The log: `plex.remote_answer` (path, status, content type, names of the answer's fields), `remote.command_answer`
+(device number, command, outcome, platform, product, version), `remote.device_abilities` (what it announces, once
+per change) and `remote.ability_withdrawn`. No title, no device name, no account.
 
 ## Not captured
 
