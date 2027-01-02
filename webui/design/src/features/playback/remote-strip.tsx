@@ -14,7 +14,7 @@ import { titleOf } from "./words";
 const say = "screens.playback.remote.";
 
 /** Its height (`strip`, remote-variants.ts): the pages leave it under their last row, and what stands at the foot stands on it. */
-export const STRIP_HEIGHT = "61px";
+export const STRIP_HEIGHT = "calc(23px + 38*var(--text-unit-held))";
 
 /** The strip. */
 export function RemoteStrip(): ReactElement | null {

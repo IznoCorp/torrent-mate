@@ -53,7 +53,6 @@ const found = ({ parameters }: MockRequest) => listed().find((one) => String(one
 
 const gone = () => refused(404, "No such television.", "remote.device_gone");
 
-const isOutdated = (one: Television) => remoteDials.outdated && one === televisions.held[0];
 const isSilent = (one: Television) => one.seen === true || (remoteDials.silent && one === televisions.held[0]);
 
 /** Where the playback stands now: it moves while it plays. */
@@ -64,14 +63,13 @@ function place(one: Television): Television["now"] {
 }
 
 function devices() {
-  const order = { ready: 0, seen: 1, outdated: 2 };
+  const order = { ready: 0, seen: 1 };
   const drawn = listed().map((one): Schemas["RemoteDevice"] => {
-    const state = isOutdated(one) ? "outdated" : isSilent(one) ? "seen" : "ready";
+    const state = isSilent(one) ? "seen" : "ready";
     return {
       device: one.device, seenAt: Date.now() / SECOND, state,
       ...(state === "ready" && one.now?.played
         ? { playing: one.now.played, playingState: one.now.state === "paused" ? "paused" : "playing" } : {}),
-      ...(state === "outdated" ? SEED.outdated : {}),
     };
   });
   return {
@@ -90,7 +88,6 @@ function remote(request: MockRequest) {
   const one = found(request);
   if (!one) return gone();
   const nothing = { device: one.device, controls: [], audio: [], subtitles: [], chapters: [], markers: [] };
-  if (isOutdated(one)) return { ...nothing, state: "outdated", ...SEED.outdated };
   if (isSilent(one)) return { ...nothing, state: "silent" };
   const now = place(one);
   return {

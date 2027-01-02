@@ -474,7 +474,11 @@ class _ReadOnce:
     """What the cards of one answer share, each read once: a show's episodes waiting are as many cards of one follow."""
 
     def __init__(
-        self, store: AcquireStore, holds: RightCheck, name_of: Callable[[AccountId], tuple[str, bool]]
+        self,
+        store: AcquireStore,
+        holds: RightCheck,
+        name_of: Callable[[AccountId], tuple[str, bool]],
+        owner: Callable[[], AccountId],
     ) -> None:
         """Bind it to the answer's store.
 
@@ -482,7 +486,9 @@ class _ReadOnce:
             store: The open store.
             holds: Whether an account's role holds a right, itself read once per account.
             name_of: An account's display name, and whether the account was deleted.
+            owner: The account a follow nobody asked for is the ask of.
         """
+        self.owner = cache(owner)
         self.follow = cache(store.follow.get)
         self.card = cache(store.follow.card)
         self.asked = cache(store.requesters.list_for)
@@ -958,7 +964,7 @@ class AcquireFacts:
         Returns:
             It, kept for that answer alone.
         """
-        return _ReadOnce(store, self._holds(), self._name_of)
+        return _ReadOnce(store, self._holds(), self._name_of, self._owner)
 
     def _requesters(self, once: _ReadOnce, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.
@@ -983,7 +989,7 @@ class AcquireFacts:
                 for one in asked
             ]
         else:
-            owner = self._owner()
+            owner = once.owner()
             accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST, False)]
         if follow is not None and follow.removed_at is not None:
             removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED

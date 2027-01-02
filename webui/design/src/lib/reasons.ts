@@ -68,6 +68,7 @@ const NAMED: Record<string, string> = {
   check: "checks",
   checks: "checks",
   category: "reasons.category",
+  provider: "settings.labels",
 };
 
 /**
@@ -483,7 +484,7 @@ export function shortReasonInWords(reason: StepReason): string | null {
   if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", "), causeSaid: damageOf(reason) });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, ...(videoBroken(reason) ? { causeSaid: damageOf(reason) } : {}) }) : null;
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid, providerSaid: worded("provider", reason.params.provider ?? ""), ...(videoBroken(reason) ? { causeSaid: damageOf(reason) } : {}) }) : null;
 }
 
 /**

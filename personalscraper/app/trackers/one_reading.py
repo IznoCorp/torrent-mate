@@ -8,13 +8,49 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from functools import cache
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.app.tunnels.model import Tunnel
 
-__all__ = ["read_once"]
+__all__ = ["ReadsJourneys", "journeys_once", "read_once"]
+
+
+class ReadsJourneys(Protocol):
+    """The slice of the tunnel repository a reading of many torrents needs."""
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel, or ``None``."""
+        ...
+
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list that has one."""
+        ...
+
+
+def journeys_once[Journeys: ReadsJourneys](journeys: Journeys, hashes: Iterable[str]) -> Journeys:
+    """Give a reading the journeys of its torrents, read together.
+
+    Asked torrent by torrent, four hundred torrents made twelve hundred statements, and twice over where two parts of
+    one answer asked them.
+
+    Args:
+        journeys: The tunnel repository.
+        hashes: The torrents of the reading, in any letter case.
+
+    Returns:
+        The repository: a torrent of the reading answered from the one read of them all, everything else its own.
+    """
+    listed = {one.lower() for one in hashes}
+    found = journeys.by_hashes(listed)
+
+    def by_hash(info_hash: str) -> Tunnel | None:
+        """Answer one torrent's journey; the repository is asked for a torrent outside the reading."""
+        return found.get(info_hash) if info_hash in listed else journeys.by_hash(info_hash)
+
+    return cast("Journeys", _Held(journeys, by_hash=by_hash))
 
 
 def read_once(store: AcquireStore, hashes: Iterable[str]) -> AcquireStore:

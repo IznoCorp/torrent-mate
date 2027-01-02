@@ -26,6 +26,7 @@ from personalscraper.api.metadata._base import (
     SeasonDetails,
     SeasonInfo,
     TitleCard,
+    TrailerRef,
     Video,
     names_in_order,
 )
@@ -538,22 +539,21 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         if isinstance(raw_episodes, int):
             episode_count = raw_episodes
 
-    # Trailer URL: first YouTube trailer from videos.results.
-    trailer_url: str | None = None
-    trailer_name: str | None = None
-    trailer_language: str | None = None
+    # The YouTube trailers of videos.results, in their order: the first is the medium's, the others follow it.
     videos_raw = raw.get("videos") or {}
-    for video in videos_raw.get("results") or []:
-        if (
-            isinstance(video, dict)
-            and video.get("type") == "Trailer"
-            and video.get("site") == "YouTube"
-            and video.get("key")
-        ):
-            trailer_url = f"https://www.youtube.com/watch?v={video['key']}"
-            trailer_name = _optional_text(video.get("name"))
-            trailer_language = _optional_text(video.get("iso_639_1"))
-            break
+    trailers = [
+        TrailerRef(
+            url=f"https://www.youtube.com/watch?v={video['key']}",
+            name=_optional_text(video.get("name")),
+            language=_optional_text(video.get("iso_639_1")),
+        )
+        for video in videos_raw.get("results") or []
+        if isinstance(video, dict)
+        and video.get("type") == "Trailer"
+        and video.get("site") == "YouTube"
+        and video.get("key")
+    ]
+    first = trailers[0] if trailers else None
 
     return MediaDetails(
         provider=provider,
@@ -580,11 +580,12 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         directors=directors,
         series_status=series_status,
         episode_count=episode_count,
-        trailer_url=trailer_url,
+        trailer_url=first.url if first is not None else None,
         creators=creators,
         cast=parse_cast(raw),
-        trailer_name=trailer_name,
-        trailer_language=trailer_language,
+        trailer_name=first.name if first is not None else None,
+        trailer_language=first.language if first is not None else None,
+        next_trailers=trailers[1:],
         release_date=release_date,
         release_status=release_status,
         director_refs=[] if is_tv else _people_refs(_directing(raw)),

@@ -13,7 +13,7 @@ const COLUMNS = {
 
 /** The header: it stays at the port's top while the rows pass under it. */
 export const tableHead = cva(
-  "sticky top-0 z-20 grid items-center gap-x-5 h-[36px] bg-background border-b border-border " +
+  "sticky top-0 z-20 grid items-center gap-x-5 h-[calc(36*var(--text-unit))] bg-background border-b border-border " +
     "text-2 font-semibold text-muted-foreground",
   { variants: { ticks: COLUMNS } },
 );

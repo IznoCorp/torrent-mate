@@ -15,7 +15,7 @@ import { cva } from "../../ui/cva";
 export const addForm = cva("addform pt-6 px-7 pb-0");
 
 /** A row of the form: the field, then the button that acts on it. */
-export const addRow = cva("addrow flex gap-4 mt-4");
+export const addRow = cva("addrow flex flex-wrap gap-4 mt-4");
 
 
 /**
@@ -105,7 +105,7 @@ export const addFooter = cva(
 
 /** The footer's own action. */
 export const addFooterAction = cva(
-  "ml-auto [border:0] bg-transparent text-primary font-semibold text-3",
+  "ml-auto [border:0] bg-transparent text-primary-text font-semibold text-3",
 );
 
 /**
@@ -352,11 +352,11 @@ export const decisionHeadingPlace = cva("mb-3");
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
 
 /** The line over the deck: its source, and the control that asks for other titles. */
-export const deckSourceRow = cva("flex items-baseline");
+export const deckSourceRow = cva("flex flex-wrap items-baseline");
 
 /** « D'autres suggestions », at the end of that line: a word, taller than its line to be tapped. */
 export const discoverOthers = cva(
-  "ml-auto shrink-0 border-0 bg-transparent px-7 pt-4 pb-0 text-2 font-semibold text-primary disabled:opacity-50",
+  "ml-auto shrink-0 border-0 bg-transparent px-7 pt-4 pb-0 text-2 font-semibold text-primary-text disabled:opacity-50",
 );
 
 /** The label and the field of a film's year, in its journey's panel. */

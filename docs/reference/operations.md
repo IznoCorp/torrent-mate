@@ -23,9 +23,9 @@ scope) and the Plex server (each with its own sections).
 | Clone | `~/deploy/torrentmate-app` | `~/staging/torrentmate` | a working checkout |
 | Virtual environment | `~/deploy/torrentmate-app-venv` | `~/staging/torrentmate-venv` | the checkout's `.venv` (`uv sync --locked --extra dev`) |
 | Configuration directory | `~/.torrentmate/config-prod` | `~/.torrentmate/config-staging` | `~/.torrentmate/config-dev` |
-| Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | its own |
+| Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | `~/.torrentmate/.env-dev` |
 | Web | `torrentmate-app`, port 8710 | `torrentmate-web-staging`, port 8711 | `web`, default port 8713 |
-| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | `torrentmate-supervisor-dev`, declared by hand ([The processes](#the-processes)) |
+| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | `torrentmate-supervisor-dev` (`webui/ecosystem.design.config.cjs`) |
 | Moves | by hand, on the operator's word | at each green `develop`, after `main`, without his word | `develop` moves on every merge |
 
 Rules that make the separation real:
@@ -69,16 +69,14 @@ Details that matter when operating them:
   account gets an in-app notice and every holder of `system.view` is pushed. Exit 1 (the indexer's lock held past its wait)
   is restarted normally.
 - **Each environment's web names its supervisor.** `PERSONALSCRAPER_PM2_NAME` and `PERSONALSCRAPER_PM2_SUPERVISOR` give the
-  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's. The dev
-  instance has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
+  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's. Dev's
+  web has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
   and `PERSONALSCRAPER_PM2_SUPERVISOR=torrentmate-supervisor-dev` in its own environment
   (`pm2 restart torrentmate-v1-dev --update-env` with both set, then `pm2 save`).
-- **Dev's supervisor is declared by hand, with the tree kill off**: `pm2 start <dev venv>/bin/personalscraper --name
-  torrentmate-supervisor-dev --interpreter none --no-treekill --kill-timeout 30000 --stop-exit-codes 78 -- supervise` from
-  the checkout tm-design serves, dev's environment set, then `pm2 save`. An app deleted and started again without
-  `--no-treekill` kills its workers at the next restart: `pm2 jlist` must read `treekill: false`.
-  The follower that serves `develop` on tm-design deletes and starts it again at each change of the package, from an
-  ecosystem file of the machine that carries `treekill: false`.
+- **Dev's supervisor** is declared beside the design host, in `webui/ecosystem.design.config.cjs`, since it runs from the
+  worktree tm-design serves and its own environment: `pm2 start webui/ecosystem.design.config.cjs --only torrentmate-supervisor-dev`, then
+  `pm2 save`. Started any other way it loses `treekill: false`, and kills its workers at the next restart: `pm2 jlist` must
+  read `treekill: false`. The follower that serves `develop` deletes and starts it again at each change of the package.
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
   jobs while the environment's `schedules.enabled` is true, and starts everything else ([Scheduling](#scheduling)). The only
   PM2 `cron_restart` guard left is `personalscraper/cron_align.py`, which makes a process PM2 started for a cron wait out
@@ -319,12 +317,12 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
 | D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run` | the script ends green (`app.db` and the index migrate at this boot, `acquire.db` when it is first opened): `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin. **Whoever asked for something on the preprod signs in now too**: D8b holds the follow of an asker who did not, and carrying it after D12 asks that both supervisors be stopped again. A Plex guest arrives with the guest's role: the operator sets the one they had on the preprod. Neither roles nor their rights are carried: in « Comptes », « Les rôles », he gives each role the rights it has on the preprod. The Plex profiles shared by several accounts are given again the same way, on each account's panel | *2 min* | as D5 |
-| D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget`, which reads the new files and, by itself, every video whose tracks or codec are not known ([below](#the-switchovers-index-step)) | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes, less one, v1 holding the two « Friends » folders as one title; `personalscraper library-doctor`, **after the enrich pass** (before it, it reads every unread video itself), says every video has its tracks read, or names the few left and why | 318 s (940 s on a loaded machine), 9 s, then *19 min*: 13 for the 3,747 videos to read again, 6 for the tracks' titles | as D5 |
+| D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget`, which reads the new files and, by itself, every video whose tracks or codec are not known ([below](#the-switchovers-index-step)) | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes, less one, v1 holding the two « Friends » folders as one title; `personalscraper library-doctor`, **after the enrich pass** (before it, it reads every unread video itself), says every video has its tracks read, or names the few left and why | 318 s (940 s on a loaded machine), 9 s, then *19 min*: 13 for the 3,747 videos to read again, 6 for the tracks' titles; the full scan [at production's size](#the-days-jobs-at-productions-size): 8 s, 10 min at most on slow disks | as D5 |
 | D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
 | D8b | What the preprod holds that is kept: `pm2 stop personalscraper-preprod-watch` (and no tunnel still open there), then `<python> scripts/switchover_handover.py --since <follow id or date of his cut>`, **read by the operator**; the same with `--apply`, twice; then `--verify` ([The preprod's media and follows](#the-preprods-media-and-follows)) | the dry run names every folder, follow and torrent, and those that stay; the second `--apply` files nothing; `--verify` says « the handover holds » | seconds a folder on one volume | `personalscraper reprise --from <v0 data> --undo <the folder it printed>` puts v1's stores back; the files and torrents are moved back by hand from `handover.json` |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; `personalscraper torrents-list` says the torrents and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
-| D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later**, and before D12: once the supervisor runs, it refuses a sweep by hand. D11 is done during the wait. Refused when fewer than half of the torrents v0 left open are in the client: look at the client first, then, when they are truly gone, add `--client-is-whole` | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
-| D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h. A run reads 50 of them: it is run again until it says `remaining` 0. Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list**: carried follows the library holds whole end on the first night (nine of 24 at the rehearsal of 2026-12-31) | 1 min a run, 37 s | as D8. **The last step after which going back loses nothing** |
+| D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later**, and before D12: once the supervisor runs, it refuses a sweep by hand. D11 is done during the wait. Refused when fewer than half of the torrents v0 left open are in the client: look at the client first, then, when they are truly gone, add `--client-is-whole` | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting; the first sweep itself [at production's size](#the-days-jobs-at-productions-size): 5 s, 2 min on slow disks, 6 with releases in archives | as D8 |
+| D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h. A run reads 50 of them: it is run again until it says `remaining` 0. Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list**: carried follows the library holds whole end on the first night (nine of 24 at the rehearsal of 2026-12-31) | 1 min a run, 37 s; [at production's size](#the-days-jobs-at-productions-size) the reading costs no disk and under 1 s beside the providers' answers | as D8. **The last step after which going back loses nothing** |
 | D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`; the preprod's again, stopped at D8b: `pm2 start personalscraper-preprod-watch`; then `pm2 save`. The search runs at 15:10 as well as at 3:10: started before 15:10, the first real search, and its downloads, are that afternoon's | both supervisors hold their lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else; within the hour the library's cards read French ([Scheduling](#scheduling): `suggestions-refresh` asks for their synopses by itself, twice for about 1,000 media) | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
 | D13 | Nothing to switch on: D3b carried cross-seed and RWK as the preprod holds them (his ruling of 2027-01-01); publication stays off (his ruling of 2026-12-26). Once production's supervisor runs, RWK is set to **« off » on the preprod** (in Réglages, « Mode de RWK »), so the 100 GB are not spent twice; the torrents it holds go on seeding there until their obligations end. The preprod stays in the nightly snapshot for that reason, with no gesture; `TM_STAGING_DATA=none` in the LaunchAgent the day it is given up | c411's page shows cross-seed on, publication off; the Trackers page shows RWK with its room, no « no tag » nor « no folder »; the preprod's shows it off | *1 min* | — |
 | D14 | The phones: the sentence below sent to each person, then the operator's own: the application opened, sign-in, notifications allowed, a test one received ([What a phone that holds v0 sees](#what-a-phone-that-holds-v0-sees)) | on his phone | *5 min* | — |
@@ -332,6 +330,25 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 
 Without an interface: D2 to D5, *about 10 minutes*. Without automatic downloads: D2 to D12, *about 1 h 30*. The torrent client
 never stops: torrents go on downloading and seeding. Between D2 and D15 no push to `staging` reaches the preprod.
+
+### The day's jobs at production's size
+
+Measured on 2027-01-02 on a laptop, on an invented library: 1,500 films and 200 shows in 1,700 folders, 4,000 videos
+of sparse files on the internal SSD, 400 torrents (8 of them taken in archives), invented providers. « Disk calls » are the
+listings, the readings of a file's facts and the openings of a file under the library's disks. « Slow disks » counts
+15 ms for each (an estimate, never measured): a call the system answers from its memory costs less, so it is a ceiling.
+
+| Job | Time | Peak memory (process) | Disk calls, before | Disk calls | Slow disks |
+| --- | --- | --- | --- | --- | --- |
+| `library-index --mode full` (the index already filled) | 8 s (13 s before) | 138 MB | 72,600 | 40,600 | 10 min (18 before) |
+| First sweep and its comparison | 5 s | 126 MB | 129,400 | 22,200 | 6 min (32 before) |
+| The same, no release in archives | | | | 8,600 | 2 min |
+| Second sweep (D10) | 0.4 s | 121 MB | none | none | |
+| `library-catalogue-refresh`, 200 shows of 5 seasons | 0.1 s, the providers' answers apart (1,200 calls) | 66 MB | none | none | |
+| `scripts/check-acquisition-coherence.py` | 0.1 s | 81 MB | none | none | |
+| `scripts/check-library-coherence.py`, 1,700 or 10,000 filed journeys | 0.3 s | 126 MB | 3,800 | 3,800 | 1 min |
+
+The enrich pass was not measured: sparse files hold no track to read.
 
 ### What a phone that holds v0 sees
 
@@ -635,8 +652,9 @@ the store has forgotten. In this order, with the environment's variables set (`P
 refused until the sweep asked a minute after the start, and the interface says to try again in a few minutes. That one sweep
 reads the category folders of the disks, one disk after the other and one folder at a time, when the client holds a
 torrent, and asks the client the files of each: one listing a folder and one size a video. 4,000 videos in 1,700 folders are 0.1 s on an internal
-SSD; on a slow external disk, counting 15 ms for each (an estimate, never measured there), about a minute and a half. A torrent taken in
-archives with no known folder adds one reading of every medium's sheet.
+SSD; on a slow external disk, counting 15 ms for each (an estimate, never measured there), about two minutes. Torrents taken in
+archives with no known folder add one reading of every medium's sheet and folder, once for all of them: about three and a half
+minutes more ([measured](#the-days-jobs-at-productions-size)).
 
 Lost for good: what people did between the backup and the loss (follows, requests, settings of their accounts, answers given,
 the journal of that day). The index and the obligations come back from the disks and the client.

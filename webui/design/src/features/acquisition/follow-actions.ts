@@ -7,6 +7,7 @@
 // NO VERB IS ADDED HERE. « Récupérer cette saison », « Remettre en file » and
 // « Re-scraper » from the journey belong to the lot that wires the tunnel's
 // verbs; what this file does is offer exactly what the engine's producer did.
+import { TRACKERS_PAGE, TRACKERS_TAB, trackersListDoor } from "./card-markup";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
@@ -186,6 +187,12 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
       target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
+  const trackers = facts.keyRefused === true && rights !== undefined ? trackersListDoor(rights) : undefined;
+  if (trackers !== undefined)
+    return {
+      text: trackers.label, icone: icons.sort, ton: "primary",
+      target: { go: TRACKERS_PAGE, dial: TRACKERS_TAB },
+    };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
   // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
   // OR THE SETTING OF THE COST LIMIT that refused them, which no profile lifts.
@@ -198,7 +205,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   if (facts.toProfile && facts.costDoor != null)
     return { text: facts.costDoor.label, icone: icons.sort, ton: "primary", target: { "open-setting": facts.costDoor.setting } };
   // A PROFILE IS A STANDING ACQUISITION'S: a follow's, or a season asked once.
-  if (facts.toProfile && hasProfile(facts))
+  if (facts.toProfile && facts.profileHelps !== false && hasProfile(facts))
     return {
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
       target: { profile: follow.title, ...onFollow(facts) },
@@ -366,7 +373,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: limitDoor.label, icone: icons.sort, target: { "open-setting": limitDoor.setting } }
       : null,
     // A PROFILE IS AN ACQUISITION'S: without one the screen can only say « Média non suivi ».
-    hasProfile(facts) && !facts.toProfile
+    // Where it cannot help, it does not lead, and stays among the other acts.
+    hasProfile(facts) && (!facts.toProfile || facts.profileHelps === false)
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }
       : null,
     // BY ITS IDENTITY, and not offered without one: a title names no medium to re-scrape.

@@ -153,13 +153,17 @@ describe("one drawing per need, placed or sized", () => {
   // THREE BADGES WERE THREE DRAWINGS; one fill, one size, one type now, and
   // only where it sits differs.
   it("draws every count badge from one base, three placements apart", () => {
-    const base = ["h-[18px]", "min-w-[18px]", "bg-primary", "text-primary-foreground", "text-2", "font-semibold"];
+    const unit = "var(--badge-unit,var(--text-unit))";
+    const base = [`h-[calc(18*${unit})]`, `min-w-[calc(18*${unit})]`, `[font-size:calc(11*${unit})]`, "bg-primary", "font-semibold"];
     for (const badge of [tabBarBadge(), drawerEntryCount(), segmentCount()]) {
       for (const utility of base) expect(badge).toContain(utility);
     }
     expect(tabBarBadge()).toContain("absolute");
     expect(drawerEntryCount()).toContain("ml-auto");
     expect(segmentCount()).toContain("ml-2");
+    // On an icon's corner it stops growing with the text, or it would hide the icon.
+    expect(tabBarBadge()).toContain("[--badge-unit:var(--text-unit-held)]");
+    expect(segmentCount()).not.toContain("--text-unit-held");
   });
 
   it("sizes the segmented choice for an icon or for a word", () => {

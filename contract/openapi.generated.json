@@ -2757,7 +2757,6 @@
       "DeviceKind": {
         "description": "What a device is, as the interface draws it.",
         "enum": [
-          "appleTv",
           "television",
           "phone",
           "tablet",
@@ -4714,7 +4713,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run, or it is searched now.\n    search_under_way: ``running`` while a pass searches it, ``waiting`` while the search asked of it waits its\n        turn; left out otherwise.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    on_its_way: Of those not held, the ones something brings; unassigned when none.\n    only_asked: Of those, the ones asked, that no release is taken for yet; unassigned when none.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    kept_going_by: Who else follows it, may pause it and has not; left out when nobody.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run, or it is searched now.\n    search_under_way: ``running`` while a pass searches it, ``waiting`` while the search asked of it waits its\n        turn; left out otherwise.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    search_unread: What stopped the latest search that concluded nothing; left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    on_its_way: Of those not held, the ones something brings; unassigned when none.\n    only_asked: Of those, the ones asked, that no release is taken for yet; unassigned when none.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    release_unread: With it: the provider was not asked for the date yet; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    answered_by: The film this film's request brought in its place, corrected since; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    kept_going_by: Who else follows it, may pause it and has not; left out when nobody.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -5104,6 +5103,23 @@
               }
             ],
             "title": "Searchunderway"
+          },
+          "searchUnread": {
+            "anyOf": [
+              {
+                "enum": [
+                  "silent",
+                  "partly",
+                  "not_asked",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Searchunread"
           },
           "searches": {
             "title": "Searches",
@@ -5808,7 +5824,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.\n    download: On \u00ab downloading \u00bb while it is not done: where the download stands; ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma. For\n        ``library_full``, the one disk that must have the room, where a copy in place keeps its own.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.\n    download: On \u00ab downloading \u00bb while it is not done: where the download stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -12650,7 +12666,6 @@
           "playback.ended",
           "playback.plex_away",
           "remote.off",
-          "remote.outdated",
           "remote.device_gone",
           "remote.not_listed",
           "remote.moved",
@@ -12959,7 +12974,7 @@
       },
       "RemoteAnswer": {
         "additionalProperties": false,
-        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.",
+        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering else ``silent``.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.",
         "properties": {
           "audio": {
             "items": {
@@ -13032,22 +13047,10 @@
               }
             ]
           },
-          "requiredVersion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requiredversion"
-          },
           "state": {
             "enum": [
               "ready",
-              "silent",
-              "outdated"
+              "silent"
             ],
             "title": "State",
             "type": "string"
@@ -13058,17 +13061,6 @@
             },
             "title": "Subtitles",
             "type": "array"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
           },
           "volume": {
             "anyOf": [
@@ -13166,7 +13158,7 @@
       },
       "RemoteDeviceModel": {
         "additionalProperties": false,
-        "description": "One device of the remote's list. It names nobody.\n\nAttributes:\n    device: It.\n    state: ``ready``, ``seen`` when it has been and is not now, ``outdated`` when its application is too old.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.\n    playing_state: Whether what it plays runs or is paused.",
+        "description": "One device of the remote's list. It names nobody.\n\nAttributes:\n    device: It.\n    state: ``ready``, ``seen`` when it has been and is not now.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.\n    playing_state: Whether what it plays runs or is paused.",
         "properties": {
           "device": {
             "$ref": "#/components/schemas/PlaybackDeviceModel"
@@ -13196,17 +13188,6 @@
             ],
             "title": "Playingstate"
           },
-          "requiredVersion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requiredversion"
-          },
           "seenAt": {
             "title": "Seenat",
             "type": "number"
@@ -13214,22 +13195,10 @@
           "state": {
             "enum": [
               "ready",
-              "seen",
-              "outdated"
+              "seen"
             ],
             "title": "State",
             "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
           }
         },
         "required": [
@@ -13242,7 +13211,7 @@
       },
       "RemoteDevicesAnswer": {
         "additionalProperties": false,
-        "description": "The televisions that may be commanded here.\n\nAttributes:\n    devices: The ready ones first, Apple TVs before the others.\n    ever_ready: Whether any television has ever taken commands here.",
+        "description": "The televisions that may be commanded here.\n\nAttributes:\n    devices: The ready ones first.\n    ever_ready: Whether any television has ever taken commands here.",
         "properties": {
           "devices": {
             "items": {
@@ -17143,6 +17112,7 @@
           "step.settings_unread",
           "step.folder_lost",
           "step.not_a_medium",
+          "step.nfo_no_id",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -17160,6 +17130,7 @@
           "step.ingest.item_failed",
           "step.ingest.aborted",
           "step.ingest.no_torrent_client",
+          "step.ingest.torrent_not_completed",
           "step.ingest.client_off",
           "step.ingest.client_locked_out",
           "step.ingest.client_auth_refused",
@@ -17230,6 +17201,8 @@
           "step.scrape.merge_identity_unverified",
           "step.scrape.join_name_taken",
           "step.scrape.library_folder_taken",
+          "step.scrape.key_refused",
+          "step.scrape.question_unwritten",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.image_missing",
@@ -17873,7 +17846,8 @@
               "similar_to_followed",
               "on_plex_watchlist",
               "popular_now",
-              "new_season"
+              "new_season",
+              "for_you"
             ],
             "title": "Code",
             "type": "string"

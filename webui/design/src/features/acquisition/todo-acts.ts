@@ -8,14 +8,14 @@ import type { QueueCard } from "../../lib/engine-queue";
 import type { Rights } from "../../lib/rights";
 import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, waitsForAPick, liftedByProfile } from "../../lib/follow-outcome";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { removalMedium } from "../../lib/staged-removal";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { abandonedInPlace, asksAnother, asksAudio, asksYear, tooShort } from "../../lib/reasons";
 import { actOffered, offeredActs } from "./act-rights";
 import {
-  blockDoor, plexFoundNothing, plexNoSection, plexTitleSuspect, readUnless, type CardAct,
+  blockDoor, keyRefusedOnly, trackersListDoor, plexFoundNothing, plexNoSection, plexTitleSuspect, readUnless, type CardAct,
 } from "./card-markup";
 import { closureCardAct } from "./closure-markup";
 import { episodeSetAsideCardAct } from "./episode-set-aside";
@@ -146,11 +146,20 @@ export function todoActs(card: QueueCard, rights: Rights): CardAct[] {
   const cost = opensProfile(card) ? costDoor(card.searchRefusals, i18next.t) : null;
   if (cost !== null)
     return offeredActs<CardAct>([{ label: cost.label, attributes: { "data-open-setting": cost.setting }, ...readUnless(rights, ["configuration.write"]) }], card, rights);
+  // NOTHING THE PROFILE REFUSED: its door would change nothing, and there is no folder to resolve either.
+  if (opensProfile(card) && !liftedByProfile(card.searchRefusals)) {
+    const drop = askedOnce(card) ? requestDropCardAct(card, card.title, rights.id) : undefined;
+    return drop === undefined ? [] : offeredActs([drop], card, rights);
+  }
   if (opensProfile(card)) {
     const profile = { label: i18next.t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } };
     // A SEASON ASKED ONCE has the same page, and keeps its own way out beside it.
     const drop = askedOnce(card) ? requestDropCardAct(card, card.title, rights.id) : undefined;
     return offeredActs(drop === undefined ? [profile] : [profile, drop], card, rights);
+  }
+  if (cause === "resolve" && keyRefusedOnly(card)) {
+    const trackers = trackersListDoor(rights);
+    return trackers === undefined ? [] : [trackers];
   }
   if (cause === "resolve")
     return offeredActs([resolveAct(card)], card, rights);

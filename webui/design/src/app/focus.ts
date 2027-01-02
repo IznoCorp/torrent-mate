@@ -243,9 +243,14 @@ function reconcile(): void {
   // the defect the manager exists to prevent, reproduced by the manager.
   const unwinding = stack.length && !isOpen(stack[stack.length - 1].layer);
   if (unwinding && !top) setBackgroundInert(null);
+  // What opened the lowest layer that closed, when another stays open under it.
+  let opener: HTMLElement | null = null;
   while (stack.length && !isOpen(stack[stack.length - 1].layer)) {
     const closed = stack.pop() as Restore;
-    if (open.length) continue;
+    if (open.length) {
+      opener = closed.trigger;
+      continue;
+    }
     // THE TRIGGER MAY NOT EXIST ANY MORE, and for a screen it usually does not:
     // it was a poster in the library, and closing the screen re-renders the
     // list, so the node that was clicked is replaced by an equal-looking new
@@ -287,6 +292,14 @@ function reconcile(): void {
     return;
   }
   setBackgroundInert(top);
+  // BACK IN THE LAYER THAT STAYS: a confirmation left over a panel, a menu left over a screen. The control that opened
+  // it has the keyboard again, or the layer's first one when it is gone. A reader who already moved is left there.
+  // The browser takes the focus off what has just closed a moment later, so a focus still in there counts as lost.
+  const active = document.activeElement;
+  if (unwinding && (active === null || active === document.body || active.closest("[inert]") !== null)) {
+    if (opener?.isConnected && opener.closest("[inert]") === null) opener.focus({ preventScroll: true });
+    else focusInto(top);
+  }
 }
 
 /**

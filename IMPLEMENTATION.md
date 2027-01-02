@@ -250,12 +250,12 @@ of his replaced, is not here.
   notification push » (2026-12-23). The sender is merged (torrent-mate#1445); missing: the push
   received, which needs the FCM service-account file in the preprod's environment.
 - **Three isolated environments, each wholly functional** (delete, add, pipelines, watcher, purge) —
-  his order of 2026-12-12. Missing: the dev supervisor declared in a committed PM2 file; the journeys
-  played on the preprod.
+  his order of 2026-12-12. Missing: the journeys played on the preprod.
 - **The pipeline's states readable per medium, each with a clear French label.** Built: each of the ten
   steps has its words on the run's page and stands under exactly one word of the card's ladder (a test
   reads the steps from the engine). The final name is given by the identification step, so the ladder's
-  rung reads « identifié et renommé ». Missing: each state read on the real application at phone width.
+  rung reads « identifié et renommé ». Each of the 66 states was read on the built application and the real
+  v1 server at 390 and 1440 px, in French and English (2027-01-02, invented stores). Missing: nothing in the code.
 - **Nothing silent**: every skip, wait, deferral and error shown with its reason. Built: the follow and
   the card say why a request still waits after a grab that took nothing (torrent file not downloaded,
   client that refused it, identifier refused, nobody sharing it…), after a download that disappeared, and
@@ -268,14 +268,16 @@ of his replaced, is not here.
   torrent-mate#1636). Nothing schedules them; both were run on the preprod at each delivery of the
   night of 2027-01-02, with no anomaly.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
-  screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
-  the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
-  same wait is still to be seen on the real application.
+  screen (torrent-mate#1537), played whole on the built application, from the tap to Plex's answer
+  (`tests/app_e2e/test_replacement_played.py`). A film's follow ends once the film is confirmed in Plex (his
+  ruling of 2026-09-15), its card staying visible until then, read in the same play. Missing: one real film
+  replaced on the preprod.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
   error.** Built: a tap detects, then searches and takes at once what it has just detected and nothing
   else (his ruling of 2026-12-26), under the scheduled passes' own limits; the figures fill in while it
-  goes and its end says why something was not taken. The scheduled detection only detects. Missing: a tap
-  played on the running application.
+  goes and its end says why something was not taken. The scheduled detection only detects. The tap is played
+  on the built application, its figures and its real error read (`tests/app_e2e/test_act_check_now.py`).
+  Missing: nothing in the code.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
   settled.** Built: the Médiathèque lists the ids several folders hold and settles each (« keep this
   one » through the ordinary deletion, or « this is another medium »). Missing: production's one such id

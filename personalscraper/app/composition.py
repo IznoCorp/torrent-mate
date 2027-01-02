@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final, cast
 from personalscraper.api.plex import PlexClient
 from personalscraper.api.plex_account import PlexAccountClient, PlexAccountError
 from personalscraper.api.transport import CircuitPolicy, RetryPolicy
+from personalscraper.api.youtube import VideosGone
 from personalscraper.app.accounts.credentials import CredentialService
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.notices import NoticeService
@@ -2330,6 +2331,7 @@ def _build_library_services(
         owed=owed.of,
         judging=lambda: ImageMarks(config.app_db_path),
         reread=SheetReread(db_path=acquire_db, providers=providers).ask,
+        trailer_gone=VideosGone(),
     )
     return (
         view,
