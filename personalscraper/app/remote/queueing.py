@@ -2,7 +2,8 @@
 
 Plex has no such command, so both are made of additions, removals and moves. Each takes a queue just read and
 raises ``remote.not_accepted`` at the first request Plex does not answer with the queue. Only a window of the
-queue is read at a time (100 items), so a longer one is cut window by window. None of this was tried on a device.
+queue is read at a time (100 items): a longer one is cut window by window, and neither put in order nor added to in
+its middle, since what is not read would be lost. None of this was tried on a device.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from personalscraper.api.plex_remote import PlexQueue, PlexQueueItem, PlexRemote
 from personalscraper.app.errors import AppBadRequest, AppConflict, RefusalCode
 from personalscraper.app.store.store import AppStore
 
-__all__ = ["Held", "add_item", "change_one", "held_of", "put_order", "stop_after"]
+__all__ = ["Held", "add_item", "change_one", "held_of", "move_stop", "put_order", "stop_after"]
 
 #: Windows of a queue cut before giving up.
 _ROUNDS: Final = 30
@@ -84,6 +85,19 @@ def changed_or_refused(queue: PlexQueue | None) -> PlexQueue:
     return queue
 
 
+def _read_whole(queue: PlexQueue) -> None:
+    """Refuse a change that needs every place of a queue read in part, before its first write.
+
+    Args:
+        queue: The queue as just read.
+
+    Raises:
+        AppConflict: ``remote.not_accepted``.
+    """
+    if not queue.whole:
+        raise AppConflict("The queue is too long for this change.", code=RefusalCode.REMOTE_NOT_ACCEPTED)
+
+
 def add_item(remote: PlexRemote, machine_id: str, queue: PlexQueue, key: str, *, after: int | None) -> None:
     """Add an item at a queue's end, or behind a place.
 
@@ -97,6 +111,8 @@ def add_item(remote: PlexRemote, machine_id: str, queue: PlexQueue, key: str, *,
     Raises:
         AppConflict: ``remote.not_accepted``.
     """
+    if after is not None:
+        _read_whole(queue)
     before = {one.item_id for one in queue.items}
     added = changed_or_refused(remote.queue_add(machine_id, queue.queue_id, [key]))
     new = next((one.item_id for one in added.items if one.item_id not in before), None)
@@ -204,6 +220,26 @@ def stop_after(
         _keep(store, device_id, Held(queue.queue_id, head[-1].item_id, (*cut, *earlier)))
 
 
+def move_stop(store: AppStore, remote: PlexRemote, device_id: int, machine_id: str, queue_id: int) -> None:
+    """After a change of a cut queue, have the playback stop after its new last item.
+
+    An item added behind the one it stops after would play on while the screen says it stops.
+
+    Args:
+        store: The environment's ``app.db``.
+        remote: What reads the queue.
+        device_id: The device.
+        machine_id: Plex's identifier of it.
+        queue_id: The queue changed.
+    """
+    held = held_of(store, device_id)
+    if held is None or held.queue_id != queue_id:
+        return
+    left = remote.queue(machine_id, queue_id)
+    if left is not None and left.items:
+        _keep(store, device_id, Held(queue_id, left.items[-1].item_id, held.keys))
+
+
 def put_order(
     remote: PlexRemote,
     machine_id: str,
@@ -228,6 +264,7 @@ def put_order(
     Raises:
         AppConflict: ``remote.moved`` for a name never read, ``remote.not_accepted``.
     """
+    _read_whole(queue)
     head, after = _split(queue, current)
     before = {name_of(one.item_id) for one in head}
     names = [name for name in dict.fromkeys(wanted) if name not in before]

@@ -443,6 +443,17 @@ def test_stopping_ends_the_session_with_a_word(server: FakePlex, store: AppStore
     assert _refused(lambda: service.stop(_actor(*_ALL), "play-9", "x")) is RefusalCode.PLAYBACK_ENDED
 
 
+def test_a_playback_on_a_phone_is_ended_though_a_phone_is_never_commanded(server: FakePlex, store: AppStore) -> None:
+    """Its server ends it, and nothing is asked of the phone."""
+    with store.immediate():
+        store.playback._conn.execute("UPDATE plex_device SET platform = 'iOS', product = 'Plex for iOS'")
+    service = _remote(server, store)
+
+    service.stop(_actor(*_ALL), "play-1", "Dinner")
+
+    assert len(server.asked("/status/sessions/terminate")) == 1
+
+
 def test_a_show_is_played_in_the_order_asked_specials_left_out(server: FakePlex, store: AppStore) -> None:
     """TorrentMate chooses the list; what already plays must be named."""
     service, actor = _remote(server, store), _actor(*_ALL)

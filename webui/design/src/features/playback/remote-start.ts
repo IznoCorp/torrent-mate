@@ -3,9 +3,9 @@
 import i18next from "i18next";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { go } from "../../lib/navigate";
-import { panel } from "../../lib/shell-doors";
+import { panel, toast } from "../../lib/shell-doors";
 import { closeThenApply } from "../../ui/pill-select";
-import { chooseDevice, play, queueAct } from "./remote-session";
+import { chooseDevice, play, queueAct, tell, type Voice } from "./remote-session";
 
 /** What a sheet offers to play, carried to the panels that ask about it. */
 export type Offer = {
@@ -44,13 +44,28 @@ export function startOn(device: Schemas["RemoteDevice"], offer: Offer): void {
   void panel.produce("remote", `busy:${id}:${encodeOffer(offer)}`);
 }
 
-/** Puts the offer just behind what plays, without interrupting it. */
-export function addAfter(remote: Remote | undefined, offer: Offer): void {
+/** Says an outcome on a page of the library, where the remote's plate is not drawn. */
+export const onPage: Voice = (text) => toast?.show({ message: text });
+
+/** Whether an offer names what a queue takes: a film, or one episode. */
+export const mayAdd = ({ request }: Offer): boolean =>
+  request.kind === "movie" || (request.season != null && request.episode != null);
+
+/**
+ * Puts the offer just behind what plays, without interrupting it.
+ *
+ * @param remote What the television plays.
+ * @param offer What is added.
+ * @param voice What says it: the remote's plate, or the page's message.
+ */
+export function addAfter(remote: Remote | undefined, offer: Offer, voice: Voice = tell): void {
   if (!remote?.queue) return;
+  // A SHOW WITHOUT ITS EPISODE READS AS A FILM to the server, which could add another title of the same number.
+  if (!mayAdd(offer)) return voice(i18next.t("refusals.remote.episode_needed"), { tone: "warn" });
   queueAct(remote, "add", {
     medium: offer.request.medium, season: offer.request.season, episode: offer.request.episode,
     ...(remote.now ? { after: remote.now.item } : {}),
-  }, () => undefined);
+  }, () => voice(i18next.t("screens.playback.remote.msg.addedNext", { title: offer.title, device: remote.device.name })), voice);
 }
 
 /** The words of an offer's place: « S02E05, reprise à 21:14 ». */

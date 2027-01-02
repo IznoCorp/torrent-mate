@@ -22,7 +22,7 @@ from dataclasses import replace as _replace
 from typing import Final, Literal
 
 from personalscraper.api.plex_playback import PlexPlayback, PlexPlayer
-from personalscraper.api.plex_remote import PlexRemote, PlexTimeline, Sent
+from personalscraper.api.plex_remote import PlexQueue, PlexRemote, PlexTimeline, Sent
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
@@ -53,7 +53,7 @@ from personalscraper.app.remote.model import (
     Verb,
 )
 from personalscraper.app.remote.moving import move, start, way_to
-from personalscraper.app.remote.queueing import add_item, change_one, held_of, put_order, stop_after
+from personalscraper.app.remote.queueing import add_item, change_one, held_of, move_stop, put_order, stop_after
 from personalscraper.app.remote.screen import Screen, tracks
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.event_bus import EventBus
@@ -91,6 +91,10 @@ def _refusal(kind: type[AppRefusal], code: RefusalCode, detail: str) -> AppRefus
         It.
     """
     return kind(detail, code=code)
+
+
+#: The most items a queue is made of: well within the window Plex answers, so each later change is made on all of it.
+_QUEUE_MOST: Final = 50
 
 
 def _taken(sent: Sent) -> None:
@@ -409,7 +413,9 @@ class RemoteService:
         if now is None or now.viewing.device_id is None:
             raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
         row = self._device(now.viewing.device_id)
-        self._listed_here(row)
+        # A phone is never commanded, and its playback is still ended: Plex's server does it.
+        if not self._may(row.machine_id):
+            raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device is not commanded here.")
         if not now.session_id:
             raise _refusal(AppConflict, RefusalCode.REMOTE_NOT_ACCEPTED, "Plex gave no session to end.")
         sent = remote.end_playback(row.machine_id, now.session_id, message)
@@ -460,10 +466,11 @@ class RemoteService:
             found, chosen = self._chooser.chosen(profile, ref, kind=kind, scope=scope, season=season, episode=episode)
             if scope in ("next", "episode"):
                 chosen = self._chooser.followed(found, chosen[0])
-            keys = [one.rating_key for one in chosen]
-            aired = keys
+            aired = [one.rating_key for one in chosen]
+            keys = aired[:_QUEUE_MOST]
             if order == "random":
-                keys = random.sample(keys, len(keys))
+                keys = random.sample(aired, min(len(aired), _QUEUE_MOST))
+                aired = [key for key in aired if key in keys]
             offset = position_ms
             if offset is None:
                 first = next(one for one in chosen if one.rating_key == keys[0])
@@ -556,13 +563,33 @@ class RemoteService:
             else:
                 behind = None if after is None else places[after]
                 change_one(remote, row.machine_id, queue, act, None if item is None else places[item], behind)
-            sent = remote.command(row.machine_id, QUEUE_CHANGE, {"playQueueID": str(queue.queue_id)})
-            self._abilities.answered(row, QUEUE_CHANGE, sent)
-            _taken(sent)
+            self._followed(remote, row, queue, cut=act == "stopAfter" and on, moved=act != "stopAfter")
             self._note(actor, row, "queue")
         return self._remote_of(actor, self._device(device_id))
 
     # -- Within --------------------------------------------------------------------------
+
+    def _followed(self, remote: PlexRemote, row: DeviceRow, queue: PlexQueue, *, cut: bool, moved: bool) -> None:
+        """Have a device take up its changed queue.
+
+        Args:
+            remote: What acts.
+            row: The device.
+            queue: The queue, as read before the change.
+            cut: Whether what follows was just taken out.
+            moved: Whether its items changed otherwise: a stop already asked goes behind the last of them.
+
+        Raises:
+            AppRefusal: As :func:`_taken`.
+        """
+        if moved:
+            move_stop(self._store, remote, row.id, row.machine_id, queue.queue_id)
+        sent = remote.command(row.machine_id, QUEUE_CHANGE, {"playQueueID": str(queue.queue_id)})
+        self._abilities.answered(row, QUEUE_CHANGE, sent)
+        if cut and sent is Sent.REFUSED:
+            # The device goes on from the queue it knows: what was cut goes back, nothing else could put it there.
+            stop_after(self._store, remote, row.id, row.machine_id, queue, None, on=False)
+        _taken(sent)
 
     def _on(self) -> PlexRemote:
         """Give what acts.

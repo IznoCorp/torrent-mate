@@ -74,9 +74,11 @@ class _Queue:
         return {
             "playQueueID": 5,
             "playQueueVersion": self.version,
+            "playQueueTotalCount": len(self.items),
+            # Plex answers a window of a long queue.
             "Metadata": [
-                {"playQueueItemID": number, **_item(key, *_KEYS[key], grandparentRatingKey="900")}
-                for number, key in self.items
+                {"playQueueItemID": number, **_item(key, *_KEYS.get(key, (1, number)), grandparentRatingKey="900")}
+                for number, key in self.items[:100]
             ],
         }
 
@@ -448,6 +450,68 @@ def test_add_goes_to_the_end_or_after_what_is_named(server: FakePlex, store: App
     _change(service, store, "add", ref=_SHOW, season=0, episode=1, after=_item_now(service, store))
 
     assert queue.keys == ["901", "911", "902", "903"]
+
+
+def test_a_queue_read_in_part_is_not_reordered_nor_added_to_in_its_middle(server: FakePlex, store: AppStore) -> None:
+    """Refused before the first write: the rest of it is not known, and was lost."""
+    queue = _Queue(server, "901", "902", *(str(number) for number in range(2000, 2200)))
+    service = _remote(server, store)
+    before = list(queue.keys)
+    seen = [one.item for one in service.read_remote(_actor(*_HOUSEHOLD), _device(store)).queue.items]  # type: ignore[union-attr]
+
+    def put_back() -> None:
+        _change(service, store, "order", items=tuple(seen))
+
+    def add_next() -> None:
+        _change(service, store, "add", ref=_SHOW, season=2, episode=1, after=_item_now(service, store))
+
+    assert _refused(put_back) is RefusalCode.REMOTE_NOT_ACCEPTED
+    assert _refused(add_next) is RefusalCode.REMOTE_NOT_ACCEPTED
+    assert queue.keys == before
+
+
+@pytest.mark.parametrize("order", ["aired", "random"])
+def test_a_long_series_makes_a_queue_that_is_read_whole(server: FakePlex, store: AppStore, order: Any) -> None:
+    """Fifty episodes at most: every later change is made on all of it."""
+    _Queue(server, "901")
+    server.json("/playQueues", {"playQueueID": 5, "playQueueVersion": 2, "Metadata": []}, method="POST")
+    server.forget("/player/timeline/poll")
+    server.raw("/player/timeline/poll", b"<MediaContainer/>")
+    server.forget("/library/metadata/900/allLeaves")
+    server.json("/library/metadata/900/allLeaves", {"Metadata": [_item(str(3000 + n), 1, n) for n in range(1, 251)]})
+
+    _remote(server, store).play(_actor(*_ALL), _device(store), _SHOW, kind="show", scope="show", order=order)
+
+    [made] = _made(server)
+    assert len(set(made.split(","))) == 50
+
+
+def test_what_is_added_while_it_stops_after_this_one_plays_and_then_it_stops(server: FakePlex, store: AppStore) -> None:
+    """The stop moves behind what was added: the screen never says it stops where it goes on."""
+    queue = _Queue(server, "901", "902", "903")
+    service = _remote(server, store)
+    _change(service, store, "stopAfter")
+
+    added = _change(service, store, "add", ref=_SHOW, season=0, episode=1, after=_item_now(service, store))
+
+    assert queue.keys == ["901", "911"] and not added.queue.stop_after
+    _playing(server, "911", item=queue.items[1][0])
+    service = _remote(server, store)
+    assert service.read_remote(_actor(*_HOUSEHOLD), _device(store)).queue.stop_after  # type: ignore[union-attr]
+    _change(service, store, "stopAfter", on=False)
+    assert queue.keys == ["901", "911", "902", "903"]
+
+
+def test_a_cut_the_television_does_not_follow_is_put_back(server: FakePlex, store: AppStore) -> None:
+    """It would play on from a queue that lost what follows."""
+    queue = _Queue(server, "901", "902", "903")
+    server.raw(f"{_PLAYER}/refreshPlayQueue", status=400)
+    service = _remote(server, store)
+
+    assert _refused(lambda: _change(service, store, "stopAfter")) is RefusalCode.REMOTE_NOT_ACCEPTED
+
+    assert queue.keys == ["901", "902", "903"]
+    assert not service.read_remote(_actor(*_HOUSEHOLD), _device(store)).queue.stop_after  # type: ignore[union-attr]
 
 
 def test_a_queue_is_editable_only_where_the_device_follows_it(server: FakePlex, store: AppStore) -> None:

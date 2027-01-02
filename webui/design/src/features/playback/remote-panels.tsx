@@ -18,7 +18,7 @@ import { remoteDevicesQuery, remoteQuery } from "./remote-queries";
 import {
   chooseDevice, chooseSeason, command, describe, followingItems, passage, play, queueAct, seekTo, tell, useRemoteState,
 } from "./remote-session";
-import { addAfter, decodeOffer, encodeOffer, launch, openRemote, startOn, type Offer } from "./remote-start";
+import { addAfter, decodeOffer, encodeOffer, launch, mayAdd, onPage, openRemote, startOn, type Offer } from "./remote-start";
 import { remotePanel } from "./remote-variants";
 import { useRemote, useTelevisions } from "./use-remote";
 import { codeOf, titleOf } from "./words";
@@ -350,7 +350,7 @@ function SheetEpisode({ offer, deviceId }: { offer: Offer; deviceId: number }): 
         hint={ready ? undefined : deviceWords(television)}
         onClick={() => (ready ? startOn(television, offer) : closeThenApply(() => openRemote(deviceId)))} />
       {remote?.queue?.editable ? (
-        <PanelAct label={t(`${say}addNext`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer))} />
+        <PanelAct label={t(`${say}addNext`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer, onPage))} />
       ) : null}
       {others ? (
         <PanelAct label={t(`${say}other`)} part="remote/other"
@@ -383,7 +383,7 @@ function AddOrPlay({ device, offer, add, chosen }: { device: Device; offer: Offe
   const { remote } = useRemote(add ? device.device.id : null);
   return (
     <Radio part="remote/device-choice" checked={chosen} label={device.device.name} hint={deviceWords(device)}
-      onClick={() => (add ? closeThenApply(() => addAfter(remote, offer)) : startOn(device, offer))} />
+      onClick={() => (add ? closeThenApply(() => addAfter(remote, offer, onPage)) : startOn(device, offer))} />
   );
 }
 
@@ -395,8 +395,8 @@ function Busy({ remote, offer }: { remote: Remote; offer: Offer }): ReactElement
     <Column>
       <PanelAct label={t(`${say}replace`, { title: offer.title })} part="remote/replace" onClick={() => closeThenApply(() =>
         launch(id, offer, remote.now?.item))} />
-      {remote.queue?.editable ? (
-        <PanelAct label={t(`${say}addWithout`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer))} />
+      {remote.queue?.editable && mayAdd(offer) ? (
+        <PanelAct label={t(`${say}addWithout`)} part="remote/add-next" onClick={() => closeThenApply(() => addAfter(remote, offer, onPage))} />
       ) : null}
       <PanelAct label={t(`${say}other`)} part="remote/other" onClick={() =>
         void panel.produce("remote", `playon:${id}:${encodeURIComponent(JSON.stringify(offer))}`)} />

@@ -12,7 +12,7 @@ import { connectionNotice } from "../../ui/variants";
 import { PlaybackPage } from "./page";
 import { PlayingTab } from "./now-tab";
 import { latestQuery, playbacksQuery } from "./queries";
-import { remoteDevicesQuery, remoteQuery, type Devices } from "./remote-queries";
+import { remoteDevicesQuery, remoteQuery, resumeQuery, type Devices } from "./remote-queries";
 import { chooseSeason, resetRemoteSession } from "./remote-session";
 import { EpisodeOpening, PlayOnTelevision } from "./remote-start-button";
 import { still } from "./remote-variants";
@@ -108,6 +108,16 @@ describe("while a television is ready", () => {
     const sheet = drawn(SHEET, read(ON));
     expect(sheet).toContain('data-part="remote/start"');
     expect(sheet).toContain("Apple TV du salon");
+  });
+
+  it("offers a show after what plays only once its next episode is known", () => {
+    const resume = (season?: number, episode?: number): [readonly unknown[], unknown] => [
+      resumeQuery(1, { provider: "tvdb", providerId: "990101" }, "show").queryKey, { season, episode },
+    ];
+    const playing = read(ON, remote({ queue: { version: 1, items: [], shuffled: false, mayShuffle: true, stopAfter: false, editable: true } }));
+    expect(drawn(SHEET, playing)).not.toContain('data-part="remote/add-next"');
+    expect(drawn(SHEET, [...playing, resume()])).not.toContain('data-part="remote/add-next"');
+    expect(drawn(SHEET, [...playing, resume(2, 6)])).toContain('data-part="remote/add-next"');
   });
 
   it.each([["playing", "En lecture"], ["paused", "En pause"]] as const)("wears « %s » on the card of the television", (playingState, said) => {

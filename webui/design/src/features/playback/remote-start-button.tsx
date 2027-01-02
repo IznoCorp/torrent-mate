@@ -10,7 +10,7 @@ import { actionButton } from "../../ui/variants";
 import type { Schemas } from "../../lib/contract-schemas";
 import { resumeQuery } from "./remote-queries";
 import { useRemoteState } from "./remote-session";
-import { addAfter, encodeOffer, resumeWords, startOn, type Offer } from "./remote-start";
+import { addAfter, encodeOffer, onPage, resumeWords, startOn, type Offer } from "./remote-start";
 import { episodeOpen, startButton, startCaret, startSplit } from "./remote-variants";
 import { televisionOf, useRemote, useTelevisions } from "./use-remote";
 import { codeOf, placeOf } from "./words";
@@ -53,7 +53,7 @@ export function PlayOnTelevision({ provider, providerId, kind, title, poster }: 
   });
   // A SHOW CONTINUES FROM ITS FIRST UNFINISHED EPISODE and goes on after it; where nobody knows which, the server says
   // so and the remote asks for an episode.
-  const main = offer(film ? { scope: "film" } : { scope: "next" });
+  const main = offer(film ? { scope: "film" } : { scope: "next", ...(known ? { season: resume.season, episode: resume.episode } : {}) });
   const from = resume?.positionMs ? resumeWords(code, placeOf(resume.positionMs)) : "";
   // On a desktop the poster hangs 40 px under the hero: the acts start below it.
   return (
@@ -88,9 +88,9 @@ export function PlayOnTelevision({ provider, providerId, kind, title, poster }: 
             {t(`${say}random`)}
           </button>
         ) : null}
-        {remote?.queue?.editable && remote.now ? (
+        {remote?.queue?.editable && remote.now && (film || known) ? (
           <button type="button" className={actionButton({ size: "screen", kind: "panelAction" })} data-part="remote/add-next"
-            onClick={() => addAfter(remote, offer(film ? { scope: "film" } : { scope: "next", season: resume?.season, episode: resume?.episode }))}>
+            onClick={() => addAfter(remote, main, onPage)}>
             {t(`${say}addNext`)}
           </button>
         ) : null}

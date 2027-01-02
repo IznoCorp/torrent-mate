@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Remote } from "../../lib/contract-schemas";
 import { heldWrites, installSharedQueryClient } from "../../lib/query-client";
-import { command, jump, observe, play, queueAct, remoteState, resetRemoteSession } from "./remote-session";
+import { command, forgetRemote, jump, observe, play, queueAct, remoteState, resetRemoteSession, seekTo } from "./remote-session";
+import { addAfter } from "./remote-start";
 
 const REMOTE: Remote = {
   device: { id: 1, name: "Télé du salon", kind: "appleTv" }, state: "ready",
@@ -123,6 +124,103 @@ describe("the jumps", () => {
     expect(sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(420);
     expect(sent.map((one) => [one.body.verb, one.body.value])).toEqual([["seek", 1_244_000]]);
+  });
+});
+
+describe("an act is on what the person saw, never on what plays since", () => {
+  const MOVED = () => i18next.t("screens.playback.remote.msg.moved");
+  const commands = () => sent.filter((one) => /\/(commands|queue)$/.test(one.url));
+
+  it.each(["stop", "next", "pause"] as const)("a « %s » is not tried again on the next item", async (verb) => {
+    command(REMOTE, verb);
+    await vi.advanceTimersByTimeAsync(5_100);
+    const { run } = remoteState().message!;
+    observe(1, with_({ item: "q2", positionMs: 0 }));
+    run!();
+    await settle();
+    expect(commands()).toHaveLength(1);
+    expect(remoteState().message?.text).toBe(MOVED());
+  });
+
+  it("a change of the queue is not tried again on a queue that changed", async () => {
+    queueAct(REMOTE, "shuffle");
+    await vi.advanceTimersByTimeAsync(5_100);
+    const { run } = remoteState().message!;
+    observe(1, { ...REMOTE, queue: { ...REMOTE.queue!, version: 4 } });
+    run!();
+    await settle();
+    expect(commands()).toHaveLength(1);
+    expect(remoteState().message?.text).toBe(MOVED());
+  });
+
+  it("the jumps gathered on one item do not land in the next", async () => {
+    jump(REMOTE, -10_000, 2_990_000);
+    observe(1, with_({ item: "q2", positionMs: 0 }));
+    await vi.advanceTimersByTimeAsync(420);
+    expect(commands()).toHaveLength(0);
+    expect(remoteState()).toMatchObject({ jumps: null, target: null });
+    expect(remoteState().message?.text).toBe(MOVED());
+  });
+
+  it("a tap on the next item starts its own jump", async () => {
+    jump(REMOTE, -10_000, 2_990_000);
+    const next = with_({ item: "q2", positionMs: 60_000 });
+    observe(1, next);
+    jump(next, 30_000, 60_000);
+    await vi.advanceTimersByTimeAsync(420);
+    expect(commands().map((one) => one.body)).toEqual([{ verb: "seek", value: 90_000, expects: { item: "q2" } }]);
+  });
+
+  it("« back to 21:14 » goes back in no other item", async () => {
+    seekTo(REMOTE, 600_000, 1_274_000, "À 10:00.");
+    await settle();
+    observe(1, with_({ positionMs: 600_000 }));
+    const { run } = remoteState().message!;
+    observe(1, with_({ item: "q2", positionMs: 0 }));
+    run!();
+    await settle();
+    expect(commands()).toHaveLength(1);
+    expect(remoteState().message?.text).toBe(MOVED());
+  });
+});
+
+describe("what an account leaves on this device", () => {
+  it("is not the titles it started: the next one signed in sees none", async () => {
+    const box = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => box.get(key) ?? null, setItem: (key: string, value: string) => void box.set(key, value),
+      removeItem: (key: string) => void box.delete(key),
+    });
+    play(1, { medium: { provider: "tmdb", providerId: "990201" }, kind: "movie", scope: "film" }, { title: "Minuit à Port-Clair" });
+    await settle();
+    expect(remoteState().recent).toHaveLength(1);
+    forgetRemote();
+    expect(remoteState()).toMatchObject({ recent: [], starting: null, ended: {} });
+    resetRemoteSession();
+    expect(remoteState().recent).toEqual([]);
+  });
+});
+
+describe("« play next »", () => {
+  const medium = { provider: "tvdb" as const, providerId: "990101" };
+
+  it("sends no show without its episode, which the server takes for a film", async () => {
+    addAfter(REMOTE, { request: { medium, kind: "show", scope: "next" }, title: "Les Veilleurs de brume" });
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(remoteState().message?.text).toBe(i18next.t("refusals.remote.episode_needed"));
+  });
+
+  it("says what was added once the queue shows it, and a medium Plex does not hold", async () => {
+    const offer = { request: { medium, kind: "show" as const, scope: "next" as const, season: 2, episode: 6 }, title: "Les Veilleurs de brume" };
+    addAfter(REMOTE, offer);
+    await settle();
+    observe(1, { ...REMOTE, queue: { ...REMOTE.queue!, version: 4 } });
+    expect(remoteState().message?.text).toBe(i18next.t("screens.playback.remote.msg.addedNext", { title: offer.title, device: "Télé du salon" }));
+    answer = refusal(404, "media.not_found");
+    addAfter(REMOTE, offer);
+    await settle();
+    expect(remoteState().message?.text).toBe(i18next.t("refusals.media.not_found"));
   });
 });
 

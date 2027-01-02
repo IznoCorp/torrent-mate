@@ -109,6 +109,10 @@ const onTrue = new Map<Pending["verb"], () => void>();
 const stopAsked = new Set<number>();
 /** The subtitles put on for one passage, and where it ends. */
 const passages = new Map<number, number>();
+/** What a start says once the television plays it. */
+const startedThen = new Map<number, () => void>();
+/** The item the waiting jumps were tapped on. */
+let gathered: string | null = null;
 let saidId = 0;
 
 /** The state now. */
@@ -132,7 +136,17 @@ function subscribe(listener: () => void): () => void {
 /** The state, as a component follows it. */
 export const useRemoteState = (): RemoteState => useSyncExternalStore(subscribe, remoteState, remoteState);
 
-/** Puts everything back, for a test and for a change of account. */
+/** Forgets what the account that leaves did here: the titles it started are not for the next one. */
+export function forgetRemote(): void {
+  try {
+    globalThis.localStorage?.removeItem(RECENT_KEY);
+  } catch {
+    // A browser without storage kept nothing.
+  }
+  resetRemoteSession();
+}
+
+/** Puts everything back. */
 export function resetRemoteSession(): void {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
@@ -140,6 +154,8 @@ export function resetRemoteSession(): void {
   onTrue.clear();
   stopAsked.clear();
   passages.clear();
+  startedThen.clear();
+  gathered = null;
   state = initial();
   for (const listener of listeners) listener();
 }
@@ -174,21 +190,43 @@ function askAgain(deviceId: number): void {
 
 const lost = (): boolean => readCondition().condition === "lost" || globalThis.navigator?.onLine === false;
 
+/**
+ * What the television plays now, if it is still the item the person acted on.
+ *
+ * AN ACT KEPT FOR LATER (a retry, the jumps gathered, « back to 21:14 ») IS ON THAT ITEM ALONE: sent on what plays since,
+ * it stopped somebody else's film and passed an episode nobody saw.
+ *
+ * @param remote What the person was looking at.
+ * @returns It as last read; null once another item plays, which is said.
+ */
+function stillOn(remote: Remote): Remote | null {
+  const read = lastRead.get(remote.device.id) ?? remote;
+  if (read.now?.item === remote.now?.item) return read;
+  write({ target: null });
+  tell(say("moved"));
+  return null;
+}
+
+/** What says an act's outcome: the remote's plate, or the page it was made from. */
+export type Voice = typeof tell;
+
 /** What a refusal comes to on the plate, and what is read again because of it. */
-function refusedWith(failure: unknown, verb: Pending["verb"], deviceId: number, retry: () => void): void {
+function refusedWith(
+  failure: unknown, verb: Pending["verb"], deviceId: number, retry: () => void, voice: Voice = tell,
+): void {
   if (!isRequestFailure(failure)) {
-    tell(say("lostAfter"), { tone: "danger" });
+    voice(say("lostAfter"), { tone: "danger" });
     return;
   }
   const code = String(failure.code ?? "");
   if (code === "remote.moved") {
-    tell(say(verb === "next" || verb === "previous" ? "movedNeighbour" : "moved"));
+    voice(say(verb === "next" || verb === "previous" ? "movedNeighbour" : "moved"));
   } else if (code === "remote.no_answer") {
-    tell(say("notAnswered"), { tone: "warn", actText: say("retry"), act: "retry", run: retry }, ANSWER_MS * 2);
-  } else if (code === "remote.episode_needed") {
-    tell(i18next.t("refusals.remote.episode_needed"), { tone: "warn" });
+    voice(say("notAnswered"), { tone: "warn", actText: say("retry"), act: "retry", run: retry }, ANSWER_MS * 2);
+  } else if (code === "remote.episode_needed" || code === "media.not_found") {
+    voice(i18next.t(`refusals.${code}`), { tone: "warn" });
   } else if (code === "remote.not_accepted") {
-    tell(say("refused"), { tone: "warn" });
+    voice(say("refused"), { tone: "warn" });
   } else {
     // Gone, off, no longer listed, a right taken away: the reads say what is left to draw.
     void sharedQueryClient?.invalidateQueries({ queryKey: REMOTE_KEY });
@@ -205,18 +243,19 @@ function drop(verb: Pending["verb"]): void {
 }
 
 /** Holds a command out until the television shows it, or five seconds pass. */
-function hold(pending: Pending, deviceId: number, retry: () => void, then?: () => void): void {
+function hold(pending: Pending, deviceId: number, retry: () => void, then?: () => void, voice: Voice = tell): void {
   write({ pending: { ...state.pending, [pending.verb]: pending }, message: null });
   if (then) onTrue.set(pending.verb, then);
   later(`answer:${pending.verb}`, ANSWER_MS, () => {
     drop(pending.verb);
     write({ target: null });
-    tell(say("notAnswered"), { tone: "warn", actText: say("retry"), act: "retry", run: retry }, ANSWER_MS * 2);
+    voice(say("notAnswered"), { tone: "warn", actText: say("retry"), act: "retry", run: retry }, ANSWER_MS * 2);
   });
 }
 
 async function issue(
   deviceId: number, path: "commands" | "play" | "queue", body: unknown, verb: Pending["verb"], retry: () => void,
+  voice: Voice = tell,
 ): Promise<boolean> {
   try {
     await send("POST", `${REMOTE_KEY[0]}/${deviceId}/${path}`, body);
@@ -225,7 +264,7 @@ async function issue(
   } catch (failure) {
     drop(verb);
     write({ target: null });
-    refusedWith(failure, verb, deviceId, retry);
+    refusedWith(failure, verb, deviceId, retry, voice);
     return false;
   }
 }
@@ -249,7 +288,10 @@ export function command(
   if (state.pending[verb]) return;
   if (lost()) return tell(say("notSent"), { tone: "danger" });
   const now = remote.now;
-  const retry = () => command(lastRead.get(deviceId) ?? remote, verb, fields, before, then);
+  const retry = () => {
+    const read = stillOn(remote);
+    if (read) command(read, verb, fields, before, then);
+  };
   if (verb === "stop") stopAsked.add(deviceId);
   let true_ = then;
   if (before && now && remote.played && (verb === "next" || verb === "previous" || verb === "jump")) {
@@ -349,8 +391,6 @@ export function play(
   })();
 }
 
-const startedThen = new Map<number, () => void>();
-
 /** Gives up a start the television never made. */
 export function cancelStart(): void {
   clearTimeout(timers.get("starting"));
@@ -364,17 +404,24 @@ export function cancelStart(): void {
  * @param act The change.
  * @param fields The place, the medium, the order.
  * @param then Said once the queue shows it.
+ * @param voice What says a refusal.
  */
 export function queueAct(
   remote: Remote, act: QueueRequest["act"], fields: Partial<QueueRequest> = {}, then?: () => void,
+  voice: Voice = tell,
 ): void {
   const deviceId = remote.device.id;
   const version = remote.queue?.version ?? 0;
   if (state.pending.queue) return;
-  if (lost()) return tell(say("notSent"), { tone: "danger" });
-  const retry = () => queueAct(lastRead.get(deviceId) ?? remote, act, fields, then);
-  hold({ verb: "queue", item: remote.now?.item, version }, deviceId, retry, then);
-  void issue(deviceId, "queue", { act, ...fields, expectsVersion: version }, "queue", retry);
+  if (lost()) return voice(say("notSent"), { tone: "danger" });
+  const retry = () => {
+    const read = stillOn(remote);
+    // A queue that changed may already show the act: made again, it would add twice or shuffle back.
+    if (read && read.queue?.version !== remote.queue?.version) voice(say("moved"));
+    else if (read) queueAct(read, act, fields, then, voice);
+  };
+  hold({ verb: "queue", item: remote.now?.item, version }, deviceId, retry, then, voice);
+  void issue(deviceId, "queue", { act, ...fields, expectsVersion: version }, "queue", retry, voice);
 }
 
 /** The order of what follows now, to put it back. */
@@ -395,7 +442,10 @@ export function jump(remote: Remote, step: number, at: number): void {
   const length = remote.now?.durationMs;
   if (!length) return;
   if (lost()) return tell(say("notSent"), { tone: "danger" });
-  const jumps = added(state.jumps, step, state.target ?? at);
+  const item = remote.now?.item ?? null;
+  const same = state.jumps !== null && gathered === item;
+  gathered = item;
+  const jumps = added(same ? state.jumps : null, step, same ? state.target ?? at : at);
   const target = landing(jumps, length);
   write({ jumps, target });
   const withSubtitles = jumps.sum < 0 && remote.controls.includes("subtitles")
@@ -408,7 +458,8 @@ export function jump(remote: Remote, step: number, at: number): void {
   );
   later("gather", GATHER_MS, () => {
     write({ jumps: null });
-    command(lastRead.get(remote.device.id) ?? remote, "seek", { value: Math.round(target) });
+    const read = stillOn(remote);
+    if (read) command(read, "seek", { value: Math.round(target) });
     // The words of the jump stay while the seek is out.
   });
 }
@@ -426,7 +477,10 @@ export function seekTo(remote: Remote, to: number, at: number, words: string): v
   write({ target: to });
   command(remote, "seek", { value: Math.round(to) }, undefined, () => tell(words, {
     act: "backAt", actText: say("backAt", { time: placeOf(at) }),
-    run: () => seekTo(lastRead.get(remote.device.id) ?? remote, at, to, say("at", { time: placeOf(at) })),
+    run: () => {
+      const read = stillOn(remote);
+      if (read) seekTo(read, at, to, say("at", { time: placeOf(at) }));
+    },
   }, CHAPTER_UNDO_MS));
 }
 

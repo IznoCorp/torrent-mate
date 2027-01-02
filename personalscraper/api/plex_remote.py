@@ -125,6 +125,7 @@ class PlexQueue:
         shuffled: Whether it is shuffled.
         selected_item_id: The item it is at.
         items: The items of the window answered.
+        total: How many the queue holds, where Plex says it.
     """
 
     queue_id: int
@@ -132,6 +133,16 @@ class PlexQueue:
     shuffled: bool
     selected_item_id: int | None
     items: tuple[PlexQueueItem, ...]
+    total: int | None = None
+
+    @property
+    def whole(self) -> bool:
+        """Say whether the items answered are all the queue holds.
+
+        Returns:
+            It; where Plex gives no count, whether the window was not filled.
+        """
+        return len(self.items) < _WINDOW if self.total is None else len(self.items) >= self.total
 
 
 def _number(value: Any) -> int | None:
@@ -424,6 +435,7 @@ class PlexRemote(PlexClient):
             shuffled=bool(container.get("playQueueShuffled")),
             selected_item_id=_number(container.get("playQueueSelectedItemID")),
             items=items,
+            total=_number(container.get("playQueueTotalCount")),
         )
 
     def create_queue(
