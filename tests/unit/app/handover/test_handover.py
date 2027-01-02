@@ -360,6 +360,23 @@ def test_the_check_says_a_title_indexed_in_another_category_than_its_folder(worl
     assert "movies_animation" in wrong[0]
 
 
+def test_the_check_says_a_filed_folder_whose_title_the_index_lacks(world: World) -> None:
+    """Its files may all be indexed: without a title, nobody sees them in the library."""
+    _sight_held_as_animation(world)
+    world.run()
+    with closing(sqlite3.connect(world.prod.stores.library_db)) as conn, conn:
+        conn.execute("UPDATE media_file SET release_id = NULL")
+        conn.execute(
+            "DELETE FROM item_attribute WHERE item_id IN (SELECT id FROM media_item WHERE title LIKE 'Sight%')"
+        )
+        conn.execute("DELETE FROM media_item WHERE title LIKE 'Sight%'")
+
+    wrong = world.verify()
+
+    assert len(wrong) == 1
+    assert "no title" in wrong[0]
+
+
 def test_a_journal_without_the_category_still_gives_the_titles_back(world: World) -> None:
     """A journal an earlier version wrote names neither the category nor the kind."""
     _populate(world)

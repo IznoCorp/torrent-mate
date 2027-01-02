@@ -1387,7 +1387,9 @@ def _wrong_media(prod: Side, journal: dict[str, Any]) -> Iterator[str]:
         dest = Path(entry["dest"])
         held = inventory(dest) if dest.is_dir() else {}
         category = _indexed_category(prod, dest)
-        if category is not None and category != (folder := category_held(prod.config, dest, category)):
+        if category is None:
+            yield f"{source}: production's index has no title for {dest}"
+        elif category != (folder := category_held(prod.config, dest, category)):
             yield f"{source}: production's index files it in {category}, and its folder is {folder}'s"
         for name in unindexed(prod, entry):
             yield f"{source}: {name} is not in production's index"
