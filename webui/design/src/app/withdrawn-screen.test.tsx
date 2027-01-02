@@ -17,7 +17,6 @@ vi.mock("../lib/account", async (importOriginal) => ({
   },
 }));
 vi.mock("../lib/store-access", () => ({ useUiState: () => ({ page: "play" }), useStoreContent: () => 0 }));
-vi.mock("../lib/remote-offered", () => ({ useRemoteEverReady: () => true, remoteEverReady: () => true }));
 
 // THE NAVIGATION TABLE LOADS EVERY PAGE, and one of them wires a `resize` listener as it loads.
 vi.hoisted(() => {

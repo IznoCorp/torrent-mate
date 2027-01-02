@@ -11,7 +11,7 @@ beforeEach(async () => { await i18next.changeLanguage("fr"); });
 const NOW: Schemas["RemoteNow"] = { item: "q1", state: "playing", positionMs: 1_274_000, durationMs: 3_120_000 };
 const VERBS: Schemas["RemoteVerb"][] = ["play", "pause", "stop", "seek", "next", "previous", "jump", "audio", "subtitles"];
 const REMOTE: Remote = {
-  device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", controls: VERBS,
+  device: { id: 1, name: "Télé du salon", kind: "television" }, state: "ready", controls: VERBS,
   audio: [{ id: 1, label: "Français", selected: true }, { id: 2, label: "Anglais", selected: false }],
   subtitles: [{ id: 1, label: "Français", selected: false }], now: NOW, chapters: [], markers: [],
 };

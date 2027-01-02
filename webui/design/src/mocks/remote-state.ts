@@ -34,7 +34,6 @@ export const remoteDials = {
   /** No television ever took commands here, and none is listed. */
   never: false,
   /** The first television's application is too old. */
-  outdated: false,
   /** The first television is off. */
   silent: false,
   /** Commands are refused by the television. */

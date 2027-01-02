@@ -162,10 +162,12 @@ class RankedResult:
     Attributes:
         result: The provider search result, unmodified.
         score: Relevance score in [0.0, 1.0], higher is better.
+        twins: The same medium under the provider's other numbers, when it lists it several times.
     """
 
     result: SearchResult
     score: float
+    twins: tuple[SearchResult, ...] = ()
 
 
 def _own_titles(result: SearchResult) -> list[str]:

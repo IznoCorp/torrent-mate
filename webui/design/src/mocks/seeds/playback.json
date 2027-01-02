@@ -45,8 +45,8 @@
  "devices": [
   {
    "id": 1,
-   "name": "Apple TV du salon",
-   "kind": "appleTv"
+   "name": "Télé du salon",
+   "kind": "television"
   },
   {
    "id": 2,

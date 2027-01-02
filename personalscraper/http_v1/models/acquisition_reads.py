@@ -382,7 +382,13 @@ class SuggestionReasonModel(ContractModel):
     """
 
     code: Literal[
-        "similar_to_viewed", "similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now", "new_season"
+        "similar_to_viewed",
+        "similar_to_owned",
+        "similar_to_followed",
+        "on_plex_watchlist",
+        "popular_now",
+        "new_season",
+        "for_you",
     ]
     titles: list[str]
     count: int | None
