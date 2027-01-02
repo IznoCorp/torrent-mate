@@ -23,7 +23,7 @@ import { ratingOf } from "../../lib/byte-size";
 import { sheetLinkAttributes } from "../../lib/held-identity";
 import { mediumCardMarkup } from "./card-markup";
 import { richTextMarkup } from "./rich-text";
-import { factsLine, reasonPieces } from "./suggestion-words";
+import { factsLine, reasonPieces, skipWord } from "./suggestion-words";
 import { followActions } from "./queries";
 import { followedByOthersOnly } from "./followed-already";
 import { posterArtworkMarkup } from "../../ui/poster";
@@ -87,7 +87,7 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
     // to the left: each says the act its travel commits.
     {
       left: `${svgIcon(icons.x)}${escapeHtml(say("notInterested"))}`,
-      right: `${escapeHtml(say("skip"))}${svgIcon(icons.right)}`,
+      right: `${escapeHtml(skipWord(suggestion))}${svgIcon(icons.right)}`,
     },
     { "data-part": "suggestion/wrap", "data-dismissable": position },
   );
@@ -152,8 +152,7 @@ export function deckCard(
   // with the card.
   const hints =
     depth === 0
-      ? `<span class="${deckHint({ side: "left" })}">${say("skip")}</span>` +
-        `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
+      ? deckHints(suggestion)
       : "";
   const link = sheetLinkAttributes(suggestion.ids, suggestion.kind);
   const opener = link.href === undefined ? "button" : "a";
@@ -166,10 +165,15 @@ export function deckCard(
       </div>${hints}</article>`;
 }
 
-/** The gesture labels the card that takes the top place has to inherit. */
-export function deckHints(): string {
+/**
+ * The gesture labels of the card on top, which the one that takes its place has to inherit.
+ *
+ * @param suggestion The card.
+ * @returns Their markup.
+ */
+export function deckHints(suggestion: Suggestion): string {
   return (
-    `<span class="${deckHint({ side: "left" })}">${say("skip")}</span>` +
+    `<span class="${deckHint({ side: "left" })}">${escapeHtml(skipWord(suggestion))}</span>` +
     `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
   );
 }

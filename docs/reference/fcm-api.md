@@ -100,6 +100,15 @@ composes what is shown, from the catalogue of the recipient's language, `fr.json
 - `resent` (`"true"`, else absent) says that the push may have reached the device already, its process having died as it
   was sent: the worker passes `renotify: false`, so it takes the former's place in silence, and rings if there was none.
 
+## The night
+
+From 22:00 to 8:30 Europe/Paris only the three emergencies are sent (`system.supervisor_down`, or a
+`system.service_down` naming the supervisor; `obligation.breached*`; `account.sign_in*`). The channel of every process
+(`app/notifications/quiet_nights.py`, `QuietChannel`) keeps the rest in the push memory, and the supervisor tells it
+from 8:30: one thing alone under its own code, link and tag; several as one `night.grouped*` push, tagged by the day.
+`PushMessage.proof` says what is read before a thing is told (a service back, a question answered, a medium gone), and
+`PushMessage.parts` the things a message that counts several is made of; neither is sent.
+
 ## Error handling
 
 Source: `https://firebase.google.com/docs/cloud-messaging/error-codes`,

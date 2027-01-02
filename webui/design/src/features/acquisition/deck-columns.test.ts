@@ -139,8 +139,8 @@ describe("the card's column", () => {
   });
 
   it("leaves the two swipes a mouse cannot make under the pile, on a desktop alone", () => {
-    const acts = (top?: string) => renderToStaticMarkup(createElement(DeckActs, { top }));
-    expect(acts("movie:tmdb:1")).toMatch(/class="[^"]*\bhidden desk:flex\b.*data-deck-pass="movie:tmdb:1".*data-deck-drop="movie:tmdb:1"/);
+    const acts = (top?: typeof deck[0]) => renderToStaticMarkup(createElement(DeckActs, { top }));
+    expect(acts({ ...deck[0], id: "movie:tmdb:1" })).toMatch(/class="[^"]*\bhidden desk:flex\b.*data-deck-pass="movie:tmdb:1".*data-deck-drop="movie:tmdb:1"/);
     expect(acts()).toBe("");
   });
 

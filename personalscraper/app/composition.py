@@ -34,6 +34,7 @@ from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
+from personalscraper.app.notifications.push_memory import push_memory_of
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
 from personalscraper.app.services import (
     AcquisitionServices,
@@ -754,7 +755,7 @@ def build_app_services(
     roles = RoleService(app_store, event_bus)
     # The channel the setting names: without a service account the in-app notice is written and the push is
     # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
-    push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
+    push_channel = push_channel_of(app_store, settings.fcm_service_account_file, push_memory_of(config))
     sign_in_notifier = SignInNotifier(app_store, push_channel, bus=event_bus)
     sign_in_notifier.subscribe(event_bus)
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
@@ -1671,7 +1672,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
-    from personalscraper.app.acquisition.viewed_titles import seen_titles, viewed_seeds  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.viewed_titles import episodes_seen, seen_titles, viewed_seeds  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
@@ -1877,6 +1878,7 @@ def _build_acquisition_services(
             watchlist=lambda actor: app_store.plex_watchlist.rows(actor.account_id),
             viewed=lambda actor, store: viewed_seeds(app_store, actor.account_id, store.catalogue, now=time.time()),
             seen=lambda actor: seen_titles(app_store, actor.account_id),
+            episodes_seen=lambda actor: episodes_seen(app_store, actor.account_id),
             new_seasons=NewSeasons(open_index=LibraryIndex(index_db).reader, open_store=open_store).read,
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
@@ -1973,7 +1975,8 @@ def _build_playback(
     from personalscraper.api.plex_playback import PlexPlayback  # noqa: PLC0415 — loaded where Plex is read
     from personalscraper.api.plex_remote import PlexRemote  # noqa: PLC0415 — idem
     from personalscraper.app.library.one_title import titles_of  # noqa: PLC0415 — the library tree loads here
-    from personalscraper.app.playback.service import Link, PlaybackService, PlaybackView  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.service import PlaybackService, PlaybackView  # noqa: PLC0415 — idem
+    from personalscraper.app.playback.shared import Link  # noqa: PLC0415 — idem
     from personalscraper.app.playback.shelf import PlexShelf  # noqa: PLC0415 — idem
     from personalscraper.app.remote.service import RemoteService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests

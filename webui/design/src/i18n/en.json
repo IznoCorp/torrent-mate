@@ -3385,7 +3385,7 @@
             "signIns": "This list keeps the Plex sign-ins to your account, and the saved one Plex refuses. A password sign-in leaves no notice here.",
             "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
             "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
-            "elsewhere": "The other notifications are not listed here: their screens keep them."
+            "elsewhere": "The other notifications are not listed here, save when they arrive grouped after the night: their own screens keep them."
           },
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
@@ -3428,6 +3428,7 @@
       "notifications": {
         "heading": "Notifications",
         "intro": "Your choices apply to all your devices. Only the types your role lets you follow are offered.",
+        "night": "From 22:00 to 8:30 nothing rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); the rest arrives grouped at 8:30.",
         "device": {
           "label": "This device",
           "granted": {
@@ -4249,6 +4250,13 @@
       "roleHoldsNothing": "This role holds no right.",
       "rightHeld": "allowed",
       "rightNotHeld": "not allowed",
+      "sharedProfiles": {
+        "what": "Shared Plex profile: what is watched on this profile counts as watched by this person.",
+        "grant": "Add the profile “{{name}}”",
+        "withdraw": "Remove the profile “{{name}}”",
+        "shared": "added",
+        "notShared": "not added"
+      },
       "makeAdmin": {
         "heading": "Give {{name}} the Admin role?",
         "body": "The Admin role bypasses every right, present and to come: accounts and passwords, configuration, pipeline, trackers, deleting media.",
@@ -5713,7 +5721,7 @@
       "replacementAsked": "Replacement asked",
       "chooseProfile": "Choose its quality profile",
       "unownedShow": "Following it searches for all its seasons already out and the episodes to come.",
-      "newSeasonShow": "Following it searches for this season and the episodes to come."
+      "newSeasonShow": "Following it again searches for this season and the episodes to come."
     },
     "follow": {
       "film": "Movie",
@@ -6569,6 +6577,7 @@
     },
     "notInterested": "Not interested",
     "skip": "Skip",
+    "later": "Later",
     "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
@@ -6582,7 +6591,7 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
-      "seasons": "These are the library's series with a new season announced or lately out, that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
+      "seasons": "These are the series of the library you have seen episodes of, with a new season that starts within a month or came out less than two years ago, and that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
       "watchlist": "These are the titles you added to your Plex watchlist. It is read again regularly, and shown to you alone. Nothing is downloaded until you ask, and nothing is changed at Plex.",
       "from": "These titles resemble what you follow, what you watched on Plex and what the library holds.",
       "fromSource": "{{provider}} suggests these titles because they resemble what you follow, what you watched on Plex and what the library holds.",
@@ -6826,6 +6835,8 @@
       "admin_untouchable": "An Admin account can only be changed by an Admin.",
       "last_admin": "Refused: the server would be left without an Admin.",
       "access_admin_only": "Only an Admin cuts or restores an account's access.",
+      "profiles_admin_only": "Only an Admin sets the shared Plex profiles.",
+      "profile_unknown": "This Plex profile cannot be shared.",
       "owner_access": "The Plex server owner's access is never cut.",
       "own_access": "Your own access is not cut from here.",
       "delete_admin_only": "Only an Admin deletes an account.",
@@ -7299,6 +7310,24 @@
           "title": "New sign-in",
           "body": "Your account was just opened on an unknown device. If it was not you, end that session in your Profile."
         }
+      }
+    },
+    "night": {
+      "grouped": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}}."
+      },
+      "grouped_other": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}} and one other."
+      },
+      "grouped_more": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}} and {{others}} others."
+      },
+      "grouped_unnamed": {
+        "title": "Overnight",
+        "body": "{{count}} things are waiting for you in the app."
       }
     }
   },

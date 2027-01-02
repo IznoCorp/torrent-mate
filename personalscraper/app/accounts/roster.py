@@ -20,6 +20,7 @@ from personalscraper.app.accounts.session_repository import SessionEndReason
 from personalscraper.app.accounts.views import (
     AccountSummaryView,
     AccountView,
+    PlexProfileView,
     RosterView,
     account_view,
     role_view,
@@ -32,6 +33,8 @@ from personalscraper.app.errors import (
     AppUnauthenticated,
     RefusalCode,
 )
+from personalscraper.app.playback.model import PersonRow
+from personalscraper.app.playback.shared import shareable
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import Language
@@ -301,6 +304,8 @@ class RosterService:
     def read_roster(self, actor: Actor) -> RosterView:
         """Every account and every role, as the accounts screen and the reassign chooser read them.
 
+        The shared Plex profiles, those to give and those each account has, are an Admin's to read.
+
         A caller who is not Admin never sees an account on the Admin role (M7); every role
         is listed, Admin included.
 
@@ -314,14 +319,76 @@ class RosterService:
         roles = store.roles.roles()
         by_id = {role.id: role for role in roles}
         sees_admins = actor.role_kind is RoleKind.ADMIN
+        offered = shareable(store) if sees_admins else None
         return RosterView(
             accounts=tuple(
-                self._summary(account, by_id[account.role_id])
+                replace(
+                    self._summary(account, by_id[account.role_id]),
+                    shared_profiles=None if offered is None else self._shared(account.id, offered),
+                )
                 for account in store.accounts.accounts()
                 if sees_admins or by_id[account.role_id].kind is not RoleKind.ADMIN
             ),
             roles=tuple(role_view(role) for role in roles),
+            plex_profiles=None if offered is None else tuple(PlexProfileView(one.id, one.name) for one in offered),
         )
+
+    def _shared(self, account_id: str, offered: list[PersonRow]) -> tuple[int, ...]:
+        """The shared profiles that count for an account, in the order they are offered.
+
+        Args:
+            account_id: The account.
+            offered: The profiles that may be shared.
+
+        Returns:
+            Their numbers.
+        """
+        given = self._store.playback.shared_with(account_id)
+        return tuple(one.id for one in offered if one.id in given)
+
+    @requires("setAccountSharedProfile")
+    def set_shared_profile(self, actor: Actor, account_id: str, profile_id: int, *, shared: bool) -> AccountSummaryView:
+        """Give an account a shared Plex profile, or take it back — an Admin's act.
+
+        What is watched on that profile then counts as watched by the account. The Admin check comes first: a caller
+        who is not Admin never learns whether an account exists. Taking back is never refused for the profile.
+
+        Args:
+            actor: The signed-in actor (``accounts.manage``).
+            account_id: The account.
+            profile_id: TorrentMate's number of the profile.
+            shared: Give, or take back.
+
+        Returns:
+            The account, with the profiles it now has.
+
+        Raises:
+            AppForbidden: ``account.profiles_admin_only``.
+            AppNotFound: ``account.unknown``; ``account.profile_unknown`` — a profile given that may not be shared.
+        """
+        if actor.role_kind is not RoleKind.ADMIN:
+            raise AppForbidden(
+                "Only an Admin sets the shared Plex profiles.", code=RefusalCode.ACCOUNT_PROFILES_ADMIN_ONLY
+            )
+        store = self._store
+        with store.immediate():
+            account = store.accounts.account(AccountId(account_id))
+            if account is None:
+                raise AppNotFound("No account answers this identity.", code=RefusalCode.ACCOUNT_UNKNOWN)
+            offered = shareable(store)
+            if shared and profile_id not in {one.id for one in offered}:
+                raise AppNotFound(
+                    "No Plex profile that may be shared answers this number.",
+                    code=RefusalCode.ACCOUNT_PROFILE_UNKNOWN,
+                )
+            moved = store.playback.set_shared(account.id, profile_id, shared=shared)
+            role = store.roles.role(account.role_id)
+            assert role is not None  # an account's role is a foreign key: it always exists
+            summary = replace(self._summary(account, role), shared_profiles=self._shared(account.id, offered))
+        if moved:
+            log.info("account_shared_profile_set", account_id=account.id, shared=shared, by=actor.account_id)
+            self._bus.emit(RosterChanged())
+        return summary
 
     @requires("createAccount")
     def create_account(

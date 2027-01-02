@@ -23,6 +23,7 @@ from personalscraper.http_v1.models.accounts import (
     RoleDeleted,
     RosterModel,
     SetAccountAccessBody,
+    SetAccountSharedProfileBody,
     UpdateAccountBody,
     UpdateRoleBody,
 )
@@ -175,6 +176,38 @@ def set_account_access(
     """
     return AccountSummaryModel.from_view(
         app_services.accounts.set_account_access(signed_in, account_id, allowed=body.sign_in_allowed)
+    )
+
+
+@router.put(
+    "/accounts/{accountId}/shared-profiles/{profileId}",
+    operation_id="setAccountSharedProfile",
+    response_model=AccountSummaryModel,
+    response_model_exclude_none=True,
+    status_code=200,
+    responses=_NAMED_NO_CONFLICT_RESPONSES,
+)
+def set_account_shared_profile(
+    account_id: Annotated[str, Path(alias="accountId", description="the account")],
+    profile_id: Annotated[int, Path(alias="profileId", description="the Plex profile")],
+    body: SetAccountSharedProfileBody,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> AccountSummaryModel:
+    """Give an account a shared Plex profile, or take it back.
+
+    Args:
+        account_id: The account.
+        profile_id: The profile.
+        body: Whether the account has it.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The account, with the profiles it now has.
+    """
+    return AccountSummaryModel.from_view(
+        app_services.accounts.set_shared_profile(signed_in, account_id, profile_id, shared=body.shared)
     )
 
 

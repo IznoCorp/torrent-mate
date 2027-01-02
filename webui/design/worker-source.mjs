@@ -14,6 +14,8 @@ export const PUSH_NAMES = {
   step: ["screens.run.step"],
   tracker: ["settings.subjects"],
   service: ["screens.system.service", "screens.system.dependency", "settings.subjects"],
+  // The first things of the morning's grouped push: titles, among which an id may stand.
+  names: ["screens.system.job", "screens.run.step", "screens.system.service", "screens.system.dependency", "settings.subjects"],
 };
 
 // One node of a catalogue, by its dotted path; an empty one where it holds none.

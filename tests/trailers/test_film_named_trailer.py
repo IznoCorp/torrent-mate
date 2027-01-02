@@ -239,6 +239,19 @@ def test_a_row_of_the_former_ledger_deletes_no_film(tmp_path: Path) -> None:
     assert "Purged 1 " in said and "1 video(s) left: may be the film." in said
 
 
+@pytest.mark.parametrize("below", ["Trailers", "Saison 01/Trailers"], ids=["show", "season"])
+def test_a_row_of_the_former_ledger_deletes_no_trailer_of_a_show_filed_since(tmp_path: Path, below: str) -> None:
+    """A show filed after its trailer was written: the row names the folder it left, its episodes are there."""
+    cfg, _ = _library(tmp_path)
+    show = tmp_path / "Invented Show (2001)"
+    _put(show / "Saison 01", "S01E01 - Pilot.mkv", _BIG)
+    trailer = _put(show / below, "Invented Show (2001).mp4")
+
+    said = _purge(cfg, ledger={"row": _row(tmp_path, trailer)})
+
+    assert trailer.exists() and "Purged 0 " in said
+
+
 @pytest.mark.parametrize("hidden", ["root", "season", "film"])
 def test_what_cannot_be_read_is_never_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hidden: str) -> None:
     """A folder, a season or a film nothing can read: its trailer stays, and a folder is said."""

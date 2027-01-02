@@ -150,7 +150,7 @@
       },
       "AccountSummaryModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AccountSummary``: one account of the roster.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    email: Its e-mail.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    sign_in_allowed: Whether it may sign in.\n    demoted_from: The role it held before its Plex link demoted it; absent otherwise.",
+        "description": "The contract's ``AccountSummary``: one account of the roster.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    email: Its e-mail.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    sign_in_allowed: Whether it may sign in.\n    demoted_from: The role it held before its Plex link demoted it; absent otherwise.\n    shared_profiles: The shared Plex profiles it was given; absent for a caller who is not Admin.",
         "properties": {
           "demotedFrom": {
             "anyOf": [
@@ -177,6 +177,20 @@
           },
           "role": {
             "$ref": "#/components/schemas/RoleModel"
+          },
+          "sharedProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharedprofiles"
           },
           "signInAllowed": {
             "title": "Signinallowed",
@@ -8111,7 +8125,7 @@
       },
       "NoticeModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``): an account's own notice, or a\n        ``system.*`` push kept under its push code.\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
+        "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``): an account's own notice, or a\n        ``system.*`` push kept under its push code, or one of the things a morning's grouped push counted.\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
         "properties": {
           "code": {
             "enum": [
@@ -8136,7 +8150,52 @@
               "system.service_down.media_owed",
               "system.service_down.plex_gone",
               "system.service_down.backup_old",
-              "system.supervisor_down"
+              "system.supervisor_down",
+              "obligation.met.seed_time",
+              "obligation.met.ratio",
+              "obligation.met.several",
+              "obligation.released.removed_here",
+              "obligation.released.gone_from_client",
+              "obligation.released.several",
+              "obligation.breached.removed_here",
+              "obligation.breached.gone_from_client",
+              "obligation.breached.files_gone",
+              "tracker.ratio_low",
+              "tracker.disabled",
+              "crossseed.failed",
+              "crossseed.failed.fetch_failed",
+              "crossseed.failed.magnet_not_supported",
+              "crossseed.failed.parse_failed",
+              "crossseed.failed.inject_failed",
+              "crossseed.failed.obligation_write_failed",
+              "crossseed.failed.verify_timeout",
+              "crossseed.failed.recheck_failed",
+              "crossseed.failed.creation_failed",
+              "crossseed.failed.publish_failed",
+              "acquisition.arrived",
+              "acquisition.arrived.episode",
+              "acquisition.arrived.episodes",
+              "acquisition.arrived.episode_count",
+              "acquisition.arrived.filed",
+              "acquisition.arrived.filed_episode",
+              "acquisition.arrived.filed_episodes",
+              "acquisition.arrived.filed_episode_count",
+              "acquisition.arrived.better",
+              "acquisition.arrived.better_quality",
+              "acquisition.arrived.follows_ended",
+              "acquisition.arrived.follows_ended_more",
+              "acquisition.to_handle",
+              "acquisition.to_handle.several",
+              "acquisition.to_handle.refused_language",
+              "acquisition.to_handle.refused_resolution",
+              "acquisition.to_handle.refused_source",
+              "acquisition.to_handle.refused_codec",
+              "acquisition.to_handle.refused_track",
+              "acquisition.to_handle.refused_stereo_3d",
+              "acquisition.to_handle.refused_over_size",
+              "acquisition.to_handle.refused_not_freeleech",
+              "acquisition.to_handle.refused_several",
+              "acquisition.to_handle.refused_pick"
             ],
             "title": "Code",
             "type": "string"
@@ -9981,6 +10040,26 @@
           "pending"
         ],
         "title": "PlexPendingModel",
+        "type": "object"
+      },
+      "PlexProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PlexProfile``: a Plex profile an account may share.\n\nAttributes:\n    id: TorrentMate's number of it.\n    name: Its name in Plex.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PlexProfileModel",
         "type": "object"
       },
       "PlexSignInBody": {
@@ -12548,6 +12627,8 @@
           "account.admin_untouchable",
           "account.last_admin",
           "account.access_admin_only",
+          "account.profiles_admin_only",
+          "account.profile_unknown",
           "account.owner_access",
           "account.own_access",
           "account.delete_admin_only",
@@ -14272,7 +14353,7 @@
       },
       "RosterModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Roster``: every account and every role.\n\nAttributes:\n    accounts: The accounts.\n    roles: The roles.",
+        "description": "The contract's ``Roster``: every account and every role.\n\nAttributes:\n    accounts: The accounts.\n    roles: The roles.\n    plex_profiles: The Plex profiles an account may share; absent for a caller who is not Admin.",
         "properties": {
           "accounts": {
             "items": {
@@ -14280,6 +14361,20 @@
             },
             "title": "Accounts",
             "type": "array"
+          },
+          "plexProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlexProfileModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plexprofiles"
           },
           "roles": {
             "items": {
@@ -16330,6 +16425,21 @@
           "signInAllowed"
         ],
         "title": "SetAccountAccessBody",
+        "type": "object"
+      },
+      "SetAccountSharedProfileBody": {
+        "additionalProperties": false,
+        "description": "``setAccountSharedProfile``'s body.\n\nAttributes:\n    shared: True to give the account the profile, false to take it back. Strict, as the access.",
+        "properties": {
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shared"
+        ],
+        "title": "SetAccountSharedProfileBody",
         "type": "object"
       },
       "SetEpisodeAsideBody": {
@@ -20260,6 +20370,150 @@
           }
         },
         "summary": "Reset Account Password"
+      }
+    },
+    "/accounts/{accountId}/shared-profiles/{profileId}": {
+      "put": {
+        "description": "Give an account a shared Plex profile, or take it back.\n\nArgs:\n    account_id: The account.\n    profile_id: The profile.\n    body: Whether the account has it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The account, with the profiles it now has.",
+        "operationId": "setAccountSharedProfile",
+        "parameters": [
+          {
+            "description": "the account",
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": {
+              "description": "the account",
+              "title": "Accountid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the Plex profile",
+            "in": "path",
+            "name": "profileId",
+            "required": true,
+            "schema": {
+              "description": "the Plex profile",
+              "title": "Profileid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAccountSharedProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSummaryModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Set Account Shared Profile"
       }
     },
     "/acquisition/detect": {
@@ -24507,7 +24761,7 @@
             }
           },
           {
-            "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02)",
+            "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library the reader watches with a season newer than the last one held, starting within a month or lately out, the latest first, those they follow or rejected left out (operator, 2027-01-02)",
             "in": "query",
             "name": "of",
             "required": false,
@@ -24524,7 +24778,7 @@
                   "type": "null"
                 }
               ],
-              "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02)",
+              "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library the reader watches with a season newer than the last one held, starting within a month or lately out, the latest first, those they follow or rejected left out (operator, 2027-01-02)",
               "title": "Of"
             }
           }

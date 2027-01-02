@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from personalscraper.api.plex_playback import PlexPlayback
-from personalscraper.app.playback.history import PlaybackHistory, PlexHome
+from personalscraper.app.playback.history import OWNER_SHOWS_SETTING, PlaybackHistory, PlexHome
 from personalscraper.app.playback.model import Circle, ViewingQuery
 from personalscraper.app.store.store import AppStore
 from tests._doubles.plex_server import FakePlex
@@ -192,3 +192,17 @@ def test_a_film_or_show_plex_did_not_name_is_asked_again(store: AppStore, server
     asked = len(server.asked("/library/metadata/900"))
     _history(store, server).catch_up(_NOW)
     assert len(server.asked("/library/metadata/900")) == asked
+
+
+def test_the_owners_shows_are_counted_as_plex_counts_them(store: AppStore, server: FakePlex) -> None:
+    """An episode marked as watched may have no row in the history; no answer keeps the last count."""
+    server.json("/status/sessions/history/all", {"totalSize": 0, "Metadata": []})
+    show = {"ratingKey": "900", "Guid": [{"id": "tvdb://77"}], "viewedLeafCount": 9}
+    unseen = {"ratingKey": "901", "Guid": [{"id": "tvdb://78"}], "viewedLeafCount": 0}
+    server.json("/library/all", {"Metadata": [show, unseen]})
+
+    _history(store, server).catch_up(_NOW)
+    server.json("/library/all", {}, status=500)
+    _history(store, server).catch_up(_NOW)
+
+    assert store.settings.setting(OWNER_SHOWS_SETTING) == '[[["tvdb://77"], 9]]'

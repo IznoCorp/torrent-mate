@@ -25,7 +25,9 @@ __all__ = [
     "UNTIL_REARMED_S",
     "PushMemory",
     "component_entry",
+    "closed_entry",
     "disk_down_entry",
+    "job_failed_entry",
     "push_memory_of",
     "waiting_entry",
 ]
@@ -49,6 +51,30 @@ def component_entry(component: str) -> str:
         The entry's key.
     """
     return f"component:{component}"
+
+
+def closed_entry(breaker: str) -> str:
+    """Name the entry saying when a breaker last closed.
+
+    Args:
+        breaker: Its name.
+
+    Returns:
+        The entry's key.
+    """
+    return f"closed:{breaker}"
+
+
+def job_failed_entry(job: str) -> str:
+    """The memory entry of a job pushed as failed and not seen to succeed since.
+
+    Args:
+        job: The job's id.
+
+    Returns:
+        The entry's key.
+    """
+    return f"job_failed:{job}"
 
 
 #: What the entry of a disk its breaker said gone starts with, before the fact the health check names it by.
