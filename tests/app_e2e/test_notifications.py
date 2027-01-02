@@ -292,7 +292,10 @@ def test_a_start_sends_the_token_again_wherever_the_application_opens(
 
     # Opened on Profil, the start's re-send and the page's own are one request.
     sent: list[str] = []
-    page.on("request", lambda request: sent.append(request.method) if request.url.endswith("/devices") else None)
+    page.on(
+        "request",
+        lambda request: sent.append(request.method) if request.url.endswith("/notifications/devices") else None,
+    )
     page.goto(app_server.origin + "/account")
     page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
     page.wait_for_timeout(1000)

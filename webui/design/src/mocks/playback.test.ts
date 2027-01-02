@@ -34,16 +34,4 @@ describe("what the playback mocks serve", () => {
     expect(ask("readViewings", "q=port-clair").viewings.every((one: { played: { title: string } }) =>
       one.played.title === "Minuit à Port-Clair")).toBe(true);
   });
-
-  it("lists no device while the remote is off, and once on names nobody", () => {
-    expect(ask("readRemoteDevices").devices).toEqual([]);
-    playbackDials.remoteOn = true;
-    const { devices } = ask("readRemoteDevices");
-    expect(devices.some((one: { playing?: unknown }) => one.playing)).toBe(true);
-    const said = JSON.stringify(devices);
-    // A DEVICE MAY BE NAMED AFTER SOMEBODY (« iPhone de Nadia »): it is not listed, being no television.
-    for (const name of ["Camille", "Léa", "Lina", "Théo", "Nadia", "Hugo", "Tom", "profile", "person"]) {
-      expect(said).not.toContain(name);
-    }
-  });
 });

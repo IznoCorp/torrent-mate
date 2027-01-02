@@ -34,6 +34,8 @@ log = get_logger("api.plex_remote")
 _TIMEOUT: Final = (2.0, 5.0)
 _LIBRARY: Final = "com.plexapp.plugins.library"
 _LOOPBACK: Final = frozenset({"localhost", "127.0.0.1", "::1"})
+_TIMELINE: Final = "/player/timeline/poll"
+_STATES: Final = frozenset({"playing", "paused", "buffering"})
 #: Items of a queue a device is told to read at a time.
 _WINDOW: Final = 100
 
@@ -67,6 +69,7 @@ class PlexTimeline:
         queue_id: Its play queue.
         queue_item_id: The queue's item played.
         queue_version: The queue's version it read.
+        attributes: The names of what it said, for the log.
     """
 
     state: str
@@ -80,6 +83,7 @@ class PlexTimeline:
     queue_id: int | None
     queue_item_id: int | None
     queue_version: int | None
+    attributes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +100,7 @@ class PlexQueueItem:
         episode: Episode number.
         duration_ms: How long it is.
         played: Whether the queue's owner has watched it.
+        show_key: The show's item, for an episode.
     """
 
     item_id: int
@@ -107,6 +112,7 @@ class PlexQueueItem:
     episode: int | None
     duration_ms: int | None
     played: bool
+    show_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +125,7 @@ class PlexQueue:
         shuffled: Whether it is shuffled.
         selected_item_id: The item it is at.
         items: The items of the window answered.
+        total: How many the queue holds, where Plex says it.
     """
 
     queue_id: int
@@ -126,6 +133,16 @@ class PlexQueue:
     shuffled: bool
     selected_item_id: int | None
     items: tuple[PlexQueueItem, ...]
+    total: int | None = None
+
+    @property
+    def whole(self) -> bool:
+        """Say whether the items answered are all the queue holds.
+
+        Returns:
+            It; where Plex gives no count, whether the window was not filled.
+        """
+        return len(self.items) < _WINDOW if self.total is None else len(self.items) >= self.total
 
 
 def _number(value: Any) -> int | None:
@@ -219,6 +236,9 @@ class PlexRemote(PlexClient):
         except requests.RequestException as exc:  # no exc_info: its frames hold the token
             log.warning("plex.remote_unanswered", path=path, error=type(exc).__name__)
             return Sent.NO_ANSWER, None
+        if path != _TIMELINE:
+            # What is not yet known of Plex's answers is read here once a real device is commanded: names only.
+            log.info("plex.remote_answer", method=method, path=path, status=response.status_code, **_shape(response))
         if response.status_code == 404:  # noqa: PLR2004
             return Sent.GONE, response
         if not 200 <= response.status_code < 300:  # noqa: PLR2004
@@ -275,7 +295,7 @@ class PlexRemote(PlexClient):
         """
         self._guard(device)
         query = {"wait": "0", "commandID": str(next(self._commands))}
-        sent, response = self._send("GET", "/player/timeline/poll", query, target=device)
+        sent, response = self._send("GET", _TIMELINE, query, target=device)
         # An XML answer only; one that declares entities is not read.
         if sent is not Sent.ACCEPTED or response is None:
             return sent, None
@@ -290,7 +310,8 @@ class PlexRemote(PlexClient):
             if line.get("type") != "video" or state in ("", "stopped"):
                 continue
             return Sent.ACCEPTED, PlexTimeline(
-                state=state,
+                # A state never met is shown as loading: nothing of the page depends on knowing it.
+                state=state if state in _STATES else "buffering",
                 position_ms=_number(line.get("time")) or 0,
                 duration_ms=_number(line.get("duration")),
                 rating_key=line.get("ratingKey", ""),
@@ -301,6 +322,7 @@ class PlexRemote(PlexClient):
                 queue_id=_number(line.get("playQueueID")),
                 queue_item_id=_number(line.get("playQueueItemID")),
                 queue_version=_number(line.get("playQueueVersion")),
+                attributes=tuple(sorted(line.keys())),
             )
         return Sent.ACCEPTED, None
 
@@ -402,6 +424,7 @@ class PlexRemote(PlexClient):
                 episode=_number(one.get("index")),
                 duration_ms=_number(one.get("duration")),
                 played=bool(_number(one.get("viewCount"))),
+                show_key=str(one.get("grandparentRatingKey", "")),
             )
             for one in container.get("Metadata", [])
             if isinstance(one, dict) and _number(one.get("playQueueItemID")) is not None
@@ -412,6 +435,7 @@ class PlexRemote(PlexClient):
             shuffled=bool(container.get("playQueueShuffled")),
             selected_item_id=_number(container.get("playQueueSelectedItemID")),
             items=items,
+            total=_number(container.get("playQueueTotalCount")),
         )
 
     def create_queue(
@@ -450,19 +474,19 @@ class PlexRemote(PlexClient):
         self._guard(device)
         return self._queue("GET", f"/playQueues/{queue_id}", {})
 
-    def queue_add(self, device: str, queue_id: int, rating_key: str) -> PlexQueue | None:
-        """Add an item at a queue's end.
+    def queue_add(self, device: str, queue_id: int, rating_keys: Sequence[str]) -> PlexQueue | None:
+        """Add items at a queue's end, in the order given.
 
         Args:
             device: The device that plays it.
             queue_id: The queue.
-            rating_key: The item.
+            rating_keys: The items.
 
         Returns:
             The queue after it, or ``None``.
         """
         self._guard(device)
-        uri = self._uri([rating_key])
+        uri = self._uri(rating_keys)
         return None if uri is None else self._queue("PUT", f"/playQueues/{queue_id}", {"uri": uri})
 
     def queue_remove(self, device: str, queue_id: int, item_id: int) -> PlexQueue | None:
@@ -508,6 +532,29 @@ class PlexRemote(PlexClient):
         """
         self._guard(device)
         return self._queue("PUT", f"/playQueues/{queue_id}/{'shuffle' if on else 'unshuffle'}", {})
+
+
+def _shape(response: requests.Response) -> dict[str, Any]:
+    """Describe an answer by its type and the names it holds, never their values.
+
+    Args:
+        response: The answer.
+
+    Returns:
+        Its ``content_type`` and its ``names``.
+    """
+    names: list[str] = []
+    try:
+        container = response.json()["MediaContainer"]
+        names = sorted(container) if isinstance(container, dict) else []
+    except (ValueError, KeyError, TypeError):
+        if response.content and b"<!" not in response.content:
+            try:
+                root = ET.fromstring(response.content)  # noqa: S314 — no declaration gets here
+                names = [root.tag, *sorted(root.keys())]
+            except ET.ParseError:
+                names = []
+    return {"content_type": response.headers.get("Content-Type", ""), "names": names}
 
 
 def _own_address(device_address: str) -> str | None:

@@ -26,25 +26,26 @@ class Verb(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class RemoteDevice:
-    """One device of the remote's list.
+    """One device of the remote's list. It names nobody.
 
     Attributes:
         device: It.
-        ready: Plex lists it as controllable now.
-        profile: Who last watched on it, when the reader may know.
-        playing: What it plays, when the reader may see it.
+        state: ``ready`` when Plex lists it as controllable now, ``seen`` when it has been and is not now,
+            ``outdated`` when its application is too old to take commands.
+        playing: What it plays.
         seen_at: When it was last heard of.
+        version: Its application's version, for ``outdated``.
+        required_version: The first version that takes commands, for ``outdated``.
+        playing_state: Whether what it plays runs or stands still; ``None`` when it plays nothing.
     """
 
     device: Device
-    ready: bool
+    state: Literal["ready", "seen", "outdated"]
     playing: Played | None
     seen_at: float
-
-    @property
-    def state(self) -> Literal["ready", "seen"]:
-        """``ready`` when it can be commanded now, ``seen`` when only heard of."""
-        return "ready" if self.ready else "seen"
+    version: str | None = None
+    required_version: str | None = None
+    playing_state: Literal["playing", "paused"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,27 +104,74 @@ class Queue:
         items: In the order played.
         shuffled: Whether it is shuffled.
         may_shuffle: Whether it may be.
+        stop_after: Whether the playback stops after the item playing.
+        editable: Whether the device follows a change of it.
     """
 
     version: int
     items: tuple[QueueEntry, ...]
     shuffled: bool
     may_shuffle: bool
+    stop_after: bool = False
+    editable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class LastAct:
-    """The last command a device took.
+    """The last command a device took. It names nobody.
 
     Attributes:
         verb: What was done: a :class:`Verb`, or ``queue``.
-        by: The account's name; ``None`` when it is gone.
+        mine: Whether the reader gave it.
         at: When.
     """
 
     verb: str
-    by: str | None
+    mine: bool
     at: float
+
+
+@dataclass(frozen=True, slots=True)
+class Chapter:
+    """A chapter of what plays.
+
+    Attributes:
+        title: Its title, if any.
+        start_ms: Where it starts.
+    """
+
+    title: str | None
+    start_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class Marker:
+    """The opening or end credits of what plays.
+
+    Attributes:
+        kind: ``intro`` or ``credits``.
+        start_ms: Where it starts.
+        end_ms: Where it ends.
+    """
+
+    kind: str
+    start_ms: int
+    end_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class Resume:
+    """What « continue » would start. It names nobody.
+
+    Attributes:
+        season: Season number, for a show.
+        episode: Episode number.
+        position_ms: Where it was left, if unfinished.
+    """
+
+    season: int | None = None
+    episode: int | None = None
+    position_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +180,7 @@ class Remote:
 
     Attributes:
         device: It.
-        ready: It is listed and answers.
+        state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
         played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: What it takes now.
@@ -141,10 +189,14 @@ class Remote:
         volume: 0 to 100, when it says.
         queue: Its queue.
         last_act: The last command taken.
+        chapters: The chapters of what plays.
+        markers: Its credits.
+        version: The application's version, for ``outdated``.
+        required_version: The first version that takes commands, for ``outdated``.
     """
 
     device: Device
-    ready: bool
+    state: Literal["ready", "silent", "outdated"]
     played: Played | None
     now: NowPlaying | None
     controls: tuple[Verb, ...]
@@ -153,8 +205,7 @@ class Remote:
     volume: int | None
     queue: Queue | None
     last_act: LastAct | None
-
-    @property
-    def state(self) -> Literal["ready", "silent"]:
-        """``ready`` when it is listed and answers, ``silent`` otherwise."""
-        return "ready" if self.ready else "silent"
+    chapters: tuple[Chapter, ...] = ()
+    markers: tuple[Marker, ...] = ()
+    version: str | None = None
+    required_version: str | None = None

@@ -42,6 +42,7 @@ import { entryPageFor, opensFor, rowFor } from "./navigation";
 import { addressSeam, NOT_FOUND_PAGE } from "../lib/addresses";
 import type { Rights } from "../lib/rights";
 import { rightsOf } from "../lib/rights";
+import { forgetRemote } from "../features/playback/remote-session";
 import { forgetServerState, postJson, readAgain, sharedQueryClient, signedInId } from "../lib/query-client";
 import { landSignedIn } from "./frame-verbs";
 import type { Schemas } from "../lib/contract-schemas";
@@ -112,6 +113,7 @@ let leaver: string | undefined;
 export function leaveAccount(): void {
   leaver = signedInId() ?? leaver;
   forgetServerState();
+  forgetRemote();
 }
 
 /**
