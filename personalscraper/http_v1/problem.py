@@ -53,6 +53,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACCOUNT_ADMIN_UNTOUCHABLE: "Only an Admin touches the Admin role.",
     RefusalCode.ACCOUNT_LAST_ADMIN: "No account would be left on the Admin role.",
     RefusalCode.ACCOUNT_ACCESS_ADMIN_ONLY: "Only an Admin cuts or gives back an account's access.",
+    RefusalCode.ACCOUNT_PROFILES_ADMIN_ONLY: "Only an Admin sets the shared Plex profiles.",
+    RefusalCode.ACCOUNT_PROFILE_UNKNOWN: "No Plex profile that may be shared answers this number.",
     RefusalCode.ACCOUNT_OWNER_ACCESS: "The server owner's access is never cut.",
     RefusalCode.ACCOUNT_OWN_ACCESS: "An Admin never cuts its own access.",
     RefusalCode.ACCOUNT_DELETE_ADMIN_ONLY: "Only an Admin deletes an account.",

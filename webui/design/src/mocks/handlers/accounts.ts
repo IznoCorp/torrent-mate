@@ -32,7 +32,9 @@
 import ACCOUNTS from "../seeds/accounts.json";
 import { DELETE, GET, PATCH, POST, PUT, field, route, text } from "./shared";
 import { refused, type MockRoute, type Refusal } from "../router";
-import { heldAccounts, roleFor, roles, roster, signInAllowed, signedInId, type HeldAccount } from "../identity";
+import {
+  heldAccounts, roleFor, roles, roster, sharedProfilesOf, signInAllowed, signedInId, type HeldAccount,
+} from "../identity";
 import type { components } from "../../contract/types";
 import type { Right } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
@@ -55,8 +57,10 @@ function answered() {
   return {
     accounts: heldAccounts()
       .filter((one) => admin || roleFor(one.role).kind !== ADMIN)
-      .map((one) => summary(one, every)),
+      .map((one) => ({ ...summary(one, every), ...(admin ? { sharedProfiles: sharedProfilesOf(one.id) } : {}) })),
     roles: every,
+    // THE SHARED PLEX PROFILES ARE AN ADMIN'S TO READ AND SET (the operator, 2027-01-02).
+    ...(admin ? { plexProfiles: ACCOUNTS.plexProfiles } : {}),
   };
 }
 
@@ -264,6 +268,22 @@ export function accountRoutes(): MockRoute[] {
         return refused(FORBIDDEN, "an Admin never cuts its own access", "account.own_access");
       roster.setAccess(account.id, allowed);
       return summary(account);
+    }),
+    route("setAccountSharedProfile", PUT, "/accounts/{accountId}/shared-profiles/{profileId}", (request) => {
+      // ADMIN ONLY, CHECKED FIRST, as the access.
+      if (callerRole().kind !== ADMIN)
+        return refused(FORBIDDEN, "only an Admin sets the shared Plex profiles", "account.profiles_admin_only");
+      const account = heldAccounts().find((one) => one.id === request.parameters.accountId);
+      if (account === undefined) return refused(MISSING, "no account carries that id", "account.unknown");
+      const shared = field(request.body, "shared");
+      if (typeof shared !== "boolean")
+        return refused(INVALID, "the body says whether the account has the profile", "request.invalid");
+      const profile = Number(request.parameters.profileId);
+      // TAKING ONE BACK IS NEVER REFUSED for the profile; only one that is offered is given.
+      if (shared && !ACCOUNTS.plexProfiles.some((one) => one.id === profile))
+        return refused(MISSING, "no profile that may be shared carries that number", "account.profile_unknown");
+      roster.setShared(account.id, profile, shared);
+      return { ...summary(account), sharedProfiles: sharedProfilesOf(account.id) };
     }),
     route("deleteAccount", DELETE, "/accounts/{accountId}", (request) => {
       // ADMIN ONLY, CHECKED FIRST, as the access; the owner, the caller and the last Admin stay.

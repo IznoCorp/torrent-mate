@@ -47,6 +47,8 @@
     "admin_untouchable": "Only an Admin changes an Admin account or gives the Admin role.",
     "last_admin": "No account would be left on the Admin role: nothing was changed.",
     "access_admin_only": "Only an Admin cuts or gives back an account's access.",
+    "profiles_admin_only": "Only an Admin sets the shared Plex profiles.",
+    "profile_unknown": "This Plex profile cannot be shared.",
     "owner_access": "The server owner's access is never cut.",
     "own_access": "An Admin cannot cut their own access.",
     "delete_admin_only": "Only an Admin deletes an account.",

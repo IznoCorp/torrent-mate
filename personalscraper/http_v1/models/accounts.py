@@ -28,6 +28,7 @@ class AccountSummaryModel(ContractModel):
         sign_in_kind: How it signs in.
         sign_in_allowed: Whether it may sign in.
         demoted_from: The role it held before its Plex link demoted it; absent otherwise.
+        shared_profiles: The shared Plex profiles it was given; absent for a caller who is not Admin.
     """
 
     id: str
@@ -37,6 +38,7 @@ class AccountSummaryModel(ContractModel):
     sign_in_kind: SignInKind
     sign_in_allowed: bool
     demoted_from: str | None = None
+    shared_profiles: list[int] | None = None
 
     @classmethod
     def from_view(cls, view: AccountSummaryView) -> AccountSummaryModel:
@@ -56,7 +58,20 @@ class AccountSummaryModel(ContractModel):
             sign_in_kind=view.sign_in_kind,
             sign_in_allowed=view.sign_in_allowed,
             demoted_from=view.demoted_from,
+            shared_profiles=None if view.shared_profiles is None else list(view.shared_profiles),
         )
+
+
+class PlexProfileModel(ContractModel):
+    """The contract's ``PlexProfile``: a Plex profile an account may share.
+
+    Attributes:
+        id: TorrentMate's number of it.
+        name: Its name in Plex.
+    """
+
+    id: int
+    name: str
 
 
 class RosterModel(ContractModel):
@@ -65,10 +80,12 @@ class RosterModel(ContractModel):
     Attributes:
         accounts: The accounts.
         roles: The roles.
+        plex_profiles: The Plex profiles an account may share; absent for a caller who is not Admin.
     """
 
     accounts: list[AccountSummaryModel]
     roles: list[RoleModel]
+    plex_profiles: list[PlexProfileModel] | None = None
 
     @classmethod
     def from_view(cls, view: RosterView) -> RosterModel:
@@ -83,6 +100,9 @@ class RosterModel(ContractModel):
         return cls(
             accounts=[AccountSummaryModel.from_view(account) for account in view.accounts],
             roles=[RoleModel.from_view(role) for role in view.roles],
+            plex_profiles=None
+            if view.plex_profiles is None
+            else [PlexProfileModel(id=one.id, name=one.name) for one in view.plex_profiles],
         )
 
 
@@ -177,3 +197,13 @@ class SetAccountAccessBody(ContractModel):
     """
 
     sign_in_allowed: StrictBool
+
+
+class SetAccountSharedProfileBody(ContractModel):
+    """``setAccountSharedProfile``'s body.
+
+    Attributes:
+        shared: True to give the account the profile, false to take it back. Strict, as the access.
+    """
+
+    shared: StrictBool
