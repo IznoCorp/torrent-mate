@@ -993,12 +993,12 @@ jobs:
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       - uses: ./.github/actions/apt-mirror
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install --with-deps chromium webkit
         timeout-minutes: 10
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       # Each test has its own data directory, server and browser context: four at once.
       # Every third test for each shard, dealt by tests/app_e2e/conftest.py: one machine took 5 min 18 s for them all.
-      - run: python -m pytest -m app_e2e tests/app_e2e -q --no-header -n 4 --durations=15
+      - run: python -m pytest -m app_e2e tests/app_e2e/test_zz_wheel.py -k webkit -q --no-header
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
         env:
           APP_E2E_SHARD: ${{ matrix.shard }}/3

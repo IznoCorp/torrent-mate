@@ -113,15 +113,16 @@ function isFolded(node: Element): boolean {
  * Each control of a view by its name, those two bear the same name left out.
  *
  * @param view The view.
+ * @param named What tells one control from the others.
  * @returns The controls, their tops and their sides.
  */
-function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number; sides: Sides }> {
+function controlsOf(view: Element, named = nameOf): Map<string, { node: HTMLElement; top: number; sides: Sides }> {
   const controls = new Map<string, { node: HTMLElement; top: number; sides: Sides }>();
   const twice = new Set<string>();
   for (const node of view.querySelectorAll<HTMLElement>(HOLDS)) {
     const box = node.getBoundingClientRect();
     if (box.height === 0 || isFolded(node)) continue;
-    const name = nameOf(node);
+    const name = named(node);
     if (controls.has(name)) twice.add(name);
     controls.set(name, { node, top: box.top, sides: [box.left, box.right, box.height] });
   }
@@ -133,16 +134,17 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
  * What is read of a view: the controls that start on the screen, under what is pinned over its head.
  *
  * @param view The view.
+ * @param named What tells one control from the others.
  * @returns The top and the sides of each, by name, and the foot of what is pinned over the head of the view.
  */
-function readIn(view: Element): Pick<Place, "tops" | "sides" | "edge" | "foot"> {
+function readIn(view: Element, named = nameOf): Pick<Place, "tops" | "sides" | "edge" | "foot"> {
   const { top: head, bottom: foot } = view.getBoundingClientRect();
   const known = new Map<Element, Element | null>();
   const read = new Map<string, number>();
   const across = new Map<string, Sides>();
   const reach = (foot - head) * READ_AGAIN + ROUNDING;
   let edge = head;
-  for (const [name, { node, top, sides }] of controlsOf(view)) {
+  for (const [name, { node, top, sides }] of controlsOf(view, named)) {
     // AS FAR AS THE VIEW MAY SCROLL before the next reading: what a scroll up uncovers is read too.
     if (top < head - reach || top >= foot + reach) continue;
     const pin = pinOf(node, view, known);
@@ -270,6 +272,46 @@ export function owed(place: Place, now: ReadonlyMap<string, number>, scrolled: n
   // ONE THAT STANDS WHERE IT WAS, after a scroll, is one somebody held: the scroll was made for it.
   if ([...onScreen].some(([name, top]) => Math.abs((now.get(name) ?? Infinity) - top) < ROUNDING)) return 0;
   return movedBy(carried({ ...place, scrolled }), now, place.sides);
+}
+
+/**
+ * What tells one control from the others in a view drawn again, where no element is the one it was.
+ *
+ * @param node The control.
+ * @returns Its address or identifiers, as `nameOf`; when it carries none, its part and its first words.
+ */
+function lastingNameOf(node: HTMLElement): string {
+  const name = nameOf(node);
+  return name.startsWith("#") ? `${node.dataset.part ?? node.tagName} ${(node.textContent ?? "").trim().slice(0, WORDS)}` : name;
+}
+
+/** A row of a view left: its name, how far under the head of the view it stood, and its sides. */
+export type Seen = [name: string, top: number, sides: Sides];
+
+/**
+ * What is on screen in a view being left, to be found again once it is drawn anew.
+ *
+ * @param view The view.
+ * @returns The rows read, those pinned over its head left out.
+ */
+export function seenIn(view: Element): Seen[] {
+  const head = view.getBoundingClientRect().top;
+  const { tops, sides } = readIn(view, lastingNameOf);
+  return [...tops].map(([name, top]) => [name, top - head, sides.get(name)!]);
+}
+
+/**
+ * How far the rows a view was left on stand from where they were.
+ *
+ * @param view The view, drawn again.
+ * @param seen What was on screen when it was left.
+ * @returns The distance; null while most of those rows are not drawn: a view still filling would be set by its head.
+ */
+export function offBy(view: Element, seen: readonly Seen[]): number | null {
+  const head = view.getBoundingClientRect().top;
+  const now = new Map([...controlsOf(view, lastingNameOf)].map(([name, { top }]) => [name, top - head]));
+  if (seen.filter(([name]) => now.has(name)).length * 2 <= seen.length) return null;
+  return movedBy(new Map(seen.map(([name, top]) => [name, top])), now, new Map(seen.map(([name, , sides]) => [name, sides])));
 }
 
 /**

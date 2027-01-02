@@ -332,6 +332,26 @@ def _stands_at(page: Page, place: int) -> None:
     )
 
 
+# The last page of a person's films answers when the test lets it.
+_HELD_PAGE: Final = """(() => { const ask = window.fetch;
+    const held = new Promise((let_go) => { window.__letGo = let_go; });
+    window.fetch = async (...asked) => {
+        const answer = await ask(...asked);
+        if (String(asked[0]?.url ?? asked[0]).includes('page=4')) { await held; window.__given = true; }
+        return answer;
+    };
+})()"""
+
+# The first title read under the screen's bar, and how far under it.
+_FIRST_READ: Final = """() => { const port = document.querySelector(
+        '[data-part="screen"][data-open] [data-part="viewport"]');
+    const head = port.getBoundingClientRect().top;
+    return [...port.querySelectorAll('[data-part="tile"]')]
+        .map((tile) => [tile.dataset.providerId, Math.round(tile.getBoundingClientRect().top - head)])
+        .filter(([, top]) => top >= 0).sort(([, one], [, other]) => one - other)[0];
+}"""
+
+
 def _every_tile(page: Page) -> list[str]:
     """Every title of a windowed list, read from its top to its foot: the provider id of each, in order."""
     found: dict[str, str] = {}
@@ -415,7 +435,8 @@ def test_a_row_says_the_count_of_the_list_it_opens(explored: Explored, browser: 
     context, page = _opened(browser, explored, "owner", PHONE)
     with context:
         page.goto(f"{explored.origin}/person/{PERSON}")
-        page.locator(f'{_SCREEN} [data-part="tile"][data-mark]').first.wait_for()
+        # THE LIST WHOLE, which the meter alone says: the foot read while a later page is on its way is not the foot.
+        page.locator(f'{_SCREEN} [data-part="explore/meter"]').wait_for()
         row = page.locator(f'{_SCREEN} [data-part="explore/aside/small"]')
         row.scroll_into_view_if_needed()
         assert row.inner_text().split()[-1] == "1"
@@ -435,6 +456,33 @@ def test_a_row_says_the_count_of_the_list_it_opens(explored: Explored, browser: 
         page.wait_for_url("**part=upcoming**")
         page.locator(f'{_SCREEN} [data-part="tile"][data-provider-id="106"]').wait_for()
         assert _pill(page) == "All2"
+
+
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=["390", "1440"])
+def test_the_way_back_gives_the_same_titles_when_the_head_grew_meanwhile(
+    explored: Explored, browser: Browser, viewport: dict[str, int]
+) -> None:
+    """Left at the foot of a list still being read, whole by the way back: the same title at the same height."""
+    context, page = _opened(browser, explored, "owner", viewport)
+    with context:
+        page.add_init_script(_HELD_PAGE)
+        page.goto(f"{explored.origin}/person/{PERSON}")
+        page.locator(f'{_SCREEN} [data-part="tile"][data-mark]').first.wait_for()
+        row = page.locator(f'{_SCREEN} [data-part="explore/aside/small"]')
+        row.scroll_into_view_if_needed()
+        _scroll(page, 1_000_000)
+        read = page.evaluate(_FIRST_READ)
+        assert page.locator(f'{_SCREEN} [data-part="explore/meter"]').count() == 0
+        row.click()
+        page.wait_for_url("**part=small**")
+        page.locator(f'{_SCREEN} [data-part="tile"][data-provider-id="300"]').wait_for()
+        page.evaluate("() => window.__letGo()")
+        page.wait_for_function("() => window.__given")
+        page.go_back()
+        page.wait_for_url(f"**/person/{PERSON}")
+        page.locator(f'{_SCREEN} [data-part="explore/meter"]').wait_for()
+        page.wait_for_timeout(1_000)
+        assert page.evaluate(_FIRST_READ) == read
 
 
 def test_a_silent_provider_is_said_never_an_empty_list(explored: Explored, browser: Browser) -> None:

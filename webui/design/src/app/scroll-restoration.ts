@@ -2,6 +2,7 @@
 //
 // Its own file because it is its own subject: nothing else in the shell reads
 // or writes a scroll offset, and nothing here knows what a route or a panel is.
+import { offBy, seenIn, type Seen } from "../lib/hold-still";
 import { history } from "./history-bridge";
 import { places, type KeptPlaces } from "./kept-places";
 import { walk } from "./page-switch";
@@ -40,10 +41,16 @@ import { walk } from "./page-switch";
    was inherited from `frontend-architecture.md` § 1, which makes the same
    mistake in the sentence that describes this very defect.
 
-   Restoring mirrors the legacy re-apply: once as soon as the port exists,
-   then once more when the late-loading posters have settled — the restored
-   list is briefly too short and the browser clamps the offset back to 0. */
-const scrollPositions = new Map<string, number>();
+   A PLACE IS WHAT WAS READ, NOT A COUNT OF PIXELS. What stands above it may
+   not be what it was when the page was left (a head that gains its line once
+   the list is whole, rows drawn again at their own height), so the offset only
+   brings the rows near and they are then set where they were seen
+   (`lib/hold-still.ts` reads them). The offset alone serves a view whose rows
+   are all gone. The reader's own hand stops it, whenever it comes. */
+/** Where a view was read: how far it was scrolled, and what stood on screen. */
+type Spot = { y: number; rows: Seen[] };
+
+const scrollPositions = new Map<string, Spot>();
 // A navigation that lands while a restoration is still waiting for its frames
 // or its images invalidates it: the position belonged to the entry one has
 // just left.
@@ -108,59 +115,75 @@ function activePort(): HTMLElement | null {
   ) ?? document.getElementById("port");
 }
 
-function restoreScroll(y: number, token: number, until = 0): void {
+/** How long a list may take to be drawn again, in milliseconds. */
+const DRAWN_WITHIN = 8_000;
+
+/** How many frames a view may take to be drawn, and how many its rows must stand still for the place to be theirs. */
+const FRAMES = 30;
+const SETTLED = 3;
+
+/** What the reader does to move a view. */
+const HANDS = ["pointerdown", "touchstart", "wheel", "keydown"];
+
+/**
+ * Reads the place of a view being left.
+ *
+ * @param port The view.
+ * @returns Where it stands and what it shows.
+ */
+function spotOf(port: HTMLElement): Spot {
+  const y = port.scrollTop;
+  // A VIEW AT ITS TOP is put back at its top, where what arrived meanwhile is to be seen.
+  return { y, rows: y > 0 ? seenIn(port) : [] };
+}
+
+/**
+ * Puts a view back where it was read, once it is drawn again.
+ *
+ * @param spot Where it was read.
+ * @param token The restoration this is; another navigation, or the reader's hand, ends it.
+ */
+function restoreScroll({ y, rows }: Spot, token: number): void {
+  const until = performance.now() + DRAWN_WITHIN;
   // The router commits its re-render on its own schedule, so the port of the
-  // screen being restored does not exist yet at subscription time. A bounded
-  // retry over a few frames is what waits for it without polling forever.
-  // Enough frames for a query to land and its rows to be drawn.
-  let framesLeft = 30;
-  // A DOCUMENT JUST LOADED has the application and its first reads to wait for, which no count of frames tells.
-  const mayWait = () => --framesLeft > 0 || performance.now() < until;
+  // screen being restored does not exist yet at subscription time, and its rows
+  // arrive later still: they are waited for, over frames and then over time.
+  let framesLeft = FRAMES;
+  let stood = 0;
+  // THE VIEW BEING LEFT MAY STILL BE THERE for a frame: what stood on it says nothing of the next one.
+  let watched: HTMLElement | null = null;
+  const theirs = () => {
+    if (token === restoreToken) restoreToken += 1;
+    done();
+  };
+  const done = () => {
+    for (const hand of HANDS) globalThis.removeEventListener(hand, theirs, true);
+  };
+  for (const hand of HANDS) globalThis.addEventListener(hand, theirs, { capture: true, passive: true });
+  const again = (mayWait: boolean) => (mayWait ? void requestAnimationFrame(attempt) : done());
   const attempt = () => {
-    if (token !== restoreToken) return;
+    if (token !== restoreToken) return done();
+    framesLeft -= 1;
     const port = activePort();
-    if (!port) {
-      if (mayWait()) requestAnimationFrame(attempt);
-      return;
+    const inTime = framesLeft > 0 || performance.now() < until;
+    if (!port) return again(inTime);
+    if (port !== watched) stood = 0;
+    watched = port;
+    // ONCE THE ROWS ARE FOUND they alone say where the view stands: the offset would take them away again.
+    let off = rows.length > 0 ? offBy(port, rows) : null;
+    if (off === null || stood === 0) {
+      port.scrollTop = y;
+      off = rows.length > 0 ? offBy(port, rows) : null;
     }
-    port.scrollTop = y;
-    // AND IF IT WAS CLAMPED, THE CONTENT IS NOT ALL THERE YET. A list whose
-    // rows arrive from a query is short at this instant, and the browser
-    // refuses an offset past the end — silently, by moving it. It used to be
-    // whole before the first frame, because it came from a fixture; the same
-    // bounded retry the port itself needs is what waits for it now. Measured:
-    // a walk back landed at 177 px where it had left at 300.
-    if (port.scrollTop < y && mayWait()) {
-      requestAnimationFrame(attempt);
-      return;
+    if (off === null) {
+      // CLAMPED, THE CONTENT IS NOT ALL THERE YET: the browser refuses an offset past the end, silently, by moving
+      // it. Reached without the rows, they have a few frames to be drawn.
+      return again(port.scrollTop < y ? inTime : rows.length > 0 && framesLeft > 0);
     }
-    // WHERE THE RESTORE LANDED, which is the only position the late re-apply
-    // may still correct (B-490). A LAZY poster's `load` is not the content
-    // arriving: it is the READER arriving — the browser fetches it when the
-    // list is scrolled down to it. Re-applying unconditionally put the reader
-    // back at the arrival offset as the last poster came into range, the top of
-    // the list when they had left from there. An offset the browser clamped
-    // for want of content has not moved since the write; one the reader moved
-    // has, and it is theirs.
-    const landed = port.scrollTop;
-    const images = [...port.querySelectorAll("img")].filter(
-      (image) => !image.complete,
-    );
-    let pending = images.length;
-    images.forEach((image) =>
-      image.addEventListener(
-        "load",
-        () => {
-          if (
-            --pending <= 0 &&
-            token === restoreToken &&
-            port.scrollTop === landed
-          )
-            port.scrollTop = y;
-        },
-        { once: true },
-      ),
-    );
+    if (off !== 0) port.scrollBy({ top: off, behavior: "instant" });
+    // A WINDOWED LIST measures its lines after drawing them: the rows are watched until they stay.
+    stood = off === 0 ? stood + 1 : 1;
+    again(stood <= SETTLED && performance.now() < until);
   };
   requestAnimationFrame(attempt);
 }
@@ -186,7 +209,7 @@ function restoreScroll(y: number, token: number, until = 0): void {
 export function holdLeavingOffset(): void {
   const port = activePort();
   if (!pageKey || !port) return;
-  scrollPositions.set(pageKey, port.scrollTop);
+  scrollPositions.set(pageKey, spotOf(port));
   heldKey = pageKey;
 }
 
@@ -205,33 +228,24 @@ function passOverEntry(): void {
   restoreToken += 1;
 }
 
-/** How long a list may take to be drawn again after a reload, in milliseconds. */
-const RELOADED_WITHIN = 8_000;
-
 /** Reads every place remembered, the page shown's own included. */
 function readPlaces(): KeptPlaces {
   const port = activePort();
   const at = new Map(scrollPositions);
-  if (pageKey && port) at.set(pageKey, port.scrollTop);
-  return { at: [...at], page: pageKey };
+  if (pageKey && port) at.set(pageKey, spotOf(port));
+  return { at: [...at].map(([key, { y, rows }]) => [key, y, rows]), page: pageKey };
 }
 
 /**
  * Takes the places back in the document the reload made: the page shown comes back where it was read, and those under it
- * on the way back. The reader's own hand stops it.
+ * on the way back.
  *
  * @param kept What `readPlaces` told before the reload.
  */
 function adoptPlaces(kept: KeptPlaces): void {
-  for (const [key, y] of kept.at) scrollPositions.set(key, y);
-  const y = pageKey !== null && pageKey === kept.page ? scrollPositions.get(pageKey) : undefined;
-  if (!y) return;
-  const token = restoreToken;
-  const theirs = () => {
-    if (token === restoreToken) restoreToken += 1;
-  };
-  for (const hand of ["pointerdown", "wheel", "keydown"]) globalThis.addEventListener(hand, theirs, { once: true, passive: true });
-  restoreScroll(y, token, performance.now() + RELOADED_WITHIN);
+  for (const [key, y, rows] of kept.at) scrollPositions.set(key, { y, rows: rows ?? [] });
+  const spot = pageKey !== null && pageKey === kept.page ? scrollPositions.get(pageKey) : undefined;
+  if (spot?.y) restoreScroll(spot, restoreToken);
 }
 
 /**
@@ -268,7 +282,7 @@ export function installScrollRestoration(): void {
     // stacks on it; the position is the page's own, whichever entry was the last one. It was not kept, and Retour
     // brought a list back at its top.
     const port = activePort();
-    if (pageKey && port && pageKey !== heldKey) scrollPositions.set(pageKey, port.scrollTop);
+    if (pageKey && port && pageKey !== heldKey) scrollPositions.set(pageKey, spotOf(port));
     heldKey = null;
     pageKey = nextPage;
     restoreToken += 1;
