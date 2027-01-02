@@ -139,7 +139,7 @@ _ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     _WITHIN: (
         "scraper/_film_subtitles.py::_after_title",
-        "scraper/episode_manager.py::_one_spelling",
+        "scraper/_name_keyed.py::_one_spelling",
         "scraper/nfo_carry_over.py::_names",
         "indexer/scanner/_modes/_item_stage.py::_nfo_identity",
     ),
