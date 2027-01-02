@@ -170,6 +170,29 @@ def test_a_new_show_whose_disk_went_since_the_preview_is_refused_and_nothing_lea
     assert [one for one in root.rglob("*")] == [root / "series"]
 
 
+def test_a_disk_that_goes_just_before_the_folder_is_made_gets_none(
+    desk: Desk, orbit: int, folders: Folders, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan was made with the disk there: it is asked again before anything is written."""
+    root = _elsewhere(desk, folders, tmp_path)
+    before = desk.tree()
+    seen = desk.preview(orbit, _TARGET).seen
+    judge = desk.corrections._judge_torrents
+
+    def unplugs(rename: episode_moves.Rename) -> None:
+        """Judge, and lose the destination disk meanwhile."""
+        judge(rename)
+        desk.shelf.mounts.discard(root.parent.resolve())
+
+    monkeypatch.setattr(desk.corrections, "_judge_torrents", unplugs)
+
+    refusal = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen))
+
+    assert refusal == (RefusalCode.LIBRARY_CORRECTION_REFUSED, "disk_unreachable")
+    assert desk.tree() == before
+    assert list(root.rglob("*")) == [root / "series"]
+
+
 def test_the_preview_says_the_folder_and_makes_nothing(desk: Desk, orbit: int, folders: Folders) -> None:
     """The folder, its disk and the new names are said; the disk is untouched."""
     before = desk.tree()

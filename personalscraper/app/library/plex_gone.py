@@ -25,13 +25,14 @@ from personalscraper.app.owed.model import TAKEN_EARLY_S
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.core.listed_absent import absence
+from personalscraper.core.path_forms import fold_text
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import folders_deleted_since
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.api.plex import PlexClient
+    from personalscraper.api.plex import PlexClient, PlexSection
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.disks import DiskConfig
@@ -135,6 +136,7 @@ class PlexGone:
             gone,
             folders=self._folders(),
             disk_unmounted=self.disk_unmounted(),
+            section_away=self.section_away,
             clean_bundles=clean_bundles and not is_sandboxed(),
             own_sections_only=is_sandboxed(),
             sleep=self.sleep,
@@ -207,6 +209,27 @@ class PlexGone:
         except (sqlite3.Error, AppUnavailable) as exc:
             log.warning("app.library.delete_disks_unreadable", error=type(exc).__name__)
             return True
+
+    def section_away(self, section: PlexSection) -> bool:
+        """Whether a configured disk of a section is not mounted, asked of the disk itself.
+
+        The index's flag is as old as the last scan: a disk unplugged since leaves its folders behind, and Plex's
+        trash would be emptied of a whole library that is only away.
+
+        Args:
+            section: The section.
+
+        Returns:
+            ``True`` when a disk holding one of its locations is not mounted, or cannot be read.
+        """
+        if self.config is None:
+            return False
+        locations = [fold_text(location.rstrip("/")) + "/" for location in section.locations]
+        return any(
+            not get_disk_status(disk).is_mounted
+            for disk in self.config.disks
+            if any(one.startswith(fold_text(str(disk.path).rstrip("/")) + "/") for one in locations)
+        )
 
     def _settle(self, row: PlexGoneRow, steps: PlexSteps, deadline: float, started: float | None) -> None:
         """Drop what Plex lists no more, and say of the rest why it does.

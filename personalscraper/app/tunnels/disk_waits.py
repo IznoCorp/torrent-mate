@@ -78,7 +78,8 @@ def library_wait(
         return None
     copied = result.action == _COPY_FAILED
     said = result.step_reason.code if result.step_reason is not None else None
-    if result.step_reason is not None and said is StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN:
+    unread_codes = (StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN, StepReasonCode.DISPATCH_DISK_NOT_CONNECTED)
+    if result.step_reason is not None and said in unread_codes:
         # The disks the dispatch could not read, no other: a disk that takes no write is read, and explains nothing.
         unread = str(result.step_reason.params["disk"]).split(_SEPARATOR)
         suspects = [disk for disk in config.disks if disk.id in unread]

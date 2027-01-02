@@ -1716,6 +1716,10 @@ class EpisodeCorrections:
         """
         assert self._shows is not None and target.show is not None  # a described show comes from both
         corrections = self._store.corrections
+        # ASKED AGAIN HERE: the disk may have gone since the plan.
+        if not DiskReading(show.root).reachable:
+            corrections.forget(correction_id)
+            raise _refused(CorrectionBlock.DISK_UNREACHABLE)
         try:
             self._shows.make(show, *target.show, target.season, partial(corrections.made, correction_id))
         except Exception as exc:

@@ -226,6 +226,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_NO_CATEGORY = "step.dispatch.no_category"  # name
     DISPATCH_ILLEGAL_NAMES = "step.dispatch.illegal_names"  # name
     DISPATCH_DISK_FULL = "step.dispatch.disk_full"  # name, disk
+    DISPATCH_DISK_NOT_CONNECTED = "step.dispatch.disk_not_connected"  # name, disk
     DISPATCH_NO_DISK_WITH_ROOM = "step.dispatch.no_disk_with_room"  # name, category
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
@@ -365,6 +366,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_NO_CATEGORY,
         StepReasonCode.DISPATCH_ILLEGAL_NAMES,
         StepReasonCode.DISPATCH_DISK_FULL,
+        StepReasonCode.DISPATCH_DISK_NOT_CONNECTED,
         StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM,
         StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,

@@ -13,6 +13,7 @@ import pytest
 
 from personalscraper.app.library import category_folders, plex_gone
 from personalscraper.app.library.category_folders import CategoryFolders
+from personalscraper.app.library.deletion import TrashKept
 from personalscraper.app.library.plex_gone import PlexGone, PlexKeeps
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
@@ -109,6 +110,23 @@ def test_the_trash_is_emptied_with_a_category_folder_gone_from_a_disk_that_is_th
     assert shelf.store.plex_gone.rows() == []
 
 
+@pytest.mark.parametrize("disk", ["mounted", "away"])
+def test_a_section_s_trash_is_kept_while_its_disk_is_away_whatever_the_index_still_says(
+    shelf: _Shelf, disk: str
+) -> None:
+    """The index's flag lags: a disk unplugged since the last scan leaves its folders, and reads mounted there."""
+    shelf.mounted = disk == "mounted"
+    folder = shelf.root / "series" / "Gone (2002)"
+    shelf.plex.listed = {f"{folder}/S01E01.mkv"}
+    gone = shelf.gone()
+
+    gone.owe([folder])
+    steps = gone.tell([folder])
+
+    assert (("empty_trash", "19") in shelf.plex.calls) is (disk == "mounted")
+    assert (steps[folder].trash_kept is TrashKept.DISK_UNMOUNTED) is (disk == "away")
+
+
 @pytest.mark.parametrize("why", ["disk away", "media indexed there", "disk unknown to the index", "not configured"])
 def test_a_folder_whose_absence_may_be_a_disk_away_is_never_made(shelf: _Shelf, why: str) -> None:
     """The guard stays: made there, the folder would have the trash emptied of a disk's whole library."""
@@ -131,7 +149,8 @@ def test_a_folder_whose_absence_may_be_a_disk_away_is_never_made(shelf: _Shelf, 
 
     assert not (shelf.root / "animations").exists()
     assert ("empty_trash", "19") not in shelf.plex.calls
-    assert shelf.causes() == {"Gone (2002)": PlexKeeps.LOCATION_MISSING}
+    said = PlexKeeps.DISK_UNMOUNTED if why == "disk away" else PlexKeeps.LOCATION_MISSING
+    assert shelf.causes() == {"Gone (2002)": said}
 
 
 def test_a_disk_root_that_does_not_answer_makes_nothing(shelf: _Shelf, monkeypatch: pytest.MonkeyPatch) -> None:

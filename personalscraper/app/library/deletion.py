@@ -449,6 +449,7 @@ def follow_up_plex(
     *,
     folders: CategoryFolders | None = None,
     disk_unmounted: bool = False,
+    section_away: Callable[[PlexSection], bool] = lambda _section: False,
     clean_bundles: bool = True,
     own_sections_only: bool = False,
     sleep: Callable[[float], None] = time.sleep,
@@ -459,7 +460,8 @@ def follow_up_plex(
     Called once every deletion of the request is done: each folder's section is the one
     indexing the deleted folder itself, and its refresh path the nearest ancestor still
     standing inside that section's location (else the location). A section's trash is
-    kept (:class:`TrashKept`) while one of its locations is missing, or while *disk_unmounted*.
+    kept (:class:`TrashKept`) while one of its locations is missing, or while *disk_unmounted*
+    or *section_away*.
 
     Args:
         plex: The Plex client.
@@ -468,6 +470,7 @@ def follow_up_plex(
             and may be are made again, and one left empty is marked until the scan has ended, as Plex takes nothing
             out of an empty location. ``None`` does neither.
         disk_unmounted: Whether a disk the index knows is not mounted.
+        section_away: Whether a disk of the section is not mounted now, asked once its scan is over.
         clean_bundles: Whether to clean the server's bundles; a sandbox does not, as the clean
             purges the whole server, prod's sections included.
         own_sections_only: Whether to keep the trash of a section with a location outside this
@@ -502,7 +505,7 @@ def follow_up_plex(
         scan_ended = _wait_for_scan(plex, section_key, sleep=sleep, clock=clock)
         if folders is not None and scan_ended:
             folders.unmark(marks)  # a scan still running needs them: the next pass sweeps them
-        kept = _trash_kept(section, disk_unmounted)
+        kept = _trash_kept(section, disk_unmounted or section_away(section))
         if own_sections_only and not all(under_own_root(Path(location)) for location in section.locations):
             kept = TrashKept.NOT_OWN_SECTION
         if kept is not None:

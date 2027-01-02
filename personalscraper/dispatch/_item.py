@@ -742,6 +742,28 @@ def _disk_full_reason(src: Path, disk_id: str) -> StepReason:
     return StepReason(StepReasonCode.DISPATCH_DISK_FULL, {"name": src.name, "disk": disk_id})
 
 
+def _disk_away(dispatcher: Dispatcher, result: DispatchResult, src: Path, disk_id: str, verb: str) -> bool:
+    """Skip a filing whose existing folder is on a disk that is not mounted: it waits for the disk, full or not.
+
+    Args:
+        dispatcher: The dispatcher.
+        result: The result to mark.
+        src: The staged medium.
+        disk_id: The disk holding the folder.
+        verb: What was to be done there.
+
+    Returns:
+        Whether the disk is away, the result then marked.
+    """
+    disk = next((one for one in dispatcher._disk_configs if one.id == disk_id), None)
+    if disk is None or get_disk_status(disk).is_mounted:
+        return False
+    result.action = "skipped"
+    result.reason = f"Disk {disk_id} not connected, cannot {verb}"
+    result.step_reason = StepReason(StepReasonCode.DISPATCH_DISK_NOT_CONNECTED, {"name": src.name, "disk": disk_id})
+    return True
+
+
 def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec, veto: str) -> StepReason:
     """Give the code of a §7 guard's veto.
 
@@ -1568,6 +1590,10 @@ def _dispatch_item_holding(
         if _refused_by_sandbox_guard(dispatcher, result, dest):
             return result
 
+        # The folder left under an unmounted disk's path is not the library's: nothing is read from it or filed.
+        if _disk_away(dispatcher, result, src, existing.disk, verb):
+            return result
+
         # Free-space gate for the in-place supersede.
         threshold = resolver.room_needed_gb(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb)
         # What an interrupted attempt copied already is room this one has: it goes on from there.
@@ -1623,6 +1649,9 @@ def _dispatch_item_holding(
         gone = False
         _hold_destination(dispatcher, existing.disk, dest, item_size_gb, hold_disk, hold_folder)
         if hold_disk is not None:
+            # The disk may have gone while the locks were awaited.
+            if _disk_away(dispatcher, result, src, existing.disk, verb):
+                return result
             # The wait for the locks is not bounded. A deletion may have held the folder: gone, it is no other medium
             # and nothing is superseded, the staged medium is filed as a new one. Still there, its NFO may have been
             # corrected meanwhile: the folder about to be superseded is asked what it is again.

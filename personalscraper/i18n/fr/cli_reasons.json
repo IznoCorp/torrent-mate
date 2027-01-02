@@ -218,6 +218,7 @@
       "no_category": "{{name}} : aucune catégorie, rien rangé",
       "illegal_names": "{{name}} : des noms de fichiers sont interdits sur le disque",
       "disk_full": "{{name}} : {{disk}} est plein",
+      "disk_not_connected": "{{name}} : pas rangé, le disque {{disk}} n'est pas connecté",
       "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
       "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
       "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",

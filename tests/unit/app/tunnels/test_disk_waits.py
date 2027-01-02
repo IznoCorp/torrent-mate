@@ -169,6 +169,22 @@ def test_a_medium_that_may_be_on_an_absent_disk_waits_for_that_disk(
     assert staged.exists() and list((config.disks[0].path / "movies").iterdir()) == []
 
 
+def test_a_filing_told_its_disk_is_not_connected_waits_for_that_disk(config: Config, staged: Path) -> None:
+    """The existing folder is on a disk that is away: the journey waits for it, never for room."""
+    config.disks[1].path.rmdir()
+    refused = DispatchResult(
+        source=staged,
+        disk="disk_b",
+        action="skipped",
+        step_reason=StepReason(StepReasonCode.DISPATCH_DISK_NOT_CONNECTED, {"name": _NAME, "disk": "disk_b"}),
+    )
+
+    block = library_wait(config, _tunnel(), staged, refused, "movies")
+
+    assert block is not None and block.reason is BlockReason.CONTENT_MISSING
+    assert (block.details["disk"], block.details["disk_state"]) == ("disk_b", "absent")
+
+
 def test_a_read_only_disk_hides_no_absent_one(config: Config, staged: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The first disk takes no write and is read: only the absent one, that may hold the medium, is waited on."""
     config.disks[1].path.rmdir()

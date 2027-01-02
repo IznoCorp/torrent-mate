@@ -218,6 +218,7 @@
       "no_category": "{{name}}: no category, nothing filed",
       "illegal_names": "{{name}}: some file names are not allowed on the disk",
       "disk_full": "{{name}}: {{disk}} is full",
+      "disk_not_connected": "{{name}}: not filed, disk {{disk}} is not connected",
       "no_disk_with_room": "{{name}}: no disk has room ({{categorySaid}})",
       "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",

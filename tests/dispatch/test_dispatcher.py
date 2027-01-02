@@ -1545,6 +1545,47 @@ class TestDispatchExistingItemBranches:
         assert result.action == "skipped"
         assert "full" in (result.reason or "").lower()
 
+    @pytest.mark.parametrize("unplugged", ["before", "while_waiting"])
+    def test_an_existing_copy_on_a_disk_that_is_away_is_said_not_connected(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path, unplugged: str
+    ) -> None:
+        """The folder left under an unmounted disk's path is not a full disk: the filing waits for the disk."""
+        from personalscraper.dispatch._movie import dispatch_movie
+        from personalscraper.dispatch.media_index import IndexEntry
+
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        dest_dir = write_id_nfo(tmp_path / "drive_a" / "Films" / "Movie (2024)", "movie")
+        (dest_dir / "Movie.mkv").write_bytes(b"old")
+        seed_entry(
+            idx,
+            IndexEntry(name="Movie (2024)", disk="drive_a", category="movies", path=str(dest_dir), media_type="movie"),
+        )
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+        movie_dir = write_id_nfo(tmp_path / "Movie (2024)", "movie")
+        (movie_dir / "Movie.mkv").write_bytes(b"new")
+        mounted = [unplugged == "while_waiting"]
+
+        def status(cfg: DiskConfig) -> DiskStatus:
+            there = mounted[0]
+            return DiskStatus(config=cfg, free_space_gb=500 if there else 0.0, is_mounted=there)
+
+        def lock_held(*_args: object, **_kwargs: object) -> None:
+            mounted[0] = False
+
+        with (
+            patch("personalscraper.dispatch._item.get_disk_status", side_effect=status),
+            patch("personalscraper.dispatch._item.announce_destination", side_effect=lock_held),
+        ):
+            result = dispatch_movie(d, movie_dir, "movies", disk_lock=True)
+
+        assert result.action == "skipped"
+        assert result.step_reason is not None
+        assert result.step_reason.code.value == "step.dispatch.disk_not_connected"
+        assert result.step_reason.params["disk"] == "drive_a"
+        assert result.needed_gb is None
+        assert (dest_dir / "Movie.mkv").read_bytes() == b"old"
+        assert (movie_dir / "Movie.mkv").read_bytes() == b"new"
+
     def test_movie_replace_dry_run_skips_transfer(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """When an existing movie is found and dry_run=True, report replaced without transfer."""
         from personalscraper.dispatch._movie import dispatch_movie
