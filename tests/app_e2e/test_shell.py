@@ -34,7 +34,8 @@ def test_the_menu_says_the_branch_and_commit_a_deploy_stamped(
     page.goto(server.origin + "/")
 
     block = page.locator('[data-part="shell/served-identity"]')
-    if not block.is_visible():
+    # The block waits for the account's rights: whether the menu is open is the width's to say, not the block's.
+    if width < 1024:
         page.locator('[data-part="shell/header"] [data-drawer]').click()
     block.wait_for()
 
