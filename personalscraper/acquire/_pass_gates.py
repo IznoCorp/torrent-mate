@@ -30,9 +30,11 @@ from personalscraper.acquire.desired import (
     effective_quality,
     quality_profile_from_json,
     source_criteria_from_json,
+    under_general,
 )
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.film_release import followed_film_released_at
+from personalscraper.acquire.general_profile import general_profile
 from personalscraper.acquire.reconcile import missing_of_season
 from personalscraper.logger import get_logger
 
@@ -310,7 +312,7 @@ class PassGatesMixin:
         Returns:
             The effective :class:`QualityProfile` for the grab attempt.
         """
-        return resolve_effective_profile(self._store, item)
+        return resolve_effective_profile(self._store, item, general_profile(self._config.acquire))
 
     def _due_if_profile_moved(self, item: WantedItem, profile: QualityProfile) -> bool:
         """Make a row due again when its profile changed while a pass worked on it, and refused it under the old one.
@@ -335,7 +337,7 @@ class PassGatesMixin:
         return again
 
 
-def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityProfile:
+def resolve_effective_profile(store: AcquireStore, item: WantedItem, general: QualityProfile) -> QualityProfile:
     """Resolve the effective :class:`QualityProfile` for one wanted item.
 
     Precedence (DESIGN §1, §3): the series-level profile (from
@@ -349,6 +351,8 @@ def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityP
     Args:
         store: The acquire store (for the followed-series lookup).
         item: The wanted item to resolve a profile for.
+        general: The application's general profile (:func:`~personalscraper.acquire.general_profile.general_profile`),
+            which the series' choices lie over.
 
     Returns:
         The effective :class:`QualityProfile` for the grab attempt.
@@ -358,7 +362,7 @@ def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityP
     if followed is not None:
         series_profile = quality_profile_from_json(followed.quality_profile_json)
     criteria = source_criteria_from_json(item.criteria_json)
-    return effective_quality(series_profile, criteria)
+    return effective_quality(under_general(series_profile, general), criteria)
 
 
 __all__ = ["PassGatesMixin", "resolve_effective_profile"]

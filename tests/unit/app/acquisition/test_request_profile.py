@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._pass_gates import resolve_effective_profile
-from personalscraper.acquire.desired import ProfileOverride
+from personalscraper.acquire.desired import ProfileOverride, QualityProfile
 from personalscraper.acquire.reconcile import _end_finished_requests
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.follows import ChosenProfile, FollowView
@@ -110,7 +110,7 @@ def test_the_search_reads_a_requests_profile_and_looks_again_for_what_it_refused
     again = world.store.wanted.get(season.id)
     assert again is not None and again.last_search_outcome is None
     assert world.primes() == [row]
-    profile = resolve_effective_profile(world.store, again)
+    profile = resolve_effective_profile(world.store, again, QualityProfile())
     assert (profile.override, profile.min_resolution) == (DISC, 1080)
 
 

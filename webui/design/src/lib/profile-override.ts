@@ -86,8 +86,40 @@ export function restricts(override: ProfileOverride): boolean {
   return (["sources", "codecs", "tracks"] as const).some((criterion) => (override[criterion]?.length ?? 0) > 0);
 }
 
+/** What a minimum resolution is set to: a resolution, or `any`, which refuses none. */
+export type Floor = Schemas["GeneralProfile"]["minResolution"];
+
 /**
- * Everything a title changes in the default profile, in words.
+ * A minimum resolution, in words.
+ *
+ * @param floor It.
+ * @param t The catalogue.
+ * @returns « 1080p ou mieux », or « toutes les résolutions ».
+ */
+export function floorWords(floor: string, t: TFunction): string {
+  return floor === "any" ? t("screens.profile.anyResolution") : `${floor} ${t("screens.profile.orBetter")}`;
+}
+
+/**
+ * The general profile, in words.
+ *
+ * @param profile It.
+ * @param t The catalogue.
+ * @returns « 1080p ou mieux · VF · toutes les sources · x265, x264 · x265 d'abord ».
+ */
+export function generalWords(profile: Schemas["GeneralProfile"], t: TFunction): string {
+  return [
+    floorWords(profile.minResolution, t),
+    profile.audio.join(", "),
+    profile.sources.length === KEPT_VALUES.sources.length ? t("screens.profile.everySource") : profile.sources.join(", "),
+    profile.codecs.length === KEPT_VALUES.codecs.length ? t("screens.profile.everyCodec") : profile.codecs.join(", "),
+    ...[profile.preferredSource, profile.preferredCodec].filter((one) => one !== "ranking")
+      .map((value) => t("screens.profile.first", { value })),
+  ].join(" · ");
+}
+
+/**
+ * Everything a title changes in the general profile, in words.
  *
  * @param now The title's profile.
  * @param t The catalogue.
@@ -95,7 +127,7 @@ export function restricts(override: ProfileOverride): boolean {
  */
 export function profileWords(now: { floor: string | null; subtitlesAccepted: boolean; override: ProfileOverride }, t: TFunction): string {
   return [
-    now.floor === null ? "" : `${now.floor} ${t("screens.profile.orBetter")}`,
+    now.floor === null ? "" : floorWords(now.floor, t),
     now.subtitlesAccepted ? t("surfaces.card.subtitlesAccepted") : "",
     overrideWords(now.override, t),
   ].filter((one) => one !== "").join(" · ");

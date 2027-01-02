@@ -834,6 +834,52 @@ def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory)
     assert (cleared.json()["ownQuality"], cleared.json()["quality"]) == (None, None)
 
 
+def test_the_general_profile_is_served_to_whoever_may_ask_for_a_medium(v1_client: ClientFactory) -> None:
+    """``readGeneralProfile``: what every acquisition starts from, as the settings hold it."""
+    answered = v1_client(role="requester").get("/acquisition/general-profile")
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json() == {
+        "minResolution": "1080p",
+        "audio": ["VF"],
+        "sources": ["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"],
+        "codecs": ["x265", "x264"],
+        "preferredSource": "ranking",
+        "preferredCodec": "x265",
+    }
+
+
+def test_the_general_profile_without_the_right_to_ask_is_403(v1_client: ClientFactory) -> None:
+    """A role holding only ``library.read`` does not read it: ``right.missing``."""
+    refused = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/general-profile")
+
+    assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
+
+
+@pytest.mark.parametrize("floor", ["any", "720p"])
+def test_a_follow_says_its_quality_only_where_it_is_not_the_general_one(v1_client: ClientFactory, floor: str) -> None:
+    """``quality`` is ``null`` while the general profile's applies; a floor under it is served as chosen."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    general = _follow(client)
+
+    chosen = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": floor}).json()
+
+    assert (general["ownQuality"], general["quality"]) == (None, None)
+    assert (chosen["ownQuality"], chosen["quality"]) == (floor, floor)
+
+
+def test_a_floor_under_the_general_one_is_beaten_by_a_requester_who_chose_none(v1_client: ClientFactory) -> None:
+    """The higher applies: ``quality`` is ``null`` to who reads the others' asks, who still reads its own."""
+    first = v1_client(role="admin")
+    _follow(first, {**SILO, "profile": {"floor": "720p"}})
+    second = v1_client(rights=MEMBER_WITH_QUALITY)
+
+    _follow(second)
+    (seen,) = first.get("/acquisition/followed").json()
+
+    assert (seen["ownQuality"], seen["quality"]) == ("720p", None)
+
+
 def test_an_acquisition_overrides_the_profile_for_itself(v1_client: ClientFactory) -> None:
     """``setAcquisitionProfile``: the follow says what it changes and nothing else, and nothing once it is cleared."""
     client = v1_client(rights=MEMBER_WITH_QUALITY)
@@ -1338,9 +1384,11 @@ def test_what_an_acquisition_may_choose_is_what_the_engine_reads() -> None:
     assert get_args(SourceName) == OVERRIDE_SOURCES
     assert get_args(CodecName) == OVERRIDE_CODECS
     assert get_args(TrackName) == OVERRIDE_TRACKS
-    assert set(get_args(QualityProfile)) == set(OVERRIDE_RESOLUTIONS)
+    assert set(get_args(QualityProfile)) == {"any", *OVERRIDE_RESOLUTIONS}
     assert set(PreferencesModel.model_fields) == set(OVERRIDE_PREFERENCES)
-    assert set(ProfileOverrideModel.model_fields) == {one.name for one in dataclasses.fields(ProfileOverride)}
+    assert set(ProfileOverrideModel.model_fields) == {
+        one.name for one in dataclasses.fields(ProfileOverride) if one.name != "inherited"
+    }, "what the general profile lends is worked out at each search, never chosen"
 
 
 def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:

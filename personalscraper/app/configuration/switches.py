@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.configuration.catalogue import HOME_FILES
 from personalscraper.app.configuration.files import load_files
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig
 from personalscraper.conf.models.rwk import RwkConfig
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
@@ -45,6 +46,11 @@ _READ_BY_EACH_PASS: Final = (
     "freeleech_only_trackers",
     "prefer_low_ratio_cost",
     "accepted_audio",
+    "min_resolution",
+    "accepted_sources",
+    "accepted_codecs",
+    "preferred_source",
+    "preferred_codec",
     "bandwidth",
 )
 
@@ -233,6 +239,9 @@ class LiveSwitches:
         engine = CrossSeedConfig.model_validate(merged.get(_ENGINE_KEY, {}))
         written = TrackerConfig.model_validate(merged.get(_TRACKER_KEY, {})).providers
         boot = self._loaded
+        passes = AcquireConfig.model_validate(
+            {key: value for key, value in merged.get(_ACQUIRE_KEY, {}).items() if key in _READ_BY_EACH_PASS}
+        )
         providers = {
             name: provider.model_copy(
                 update={key: name in written and getattr(written[name], key) for key in _PROVIDER_SWITCHES}
@@ -243,6 +252,7 @@ class LiveSwitches:
             update={
                 "cross_seed": boot.cross_seed.model_copy(update={"enabled": engine.enabled}),
                 "tracker": boot.tracker.model_copy(update={"providers": providers}),
+                "acquire": boot.acquire.model_copy(update={key: getattr(passes, key) for key in _READ_BY_EACH_PASS}),
                 "rwk": RwkConfig.model_validate(merged.get(_RWK_KEY, {})),
             }
         )

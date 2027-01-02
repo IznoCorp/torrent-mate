@@ -28,6 +28,7 @@ def test_info_providers_lists_configured_providers(monkeypatch):
             last_success_at=None,
             last_failure_at=None,
             last_latency_ms=None,
+            health_score=0.25,
         ),
         "tvdb": ProviderStatus(
             provider_name=RegistryProviderName("tvdb"),
@@ -51,6 +52,8 @@ def test_info_providers_lists_configured_providers(monkeypatch):
     assert "tmdb" in result.stdout
     assert "tvdb" in result.stdout
     assert "circuit=" in result.stdout
+    assert "health=25%" in result.stdout
+    assert "health=no call yet" in result.stdout
 
 
 def test_info_providers_exits_nonzero_on_missing_creds_real_validation(

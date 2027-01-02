@@ -559,12 +559,14 @@ class AudioCheck:
         Returns:
             The tiers its profile or its request names, else the configuration's.
         """
-        from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415 — loads the lobe
+        from personalscraper.acquire.general_profile import general_profile  # noqa: PLC0415 — loads the lobe
+        from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415 — idem
 
         wanted = self._wanted(tunnel)
         named: frozenset[str] = frozenset()
         if wanted is not None and self.store is not None:
-            named = frozenset(resolve_effective_profile(self.store, wanted).required_audio)
+            general = general_profile(self.config.acquire)
+            named = frozenset(resolve_effective_profile(self.store, wanted, general).required_audio)
         return named or frozenset(self.config.acquire.accepted_audio)
 
     def _numbers(
