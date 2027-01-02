@@ -37,6 +37,7 @@ import "./panel-cross-seed";
 import "./panel-obligation-outcome";
 import { lostSeedCards } from "../../lib/arrival-slots";
 import { lostSeedSaid } from "../../lib/lost-seed";
+import { listedEntries } from "../../lib/client-answer";
 import { currentQueueQuery, type AcquisitionQueue } from "../../lib/queue";
 import { trackerName } from "../../lib/tracker-name";
 import { DOWNLOADS_KEY, OBLIGATIONS_KEY } from "../../lib/query-keys";
@@ -257,13 +258,29 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
 }
 
 /**
+ * The panel of a torrent whose client does not answer: it may well still hold it, so nothing says that it left.
+ *
+ * @param off Whether the client is switched off rather than silent.
+ * @param obligation The obligation the pair owes, when one is known.
+ * @param subject The pair, `<hash>:<tracker>`.
+ * @returns The descriptor: the client's silence, and what the obligation says alone.
+ */
+function silentPanel(off: boolean, obligation: Obligation | undefined, subject: string): PanelDescriptor {
+  const title = i18next.t(`screens.torrents.${off ? "clientOff" : "clientUnavailable"}`);
+  const body = i18next.t(`screens.torrents.${off ? "clientOffBody" : "clientUnavailableBody"}`);
+  if (obligation === undefined) return { address: `torrent:${subject}`, title, blocs: [{ type: "note", text: body }] };
+  return gonePanel(obligation, subject, `${title} ${body}`);
+}
+
+/**
  * The panel of a torrent that has left the client: its obligation alone says it.
  *
  * @param obligation The obligation the pair owed.
  * @param subject The pair, `<hash>:<tracker>`.
+ * @param silence What is said in place of « gone » while the client does not answer.
  * @returns The descriptor: the outcome, the fact that it is gone, the obligation's own facts.
  */
-function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
+function gonePanel(obligation: Obligation, subject: string, silence?: string): PanelDescriptor {
   const message = messageOf(obligation);
   return {
     address: `torrent:${subject}`,
@@ -271,7 +288,7 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
     meta: obligation.sourceTracker,
     blocs: [
       message === null ? null : { type: "obligationOutcome", message },
-      { type: "note", text: say("gone") },
+      { type: "note", text: silence ?? say("gone") },
       {
         type: "faits",
         lignes: [
@@ -281,7 +298,8 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
         ],
       },
       // WHAT IT GAVE BACK while it was held, kept after it left.
-      { type: "torrentYield", infoHash: obligation.infoHash, shared: obligation.crossSeedOf != null, left: true },
+      silence === undefined
+        ? { type: "torrentYield", infoHash: obligation.infoHash, shared: obligation.crossSeedOf != null, left: true } : null,
     ],
   };
 }
@@ -295,8 +313,8 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
  */
 function pairOf(subject: string, cache: PanelCache): { entry: Download | undefined; owed: Obligation | undefined } {
   const [infoHash, tracker] = subject.split(":");
-  const downloads = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY)?.downloads;
-  const entry = downloads?.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
+  const entry = listedEntries(cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY))
+    ?.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
   const obligations = cache.held<Schemas["Obligations"]>(OBLIGATIONS_KEY)?.items ?? [];
   const owed = entry !== undefined
     ? owedBy(entry, obligations)
@@ -314,6 +332,11 @@ function pairOf(subject: string, cache: PanelCache): { entry: Download | undefin
  */
 function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const { entry, owed } = pairOf(subject, cache);
+  const answer = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY);
+  if (answer !== undefined && listedEntries(answer) === undefined) {
+    // ITS OBLIGATION STILL ON ITS WAY, the panel waits for it: it carries the title.
+    return cache.held(OBLIGATIONS_KEY) === undefined ? null : silentPanel(answer.clientOff, owed, subject);
+  }
   if (entry === undefined) return owed === undefined ? null : gonePanel(owed, subject);
   // A LINKED ENTRY LEADS TO ITS MEDIUM'S SHEET; an unlinked one to its folder's
   // resolution, when the engine holds a folder for it — and says so when not.

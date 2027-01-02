@@ -16,6 +16,11 @@ serialization is negligible next to the polling interval.
 The cached session is dropped on any error raised while borrowed (next
 borrow rebuilds and re-authenticates) and refreshed after a TTL so config
 changes are eventually picked up without a web restart.
+
+A client that keeps its callers waiting is not asked by each of them in turn:
+every borrower waits for the one before, so a household's pages would hold the
+server's threads for minutes. Its silence is remembered for a few seconds, and
+those who come meanwhile are told at once.
 """
 
 from __future__ import annotations
@@ -25,7 +30,8 @@ import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from personalscraper.api.torrent import build_active_torrent_client
+from personalscraper.api.torrent import TorrentUnreachableError, build_active_torrent_client
+from personalscraper.core.outages import outage_cause
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -44,9 +50,41 @@ log = get_logger(__name__)
 #: server-side; the TTL only bounds how long a stale config can linger.
 _TTL_SECONDS = 900.0
 
+#: How long a silence that made its caller wait is taken as still true.
+_SILENCE_SECONDS = 10.0
+
+#: How long a borrower waits for its turn: what one request waits for its answer. A client that takes the connection and
+#: never answers holds the one before for minutes, a sign-in being several requests, each tried again.
+_TURN_SECONDS = 30.0
+
 _lock = threading.Lock()
 _client: TorrentClient | None = None
 _built_at: float = 0.0
+_silent_until: float | None = None
+
+
+def _note_silence(exc: Exception) -> None:
+    """Remember a client whose answer was waited for in vain.
+
+    ONLY A REQUEST THAT RAN OUT OF TIME COUNTS, whatever the borrower did besides: a client that refuses at once keeps
+    nobody waiting, and is asked again by the next.
+
+    Args:
+        exc: What the client's request raised.
+    """
+    global _silent_until
+    if outage_cause(exc) == "timeout":
+        _silent_until = time.monotonic() + _SILENCE_SECONDS
+
+
+def _refuse_if_silent() -> None:
+    """Refuse a borrower that comes just after a silence.
+
+    Raises:
+        TorrentUnreachableError: A request ran out of time a few seconds ago.
+    """
+    if _silent_until is not None and time.monotonic() < _silent_until:
+        raise TorrentUnreachableError(provider="torrent", http_status=0, message="no answer just now")
 
 
 @contextmanager
@@ -65,26 +103,41 @@ def shared_torrent_client(torrent_config: TorrentConfig) -> Iterator[TorrentClie
         later is picked up on the next borrow).
 
     Raises:
+        TorrentUnreachableError: A request to the client ran out of time a few seconds ago, or the borrower before
+            keeps it for longer than a request may last.
         Exception: Whatever the factory or the caller's client work raises;
             the cached session is invalidated first so the next borrow
             starts from a fresh login.
     """
     global _client, _built_at
-    with _lock:
+    _refuse_if_silent()
+    if not _lock.acquire(timeout=_TURN_SECONDS):
+        raise TorrentUnreachableError(provider="torrent", http_status=0, message="still held by another request")
+    try:
+        _refuse_if_silent()
         now = time.monotonic()
         if _client is None or now - _built_at > _TTL_SECONDS:
-            _client = build_active_torrent_client(torrent_config)
+            try:
+                _client = build_active_torrent_client(torrent_config)
+            except Exception as exc:
+                _note_silence(exc)
+                raise
             _built_at = now
             if _client is not None:
                 log.debug("torrent_session_built")
         try:
             yield _client
-        except Exception:
+        except Exception as exc:
+            # ANOTHER SERVICE'S SLOWNESS inside a borrow is not the client's.
+            if isinstance(exc, TorrentUnreachableError):
+                _note_silence(exc)
             # Fail-closed on ANY error: a dead/expired session must not be
             # served to the next request — drop it and let the next borrow
             # re-authenticate once instead of erroring forever.
             _client = None
             raise
+    finally:
+        _lock.release()
 
 
 __all__ = ["shared_torrent_client"]

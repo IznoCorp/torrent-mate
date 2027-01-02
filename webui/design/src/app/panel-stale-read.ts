@@ -13,6 +13,21 @@ import { followsEvents, furtherReadsOf, namedBy, needsFor, producerFor, type Pan
 /** How long a read that failed is left alone by a panel drawn again, in milliseconds. */
 const FAILED_REST_MS = 60_000;
 
+/**
+ * What a panel draws from: its needs, and what it reads beyond them.
+ *
+ * @param queryClient The cache.
+ * @param kind The panel's kind.
+ * @param subject Its subject.
+ * @returns The reads.
+ */
+export function readsOfPanel(queryClient: QueryClient, kind: string, subject: string): PanelNeed[] {
+  return [
+    ...needsFor(kind, subject),
+    ...furtherReadsOf(kind, subject, { held: (key) => queryClient.getQueryData(key as unknown[]) as never }),
+  ];
+}
+
 /** The panel on screen, as its host knows it. */
 export type OpenPanel = {
   /** What is open, what it named when it was drawn (`namedBy`) and what was drawn; null when nothing is open. */
@@ -50,10 +65,7 @@ export function followStaleReads(queryClient: QueryClient, host: OpenPanel): (ki
 
   // ITS NEEDS, AND WHAT IT DRAWS BEYOND THEM: a follow's panel kept its seasons' first count for as long as the page
   // lived, closed and opened again (preprod, 2026-12-30).
-  const drawn = (kind: string, subject: string): PanelNeed[] => [
-    ...needsFor(kind, subject),
-    ...furtherReadsOf(kind, subject, { held: (key) => queryClient.getQueryData(key as unknown[]) as never }),
-  ];
+  const drawn = (kind: string, subject: string): PanelNeed[] => readsOfPanel(queryClient, kind, subject);
 
   // A PANEL DRAWN AGAIN leaves alone the read that just failed: each drawing would ask it once more, in a loop.
   const justFailed = (key: readonly unknown[]) => {

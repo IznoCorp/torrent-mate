@@ -229,6 +229,30 @@ def test_an_undo_its_own_process_ended_meanwhile_is_not_done_twice(
     assert scene.stands() == held
 
 
+def test_another_undo_cut_in_the_same_second_keeps_its_mark(show: _Shared, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Told by its time in whole seconds, it lost its mark to the one before it, and nothing took it up."""
+    scene = _Scene(show, alone=True)
+    staged = show.services.acts._staged
+    monkeypatch.setattr(staged, "_now", lambda: 5000)
+    scene.say()
+    with _stopped_after(2), pytest.raises(_Killed):
+        scene.undo()
+    found = staged.cut_filings()
+    assert found
+    scene.undo()
+    scene.say()
+    with _stopped_after(2), pytest.raises(_Killed):
+        scene.undo()
+    marked = staged.cut_filings()
+    assert [one.at for one in marked] == [one.at for one in found]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(staged, "cut_filings", lambda: found)
+        scene.start_again()
+
+    assert staged.cut_filings() == marked
+
+
 @pytest.mark.parametrize("at", _STOPS)
 def test_a_whole_folder_filed_away_and_stopped_anywhere_is_ended_or_never_left(show: _Shared, at: int) -> None:
     """At its place, everything is as if it had not been stopped; still where it was, it can be asked again."""
