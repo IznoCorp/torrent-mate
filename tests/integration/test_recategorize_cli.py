@@ -622,7 +622,7 @@ def test_a_cut_move_is_the_old_state_or_the_next_run_finishes_it(
         _assert_back(library)
         library.payload("--only", "tvdb:501", "--apply")
     else:
-        assert "cut half way" in library.said(code=1)
+        assert "interrupted half way" in library.said(code=1)
         assert library.payload("--apply")["media_moved"] == 1
 
     _assert_moved(library)

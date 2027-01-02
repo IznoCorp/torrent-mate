@@ -859,7 +859,7 @@ def test_grab_dry_run_says_what_became_of_a_release_taken_before(
 
 
 @pytest.mark.parametrize(
-    ("minutes", "said"), [(45, "too light for its length"), (None, "the catalogue did not answer"), (3, "Top:")]
+    ("minutes", "said"), [(45, "too small for its length"), (None, "the catalogue did not answer"), (3, "Top:")]
 )
 def test_grab_dry_run_judges_an_episode_by_its_length(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minutes: int | None, said: str

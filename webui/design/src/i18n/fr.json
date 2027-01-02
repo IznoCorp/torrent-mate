@@ -503,7 +503,7 @@
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
       "playback.remote": "Commander les télés où Plex est ouvert.",
-      "playback.remote_devices": "Identifiants Plex des appareils commandables. Vide : tous en production, aucun ailleurs.",
+      "playback.remote_devices": "Identifiants Plex des appareils commandables. Vide : tous en production et en préproduction, aucun en développement.",
       "playback.record": "Noter ce qui se lit sur le serveur Plex, et reprendre l'historique qu'il tient.",
       "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
       "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
