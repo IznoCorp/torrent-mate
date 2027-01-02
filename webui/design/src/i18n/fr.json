@@ -537,7 +537,7 @@
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
       "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé.",
-      "schedules.jobs.coherence-check.cron": "Chaque nuit, ce que disent les écrans est comparé à ce que l'application a enregistré. Rien n'est corrigé ; Système dit ce qui ne concorde pas.",
+      "schedules.jobs.coherence-check.cron": "Chaque nuit, ce que disent les écrans est comparé à ce que l'application a enregistré. Rien n'est corrigé ; Système dit ce qui ne concorde pas.",
       "schedules.jobs.plex-watchlist-refresh.cron": "La liste « à regarder plus tard » de Plex est relue pour chaque compte : ses titres sont montrés dans « Découvrir », rien n'est téléchargé.",
       "schedules.jobs.old-traces.cron": "Le texte des passages réussis et les copies des bases faites avant une mise à jour partent après 90 jours.",
       "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."

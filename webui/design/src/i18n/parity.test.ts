@@ -62,6 +62,8 @@ describe("the punctuation of both catalogues", () => {
 // it as French. A leaf that has since been translated must leave the list.
 const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "acts.what.correct_identity",
+  // Two placeholders and their brackets, no word.
+  "screens.run.coherence.itemNoTitle",
   // The remote's: « Volume » is the word in both, unit symbols, and two templates of placeholders alone.
   "screens.playback.remote.dock.volume", "screens.playback.remote.list.episode", "screens.playback.remote.sheet.name",
   "screens.playback.remote.time.h", "screens.playback.remote.time.min", "screens.playback.remote.time.s",

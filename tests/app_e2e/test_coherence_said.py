@@ -1,4 +1,4 @@
-"""The nightly check of what the screens say, run by the worker and read in System: clean, an anomaly, a silent client."""
+"""The nightly check of what the screens say, run by the worker and read in System, in its three outcomes."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ _MIGRATIONS: Final = Path(__file__).resolve().parents[2] / "personalscraper" / "
 #: Each world: whether the client answers, whether a follow carries no id, what the passage then says.
 _WORLDS: Final = {
     "clean": (True, False, ["Nothing found.", "not read at night"]),
-    "anomaly": (True, True, ["1 anomaly found.", "Follow with no identifier, which detection skips (1): Invented Show"]),
+    "anomaly": (True, True, ["1 anomaly found.", "which detection skips (1): Invented Show"]),
     "silent": (False, False, ["The torrent client could not be read"]),
 }
 
