@@ -150,12 +150,14 @@ def engine(play: Play, monkeypatch: pytest.MonkeyPatch) -> Engine:
 
     @contextmanager
     def boundary(*_: object, **__: object) -> Iterator[Any]:
+        """Open the engine's context over the stand-ins."""
         yield SimpleNamespace(event_bus=EventBus(), acquire=None, torrent_client=client)
 
     monkeypatch.setattr(cli_helpers, "per_step_boundary", boundary)
     store = build_acquire_store(play.library.config.acquire)
 
     def deps(config: Any, _acquire: object, _client: object, bus: EventBus, switches: Any) -> RatioDeps:
+        """Give a pass the stand-ins and the test's clock."""
         from personalscraper.acquire.events import RatioPassChanged  # noqa: PLC0415
 
         return RatioDeps(
@@ -176,6 +178,7 @@ def engine(play: Play, monkeypatch: pytest.MonkeyPatch) -> Engine:
 
 
 def _plain(text: str) -> str:
+    """One line of what a screen says."""
     return " ".join(text.split())
 
 
@@ -193,6 +196,7 @@ def _until(page: Page, play: Play, *texts: str, gone: tuple[str, ...] = ()) -> s
 
 
 def _keep(page: Page, step: str) -> None:
+    """Keep a picture where ``APP_E2E_SCREENS`` names a folder."""
     folder = os.environ.get("APP_E2E_SCREENS")
     if folder:
         page.wait_for_timeout(600)
@@ -209,6 +213,7 @@ def _sweep(play: Play, engine: Engine) -> None:
 
     @contextmanager
     def boundary(*_: object, **__: object) -> Iterator[Any]:
+        """Open the engine's context over the stand-ins."""
         yield SimpleNamespace(event_bus=bus, acquire=SimpleNamespace(store=store), torrent_client=engine.client)
 
     try:

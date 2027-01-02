@@ -62,6 +62,7 @@ def _ended(page: Page, play: Play, action: str, dry: bool, before: int) -> str:
 
 
 def _panel(page: Page) -> Locator:
+    """The command's panel."""
     return page.locator('[data-part="sheet"]').last
 
 

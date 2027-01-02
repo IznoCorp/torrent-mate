@@ -41,14 +41,17 @@ def files(lib: Library) -> list[str]:
 
 
 def _has(*names: str) -> Callable[[Library], list[bool]]:
+    """Read whether each of some paths is on the disk."""
     return lambda lib: [(lib.disk / name).exists() for name in names]
 
 
 def _column(sql: str) -> Callable[[Library], list[object]]:
+    """Read the first column of a query."""
     return lambda lib: [row[0] for row in lib.read(sql)]
 
 
 def _providers(lib: Library) -> list[list[str]]:
+    """The providers each row holds an id of."""
     rows = lib.read("SELECT external_ids_json FROM media_item ORDER BY id")
     return [sorted(json.loads(str(row[0]))) for row in rows]
 
@@ -57,6 +60,7 @@ _titles = _column("SELECT title FROM media_item ORDER BY title")
 
 
 def _trailing(lib: Library) -> bool:
+    """Whether the sheet still ends on an address."""
     return b"thetvdb.com" in (lib.disk / "movies/Amber Tide (2011)/Amber Tide.nfo").read_bytes()
 
 

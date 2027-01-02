@@ -19,6 +19,7 @@ _ismount = os.path.ismount
 
 
 def _mounted(path):  # noqa: ANN001, ANN202 — os.path.ismount's own signature
+    """Call the play's disk mounted."""
     return os.fspath(path) == _DISK or _ismount(path)
 
 
@@ -53,6 +54,7 @@ _send = requests.Session.request
 
 
 def _answer(url, status, text, content_type="application/json"):  # noqa: ANN001, ANN202
+    """An HTTP answer with a JSON body."""
     response = requests.Response()
     response.status_code = status
     response._content = text.encode()
@@ -62,6 +64,7 @@ def _answer(url, status, text, content_type="application/json"):  # noqa: ANN001
 
 
 def _answered(session, method, url, *args, **kwargs):  # noqa: ANN001, ANN202 — requests' own signature
+    """Answer a request to a provider or the client from the table."""
     parts = urlsplit(url)
     # The torrent client: a qBittorrent that holds nothing.
     if parts.path.startswith("/api/v2/"):
